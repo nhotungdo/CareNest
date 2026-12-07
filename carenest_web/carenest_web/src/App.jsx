@@ -1,0 +1,33 @@
+import { Navigate, Route, Routes } from 'react-router-dom';
+import Layout from './components/Layout.jsx';
+import Login from './pages/Login.jsx';
+import { StaffAlerts, StaffFamilies } from './pages/Staff.jsx';
+import { ManagerHome, Approvals, Assignments, Profiles, CaregiverFeedback } from './pages/Manager.jsx';
+import { AdminHome, Accounts, Maintenance, AiFeedback, Settings } from './pages/Admin.jsx';
+
+export default function App() {
+  return (
+    <Routes>
+      <Route path="/" element={<Login />} />
+      <Route path="/staff" element={<Layout role="staff" />}>
+        <Route index element={<StaffAlerts />} />
+        <Route path="families" element={<StaffFamilies />} />
+      </Route>
+      <Route path="/manager" element={<Layout role="manager" />}>
+        <Route index element={<ManagerHome />} />
+        <Route path="approvals" element={<Approvals />} />
+        <Route path="assignments" element={<Assignments />} />
+        <Route path="profiles" element={<Profiles />} />
+        <Route path="feedback" element={<CaregiverFeedback />} />
+      </Route>
+      <Route path="/admin" element={<Layout role="admin" />}>
+        <Route index element={<AdminHome />} />
+        <Route path="accounts" element={<Accounts />} />
+        <Route path="maintenance" element={<Maintenance />} />
+        <Route path="feedback" element={<AiFeedback />} />
+        <Route path="settings" element={<Settings />} />
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}

@@ -1,0 +1,88 @@
+package com.carenest.backend.config;
+
+import com.carenest.backend.security.ApiAccessDeniedHandler;
+import com.carenest.backend.security.ApiAuthenticationEntryPoint;
+import com.carenest.backend.security.CustomUserDetailsService;
+import com.carenest.backend.security.JwtAuthenticationFilter;
+import com.carenest.backend.security.JwtTokenProvider;
+import java.util.Arrays;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.ProviderManager;
+import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+
+@Configuration(proxyBeanMethods = false)
+public class SecurityConfig {
+    @Bean
+    SecurityFilterChain securityFilterChain(HttpSecurity http, JwtTokenProvider tokens,
+            CustomUserDetailsService users, ApiAuthenticationEntryPoint entryPoint,
+            ApiAccessDeniedHandler deniedHandler, Environment environment) throws Exception {
+        return http
+                .csrf(AbstractHttpConfigurer::disable)
+                .cors(Customizer.withDefaults())
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .exceptionHandling(errors -> errors.authenticationEntryPoint(entryPoint)
+                        .accessDeniedHandler(deniedHandler))
+                .authorizeHttpRequests(routes -> {
+                    if (environment.acceptsProfiles(Profiles.of("dev & !prod"))) {
+                        routes.requestMatchers("/v3/api-docs", "/v3/api-docs/**",
+                                "/swagger-ui.html", "/swagger-ui/**").permitAll();
+                    }
+                    routes.requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/register")
+                            .permitAll()
+                            .requestMatchers(HttpMethod.GET, "/api/v1/services", "/api/v1/caregivers")
+                            .permitAll()
+                            .requestMatchers(HttpMethod.GET, "/api/v1/users/me", "/api/v1/family-links",
+                                    "/api/v1/bookings", "/api/v1/devices", "/api/v1/health-records",
+                                    "/api/v1/medications", "/api/v1/emergency-alerts", "/api/v1/notifications")
+                            .hasAnyRole("ELDERLY", "RELATIVE", "CAREGIVER", "ADMIN")
+                            .requestMatchers(HttpMethod.PATCH, "/api/v1/notifications/{id}/read")
+                            .hasAnyRole("ELDERLY", "RELATIVE", "CAREGIVER", "ADMIN")
+                            .anyRequest().denyAll();
+                })
+                .addFilterBefore(new JwtAuthenticationFilter(tokens, users, entryPoint),
+                        UsernamePasswordAuthenticationFilter.class)
+                .build();
+    }
+
+    @Bean
+    PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder();
+    }
+
+    @Bean
+    AuthenticationManager authenticationManager(CustomUserDetailsService users, PasswordEncoder encoder) {
+        var provider = new DaoAuthenticationProvider(users);
+        provider.setPasswordEncoder(encoder);
+        return new ProviderManager(provider);
+    }
+
+    @Bean
+    UrlBasedCorsConfigurationSource corsConfigurationSource(
+            @Value("${carenest.cors.allowed-origins}") String origins) {
+        var config = new CorsConfiguration();
+        config.setAllowedOrigins(Arrays.stream(origins.split(",")).map(String::trim)
+                .filter(origin -> !origin.isEmpty()).toList());
+        config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+        config.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+        var source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/api/v1/**", config);
+        return source;
+    }
+}

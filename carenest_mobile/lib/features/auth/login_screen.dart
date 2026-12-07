@@ -1,0 +1,287 @@
+import 'package:flutter/material.dart';
+
+import 'package:carenest_mobile/core/constants/app_colors.dart';
+import 'package:carenest_mobile/core/constants/app_text_styles.dart';
+import 'package:carenest_mobile/features/auth/forgot_password_screen.dart';
+import 'package:carenest_mobile/shared/widgets/auth_ui.dart';
+
+/// Màn hình đăng nhập bằng số điện thoại và mật khẩu.
+class LoginScreen extends StatefulWidget {
+  const LoginScreen({
+    super.key,
+    this.onLogin,
+    this.onForgotPassword,
+    this.onRegister,
+  });
+
+  /// Callback khi người dùng nhấn nút Đăng nhập và biểu mẫu hợp lệ.
+  final void Function(String phone, String password)? onLogin;
+
+  /// Callback khi người dùng nhấn "Quên mật khẩu?".
+  final VoidCallback? onForgotPassword;
+
+  /// Callback khi người dùng nhấn "Đăng ký bằng SĐT".
+  final VoidCallback? onRegister;
+
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends State<LoginScreen> {
+  static const String _logoAssetPath = 'assets/images/carenest_logo.png';
+
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  final TextEditingController _phoneController = TextEditingController();
+  final TextEditingController _passwordController = TextEditingController();
+
+  @override
+  void dispose() {
+    _phoneController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  void _handleSubmit() {
+    FocusScope.of(context).unfocus();
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      return;
+    }
+
+    final String phone = _phoneController.text.trim();
+    final String password = _passwordController.text;
+
+    if (widget.onLogin != null) {
+      widget.onLogin!(phone, password);
+      return;
+    }
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('Đang xử lý đăng nhập...'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
+
+  void _handleForgotPassword() {
+    if (widget.onForgotPassword != null) {
+      widget.onForgotPassword!();
+      return;
+    }
+
+    final String currentPhone = _phoneController.text.trim();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ForgotPasswordScreen(
+          initialPhone: currentPhone.isNotEmpty ? currentPhone : null,
+        ),
+      ),
+    );
+  }
+
+  void _handleRegister() {
+    if (widget.onRegister != null) {
+      widget.onRegister!();
+      return;
+    }
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('Chuyển đến màn hình đăng ký bằng SĐT.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
+
+  Widget _buildBrandLogoCard() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 20),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.cardBorder, width: 1),
+        boxShadow: const [
+          BoxShadow(
+            color: AppColors.shadow,
+            blurRadius: 12,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Image.asset(
+        _logoAssetPath,
+        height: 44,
+        fit: BoxFit.contain,
+        semanticLabel: 'CareNest',
+      ),
+    );
+  }
+
+  Widget _buildHeader() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 64,
+          height: 64,
+          decoration: BoxDecoration(
+            color: AppColors.primary,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          alignment: Alignment.center,
+          child: const Icon(
+            Icons.favorite_border_rounded,
+            size: 32,
+            color: Colors.white,
+          ),
+        ),
+        const SizedBox(height: 18),
+        const Text(
+          'Đăng nhập',
+          textAlign: TextAlign.center,
+          style: AppTextStyles.heading1,
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'Theo dõi sức khỏe và chăm sóc người thân từ xa',
+          textAlign: TextAlign.center,
+          style: AppTextStyles.subtitle,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildLoginCard() {
+    return AuthCard(
+      child: Form(
+        key: _formKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const AuthFieldLabel('Số điện thoại'),
+            const SizedBox(height: 8),
+            AuthPhoneField(controller: _phoneController),
+            const SizedBox(height: 18),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                const AuthFieldLabel('Mật khẩu'),
+                GestureDetector(
+                  onTap: _handleForgotPassword,
+                  behavior: HitTestBehavior.opaque,
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 2),
+                    child: Text(
+                      'Quên mật khẩu?',
+                      style: AppTextStyles.link,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            AuthPasswordField(
+              controller: _passwordController,
+              onFieldSubmitted: (_) => _handleSubmit(),
+            ),
+            const SizedBox(height: 18),
+            AuthPrimaryButton(
+              label: 'Đăng nhập',
+              onPressed: _handleSubmit,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFooter() {
+    return Padding(
+      padding: const EdgeInsets.only(top: 20, bottom: 20),
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          const Text(
+            'Chưa có tài khoản? ',
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w400,
+              color: AppColors.textSecondary,
+            ),
+          ),
+          GestureDetector(
+            onTap: _handleRegister,
+            behavior: HitTestBehavior.opaque,
+            child: const Padding(
+              padding: EdgeInsets.symmetric(vertical: 2),
+              child: Text(
+                'Đăng ký bằng SĐT',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.primary,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () => FocusScope.of(context).unfocus(),
+      child: Scaffold(
+        backgroundColor: AppColors.background,
+        body: SafeArea(
+          child: LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints constraints) {
+              return SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: 440,
+                      minHeight: constraints.maxHeight,
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const SizedBox(height: 16),
+                            _buildBrandLogoCard(),
+                            const SizedBox(height: 20),
+                          ],
+                        ),
+                        Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _buildHeader(),
+                            const SizedBox(height: 24),
+                            _buildLoginCard(),
+                          ],
+                        ),
+                        _buildFooter(),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
