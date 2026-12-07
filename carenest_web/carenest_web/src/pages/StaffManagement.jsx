@@ -8,7 +8,6 @@ import { useStore } from '../store.jsx';
 const EMPTY_FORM = {
   staffCode: '',
   fullName: '',
-  email: '',
   phone: '',
   shiftPreference: 'AFTERNOON',
   clusterName: '',
@@ -35,10 +34,10 @@ export function StaffList() {
     if (tab === 'offline' && !(s.dutyStatus === 'OFFLINE' && s.accountStatus === 'ACTIVE')) return false;
     if (tab === 'locked' && s.accountStatus !== 'LOCKED') return false;
     if (shiftFilter !== 'ALL' && s.shiftPreference !== shiftFilter) return false;
-    return match(s.fullName, s.staffCode, s.email, s.phone, s.clusterName, s.skills);
+    return match(s.fullName, s.staffCode, s.phone, s.clusterName, s.skills);
   });
 
-  // Xử lý submit biểu mẫu tạo mới hồ sơ Monitoring Staff và hiển thị lỗi nếu trùng mã/email/SĐT
+  // Xử lý submit biểu mẫu tạo mới hồ sơ Monitoring Staff và hiển thị lỗi nếu trùng mã/SĐT
   const handleCreate = async (e) => {
     e.preventDefault();
     setError('');
@@ -163,17 +162,7 @@ export function StaffList() {
                 </select>
               </label>
               <label>
-                Email đăng nhập *
-                <input
-                  type="email"
-                  placeholder="long.staff@carenest.vn"
-                  value={form.email}
-                  onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  required
-                />
-              </label>
-              <label>
-                Số điện thoại *
+                Số điện thoại đăng nhập *
                 <input
                   placeholder="0911 223 445"
                   value={form.phone}
@@ -189,8 +178,6 @@ export function StaffList() {
                   onChange={(e) => setForm({ ...form, clusterName: e.target.value })}
                 />
               </label>
-            </div>
-            <div className="grid-2">
               <label>
                 Kỹ năng / Chứng chỉ
                 <input
@@ -199,15 +186,15 @@ export function StaffList() {
                   onChange={(e) => setForm({ ...form, skills: e.target.value })}
                 />
               </label>
-              <label>
-                Ghi chú điều phối
-                <input
-                  placeholder="Ghi chú nội bộ cho Manager..."
-                  value={form.notes}
-                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                />
-              </label>
             </div>
+            <label>
+              Ghi chú điều phối
+              <input
+                placeholder="Ghi chú nội bộ cho Manager..."
+                value={form.notes}
+                onChange={(e) => setForm({ ...form, notes: e.target.value })}
+              />
+            </label>
             <div className="row right">
               <Button variant="outline" className="lg" onClick={() => setShowCreate(false)}>Hủy</Button>
               <Button type="submit" variant="primary" icon="save" className="lg">Lưu hồ sơ Staff</Button>
@@ -258,7 +245,7 @@ export function StaffList() {
                     <Avatar letter={s.letter} tone={s.tone} />
                     <div>
                       <b>{s.fullName} <span className="muted-code">({s.staffCode})</span></b>
-                      <small>{s.email}</small>
+                      <small>{s.skills}</small>
                     </div>
                   </div>
                 </td>
@@ -324,7 +311,6 @@ export function StaffProfile() {
       setForm({
         staffCode: staff.staffCode,
         fullName: staff.fullName,
-        email: staff.email,
         phone: staff.phone,
         shiftPreference: staff.shiftPreference,
         clusterName: staff.clusterName,
@@ -398,11 +384,7 @@ export function StaffProfile() {
                 <input value={form.staffCode} onChange={(e) => setForm({ ...form, staffCode: e.target.value })} required />
               </label>
               <label>
-                Email *
-                <input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
-              </label>
-              <label>
-                Số điện thoại *
+                Số điện thoại đăng nhập *
                 <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} required />
               </label>
               <label>
@@ -417,11 +399,11 @@ export function StaffProfile() {
                 Cụm Camera phụ trách
                 <input value={form.clusterName} onChange={(e) => setForm({ ...form, clusterName: e.target.value })} />
               </label>
+              <label>
+                Kỹ năng / Chứng chỉ
+                <input value={form.skills} onChange={(e) => setForm({ ...form, skills: e.target.value })} />
+              </label>
             </div>
-            <label>
-              Kỹ năng / Chứng chỉ
-              <input value={form.skills} onChange={(e) => setForm({ ...form, skills: e.target.value })} />
-            </label>
             <label>
               Ghi chú điều phối
               <input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />

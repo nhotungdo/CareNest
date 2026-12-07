@@ -6,7 +6,6 @@ import java.time.LocalDateTime;
 
 public record StaffResponse(
         String id,
-        String email,
         String fullName,
         String phone,
         WorkShift workShift,

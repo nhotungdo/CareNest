@@ -124,14 +124,13 @@ class Iteration1BackendTest {
     void setUp() {
         manager = new Manager();
         manager.setId(MANAGER_ID);
-        manager.setEmail("manager@eldercare.vn");
         manager.setFullName("Le Thu Quan Ly");
         manager.setPhone("0903000333");
         manager.setPasswordHash("$2a$10$dummy");
         manager.setAccountStatus(AccountStatus.ACTIVE);
 
-        staff1 = makeStaff(STAFF1_ID, "tuan@eldercare.vn", "Nguyen Minh Tuan", "0903445112", WorkShift.AFTERNOON, AccountStatus.ACTIVE);
-        staff2 = makeStaff(STAFF2_ID, "ha@eldercare.vn", "Tran Thu Ha", "0918776230", WorkShift.NIGHT, AccountStatus.ACTIVE);
+        staff1 = makeStaff(STAFF1_ID, "Nguyen Minh Tuan", "0903445112", WorkShift.AFTERNOON, AccountStatus.ACTIVE);
+        staff2 = makeStaff(STAFF2_ID, "Tran Thu Ha", "0918776230", WorkShift.NIGHT, AccountStatus.ACTIVE);
 
         family = new FamilyMember();
         family.setId(FAMILY_ID);
@@ -164,14 +163,13 @@ class Iteration1BackendTest {
                         .header("Authorization", bearer(STAFF1_ID, UserRole.STAFF))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"email":"x@carenest.vn","fullName":"X","phone":"0911223344","workShift":"MORNING"}
+                                {"fullName":"X","phone":"0911223344","workShift":"MORNING"}
                                 """))
                 .andExpect(status().isForbidden());
     }
 
     @Test
     void managerCreatesStaffRejectsDuplicatesAndBlocksLockedDutyToggle() {
-        when(staffs.existsByEmailIgnoreCase("long@eldercare.vn")).thenReturn(false);
         when(staffs.existsByPhone("0911223445")).thenReturn(false);
         when(staffs.save(any(Staff.class))).thenAnswer(inv -> {
             Staff s = inv.getArgument(0);
@@ -179,16 +177,16 @@ class Iteration1BackendTest {
             return s;
         });
 
-        var actor = new CustomUserDetails(MANAGER_ID, manager.getEmail(), UserRole.MANAGER, true, false, null);
+        var actor = new CustomUserDetails(MANAGER_ID, manager.getPhone(), UserRole.MANAGER, true, false, null);
         var created = staffService.create(actor, new CreateStaffRequest(
-                "long@eldercare.vn", "Do Hoang Long", "0911223445", "Secret123", WorkShift.NIGHT));
-        assertThat(created.email()).isEqualTo("long@eldercare.vn");
+                "Do Hoang Long", "0911223445", "Secret123", WorkShift.NIGHT));
+        assertThat(created.phone()).isEqualTo("0911223445");
         assertThat(created.accountStatus()).isEqualTo(AccountStatus.ACTIVE);
         assertThat(created.isOnlineOnDuty()).isFalse();
 
-        when(staffs.existsByEmailIgnoreCase("long@eldercare.vn")).thenReturn(true);
+        when(staffs.existsByPhone("0911223445")).thenReturn(true);
         assertThatThrownBy(() -> staffService.create(actor, new CreateStaffRequest(
-                "long@eldercare.vn", "Dup", "0911223999", null, WorkShift.MORNING)))
+                "Dup", "0911223445", null, WorkShift.MORNING)))
                 .isInstanceOf(ConflictException.class);
 
         staff2.setAccountStatus(AccountStatus.LOCKED);
@@ -286,7 +284,7 @@ class Iteration1BackendTest {
             return a;
         });
 
-        var staffActor = new CustomUserDetails(STAFF1_ID, staff1.getEmail(), UserRole.STAFF, true, false, null);
+        var staffActor = new CustomUserDetails(STAFF1_ID, staff1.getPhone(), UserRole.STAFF, true, false, null);
         var first = alertService.triggerSos(staffActor, new SosTriggerRequest(
                 ELDER1_ID, AlertTriggerSource.WATCH_SOS, true, false, false, "Simulated SOS"));
         assertThat(first.id()).isEqualTo(ALERT_ID);
@@ -403,10 +401,9 @@ class Iteration1BackendTest {
         return "Bearer " + tokens.issue(new CustomUserDetails(id, "test", role, true, false, null));
     }
 
-    private Staff makeStaff(String id, String email, String name, String phone, WorkShift shift, AccountStatus status) {
+    private Staff makeStaff(String id, String name, String phone, WorkShift shift, AccountStatus status) {
         Staff s = new Staff();
         s.setId(id);
-        s.setEmail(email);
         s.setFullName(name);
         s.setPhone(phone);
         s.setWorkShift(shift);

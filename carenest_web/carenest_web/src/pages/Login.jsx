@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button, Icon } from '../components/ui.jsx';
+import { Icon } from '../components/ui.jsx';
 import logo from '../assets/logo.png';
 
 const roles = { staff: 'Staff trực camera', manager: 'Manager', admin: 'Admin' };
@@ -13,19 +13,17 @@ const features = [
 export default function Login() {
   const navigate = useNavigate();
   const [role, setRole] = useState('staff');
-  const [method, setMethod] = useState('phone');
-  const [id, setId] = useState('0903 445 112');
+  const [phone, setPhone] = useState('0903 445 112');
   const [password, setPassword] = useState('12345678');
   const [show, setShow] = useState(false);
   const [message, setMessage] = useState('');
 
-  // TODO: gọi POST /api/auth/login (Spring Boot) rồi mới chuyển trang
+  // Đăng nhập bằng Số điện thoại + mật khẩu (tương thích POST /api/v1/auth/login)
   const submit = (e) => {
     e.preventDefault();
-    if (!id.trim() || !password) return setMessage('Vui lòng nhập đầy đủ thông tin đăng nhập.');
+    if (!phone.trim() || !password) return setMessage('Vui lòng nhập đầy đủ số điện thoại và mật khẩu.');
     navigate(`/${role}`);
   };
-  const pick = (m) => { setMethod(m); setId(m === 'phone' ? '0903 445 112' : ''); setMessage(''); };
 
   return (
     <div className="login-page">
@@ -49,21 +47,17 @@ export default function Login() {
 
         <form className="login-form" onSubmit={submit}>
           <h2>Đăng nhập hệ thống</h2>
-          <p className="muted">Chọn vai trò và phương thức đăng nhập của bạn</p>
+          <p className="muted">Chọn vai trò và nhập số điện thoại tài khoản của bạn</p>
           <span className="label">Vai trò truy cập Web</span>
           <div className="segment role">
             {Object.entries(roles).map(([k, v]) => (
               <button type="button" key={k} className={role === k ? 'on' : ''} onClick={() => setRole(k)}>{v}</button>
             ))}
           </div>
-          <div className="segment method">
-            <button type="button" className={method === 'phone' ? 'on' : ''} onClick={() => pick('phone')}><Icon name="smartphone" />Số điện thoại</button>
-            <button type="button" className={method === 'gmail' ? 'on' : ''} onClick={() => pick('gmail')}><Icon name="mail" />Gmail</button>
-          </div>
-          <label className="label" htmlFor="uid">{method === 'phone' ? 'Số điện thoại' : 'Gmail'}</label>
+          <label className="label" htmlFor="uid">Số điện thoại</label>
           <div className="field">
-            <Icon name={method === 'phone' ? 'call' : 'mail'} />
-            <input id="uid" value={id} onChange={(e) => setId(e.target.value)} placeholder={method === 'phone' ? 'Nhập số điện thoại' : 'ten@gmail.com'} />
+            <Icon name="call" />
+            <input id="uid" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Nhập số điện thoại (VD: 0903 445 112)" />
           </div>
           <label className="label" htmlFor="pwd">Mật khẩu</label>
           <div className="field">
@@ -77,8 +71,6 @@ export default function Login() {
           </div>
           {message && <div className="form-msg" role="alert">{message}</div>}
           <button type="submit" className="btn primary block big">Đăng nhập với vai trò {roles[role]}</button>
-          <div className="divider">hoặc</div>
-          <Button variant="outline" icon="mail" className="block big" onClick={() => setMessage('Đăng nhập Gmail cần cấu hình OAuth ở backend.')}>Tiếp tục với tài khoản Gmail</Button>
         </form>
       </div>
     </div>

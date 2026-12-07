@@ -33,7 +33,7 @@ const config = {
     ],
     search: {
       '': 'Tìm thống kê hồ sơ, ca trực, phản hồi...',
-      staffs: 'Tìm tên Staff, mã STF, email, SĐT, cụm Camera...',
+      staffs: 'Tìm tên Staff, mã STF, SĐT, cụm Camera...',
       shifts: 'Tìm nhân viên, người cao tuổi, khung giờ ca trực...',
       approvals: 'Tìm ứng viên Staff, Caregiver hoặc Gia đình...',
       assignments: 'Tìm ca trực Camera, Staff, Caregiver...',
@@ -53,7 +53,7 @@ const config = {
     ],
     search: {
       '': 'Tìm thống kê tài khoản, API, phản hồi AI...',
-      accounts: 'Tìm email tài khoản, vai trò phân quyền...',
+      accounts: 'Tìm SĐT tài khoản, vai trò phân quyền...',
       maintenance: 'Tìm dịch vụ Server, endpoint AI, nhật ký...',
       feedback: 'Tìm phản hồi về Đồng hồ AI, Camera AI...',
       settings: 'Tìm cài đặt Web, ngưỡng AI, bảo mật...',

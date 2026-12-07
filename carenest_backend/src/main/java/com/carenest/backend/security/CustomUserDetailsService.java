@@ -29,6 +29,7 @@ public class CustomUserDetailsService implements UserDetailsService {
     private final FamilyMemberRepository familyMembers;
     private final CaregiverRepository caregivers;
 
+    /** Tải thông tin tài khoản theo loại vai trò và số điện thoại (chỉ dùng SĐT, không dùng email). */
     @Override
     public CustomUserDetails loadUserByUsername(String accountAndIdentifier) {
         int separator = accountAndIdentifier.indexOf(':');
@@ -41,18 +42,13 @@ public class CustomUserDetailsService implements UserDetailsService {
         } catch (IllegalArgumentException ex) {
             throw new UsernameNotFoundException("Invalid credentials");
         }
-        String identifier = accountAndIdentifier.substring(separator + 1);
+        String phone = accountAndIdentifier.substring(separator + 1);
         Optional<CustomUserDetails> account = switch (role) {
-            case ADMIN -> singleMatch(admins.findByUsernameOrEmail(identifier, identifier))
-                    .map(this::principal);
-            case STAFF -> staffs.findByEmail(identifier)
-                    .map(this::principal);
-            case MANAGER -> managers.findByEmail(identifier)
-                    .map(this::principal);
-            case FAMILY_MEMBER -> singleMatch(familyMembers.findByPhoneOrEmail(identifier, identifier))
-                    .map(this::principal);
-            case CAREGIVER -> singleMatch(caregivers.findByPhoneOrEmail(identifier, identifier))
-                    .map(this::principal);
+            case ADMIN -> singleMatch(admins.findByPhone(phone)).map(this::principal);
+            case STAFF -> singleMatch(staffs.findByPhone(phone)).map(this::principal);
+            case MANAGER -> singleMatch(managers.findByPhone(phone)).map(this::principal);
+            case FAMILY_MEMBER -> singleMatch(familyMembers.findByPhone(phone)).map(this::principal);
+            case CAREGIVER -> singleMatch(caregivers.findByPhone(phone)).map(this::principal);
         };
         return account.orElseThrow(() -> new UsernameNotFoundException("Invalid credentials"));
     }
@@ -77,19 +73,19 @@ public class CustomUserDetailsService implements UserDetailsService {
     }
 
     private CustomUserDetails principal(Admin account) {
-        return new CustomUserDetails(account.getId(), account.getUsername(), UserRole.ADMIN,
+        return new CustomUserDetails(account.getId(), account.getPhone(), UserRole.ADMIN,
                 account.getStatus() == AdminStatus.ACTIVE,
                 false, account.getPasswordHash());
     }
 
     private CustomUserDetails principal(Staff account) {
-        return new CustomUserDetails(account.getId(), account.getEmail(), UserRole.STAFF,
+        return new CustomUserDetails(account.getId(), account.getPhone(), UserRole.STAFF,
                 account.getAccountStatus() == AccountStatus.ACTIVE,
                 account.getAccountStatus() == AccountStatus.LOCKED, account.getPasswordHash());
     }
 
     private CustomUserDetails principal(Manager account) {
-        return new CustomUserDetails(account.getId(), account.getEmail(), UserRole.MANAGER,
+        return new CustomUserDetails(account.getId(), account.getPhone(), UserRole.MANAGER,
                 account.getAccountStatus() == AccountStatus.ACTIVE,
                 account.getAccountStatus() == AccountStatus.LOCKED, account.getPasswordHash());
     }

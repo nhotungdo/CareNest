@@ -10,10 +10,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface StaffRepository extends JpaRepository<Staff, String> {
-    Optional<Staff> findByEmail(String email);
+    List<Staff> findByPhone(String phone);
     Optional<Staff> findByIdAndAccountStatus(String id, AccountStatus status);
-    boolean existsByEmailIgnoreCase(String email);
-    boolean existsByEmailIgnoreCaseAndIdNot(String email, String id);
     boolean existsByPhone(String phone);
     boolean existsByPhoneAndIdNot(String phone, String id);
     Page<Staff> findByWorkShift(WorkShift workShift, Pageable page);

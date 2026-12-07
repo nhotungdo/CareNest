@@ -140,7 +140,6 @@ export const staffs = [
     fullName: 'Nguyễn Minh Tuấn',
     letter: 'T',
     tone: 'teal',
-    email: 'tuan.staff@carenest.vn',
     phone: '0903 445 112',
     shiftPreference: 'AFTERNOON',
     dutyStatus: 'ONLINE',
@@ -156,7 +155,6 @@ export const staffs = [
     fullName: 'Trần Thu Hà',
     letter: 'H',
     tone: 'blue',
-    email: 'ha.staff@carenest.vn',
     phone: '0918 776 230',
     shiftPreference: 'AFTERNOON',
     dutyStatus: 'ONLINE',
@@ -172,7 +170,6 @@ export const staffs = [
     fullName: 'Phạm Quỳnh Anh',
     letter: 'A',
     tone: 'purple',
-    email: 'anh.staff@carenest.vn',
     phone: '0934 881 209',
     shiftPreference: 'NIGHT',
     dutyStatus: 'OFFLINE',
@@ -188,7 +185,6 @@ export const staffs = [
     fullName: 'Lê Hoàng Nam',
     letter: 'N',
     tone: 'green',
-    email: 'nam.staff@carenest.vn',
     phone: '0965 312 778',
     shiftPreference: 'MORNING',
     dutyStatus: 'OFFLINE',
@@ -382,9 +378,9 @@ export const aiFeedback = [
 ];
 
 export const accounts = [
-  { email: 'admin.carenest@gmail.com', role: 'Admin', last: 'Hôm nay, 19:50', locked: false, fixed: true },
-  { email: 'manager.hanoi@carenest.vn', role: 'Manager', last: 'Hôm nay, 19:15', locked: false },
-  { email: 'tuan.staff@carenest.vn', role: 'Staff trực camera', last: 'Hôm nay, 18:00', locked: false },
-  { email: 'hoa.caregiver@carenest.vn', role: 'Caregiver', last: 'Hôm nay, 13:45', locked: false },
-  { email: 'minhanh.family@gmail.com', role: 'Family', last: 'Hôm nay, 19:40', locked: false },
+  { phone: '0901 000 111', role: 'Admin', last: 'Hôm nay, 19:50', locked: false, fixed: true },
+  { phone: '0903 000 333', role: 'Manager', last: 'Hôm nay, 19:15', locked: false },
+  { phone: '0903 445 112', role: 'Staff trực camera', last: 'Hôm nay, 18:00', locked: false },
+  { phone: '0908 334 556', role: 'Caregiver', last: 'Hôm nay, 13:45', locked: false },
+  { phone: '0912 345 678', role: 'Family', last: 'Hôm nay, 19:40', locked: false },
 ];

@@ -11,11 +11,11 @@ All paths are relative to `/api/v1`. Requests to protected or unopened routes re
 
 | Account type | Login identifiers | Account status |
 | --- | --- | --- |
-| `ADMIN` | Username or email | ACTIVE or INACTIVE |
-| `STAFF` | Email | ACTIVE or LOCKED |
-| `MANAGER` | Email | ACTIVE or LOCKED |
-| `FAMILY_MEMBER` | Phone or email | ACTIVE or LOCKED |
-| `CAREGIVER` | Phone or email | ACTIVE or LOCKED. Recruitment status is separate. |
+| `ADMIN` | Phone | ACTIVE or INACTIVE |
+| `STAFF` | Phone | ACTIVE or LOCKED |
+| `MANAGER` | Phone | ACTIVE or LOCKED |
+| `FAMILY_MEMBER` | Phone | ACTIVE or LOCKED |
+| `CAREGIVER` | Phone | ACTIVE or LOCKED. Recruitment status is separate. |
 
 Only ACTIVE accounts authenticate. An identifier matching two different accounts within the selected table is rejected. The signed JWT contains the account UUID and account type. The server reloads the account from its corresponding table for each authenticated request.
 
@@ -26,7 +26,7 @@ Only ACTIVE accounts authenticate. An identifier matching two different accounts
 | `GET /admins/{id}` | `ADMIN` reads their own account UUID. |
 | `GET /staffs` | `MANAGER` or `ADMIN` lists monitoring staff profiles (filterable by `workShift`, `onlineOnly`). |
 | `GET /staffs/{id}` | `STAFF` reads own UUID; `MANAGER` or `ADMIN` reads any staff profile. |
-| `POST /staffs`, `PUT /staffs/{id}` | `MANAGER` or `ADMIN` creates/updates monitoring staff (BCrypt password, unique email/phone). |
+| `POST /staffs`, `PUT /staffs/{id}` | `MANAGER` or `ADMIN` creates/updates monitoring staff (BCrypt password, unique phone). |
 | `PATCH /staffs/{id}/duty-status`, `PATCH /staffs/{id}/account-status` | `MANAGER` or `ADMIN` updates online duty status (409 if account locked) or toggles ACTIVE/LOCKED. |
 | `GET /staffs/me/elders` | `STAFF` lists elders assigned via active/scheduled monitoring shifts. |
 | `GET /shifts`, `POST /shifts`, `PUT /shifts/{id}`, `DELETE /shifts/{id}` | `MANAGER` or `ADMIN` manages monitoring shift plans with staff & elder overlap conflict validation (409, including overnight shifts). |

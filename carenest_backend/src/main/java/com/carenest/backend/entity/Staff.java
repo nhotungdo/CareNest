@@ -13,7 +13,7 @@ import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "staffs", uniqueConstraints = {
-        @UniqueConstraint(name = "uk_staffs_email", columnNames = {"email"})
+        @UniqueConstraint(name = "uk_staffs_phone", columnNames = {"phone"})
 })
 @Getter
 @Setter
@@ -28,9 +28,6 @@ public class Staff {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by_admin_id", columnDefinition = "CHAR(36)", foreignKey = @ForeignKey(name = "fk_staffs_admin"))
     private Admin createdByAdmin;
-
-    @Column(name = "email", nullable = false, length = 120)
-    private String email;
 
     @Column(name = "password_hash", nullable = false, columnDefinition = "TEXT")
     private String passwordHash;

@@ -40,15 +40,14 @@ SET FOREIGN_KEY_CHECKS = 1;
 CREATE TABLE admins (
     id CHAR(36) NOT NULL DEFAULT (UUID()),
     username VARCHAR(50) NOT NULL,
-    email VARCHAR(120) NOT NULL,
     password_hash TEXT NOT NULL,
     full_name VARCHAR(120) NOT NULL,
-    phone VARCHAR(20) NULL,
+    phone VARCHAR(20) NOT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     UNIQUE KEY uk_admins_username (username),
-    UNIQUE KEY uk_admins_email (email),
+    UNIQUE KEY uk_admins_phone (phone),
     CONSTRAINT chk_admins_status CHECK (status IN ('ACTIVE', 'INACTIVE'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -58,7 +57,6 @@ CREATE TABLE admins (
 CREATE TABLE staffs (
     id CHAR(36) NOT NULL DEFAULT (UUID()),
     created_by_admin_id CHAR(36) NULL,
-    email VARCHAR(120) NOT NULL,
     password_hash TEXT NOT NULL,
     full_name VARCHAR(120) NOT NULL,
     phone VARCHAR(20) NOT NULL,
@@ -67,7 +65,7 @@ CREATE TABLE staffs (
     account_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
-    UNIQUE KEY uk_staffs_email (email),
+    UNIQUE KEY uk_staffs_phone (phone),
     CONSTRAINT fk_staffs_admin
         FOREIGN KEY (created_by_admin_id) REFERENCES admins(id) ON DELETE SET NULL,
     CONSTRAINT chk_staffs_shift CHECK (work_shift IN ('MORNING', 'AFTERNOON', 'NIGHT')),
@@ -80,14 +78,13 @@ CREATE TABLE staffs (
 CREATE TABLE managers (
     id CHAR(36) NOT NULL DEFAULT (UUID()),
     created_by_admin_id CHAR(36) NULL,
-    email VARCHAR(120) NOT NULL,
     password_hash TEXT NOT NULL,
     full_name VARCHAR(120) NOT NULL,
     phone VARCHAR(20) NOT NULL,
     account_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
-    UNIQUE KEY uk_managers_email (email),
+    UNIQUE KEY uk_managers_phone (phone),
     CONSTRAINT fk_managers_admin
         FOREIGN KEY (created_by_admin_id) REFERENCES admins(id) ON DELETE SET NULL,
     CONSTRAINT chk_managers_status CHECK (account_status IN ('ACTIVE', 'LOCKED'))
@@ -100,7 +97,6 @@ CREATE TABLE family_members (
     id CHAR(36) NOT NULL DEFAULT (UUID()),
     managed_by_admin_id CHAR(36) NULL,
     phone VARCHAR(20) NOT NULL,
-    email VARCHAR(120) NULL,
     password_hash TEXT NOT NULL,
     full_name VARCHAR(120) NOT NULL,
     mobile_push_token TEXT NULL,
@@ -108,7 +104,6 @@ CREATE TABLE family_members (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     UNIQUE KEY uk_family_members_phone (phone),
-    UNIQUE KEY uk_family_members_email (email),
     CONSTRAINT fk_family_members_admin
         FOREIGN KEY (managed_by_admin_id) REFERENCES admins(id) ON DELETE SET NULL,
     CONSTRAINT chk_family_members_status CHECK (account_status IN ('ACTIVE', 'LOCKED'))
@@ -343,7 +338,6 @@ CREATE TABLE caregivers (
     id CHAR(36) NOT NULL DEFAULT (UUID()),
     approved_by_manager_id CHAR(36) NULL,
     phone VARCHAR(20) NOT NULL,
-    email VARCHAR(120) NULL,
     password_hash TEXT NOT NULL,
     full_name VARCHAR(120) NOT NULL,
     personal_bio TEXT NULL,
@@ -354,7 +348,6 @@ CREATE TABLE caregivers (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     UNIQUE KEY uk_caregivers_phone (phone),
-    UNIQUE KEY uk_caregivers_email (email),
     CONSTRAINT fk_caregivers_manager
         FOREIGN KEY (approved_by_manager_id) REFERENCES managers(id) ON DELETE SET NULL,
     CONSTRAINT chk_caregivers_recruitment CHECK (recruitment_status IN ('PENDING', 'APPROVED', 'REJECTED')),
@@ -455,17 +448,17 @@ CREATE TABLE feedbacks (
 -- =============================================================================
 -- DỮ LIỆU MẪU PHỤC VỤ DEMO ĐỒ ÁN (SEED DATA CHO MYSQL)
 -- =============================================================================
-INSERT INTO admins (id, username, email, password_hash, full_name, phone)
-VALUES ('a0000000-0000-0000-0000-000000000001', 'sysadmin', 'admin@eldercare.vn', '$2b$10$demoHashAdmin', 'Nguyễn Quản Trị', '0901000111');
+INSERT INTO admins (id, username, password_hash, full_name, phone)
+VALUES ('a0000000-0000-0000-0000-000000000001', 'sysadmin', '$2b$10$demoHashAdmin', 'Nguyễn Quản Trị', '0901000111');
 
-INSERT INTO staffs (id, created_by_admin_id, email, password_hash, full_name, phone, work_shift, is_online_on_duty)
-VALUES ('b0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', 'staff.cam1@eldercare.vn', '$2b$10$demoHashStaff', 'Trần Minh Trực', '0902000222', 'MORNING', TRUE);
+INSERT INTO staffs (id, created_by_admin_id, password_hash, full_name, phone, work_shift, is_online_on_duty)
+VALUES ('b0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', '$2b$10$demoHashStaff', 'Trần Minh Trực', '0902000222', 'MORNING', TRUE);
 
-INSERT INTO managers (id, created_by_admin_id, email, password_hash, full_name, phone)
-VALUES ('c0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', 'manager1@eldercare.vn', '$2b$10$demoHashMgr', 'Lê Thu Quản Lý', '0903000333');
+INSERT INTO managers (id, created_by_admin_id, password_hash, full_name, phone)
+VALUES ('c0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', '$2b$10$demoHashMgr', 'Lê Thu Quản Lý', '0903000333');
 
-INSERT INTO family_members (id, managed_by_admin_id, phone, email, password_hash, full_name)
-VALUES ('d0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', '0912345678', 'hung.nguyen@gmail.com', '$2b$10$demoHashFam', 'Nguyễn Quốc Hùng');
+INSERT INTO family_members (id, managed_by_admin_id, phone, password_hash, full_name)
+VALUES ('d0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', '0912345678', '$2b$10$demoHashFam', 'Nguyễn Quốc Hùng');
 
 INSERT INTO elders (id, family_member_id, managed_by_manager_id, assigned_staff_id, full_name, date_of_birth, gender, relationship_with_family, home_address, medical_history_notes, local_emergency_phone)
 VALUES ('e0000000-0000-0000-0000-000000000001', 'd0000000-0000-0000-0000-000000000001', 'c0000000-0000-0000-0000-000000000001', 'b0000000-0000-0000-0000-000000000001',

@@ -16,7 +16,6 @@ import com.carenest.backend.repository.AdminRepository;
 import com.carenest.backend.repository.StaffRepository;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.StaffService;
-import java.util.Locale;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -66,23 +65,18 @@ public class StaffServiceImpl implements StaffService {
     }
 
     /**
-     * Tạo mới tài khoản và hồ sơ Monitoring Staff (kiểm tra trùng email/SĐT, mã hóa mật khẩu bằng BCrypt).
+     * Tạo mới tài khoản và hồ sơ Monitoring Staff bằng SĐT (kiểm tra trùng SĐT, mã hóa mật khẩu bằng BCrypt).
      */
     @Override
     @Transactional
     public StaffResponse create(CustomUserDetails actor, CreateStaffRequest request) {
-        String email = request.email().trim().toLowerCase(Locale.ROOT);
         String phone = request.phone().trim();
 
-        if (repository.existsByEmailIgnoreCase(email)) {
-            throw new ConflictException("Email " + email + " is already in use");
-        }
         if (repository.existsByPhone(phone)) {
             throw new ConflictException("Phone " + phone + " is already in use");
         }
 
         Staff staff = new Staff();
-        staff.setEmail(email);
         staff.setFullName(request.fullName().trim());
         staff.setPhone(phone);
         staff.setWorkShift(request.workShift());
@@ -98,23 +92,18 @@ public class StaffServiceImpl implements StaffService {
     }
 
     /**
-     * Cập nhật thông tin hồ sơ nhân viên (họ tên, email, SĐT, ca ưu tiên) và kiểm tra chống trùng với tài khoản khác.
+     * Cập nhật thông tin hồ sơ nhân viên (họ tên, SĐT, ca ưu tiên) và kiểm tra chống trùng SĐT với tài khoản khác.
      */
     @Override
     @Transactional
     public StaffResponse update(String id, UpdateStaffRequest request) {
         Staff staff = repository.findById(id).orElseThrow(ResourceNotFoundException::new);
-        String email = request.email().trim().toLowerCase(Locale.ROOT);
         String phone = request.phone().trim();
 
-        if (repository.existsByEmailIgnoreCaseAndIdNot(email, id)) {
-            throw new ConflictException("Email " + email + " is already in use");
-        }
         if (repository.existsByPhoneAndIdNot(phone, id)) {
             throw new ConflictException("Phone " + phone + " is already in use");
         }
 
-        staff.setEmail(email);
         staff.setFullName(request.fullName().trim());
         staff.setPhone(phone);
         staff.setWorkShift(request.workShift());
@@ -157,7 +146,6 @@ public class StaffServiceImpl implements StaffService {
     private StaffResponse toResponse(Staff entity) {
         return new StaffResponse(
                 entity.getId(),
-                entity.getEmail(),
                 entity.getFullName(),
                 entity.getPhone(),
                 entity.getWorkShift(),

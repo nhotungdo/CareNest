@@ -86,7 +86,7 @@ class ApiSecurityTest {
     @Test
     void loginUsesTheSelectedAccountTableAndIssuesTypedUuidToken() throws Exception {
         FamilyMember family = family();
-        when(families.findByPhoneOrEmail(PHONE, PHONE)).thenReturn(List.of(family));
+        when(families.findByPhone(PHONE)).thenReturn(List.of(family));
         String body = mvc.perform(login(PHONE, "test-password", "FAMILY_MEMBER"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.tokenType").value("Bearer"))
@@ -102,11 +102,11 @@ class ApiSecurityTest {
     void lockedAccountsAndAmbiguousIdentifiersAreRejected() throws Exception {
         FamilyMember family = family();
         family.setAccountStatus(AccountStatus.LOCKED);
-        when(families.findByPhoneOrEmail(PHONE, PHONE)).thenReturn(List.of(family));
+        when(families.findByPhone(PHONE)).thenReturn(List.of(family));
         mvc.perform(login(PHONE, "test-password", "FAMILY_MEMBER")).andExpect(status().isUnauthorized());
 
         family.setAccountStatus(AccountStatus.ACTIVE);
-        when(families.findByPhoneOrEmail(PHONE, PHONE)).thenReturn(List.of(family, new FamilyMember()));
+        when(families.findByPhone(PHONE)).thenReturn(List.of(family, new FamilyMember()));
         mvc.perform(login(PHONE, "test-password", "FAMILY_MEMBER")).andExpect(status().isUnauthorized());
     }
 

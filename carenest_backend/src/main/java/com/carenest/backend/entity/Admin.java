@@ -13,7 +13,7 @@ import org.hibernate.type.SqlTypes;
 @Entity
 @Table(name = "admins", uniqueConstraints = {
         @UniqueConstraint(name = "uk_admins_username", columnNames = {"username"}),
-        @UniqueConstraint(name = "uk_admins_email", columnNames = {"email"})
+        @UniqueConstraint(name = "uk_admins_phone", columnNames = {"phone"})
 })
 @Getter
 @Setter
@@ -28,16 +28,13 @@ public class Admin {
     @Column(name = "username", nullable = false, length = 50)
     private String username;
 
-    @Column(name = "email", nullable = false, length = 120)
-    private String email;
-
     @Column(name = "password_hash", nullable = false, columnDefinition = "TEXT")
     private String passwordHash;
 
     @Column(name = "full_name", nullable = false, length = 120)
     private String fullName;
 
-    @Column(name = "phone", length = 20)
+    @Column(name = "phone", nullable = false, length = 20)
     private String phone;
 
     @Enumerated(EnumType.STRING)

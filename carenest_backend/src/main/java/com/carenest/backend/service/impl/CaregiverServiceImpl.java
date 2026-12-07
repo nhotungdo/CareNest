@@ -30,7 +30,6 @@ public class CaregiverServiceImpl implements CaregiverService {
         return new CaregiverResponse(
                 entity.getId(),
                 entity.getPhone(),
-                entity.getEmail(),
                 entity.getFullName(),
                 entity.getRecruitmentStatus(),
                 entity.getAccountStatus(),
