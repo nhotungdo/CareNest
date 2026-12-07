@@ -3,6 +3,9 @@ import Layout from './components/Layout.jsx';
 import Login from './pages/Login.jsx';
 import { StaffAlerts, StaffFamilies } from './pages/Staff.jsx';
 import { ManagerHome, Approvals, Assignments, Profiles, CaregiverFeedback } from './pages/Manager.jsx';
+import Devices from './pages/Devices.jsx';
+import Thresholds from './pages/Thresholds.jsx';
+import WatchSync from './pages/WatchSync.jsx';
 import { AdminHome, Accounts, Maintenance, AiFeedback, Settings } from './pages/Admin.jsx';
 
 export default function App() {
@@ -17,6 +20,9 @@ export default function App() {
         <Route index element={<ManagerHome />} />
         <Route path="approvals" element={<Approvals />} />
         <Route path="assignments" element={<Assignments />} />
+        <Route path="devices" element={<Devices />} />
+        <Route path="thresholds" element={<Thresholds />} />
+        <Route path="watch-sync" element={<WatchSync />} />
         <Route path="profiles" element={<Profiles />} />
         <Route path="feedback" element={<CaregiverFeedback />} />
       </Route>

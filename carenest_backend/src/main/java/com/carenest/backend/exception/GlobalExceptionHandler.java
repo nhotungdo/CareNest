@@ -40,8 +40,10 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     @ExceptionHandler({BadRequestException.class, ConstraintViolationException.class})
-    public ResponseEntity<ApiResponse<Void>> badRequest() {
-        return error(HttpStatus.BAD_REQUEST, "Invalid request");
+    public ResponseEntity<ApiResponse<Void>> badRequest(RuntimeException ex) {
+        String message = ex instanceof BadRequestException && ex.getMessage() != null
+                ? ex.getMessage() : "Invalid request";
+        return error(HttpStatus.BAD_REQUEST, message);
     }
 
     @ExceptionHandler({UnauthorizedException.class, AuthenticationException.class})
@@ -57,13 +59,16 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     @ExceptionHandler(ResourceNotFoundException.class)
-    public ResponseEntity<ApiResponse<Void>> notFound() {
-        return error(HttpStatus.NOT_FOUND, "Resource not found");
+    public ResponseEntity<ApiResponse<Void>> notFound(ResourceNotFoundException ex) {
+        String message = ex.getMessage() != null ? ex.getMessage() : "Resource not found";
+        return error(HttpStatus.NOT_FOUND, message);
     }
 
     @ExceptionHandler({ConflictException.class, DataIntegrityViolationException.class})
-    public ResponseEntity<ApiResponse<Void>> conflict() {
-        return error(HttpStatus.CONFLICT, "Request conflicts with existing data");
+    public ResponseEntity<ApiResponse<Void>> conflict(RuntimeException ex) {
+        String message = ex instanceof ConflictException && ex.getMessage() != null
+                ? ex.getMessage() : "Request conflicts with existing data";
+        return error(HttpStatus.CONFLICT, message);
     }
 
     @ExceptionHandler(NotImplementedException.class)

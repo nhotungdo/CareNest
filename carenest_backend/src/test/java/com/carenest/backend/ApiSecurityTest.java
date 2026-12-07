@@ -1,6 +1,8 @@
 package com.carenest.backend;
 
 import com.carenest.backend.config.SecurityConfig;
+import com.carenest.backend.entity.Camera;
+import com.carenest.backend.entity.Elder;
 import com.carenest.backend.entity.FamilyMember;
 import com.carenest.backend.enums.AccountStatus;
 import com.carenest.backend.enums.UserRole;
@@ -55,6 +57,8 @@ class ApiSecurityTest {
     @MockitoBean FamilyMemberRepository families;
     @MockitoBean CaregiverRepository caregivers;
     @MockitoBean ElderRepository elders;
+    @MockitoBean CameraRepository cameras;
+    @MockitoBean SmartwatchRepository smartwatches;
     @MockitoBean VitalRecordRepository vitalRecords;
     @MockitoBean EmergencyAlertRepository alerts;
     @MockitoBean ServiceRequestRepository serviceRequests;
@@ -65,10 +69,13 @@ class ApiSecurityTest {
                 .flatMap(mapping -> mapping.getPatternValues().stream())
                 .filter(path -> path.startsWith("/api/v1/"))
                 .map(path -> path.substring("/api/v1".length()))
+                .distinct()
                 .toList();
         assertThat(paths).containsExactlyInAnyOrder(
                 "/auth/login", "/auth/register", "/admins/{id}", "/staffs/{id}", "/managers/{id}",
-                "/family-members/{id}", "/elders", "/cameras/{id}", "/smartwatches/{id}", "/vital-records",
+                "/family-members/{id}", "/elders", "/cameras", "/cameras/{id}", "/cameras/{id}/status",
+                "/smartwatches", "/smartwatches/{id}", "/smartwatches/{id}/status", "/smartwatches/{id}/thresholds",
+                "/vital-records", "/vital-records/sync",
                 "/emergency-alerts", "/problem-solvings/{id}", "/reminders/{id}", "/reminders",
                 "/caregivers/{id}", "/caregiver-docs/{id}", "/service-requests",
                 "/server-maintenances/{id}", "/feedbacks/{id}");
@@ -145,6 +152,13 @@ class ApiSecurityTest {
 
         mvc.perform(get("/api/v1/family-members/{id}", ELDER_ID).header("Authorization", bearer()))
                 .andExpect(status().isForbidden());
+
+        var otherElder = new Elder();
+        otherElder.setId(ELDER_ID);
+        var otherCamera = new Camera();
+        otherCamera.setId(ELDER_ID);
+        otherCamera.setElder(otherElder);
+        when(cameras.findById(ELDER_ID)).thenReturn(Optional.of(otherCamera));
         mvc.perform(get("/api/v1/cameras/{id}", ELDER_ID).header("Authorization", bearer()))
                 .andExpect(status().isForbidden());
     }

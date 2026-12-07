@@ -29,16 +29,31 @@ Only ACTIVE accounts authenticate. An identifier matching two different accounts
 | `GET /family-members/{id}` | `FAMILY_MEMBER` reads their own account UUID. |
 | `GET /caregivers/{id}` | `CAREGIVER` reads their own account UUID. |
 | `GET /elders` | `FAMILY_MEMBER` sees their elders, `STAFF` sees assigned elders, and `MANAGER` sees managed elders. |
+| `GET /cameras?elderId=…` | Same elder relationship scope. Returns non-sensitive camera metadata (excludes `streamRtspOrWebrtcUrl`). |
+| `GET /cameras/{id}` | Same elder relationship scope as `GET /cameras`. Excludes `streamRtspOrWebrtcUrl`. |
+| `GET /smartwatches?elderId=…` | Same elder relationship scope. Includes linkage, battery/connection status, and threshold settings. |
+| `GET /smartwatches/{id}` | Same elder relationship scope as `GET /smartwatches`. |
 | `GET /vital-records?elderId=…` | Same relationship scope as elders. The smartwatch must belong to the same elder as the record. |
 | `GET /emergency-alerts?elderId=…` | Same relationship scope as elders. Optional `status` filters by `NEW`, `PROCESSING` or `RESOLVED`. Snapshots and clips are excluded. |
 | `GET /service-requests` | `FAMILY_MEMBER` sees requests under their elder ownership, `MANAGER` sees their assigned requests for managed elders, and `CAREGIVER` sees their assigned or completed requests. |
+
+## Implemented device & vital writes (UC-08, UC-12, UC-13)
+
+| Route | Required role and data scope |
+| --- | --- |
+| `POST /cameras` | `MANAGER` for managed elders (`elders.managed_by_manager_id`). Rejects duplicate `serialNumber` (`409`). |
+| `PATCH /cameras/{id}/status` | `MANAGER` for managed elders. Updates `status`, `sendToMobileEnabled`, `sendToWebEnabled`. |
+| `DELETE /cameras/{id}` | `MANAGER` for managed elders. Unlinks the camera record. |
+| `POST /smartwatches` | `MANAGER` for managed elders. Enforces 1 smartwatch per elder and unique `serialNumber` (`409`), plus `minHeartRateSetup < maxHeartRateSetup` (`400`). |
+| `PATCH /smartwatches/{id}/status` | `MANAGER` for managed elders. Updates `isConnected` and optional `batteryPercent`. |
+| `PATCH /smartwatches/{id}/thresholds` | `MANAGER` for managed elders. Configures `minHeartRateSetup`, `maxHeartRateSetup`, `minSpo2Setup` (`min < max`). |
+| `DELETE /smartwatches/{id}` | `MANAGER` for managed elders. Unlinks the smartwatch record. |
+| `POST /vital-records/sync` | `FAMILY_MEMBER`, `STAFF` or `MANAGER` within elder scope. Rejects disconnected smartwatches (`400`), saves `vital_records`, updates `last_sync_at` and `battery_percent`, and emits `WATCH_VITAL_VIOLATION` (`NEW`) into `emergency_alerts` when thresholds are exceeded. |
 
 IDs supplied by clients use lowercase canonical UUID strings. List endpoints accept zero-based `page` and `size` up to 100.
 
 ## Unopened scaffolds
 
-- `GET /cameras/{id}`
-- `GET /smartwatches/{id}`
 - `GET /problem-solvings/{id}`
 - `GET /reminders/{id}`
 - `GET /caregiver-docs/{id}`

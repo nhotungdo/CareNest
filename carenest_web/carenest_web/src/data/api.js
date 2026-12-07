@@ -1,0 +1,113 @@
+const TOKEN_KEY = 'carenest.jwt';
+const SESSION_KEY = 'carenest.session';
+
+export function getStoredSession() {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    return raw ? JSON.parse(raw) : { mode: 'mock', token: '' };
+  } catch {
+    return { mode: 'mock', token: '' };
+  }
+}
+
+export function saveStoredSession(session) {
+  try {
+    localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    if (session?.token) {
+      localStorage.setItem(TOKEN_KEY, session.token);
+    } else {
+      localStorage.removeItem(TOKEN_KEY);
+    }
+  } catch {
+    // Ignore storage quota errors in restricted browser environments.
+  }
+}
+
+export class ApiError extends Error {
+  constructor(message, status, fieldErrors = null) {
+    super(message);
+    this.status = status;
+    this.fieldErrors = fieldErrors;
+  }
+}
+
+async function request(path, { method = 'GET', body, token } = {}) {
+  const headers = { Accept: 'application/json' };
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+  const authToken = token || getStoredSession().token;
+  if (authToken) {
+    headers.Authorization = `Bearer ${authToken}`;
+  }
+
+  const res = await fetch(`/api/v1${path}`, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+
+  let payload = null;
+  try {
+    payload = await res.json();
+  } catch {
+    payload = null;
+  }
+
+  if (!res.ok || payload?.success === false) {
+    const fieldErrors = payload?.data?.fieldErrors || null;
+    const fieldDetail = fieldErrors
+      ? Object.entries(fieldErrors).map(([k, v]) => `${k}: ${v}`).join('; ')
+      : '';
+    const msg = fieldDetail || payload?.message || `HTTP ${res.status}`;
+    throw new ApiError(msg, res.status, fieldErrors);
+  }
+  return payload?.data;
+}
+
+export const carenestApi = {
+  login: (identifier, password, accountType) =>
+    request('/auth/login', {
+      method: 'POST',
+      body: { identifier, password, accountType },
+    }),
+
+  listElders: (page = 0, size = 50) =>
+    request(`/elders?page=${page}&size=${size}`),
+
+  listCameras: (elderId, page = 0, size = 50) =>
+    request(`/cameras?elderId=${encodeURIComponent(elderId)}&page=${page}&size=${size}`),
+
+  linkCamera: (payload) =>
+    request('/cameras', { method: 'POST', body: payload }),
+
+  updateCameraStatus: (id, payload) =>
+    request(`/cameras/${encodeURIComponent(id)}/status`, { method: 'PATCH', body: payload }),
+
+  unlinkCamera: (id) =>
+    request(`/cameras/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  listSmartwatches: (elderId, page = 0, size = 50) =>
+    request(`/smartwatches?elderId=${encodeURIComponent(elderId)}&page=${page}&size=${size}`),
+
+  linkSmartwatch: (payload) =>
+    request('/smartwatches', { method: 'POST', body: payload }),
+
+  updateSmartwatchStatus: (id, payload) =>
+    request(`/smartwatches/${encodeURIComponent(id)}/status`, { method: 'PATCH', body: payload }),
+
+  updateSmartwatchThresholds: (id, payload) =>
+    request(`/smartwatches/${encodeURIComponent(id)}/thresholds`, { method: 'PATCH', body: payload }),
+
+  unlinkSmartwatch: (id) =>
+    request(`/smartwatches/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  listVitalRecords: (elderId, page = 0, size = 20) =>
+    request(`/vital-records?elderId=${encodeURIComponent(elderId)}&page=${page}&size=${size}`),
+
+  syncVitalSigns: (payload) =>
+    request('/vital-records/sync', { method: 'POST', body: payload }),
+
+  listEmergencyAlerts: (elderId, page = 0, size = 20) =>
+    request(`/emergency-alerts?elderId=${encodeURIComponent(elderId)}&page=${page}&size=${size}`),
+};
