@@ -1,31 +1,17 @@
 package com.carenest.backend;
 
 import com.carenest.backend.config.SecurityConfig;
-import com.carenest.backend.controller.AuthController;
-import com.carenest.backend.controller.HealthRecordController;
-import com.carenest.backend.controller.NotificationController;
-import com.carenest.backend.controller.UserController;
-import com.carenest.backend.entity.User;
-import com.carenest.backend.enums.FamilyLinkStatus;
+import com.carenest.backend.entity.FamilyMember;
+import com.carenest.backend.enums.AccountStatus;
 import com.carenest.backend.enums.UserRole;
-import com.carenest.backend.exception.GlobalExceptionHandler;
-import com.carenest.backend.repository.FamilyLinkRepository;
-import com.carenest.backend.repository.HealthRecordRepository;
-import com.carenest.backend.repository.NotificationRepository;
-import com.carenest.backend.repository.UserRepository;
-import com.carenest.backend.security.ApiAccessDeniedHandler;
-import com.carenest.backend.security.ApiAuthenticationEntryPoint;
-import com.carenest.backend.security.CustomUserDetailsService;
-import com.carenest.backend.security.JwtTokenProvider;
-import com.carenest.backend.security.UserDataAccess;
-import com.carenest.backend.service.impl.AuthServiceImpl;
-import com.carenest.backend.service.impl.HealthRecordServiceImpl;
-import com.carenest.backend.service.impl.NotificationServiceImpl;
-import com.carenest.backend.service.impl.UserServiceImpl;
+import com.carenest.backend.repository.*;
+import com.carenest.backend.security.*;
+import com.carenest.backend.service.impl.*;
+import java.util.List;
 import java.util.Optional;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.Page;
@@ -33,7 +19,9 @@ import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -41,137 +29,174 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@WebMvcTest(controllers = {AuthController.class, UserController.class, HealthRecordController.class,
-        NotificationController.class}, properties = {
+@WebMvcTest(properties = {
         "carenest.jwt.secret=dGVzdC1vbmx5LWtleS10ZXN0LW9ubHkta2V5LXRlc3Q=",
         "carenest.jwt.expiration-ms=900000"
 })
-@Import({SecurityConfig.class, GlobalExceptionHandler.class, JwtTokenProvider.class,
-        ApiAuthenticationEntryPoint.class, ApiAccessDeniedHandler.class, CustomUserDetailsService.class,
-        UserDataAccess.class, AuthServiceImpl.class, UserServiceImpl.class, HealthRecordServiceImpl.class,
-        NotificationServiceImpl.class})
+@Import({SecurityConfig.class, JwtTokenProvider.class, ApiAuthenticationEntryPoint.class, ApiAccessDeniedHandler.class,
+        CustomUserDetailsService.class, UserDataAccess.class, AuthServiceImpl.class, AdminServiceImpl.class,
+        StaffServiceImpl.class, ManagerServiceImpl.class, FamilyMemberServiceImpl.class, ElderServiceImpl.class,
+        CameraServiceImpl.class, SmartwatchServiceImpl.class, VitalRecordServiceImpl.class,
+        EmergencyAlertServiceImpl.class, ProblemSolvingServiceImpl.class, ReminderServiceImpl.class,
+        CaregiverServiceImpl.class, CaregiverDocServiceImpl.class, ServiceRequestServiceImpl.class,
+        ServerMaintenanceServiceImpl.class, FeedbackServiceImpl.class})
 class ApiSecurityTest {
+    private static final String ACCOUNT_ID = "96c79a18-9ced-4a6f-8826-d45a923dcfac";
+    private static final String ELDER_ID = "ff1ebae2-935a-46ae-89eb-1918ac0868a4";
+    private static final String PHONE = "0900000000";
+
     @Autowired MockMvc mvc;
     @Autowired JwtTokenProvider tokens;
     @Autowired PasswordEncoder encoder;
-    @MockitoBean UserRepository users;
-    @MockitoBean FamilyLinkRepository familyLinks;
-    @MockitoBean HealthRecordRepository healthRecords;
-    @MockitoBean NotificationRepository notifications;
+    @Autowired @Qualifier("requestMappingHandlerMapping") RequestMappingHandlerMapping mappings;
+    @MockitoBean AdminRepository admins;
+    @MockitoBean StaffRepository staff;
+    @MockitoBean ManagerRepository managers;
+    @MockitoBean FamilyMemberRepository families;
+    @MockitoBean CaregiverRepository caregivers;
+    @MockitoBean ElderRepository elders;
+    @MockitoBean VitalRecordRepository vitalRecords;
+    @MockitoBean EmergencyAlertRepository alerts;
+    @MockitoBean ServiceRequestRepository serviceRequests;
 
-    private User relative;
-
-    @BeforeEach
-    void setUp() {
-        relative = new User();
-        relative.setId(10L);
-        relative.setRole(UserRole.relative);
-        relative.setPhone("0900000000");
-        relative.setFullName("Test Relative");
-        relative.setPasswordHash(encoder.encode("test-password"));
-        relative.setResetPinHash("reset-hash");
-        when(users.findById(10L)).thenReturn(Optional.of(relative));
+    @Test
+    void allNewControllerRoutesAreWiredWithoutLegacyRoutes() {
+        var paths = mappings.getHandlerMethods().keySet().stream()
+                .flatMap(mapping -> mapping.getPatternValues().stream())
+                .filter(path -> path.startsWith("/api/v1/"))
+                .map(path -> path.substring("/api/v1".length()))
+                .toList();
+        assertThat(paths).containsExactlyInAnyOrder(
+                "/auth/login", "/auth/register", "/admins/{id}", "/staffs/{id}", "/managers/{id}",
+                "/family-members/{id}", "/elders", "/cameras/{id}", "/smartwatches/{id}", "/vital-records",
+                "/emergency-alerts", "/problem-solvings/{id}", "/reminders/{id}", "/reminders",
+                "/caregivers/{id}", "/caregiver-docs/{id}", "/service-requests",
+                "/server-maintenances/{id}", "/feedbacks/{id}");
     }
 
     @Test
-    void privateDataRequiresBearerAuthentication() throws Exception {
-        mvc.perform(get("/api/v1/health-records"))
+    void loginUsesTheSelectedAccountTableAndIssuesTypedUuidToken() throws Exception {
+        FamilyMember family = family();
+        when(families.findByPhoneOrEmail(PHONE, PHONE)).thenReturn(List.of(family));
+        String body = mvc.perform(login(PHONE, "test-password", "FAMILY_MEMBER"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.tokenType").value("Bearer"))
+                .andReturn().getResponse().getContentAsString();
+        String token = com.jayway.jsonpath.JsonPath.read(body, "$.data.accessToken");
+        assertThat(tokens.identity(token)).isEqualTo(new JwtTokenProvider.AccountIdentity(ACCOUNT_ID, UserRole.FAMILY_MEMBER));
+
+        mvc.perform(login(PHONE, "test-password", "CAREGIVER")).andExpect(status().isUnauthorized());
+        verifyNoInteractions(admins, staff, managers);
+    }
+
+    @Test
+    void lockedAccountsAndAmbiguousIdentifiersAreRejected() throws Exception {
+        FamilyMember family = family();
+        family.setAccountStatus(AccountStatus.LOCKED);
+        when(families.findByPhoneOrEmail(PHONE, PHONE)).thenReturn(List.of(family));
+        mvc.perform(login(PHONE, "test-password", "FAMILY_MEMBER")).andExpect(status().isUnauthorized());
+
+        family.setAccountStatus(AccountStatus.ACTIVE);
+        when(families.findByPhoneOrEmail(PHONE, PHONE)).thenReturn(List.of(family, new FamilyMember()));
+        mvc.perform(login(PHONE, "test-password", "FAMILY_MEMBER")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void missingInactiveAndInvalidTokensAreRejected() throws Exception {
+        mvc.perform(get("/api/v1/vital-records").param("elderId", ELDER_ID))
                 .andExpect(status().isUnauthorized())
-                .andExpect(header().string("WWW-Authenticate", "Bearer"))
-                .andExpect(jsonPath("$.success").value(false));
-        verifyNoInteractions(healthRecords);
+                .andExpect(header().string("WWW-Authenticate", "Bearer"));
+        mvc.perform(get("/api/v1/vital-records").param("elderId", ELDER_ID).header("Authorization", bearer()))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/vital-records").param("elderId", ELDER_ID)
+                        .header("Authorization", "Bearer invalid"))
+                .andExpect(status().isUnauthorized());
+        verifyNoInteractions(vitalRecords);
     }
 
     @Test
-    void invalidAndInactiveTokensAreRejected() throws Exception {
-        mvc.perform(get("/api/v1/users/me").header("Authorization", "Bearer invalid"))
-                .andExpect(status().isUnauthorized());
-        relative.setIsActive(false);
-        mvc.perform(get("/api/v1/users/me").header("Authorization", bearer()))
-                .andExpect(status().isUnauthorized());
+    void familyNeedsOwnershipAndAValidUuidToReadVitalRecords() throws Exception {
+        activeFamily();
+        mvc.perform(get("/api/v1/vital-records").param("elderId", "123").header("Authorization", bearer()))
+                .andExpect(status().isBadRequest());
+
+        mvc.perform(get("/api/v1/vital-records").param("elderId", ELDER_ID).header("Authorization", bearer()))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(vitalRecords);
+
+        when(elders.existsByIdAndFamilyMember_Id(ELDER_ID, ACCOUNT_ID)).thenReturn(true);
+        when(vitalRecords.findByElder_IdAndSmartwatch_Elder_IdOrderByMeasuredAtDesc(eq(ELDER_ID), eq(ELDER_ID), any()))
+                .thenReturn(Page.empty());
+        mvc.perform(get("/api/v1/vital-records").param("elderId", ELDER_ID).header("Authorization", bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items").isArray());
     }
 
     @Test
-    void loginUsesBcryptAndReturnsToken() throws Exception {
-        when(users.findByPhone(relative.getPhone())).thenReturn(Optional.of(relative));
+    void profileOmitsSecretsAndRejectsOtherAccounts() throws Exception {
+        FamilyMember family = activeFamily();
+        family.setMobilePushToken("private-token");
+        when(families.findById(ACCOUNT_ID)).thenReturn(Optional.of(family));
+        mvc.perform(get("/api/v1/family-members/{id}", ACCOUNT_ID).header("Authorization", bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(ACCOUNT_ID))
+                .andExpect(jsonPath("$.data.passwordHash").doesNotExist())
+                .andExpect(jsonPath("$.data.mobilePushToken").doesNotExist());
+
+        mvc.perform(get("/api/v1/family-members/{id}", ELDER_ID).header("Authorization", bearer()))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/cameras/{id}", ELDER_ID).header("Authorization", bearer()))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void privilegedRegistrationIsDeniedAndFamilyRegistrationIsPending() throws Exception {
+        for (String type : List.of("ADMIN", "STAFF", "MANAGER", "FAMILY_MEMBER", "CAREGIVER")) {
+            int expected = type.equals("FAMILY_MEMBER") || type.equals("CAREGIVER") ? 501 : 403;
+            mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"fullName":"Test","phone":"0900000000","password":"test-password","accountType":"%s"}
+                                    """.formatted(type)))
+                    .andExpect(status().is(expected))
+                    .andExpect(jsonPath("$.success").value(false));
+        }
+    }
+
+    @Test
+    void legacyLoginPayloadDoesNotSilentlyPickAnAccountType() throws Exception {
         mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"phone":"0900000000","password":"test-password"}
                                 """))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.accessToken").isNotEmpty())
-                .andExpect(jsonPath("$.data.tokenType").value("Bearer"));
-
-        mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"phone":"0900000000","password":"wrong-password"}
-                                """))
-                .andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void currentUserResponseOmitsCredentialFields() throws Exception {
-        mvc.perform(get("/api/v1/users/me").header("Authorization", bearer()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.id").value(10))
-                .andExpect(jsonPath("$.data.role").value("relative"))
-                .andExpect(jsonPath("$.data.passwordHash").doesNotExist())
-                .andExpect(jsonPath("$.data.resetPinHash").doesNotExist())
-                .andExpect(jsonPath("$.data.resetPinExpiresAt").doesNotExist());
-    }
-
-    @Test
-    void relativeNeedsAnActiveLinkToReadAnotherUsersHealthData() throws Exception {
-        mvc.perform(get("/api/v1/health-records").param("userId", "20").header("Authorization", bearer()))
-                .andExpect(status().isForbidden());
-        verifyNoInteractions(healthRecords);
-
-        when(familyLinks.existsByElderlyUser_IdAndElderlyUser_RoleAndRelativeUser_IdAndStatus(
-                20L, UserRole.elderly, 10L, FamilyLinkStatus.active)).thenReturn(true);
-        when(healthRecords.findByUser_IdOrderByRecordedAtDescIdDesc(eq(20L), any())).thenReturn(Page.empty());
-        mvc.perform(get("/api/v1/health-records").param("userId", "20").header("Authorization", bearer()))
-                .andExpect(status().isOk());
-    }
-
-    @Test
-    void caregiverNeedsAnImplementedAssignmentPolicyForHealthData() throws Exception {
-        relative.setRole(UserRole.caregiver);
-        mvc.perform(get("/api/v1/health-records").param("userId", "20").header("Authorization", bearer()))
-                .andExpect(status().isForbidden());
-        verifyNoInteractions(familyLinks, healthRecords);
-    }
-
-    @Test
-    void publicRegistrationRejectsAdminAndReportsPendingOperation() throws Exception {
-        String body = """
-                {"fullName":"New Account","phone":"0900000001","password":"test-password","role":"%s"}
-                """;
-        mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON)
-                        .content(body.formatted("admin")))
-                .andExpect(status().isForbidden());
-        mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON)
-                        .content(body.formatted("relative")))
-                .andExpect(status().isNotImplemented())
-                .andExpect(jsonPath("$.success").value(false));
-    }
-
-    @Test
-    void validationAndUnimplementedPrivateWritesHaveExplicitErrors() throws Exception {
-        mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.data.fieldErrors.phone").isNotEmpty())
-                .andExpect(jsonPath("$.data.fieldErrors.password").isNotEmpty())
-                .andExpect(jsonPath("$.timestamp").isNotEmpty());
+                .andExpect(jsonPath("$.data.fieldErrors.identifier").exists())
+                .andExpect(jsonPath("$.data.fieldErrors.accountType").exists());
+    }
 
-        mvc.perform(put("/api/v1/users/me").header("Authorization", bearer()))
-                .andExpect(status().isForbidden());
+    private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder login(
+            String identifier, String password, String accountType) {
+        return post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"identifier":"%s","password":"%s","accountType":"%s"}
+                        """.formatted(identifier, password, accountType));
+    }
 
-        mvc.perform(patch("/api/v1/notifications/20/read").header("Authorization", bearer()))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.message").value("Resource not found"));
+    private FamilyMember family() {
+        var family = new FamilyMember();
+        family.setId(ACCOUNT_ID);
+        family.setPhone(PHONE);
+        family.setPasswordHash(encoder.encode("test-password"));
+        return family;
+    }
+
+    private FamilyMember activeFamily() {
+        var family = family();
+        when(families.findByIdAndAccountStatus(ACCOUNT_ID, AccountStatus.ACTIVE)).thenReturn(Optional.of(family));
+        return family;
     }
 
     private String bearer() {
-        return "Bearer " + tokens.issue(10L);
+        return "Bearer " + tokens.issue(new CustomUserDetails(ACCOUNT_ID, PHONE, UserRole.FAMILY_MEMBER,
+                true, false, null));
     }
 }

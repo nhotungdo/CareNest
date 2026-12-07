@@ -12,7 +12,7 @@ public record RegisterRequest(
         @NotBlank @Size(max = 20) String phone,
         @Email @Size(max = 160) String email,
         @JsonProperty(access = JsonProperty.Access.WRITE_ONLY) @NotBlank @Size(min = 8, max = 72) String password,
-        @NotNull UserRole role) {
+        @NotNull UserRole accountType) {
     @Override
     public String toString() {
         return "RegisterRequest[credentials redacted]";

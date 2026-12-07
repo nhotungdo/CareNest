@@ -1,0 +1,119 @@
+package com.carenest.backend;
+
+import com.carenest.backend.entity.*;
+import com.carenest.backend.repository.*;
+import jakarta.persistence.Column;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import java.util.List;
+import java.util.UUID;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.annotations.UuidGenerator;
+import org.hibernate.boot.MetadataSources;
+import org.hibernate.boot.registry.StandardServiceRegistryBuilder;
+import org.hibernate.engine.jdbc.connections.internal.UserSuppliedConnectionProviderImpl;
+import org.hibernate.engine.spi.SessionFactoryImplementor;
+import org.hibernate.engine.spi.SessionImplementor;
+import org.hibernate.generator.BeforeExecutionGenerator;
+import org.hibernate.generator.EventType;
+import org.hibernate.type.SqlTypes;
+import org.junit.jupiter.api.Test;
+import org.springframework.data.jpa.repository.support.JpaRepositoryFactory;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class JpaMappingsTest {
+    private static final List<Class<?>> ENTITIES = List.of(
+            Admin.class,
+            Staff.class,
+            Manager.class,
+            FamilyMember.class,
+            Elder.class,
+            Camera.class,
+            Smartwatch.class,
+            VitalRecord.class,
+            EmergencyAlert.class,
+            ProblemSolving.class,
+            Reminder.class,
+            Caregiver.class,
+            CaregiverDoc.class,
+            ServiceRequest.class,
+            ServerMaintenance.class,
+            Feedback.class);
+    private static final List<Class<?>> REPOSITORIES = List.of(
+            AdminRepository.class,
+            StaffRepository.class,
+            ManagerRepository.class,
+            FamilyMemberRepository.class,
+            ElderRepository.class,
+            CameraRepository.class,
+            SmartwatchRepository.class,
+            VitalRecordRepository.class,
+            EmergencyAlertRepository.class,
+            ProblemSolvingRepository.class,
+            ReminderRepository.class,
+            CaregiverRepository.class,
+            CaregiverDocRepository.class,
+            ServiceRequestRepository.class,
+            ServerMaintenanceRepository.class,
+            FeedbackRepository.class);
+
+    @Test
+    void hibernateAndSpringDataBuildMappingsAndQueriesWithoutAConnection() throws Exception {
+        var registry = new StandardServiceRegistryBuilder()
+                .applySetting("hibernate.dialect", "org.hibernate.dialect.MySQLDialect")
+                .applySetting("hibernate.boot.allow_jdbc_metadata_access", false)
+                .applySetting("hibernate.connection.provider_class", UserSuppliedConnectionProviderImpl.class.getName())
+                .applySetting("hibernate.hbm2ddl.auto", "none")
+                .build();
+        try {
+            var sources = new MetadataSources(registry);
+            ENTITIES.forEach(sources::addAnnotatedClass);
+            try (var factory = sources.buildMetadata().buildSessionFactory();
+                 var entityManager = factory.createEntityManager()) {
+                var repositories = new JpaRepositoryFactory(entityManager);
+                assertThat(factory.getMetamodel().getEntities()).hasSize(16);
+                REPOSITORIES.forEach(type -> assertThat(repositories.getRepository(type)).isNotNull());
+                var metamodel = factory.unwrap(SessionFactoryImplementor.class)
+                        .getRuntimeMetamodels().getMappingMetamodel();
+                for (Class<?> type : ENTITIES) {
+                    var generator = (BeforeExecutionGenerator) metamodel.getEntityDescriptor(type).getGenerator();
+                    Object generated = generator.generate(entityManager.unwrap(SessionImplementor.class),
+                            type.getDeclaredConstructor().newInstance(), null, EventType.INSERT);
+                    assertThat(generated).isInstanceOf(String.class);
+                    String id = (String) generated;
+                    assertThat(id).hasSize(36).isEqualTo(UUID.fromString(id).toString());
+                }
+            }
+        } finally {
+            StandardServiceRegistryBuilder.destroy(registry);
+        }
+    }
+
+    @Test
+    void identifiersEnumsAndJsonUseExplicitJdbcTypes() throws Exception {
+        for (Class<?> type : ENTITIES) {
+            var id = type.getDeclaredField("id");
+            assertThat(id.getType()).isEqualTo(String.class);
+            assertThat(id.isAnnotationPresent(Id.class)).isTrue();
+            assertThat(id.isAnnotationPresent(UuidGenerator.class)).isTrue();
+            assertThat(id.getAnnotation(Column.class).length()).isEqualTo(36);
+            assertThat(id.getAnnotation(JdbcTypeCode.class).value()).isEqualTo(SqlTypes.CHAR);
+            for (var field : type.getDeclaredFields()) {
+                if (field.getType().isEnum()) {
+                    assertThat(field.getAnnotation(JdbcTypeCode.class).value()).isEqualTo(SqlTypes.VARCHAR);
+                }
+            }
+        }
+        assertJson(Smartwatch.class, "companionQuestions");
+        assertJson(ProblemSolving.class, "confirmQuestions");
+        assertJson(Caregiver.class, "skills");
+        assertJson(Caregiver.class, "desiredJobs");
+        assertThat(Feedback.class.getDeclaredField("senderId").isAnnotationPresent(JoinColumn.class)).isFalse();
+    }
+
+    private static void assertJson(Class<?> entity, String name) throws Exception {
+        assertThat(entity.getDeclaredField(name).getAnnotation(JdbcTypeCode.class).value())
+                .isEqualTo(SqlTypes.JSON);
+    }
+}

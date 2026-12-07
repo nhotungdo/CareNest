@@ -1,5 +1,5 @@
 $kind: http-request
-order: 4000
+order: 2000
 method: POST
 url: '{{base_url}}/api/v1/auth/login'
 headers:
@@ -7,7 +7,7 @@ headers:
 body:
   type: json
   content: |-
-    {}
+    {"phone":"00000000000000000000","password":"smoke-test-value"}
 scripts:
   - type: afterResponse
     code: |-
@@ -16,5 +16,5 @@ scripts:
         const envelope = pm.response.json();
         pm.expect(envelope).to.have.keys('success', 'message', 'data', 'timestamp');
         pm.expect(envelope.success).to.equal(false);
-        pm.expect(envelope.data.fieldErrors).to.have.keys('phone', 'password');
+        pm.expect(envelope.data.fieldErrors).to.have.keys('identifier', 'accountType');
       });

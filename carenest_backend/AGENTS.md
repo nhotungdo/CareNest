@@ -4,7 +4,7 @@
 
 - Hướng dẫn này áp dụng cho toàn bộ `carenest_backend/`. Với nhiệm vụ chỉ liên quan đến backend, giới hạn thay đổi trong thư mục này. Việc sửa `carenest_web/`, `carenest_mobile/` hoặc `database/` cần nằm trong phạm vi người dùng yêu cầu.
 - Backend dùng Java 21, Spring Boot 3.5, Maven Wrapper, Spring Data JPA, Hibernate và MySQL. Package gốc là `com.carenest.backend`.
-- Dùng [README.md](README.md) để tra cách chạy và cấu hình, [API-PERMISSIONS.md](API-PERMISSIONS.md) để tra quyền truy cập và [01_schema.sql](../database/01_schema.sql) để đối chiếu ánh xạ dữ liệu. Kiểm tra mã và test hiện có trước khi sửa hành vi.
+- Dùng [README.md](README.md) để tra cách chạy và cấu hình, [API-PERMISSIONS.md](API-PERMISSIONS.md) để tra quyền truy cập và [schema_mysql.sql](../database/schema_mysql.sql) để đối chiếu ánh xạ dữ liệu. Kiểm tra mã và test hiện có trước khi sửa hành vi.
 
 ## 2. Tên file, thư mục và phạm vi thay đổi
 
@@ -41,15 +41,15 @@
 ## 5. Xác thực, phân quyền và dữ liệu nhạy cảm
 
 - Giữ xác thực JWT và chính sách từ chối mặc định trong `SecurityConfig`. Chỉ công khai endpoint thuộc danh sách cho phép. Dựa vào tài khoản đã xác thực và quyền hiện tại của tài khoản để xác định phạm vi truy cập.
-- Với ID nhận từ client, kiểm tra quyền hoặc giới hạn truy vấn theo chủ sở hữu trước khi đọc hay ghi. Với người thân, xác minh liên kết đang hoạt động với tài khoản người cao tuổi. Với người chăm sóc, áp dụng phạm vi được giao theo tài liệu quyền. Vai trò quản trị không tự động cấp quyền truy cập mọi dữ liệu riêng tư.
+- Với ID nhận từ client, kiểm tra quyền hoặc giới hạn truy vấn theo chủ sở hữu trước khi đọc hay ghi. Với người thân, xác minh quan hệ `elders.family_member_id`. Với nhân viên, quản lý và người chăm sóc, áp dụng phạm vi được giao theo tài liệu quyền. Vai trò quản trị không tự động cấp quyền truy cập mọi dữ liệu riêng tư.
 - Giữ chính sách ngăn đăng ký công khai với quyền quản trị. Dùng BCrypt cho mật khẩu. Giữ mật khẩu, hash mật khẩu, hash PIN, JWT và bí mật JWT, URL luồng camera và thông tin xác thực thiết bị ngoài phản hồi nghiệp vụ và log. Chỉ trả access token qua phản hồi xác thực được thiết kế cho mục đích đó.
 - Dùng dữ liệu giả lập trong test và ví dụ. Cung cấp bí mật qua biến môi trường hoặc cấu hình cục bộ đã được Git bỏ qua. `.env.example` chỉ chứa giá trị mẫu an toàn.
 
 ## 6. MySQL và cấu hình ứng dụng
 
-- Đối chiếu entity với [01_schema.sql](../database/01_schema.sql). Giữ tên bảng, tên cột, kiểu dữ liệu, khóa, ràng buộc, quan hệ và giá trị enum tương thích với dữ liệu hiện có. Khi sửa truy vấn, kiểm tra điều kiện phân quyền và tác động với dữ liệu cũ.
+- Đối chiếu entity với [schema_mysql.sql](../database/schema_mysql.sql). Giữ tên bảng, tên cột, kiểu dữ liệu, khóa, ràng buộc, quan hệ và giá trị enum tương thích với dữ liệu hiện có. Dùng UUID chuỗi cho `CHAR(36)` và lưu enum theo giá trị chuỗi trong `VARCHAR`.
 - Duy trì `spring.jpa.hibernate.ddl-auto=validate`, `spring.sql.init.mode=never` và `spring.jpa.open-in-view=false`. Khi chỉ làm việc trong backend, đọc schema để đối chiếu và giữ nguyên các file SQL bên ngoài phạm vi.
-- Dùng test độc lập với MySQL hiện có. Khi cần kiểm thử tích hợp, dùng cơ sở dữ liệu kiểm thử riêng được phép sử dụng. Việc sửa schema, chạy seed hoặc ghi dữ liệu kiểm thử trên `nestcare_db` nằm ngoài quy trình kiểm chứng backend thông thường.
+- Dùng test độc lập với MySQL hiện có. Khi cần kiểm thử tích hợp, dùng cơ sở dữ liệu kiểm thử riêng được phép sử dụng. Giữ nguyên dữ liệu `elder_care_db`. File schema có lệnh DROP và INSERT mẫu, nên không chạy tự động hoặc dùng migration cũ của `nestcare_db`.
 - Đặt cấu hình tại `src/main/resources/application.properties` và `application-jwt.properties`. Giữ phần import cấu hình JWT trong file chính. Đọc thông tin kết nối và bí mật JWT từ môi trường. Giữ Swagger chỉ bật khi `dev` hoạt động và `prod` không hoạt động.
 
 ## 7. Kiểm chứng và bàn giao

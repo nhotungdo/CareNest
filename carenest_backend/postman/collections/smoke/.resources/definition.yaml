@@ -1,6 +1,6 @@
 $kind: collection
 name: CareNest API smoke tests
-description: Public access, validation, and authentication boundary checks.
+description: Typed login validation, protected vital records, and registration boundaries.
 variables:
   - key: base_url
     value: 'http://localhost:8080'

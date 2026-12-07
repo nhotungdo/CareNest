@@ -27,14 +27,14 @@ public class AuthServiceImpl implements AuthService {
         if (request.password().getBytes(StandardCharsets.UTF_8).length > 72) {
             throw new UnauthorizedException();
         }
-        var credentials = UsernamePasswordAuthenticationToken.unauthenticated(request.phone(), request.password());
+        var credentials = UsernamePasswordAuthenticationToken.unauthenticated(request.accountType().name() + ":" + request.identifier(), request.password());
         var principal = (CustomUserDetails) authentication.authenticate(credentials).getPrincipal();
-        return new AuthResponse(tokens.issue(principal.id()), "Bearer", tokens.expirationMs());
+        return new AuthResponse(tokens.issue(principal), "Bearer", tokens.expirationMs());
     }
 
     @Override
     public void register(RegisterRequest request) {
-        if (request.role() == UserRole.admin) {
+        if (request.accountType() != UserRole.FAMILY_MEMBER && request.accountType() != UserRole.CAREGIVER) {
             throw new ForbiddenException();
         }
         throw new NotImplementedException();

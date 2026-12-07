@@ -1,5 +1,5 @@
 package com.carenest.backend.enums;
 
 public enum AlertStatus {
-    active, acknowledged, resolved
+    NEW, PROCESSING, RESOLVED
 }

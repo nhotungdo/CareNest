@@ -1,98 +1,80 @@
 # CareNest backend
 
-CareNest supports elderly users, relatives, caregivers, and administrators. This initial backend provides phone/password sign-in for existing BCrypt accounts, a paginated service and caregiver catalog, and access-controlled reads for care data.
+CareNest monitors elderly profiles and supports family members, monitoring staff, managers, administrators, and caregivers. The backend uses Java 21, Spring Boot 3.5, Maven Wrapper, Hibernate, MySQL and Spring Security.
 
-The stack uses Java 21, Maven, Spring Boot 3.5, Spring Data JPA, Hibernate, MySQL Connector/J, Spring Security with JWT and BCrypt, Lombok, Jakarta Validation, and Springdoc OpenAPI. Tests use JUnit 5, Mockito, and MockMvc. Spring Boot 3.5.16 is the final open-source release in the requested Spring Boot 3.5 line. [Spring release announcement](https://spring.io/blog/2026/06/25/spring-boot-3-5-16-available-now/)
+## Architecture and database
 
-## Architecture
+Controllers inject service interfaces. Implementations in `service.impl` enforce permissions, own transactions and map entity data to DTOs. Repositories and entities model the existing schema under `com.carenest.backend`. See [AGENTS.md](AGENTS.md) for project conventions.
 
-The base package is `com.carenest.backend`. Controllers validate inputs and delegate to interfaces in `service`. Classes in `service.impl` enforce access policies, own transaction boundaries, and map entities to response DTOs. The `repository` and `entity` packages map the existing database. Request and response records live in `dto.request` and `dto.response`. The `config`, `security`, `exception`, and `enums` packages contain shared infrastructure.
+The source of truth is [database/schema_mysql.sql](../database/schema_mysql.sql) for **elder_care_db**. It replaces the legacy 10-table `nestcare_db` design with 16 tables.
 
-## Existing database
-
-The schema is defined in [01_schema.sql](../database/01_schema.sql). Connect to the pre-existing `nestcare_db` using an authorized account with read access and update access to notifications if the read action is needed. Hibernate validates the schema at startup. SQL initialization and Open Session in View are disabled. If validation fails, compare the reported table or column with the schema and confirm that both reset PIN columns exist on legacy installations. The base schema already includes them.
-
-| Tables | Data |
+| Table | Entity |
 | --- | --- |
-| `users`, `family_links`, `caregiver_profiles` | Accounts, family relationships, and caregiver profiles |
-| `services`, `bookings` | Care service catalog and appointments |
-| `devices`, `health_records`, `medication_schedules` | Devices, measurements, and medication reminders |
-| `emergency_alerts`, `notifications` | Alerts and account notifications |
+| `admins` | `Admin` |
+| `staffs` | `Staff` |
+| `managers` | `Manager` |
+| `family_members` | `FamilyMember` |
+| `elders` | `Elder` |
+| `cameras` | `Camera` |
+| `smartwatches` | `Smartwatch` |
+| `vital_records` | `VitalRecord` |
+| `emergency_alerts` | `EmergencyAlert` |
+| `problem_solvings` | `ProblemSolving` |
+| `reminders` | `Reminder` |
+| `caregivers` | `Caregiver` |
+| `caregiver_docs` | `CaregiverDoc` |
+| `service_requests` | `ServiceRequest` |
+| `server_maintenances` | `ServerMaintenance` |
+| `feedbacks` | `Feedback` |
 
-Identifiers are modeled as Java signed `Long` values. Lowercase MySQL enum labels are preserved in Java and API responses. The database generates audit timestamps and supplies `recorded_at` for health records.
+Hibernate generates lowercase UUID strings for entity primary keys. IDs and foreign keys correspond to MySQL `CHAR(36)` columns. CHECK-constrained enums are stored as uppercase strings in `VARCHAR`. The four JSON fields map to Jackson `JsonNode` with Hibernate JSON JDBC mapping. Reminder times use `VARCHAR(5)` and are validated as `HH:mm`.
 
-## Build and run
+Connect to a pre-provisioned, authorized schema that matches the SQL. The supplied SQL includes destructive statements and sample inserts. The application validates mappings at startup with `ddl-auto=validate`, keeps SQL initialization disabled and uses `open-in-view=false`. Legacy migrations apply to the old database.
 
-You need a Java 21 JDK and access to the existing MySQL schema to start the application. Run the Maven Wrapper from this directory. It downloads Maven 3.9.12 on first use.
+## Environment and commands
 
-| Variable | Default or requirement |
+| Variable | Requirement or default |
 | --- | --- |
-| `DB_HOST` | `localhost` |
-| `DB_PORT` | `3306` |
-| `DB_NAME` | `nestcare_db` |
-| `DB_USERNAME` | Required |
-| `DB_PASSWORD` | Required |
-| `JWT_SECRET` | Required Base64 string encoding at least 32 cryptographically random bytes |
+| `DB_HOST`, `DB_PORT`, `DB_NAME` | `localhost`, `3306`, `elder_care_db` |
+| `DB_USERNAME`, `DB_PASSWORD` | Required database credentials |
+| `JWT_SECRET` | Base64 encoding of at least 32 random bytes |
 | `JWT_EXPIRATION_MS` | `900000` |
-| `CORS_ALLOWED_ORIGINS` | Empty by default. Use comma-separated origins such as `http://localhost:5173`. |
 | `PORT` | `8080` |
-| `SPRING_PROFILES_ACTIVE` | Use `dev` for Swagger or `prod` for production. |
+| `CORS_ALLOWED_ORIGINS` | Empty by default. Accepts a comma-separated origin list. |
+| `SPRING_PROFILES_ACTIVE` | Use `dev` for Swagger and `prod` for production. |
 
-Spring Boot reads the environment of the launched process. The main `application.properties` imports `application-jwt.properties` and enables Swagger for the development profile when production is inactive. Set variables in your shell, IDE run configuration, or deployment environment. To use a local file, copy `.env.example` to `.env`, fill in the required values, and explicitly import the file as Spring properties with PowerShell.
+Use process environment variables or copy `.env.example` to `.env`, fill in your local values and set `SPRING_CONFIG_IMPORT=file:./.env[.properties]`. In PowerShell, run from the backend directory.
 
 ```powershell
-Copy-Item .env.example .env
-# Edit .env with your local database account and Base64 JWT secret.
+.\mvnw.cmd clean compile
+.\mvnw.cmd test
 $env:SPRING_CONFIG_IMPORT = 'file:./.env[.properties]'
 $env:SPRING_PROFILES_ACTIVE = 'dev'
 .\mvnw.cmd spring-boot:run
 ```
 
-If `.env` already exists, edit it directly. Keep its values in Java properties format without shell quoting. Use deployment-managed environment variables and secrets in production.
+On macOS and Linux use `./mvnw`. Tests use mocks and connectionless Hibernate metadata. Swagger is available under `/swagger-ui/index.html` and OpenAPI under `/v3/api-docs` in development. The saved smoke collection can run against an authorized development instance using `postman collection run postman/collections/smoke --no-report-events`.
 
-```powershell
-.\mvnw.cmd clean compile
-.\mvnw.cmd test
-.\mvnw.cmd package
-java -jar target/carenest-backend-0.1.0-SNAPSHOT.jar
-```
+## Authentication and API changes
 
-Use `./mvnw` on macOS and Linux.
+Send `identifier`, `password` and uppercase `accountType` to `POST /api/v1/auth/login`. An elder is a monitored profile. The five account types and their supported identifiers are documented in [API-PERMISSIONS.md](API-PERMISSIONS.md). The success envelope contains `data.accessToken`, `data.tokenType` and `data.expiresInMs`. Existing tokens must be replaced by logging in again. Seed password hashes are demo placeholders. Login requires a real BCrypt hash provisioned through an authorized process.
 
-Maven tests use mocked repositories and run without database credentials. With the `dev` profile, open [Swagger UI](http://localhost:8080/swagger-ui/index.html) or the [OpenAPI JSON](http://localhost:8080/v3/api-docs). Swagger accepts the bearer token returned by login. Documentation is disabled by default and in production.
+[API-PERMISSIONS.md](API-PERMISSIONS.md) lists every route, its role and ownership scope, and the unopened scaffolds.
 
-Run the saved HTTP smoke checks against a local development instance with the Postman CLI.
+| Legacy behavior | Client change |
+| --- | --- |
+| Login with `phone` and `password` | Send `identifier`, `password` and `accountType`. Mobile currently reads `data.token` and `data.user`. Read `data.accessToken` and use the role-specific profile endpoint. Web's login comment points to `/api/auth/login`. Use `/api/v1/auth/login`. |
+| Numeric IDs and lowercase legacy roles | Use UUID strings, and account types `ADMIN`, `STAFF`, `MANAGER`, `FAMILY_MEMBER` or `CAREGIVER`. |
+| `/users` and `/family-links` | Use the role-specific account route or `/elders` for the new family-to-elder relationship. |
+| `/services`, `/bookings` | Removed. `/service-requests` is the scoped read for the new workflow. |
+| `/devices` and Mobile `GET /cameras` | The new `/cameras/{id}` and `/smartwatches/{id}` routes remain unopened scaffolds. |
+| `/health-records` | Use `GET /vital-records?elderId=…`. The old health-record write has no replacement in this phase. |
+| `/medications` and Mobile `/medication-schedules` | The new reminder routes are scaffolds. There is no taken action in this phase. |
+| `/emergency-alerts` | List requires `elderId` and returns the new alert DTO. The old create, resolve and Mobile SOS calls have no replacement in this phase. |
+| `/notifications` and public caregiver discovery | Notification routes and the public caregiver listing were removed. Caregivers can read their own account. |
+| Mobile reset PIN and password-reset calls | These routes are unavailable. The new schema has no reset PIN fields. |
+| Mobile default port 3000 | Configure the service URL for the deployed backend. The default backend port is 8080. |
 
-```sh
-postman collection run postman/collections/smoke --no-report-events
-```
+## Pending features
 
-Use a development database for these checks. They cover public listings, validation, and access denial, including an invalid login attempt.
-
-## API routes
-
-See [API permissions](API-PERMISSIONS.md) for endpoint access by role and ownership.
-
-All paths below are relative to `/api/v1`. JSON responses include `success`, `message`, `data`, and `timestamp`. Paged reads accept `page` and `size`, defaulting to page 0 and 20 items, with a maximum size of 100.
-
-| Resource | Available operations | Pending operations |
-| --- | --- | --- |
-| `/auth` | `POST /login` | `POST /register` returns 501 for non-admin requests and 403 for admin requests |
-| `/users` | `GET /me` | `PUT /me` |
-| `/family-links` | `GET /` lists the caller's links | `POST /`, `DELETE /{id}` |
-| `/caregivers` | `GET /` lists available caregiver profiles | |
-| `/services` | `GET /` lists active services | |
-| `/bookings` | `GET /` lists bookings scoped by role and assignment | `POST /`, `PATCH /{id}/cancel` |
-| `/devices` | `GET /` with optional `deviceType` | `POST /`, `DELETE /{id}` |
-| `/health-records` | `GET /` ordered by recorded time, newest first | |
-| `/medications` | `GET /` | `POST /`, `PUT /{id}`, `DELETE /{id}` |
-| `/emergency-alerts` | `GET /` with optional `status` | `POST /`, `PATCH /{id}/resolve` |
-| `/notifications` | `GET /` with optional `read`, `PATCH /{id}/read` | |
-
-A bare `/` in the table represents the resource base path without a trailing slash. The catalog and authentication routes are public. Other available operations require a bearer token. Device, health, medication, and alert reads default to the caller and accept an optional `userId` for relatives with an active link to an elderly account. Caregivers can see bookings assigned to them. Access to another person's care data as a caregiver is denied pending care-context authorization. The admin role has no blanket access to private data. Private writes in the pending column receive HTTP 403 until authorization is implemented. Their service placeholders return HTTP 501 if reached.
-
-The web login comment still points to `/api/auth/login`. The mobile client currently defaults to port 3000 and refers to `/medication-schedules` and `/cameras`. Use the paths in this table when connecting those clients.
-
-## Pending work
-
-Implement registration and verified role enrollment, then add authorization and lifecycle rules for family links, assigned care, bookings, devices, medication schedules, and alerts. Connect the clients to the implemented routes. Payment processing, camera streaming, automatic device monitoring, and emergency dispatch are outside this phase.
+Registration, account administration, elder profile writes, camera and watch access, incident handling, reminder delivery, caregiver document handling, service assignment, maintenance and feedback workflows remain pending. The skeleton has no device communication, AI detection, medical diagnosis, emergency dispatch, notification delivery or file upload implementation.

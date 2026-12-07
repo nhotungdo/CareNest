@@ -1,15 +1,14 @@
 package com.carenest.backend.dto.response;
 
-import java.math.BigDecimal;
+import com.carenest.backend.enums.AccountStatus;
+import com.carenest.backend.enums.RecruitmentStatus;
+import java.time.LocalDateTime;
 
 public record CaregiverResponse(
-        Long id,
-        Long userId,
+        String id,
+        String phone,
+        String email,
         String fullName,
-        String avatarUrl,
-        String bio,
-        Short experienceYears,
-        BigDecimal hourlyRate,
-        String certifications,
-        BigDecimal ratingAvg,
-        Long totalReviews) {}
+        RecruitmentStatus recruitmentStatus,
+        AccountStatus accountStatus,
+        LocalDateTime createdAt) {}

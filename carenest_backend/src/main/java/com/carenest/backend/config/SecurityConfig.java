@@ -46,14 +46,16 @@ public class SecurityConfig {
                     }
                     routes.requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/register")
                             .permitAll()
-                            .requestMatchers(HttpMethod.GET, "/api/v1/services", "/api/v1/caregivers")
-                            .permitAll()
-                            .requestMatchers(HttpMethod.GET, "/api/v1/users/me", "/api/v1/family-links",
-                                    "/api/v1/bookings", "/api/v1/devices", "/api/v1/health-records",
-                                    "/api/v1/medications", "/api/v1/emergency-alerts", "/api/v1/notifications")
-                            .hasAnyRole("ELDERLY", "RELATIVE", "CAREGIVER", "ADMIN")
-                            .requestMatchers(HttpMethod.PATCH, "/api/v1/notifications/{id}/read")
-                            .hasAnyRole("ELDERLY", "RELATIVE", "CAREGIVER", "ADMIN")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/admins/{id}").hasRole("ADMIN")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/staffs/{id}").hasRole("STAFF")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/managers/{id}").hasRole("MANAGER")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/family-members/{id}").hasRole("FAMILY_MEMBER")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/caregivers/{id}").hasRole("CAREGIVER")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/elders", "/api/v1/emergency-alerts",
+                                    "/api/v1/vital-records")
+                            .hasAnyRole("FAMILY_MEMBER", "STAFF", "MANAGER")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/service-requests")
+                            .hasAnyRole("FAMILY_MEMBER", "MANAGER", "CAREGIVER")
                             .anyRequest().denyAll();
                 })
                 .addFilterBefore(new JwtAuthenticationFilter(tokens, users, entryPoint),

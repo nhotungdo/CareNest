@@ -1,31 +1,32 @@
 package com.carenest.backend.security;
 
-import com.carenest.backend.entity.User;
 import com.carenest.backend.enums.UserRole;
 import java.util.Collection;
 import java.util.List;
-import java.util.Locale;
 import org.springframework.security.core.CredentialsContainer;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
 public class CustomUserDetails implements UserDetails, CredentialsContainer {
-    private final Long id;
-    private final String phone;
+    private final String id;
+    private final String identifier;
     private final UserRole role;
     private final boolean enabled;
+    private final boolean locked;
     private transient String password;
 
-    public CustomUserDetails(User user) {
-        id = user.getId();
-        phone = user.getPhone();
-        role = user.getRole();
-        enabled = Boolean.TRUE.equals(user.getIsActive());
-        password = user.getPasswordHash();
+    public CustomUserDetails(String id, String identifier, UserRole role, boolean enabled,
+                             boolean locked, String password) {
+        this.id = id;
+        this.identifier = identifier;
+        this.role = role;
+        this.enabled = enabled;
+        this.locked = locked;
+        this.password = password;
     }
 
-    public Long id() {
+    public String id() {
         return id;
     }
 
@@ -35,12 +36,12 @@ public class CustomUserDetails implements UserDetails, CredentialsContainer {
 
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
-        return List.of(new SimpleGrantedAuthority("ROLE_" + role.name().toUpperCase(Locale.ROOT)));
+        return List.of(new SimpleGrantedAuthority("ROLE_" + role.name()));
     }
 
     @Override
     public String getUsername() {
-        return phone;
+        return identifier;
     }
 
     @Override
@@ -51,6 +52,11 @@ public class CustomUserDetails implements UserDetails, CredentialsContainer {
     @Override
     public boolean isEnabled() {
         return enabled;
+    }
+
+    @Override
+    public boolean isAccountNonLocked() {
+        return !locked;
     }
 
     @Override

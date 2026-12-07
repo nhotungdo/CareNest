@@ -1,10 +1,12 @@
 package com.carenest.backend.security;
 
+import com.carenest.backend.enums.UserRole;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
+import java.util.UUID;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Value;
@@ -55,12 +57,13 @@ public class JwtTokenProvider {
                         : OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token"))));
     }
 
-    public String issue(Long userId) {
+    public String issue(CustomUserDetails account) {
         Instant now = Instant.now();
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer(ISSUER)
                 .audience(List.of(AUDIENCE))
-                .subject(userId.toString())
+                .subject(account.id())
+                .claim("account_type", account.role().name())
                 .issuedAt(now)
                 .expiresAt(now.plusMillis(expirationMs))
                 .build();
@@ -68,18 +71,21 @@ public class JwtTokenProvider {
                 .getTokenValue();
     }
 
-    public Long userId(String token) {
+    public AccountIdentity identity(String token) {
         Jwt jwt = decoder.decode(token);
         try {
-            long id = Long.parseLong(jwt.getSubject());
-            if (id > 0) {
-                return id;
+            String id = jwt.getSubject();
+            String role = jwt.getClaimAsString("account_type");
+            if (id != null && role != null && UUID.fromString(id).toString().equals(id)) {
+                return new AccountIdentity(id, UserRole.valueOf(role));
             }
-        } catch (NumberFormatException ex) {
-            throw new JwtException("Invalid token subject", ex);
+        } catch (IllegalArgumentException ex) {
+            throw new JwtException("Invalid account identity", ex);
         }
-        throw new JwtException("Invalid token subject");
+        throw new JwtException("Invalid account identity");
     }
+
+    public record AccountIdentity(String id, UserRole role) {}
 
     public long expirationMs() {
         return expirationMs;

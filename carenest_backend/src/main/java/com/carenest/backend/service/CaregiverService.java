@@ -1,8 +1,8 @@
 package com.carenest.backend.service;
 
 import com.carenest.backend.dto.response.CaregiverResponse;
-import com.carenest.backend.dto.response.PageResponse;
+import com.carenest.backend.security.CustomUserDetails;
 
 public interface CaregiverService {
-    PageResponse<CaregiverResponse> list(int page, int size);
+    CaregiverResponse get(CustomUserDetails actor, String id);
 }

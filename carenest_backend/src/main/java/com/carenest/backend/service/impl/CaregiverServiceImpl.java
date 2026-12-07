@@ -1,10 +1,12 @@
 package com.carenest.backend.service.impl;
 
 import com.carenest.backend.dto.response.CaregiverResponse;
-import com.carenest.backend.dto.response.PageResponse;
-import com.carenest.backend.entity.CaregiverProfile;
+import com.carenest.backend.entity.Caregiver;
 import com.carenest.backend.enums.UserRole;
-import com.carenest.backend.repository.CaregiverProfileRepository;
+import com.carenest.backend.exception.ForbiddenException;
+import com.carenest.backend.exception.ResourceNotFoundException;
+import com.carenest.backend.repository.CaregiverRepository;
+import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.CaregiverService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -14,25 +16,24 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class CaregiverServiceImpl implements CaregiverService {
-    private final CaregiverProfileRepository repository;
+    private final CaregiverRepository repository;
 
     @Override
-    public PageResponse<CaregiverResponse> list(int page, int size) {
-        return PageResponse.from(repository.findByIsAvailableTrueAndUser_IsActiveTrueAndUser_Role(
-                UserRole.caregiver, ApiPage.of(page, size)).map(this::toResponse));
+    public CaregiverResponse get(CustomUserDetails actor, String id) {
+        if (actor.role() != UserRole.CAREGIVER || !actor.id().equals(id)) {
+            throw new ForbiddenException();
+        }
+        return repository.findById(id).map(this::toResponse).orElseThrow(ResourceNotFoundException::new);
     }
 
-    private CaregiverResponse toResponse(CaregiverProfile entity) {
+    private CaregiverResponse toResponse(Caregiver entity) {
         return new CaregiverResponse(
                 entity.getId(),
-                entity.getUser().getId(),
-                entity.getUser().getFullName(),
-                entity.getUser().getAvatarUrl(),
-                entity.getBio(),
-                entity.getExperienceYears(),
-                entity.getHourlyRate(),
-                entity.getCertifications(),
-                entity.getRatingAvg(),
-                entity.getTotalReviews());
+                entity.getPhone(),
+                entity.getEmail(),
+                entity.getFullName(),
+                entity.getRecruitmentStatus(),
+                entity.getAccountStatus(),
+                entity.getCreatedAt());
     }
 }

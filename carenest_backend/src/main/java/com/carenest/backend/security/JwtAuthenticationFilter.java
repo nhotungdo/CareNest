@@ -27,7 +27,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         try {
             String token = resolver.resolve(request);
             if (token != null) {
-                CustomUserDetails user = users.findActiveUser(tokens.userId(token))
+                var identity = tokens.identity(token);
+                CustomUserDetails user = users.findActiveUser(identity.id(), identity.role())
                         .orElseThrow(() -> new JwtException("Inactive or missing user"));
                 user.eraseCredentials();
                 var authentication = UsernamePasswordAuthenticationToken.authenticated(

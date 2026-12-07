@@ -1,67 +1,63 @@
 package com.carenest.backend.entity;
 
-import com.carenest.backend.enums.AlertSeverity;
 import com.carenest.backend.enums.AlertStatus;
-import com.carenest.backend.enums.AlertType;
-import java.math.BigDecimal;
-import java.time.LocalDateTime;
+import com.carenest.backend.enums.AlertTriggerSource;
 import jakarta.persistence.*;
+import java.time.LocalDateTime;
 import lombok.Getter;
-import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.annotations.Generated;
-import org.hibernate.generator.EventType;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.annotations.UuidGenerator;
+import org.hibernate.type.SqlTypes;
 
-@Getter
-@Setter
-@NoArgsConstructor
 @Entity
 @Table(name = "emergency_alerts", indexes = {
-        @Index(name = "idx_emergency_alerts_status_created", columnList = "status, created_at")
+        @Index(name = "idx_alerts_status_created", columnList = "alert_status, created_at DESC"),
+        @Index(name = "idx_alerts_elder", columnList = "elder_id")
 })
+@Getter
+@Setter
 public class EmergencyAlert {
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    @Column(name = "id", nullable = false, columnDefinition = "BIGINT UNSIGNED")
-    private Long id;
+    @GeneratedValue
+    @UuidGenerator
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(name = "id", nullable = false, length = 36)
+    private String id;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "user_id", nullable = false, foreignKey = @ForeignKey(name = "fk_emergency_alerts_user"))
-    private User user;
-
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "triggered_by_user_id", nullable = false, foreignKey = @ForeignKey(name = "fk_emergency_alerts_triggered_by"))
-    private User triggeredByUser;
-
-    @Enumerated(EnumType.STRING)
-    @Column(name = "alert_type", nullable = false, columnDefinition = "ENUM('sos', 'fall', 'heart_rate', 'offline')")
-    private AlertType alertType = AlertType.sos;
-
-    @Enumerated(EnumType.STRING)
-    @Column(name = "severity", nullable = false, columnDefinition = "ENUM('low', 'medium', 'high', 'critical')")
-    private AlertSeverity severity = AlertSeverity.critical;
-
-    @Column(name = "latitude", precision = 10, scale = 7)
-    private BigDecimal latitude;
-
-    @Column(name = "longitude", precision = 10, scale = 7)
-    private BigDecimal longitude;
-
-    @Column(name = "location_address", length = 255)
-    private String locationAddress;
-
-    @Enumerated(EnumType.STRING)
-    @Column(name = "status", nullable = false, columnDefinition = "ENUM('active', 'acknowledged', 'resolved')")
-    private AlertStatus status = AlertStatus.active;
+    @JoinColumn(name = "elder_id", nullable = false, columnDefinition = "CHAR(36)", foreignKey = @ForeignKey(name = "fk_alerts_elder"))
+    private Elder elder;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "resolved_by_user_id", foreignKey = @ForeignKey(name = "fk_emergency_alerts_resolved_by"))
-    private User resolvedByUser;
+    @JoinColumn(name = "camera_id", columnDefinition = "CHAR(36)", foreignKey = @ForeignKey(name = "fk_alerts_camera"))
+    private Camera camera;
 
-    @Column(name = "resolved_at")
-    private LocalDateTime resolvedAt;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "smartwatch_id", columnDefinition = "CHAR(36)", foreignKey = @ForeignKey(name = "fk_alerts_watch"))
+    private Smartwatch smartwatch;
 
-    @Generated(event = EventType.INSERT)
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "trigger_source", nullable = false, length = 30)
+    private AlertTriggerSource triggerSource;
+
+    @Column(name = "watch_voice_asked", nullable = false)
+    private Boolean watchVoiceAsked = false;
+
+    @Column(name = "elder_responded_on_watch", nullable = false)
+    private Boolean elderRespondedOnWatch = false;
+
+    @Column(name = "snapshot_clip_url", columnDefinition = "TEXT")
+    private String snapshotClipUrl;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "alert_status", nullable = false, length = 20)
+    private AlertStatus alertStatus = AlertStatus.NEW;
+
+    @Generated
     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
     private LocalDateTime createdAt;
 }

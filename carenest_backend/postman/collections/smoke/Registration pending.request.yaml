@@ -1,5 +1,5 @@
 $kind: http-request
-order: 6000
+order: 4000
 method: POST
 url: '{{base_url}}/api/v1/auth/register'
 headers:
@@ -7,7 +7,7 @@ headers:
 body:
   type: json
   content: |-
-    {"fullName":"API Smoke Test","phone":"00000000000000000000","password":"smoke-test-value","role":"relative"}
+    {"fullName":"API Smoke Test","phone":"00000000000000000000","password":"smoke-test-value","accountType":"FAMILY_MEMBER"}
 scripts:
   - type: afterResponse
     code: |-

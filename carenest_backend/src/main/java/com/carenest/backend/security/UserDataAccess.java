@@ -1,26 +1,24 @@
 package com.carenest.backend.security;
 
-import com.carenest.backend.enums.FamilyLinkStatus;
-import com.carenest.backend.enums.UserRole;
 import com.carenest.backend.exception.ForbiddenException;
-import com.carenest.backend.repository.FamilyLinkRepository;
+import com.carenest.backend.repository.ElderRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 @Component
 @RequiredArgsConstructor
 public class UserDataAccess {
-    private final FamilyLinkRepository familyLinks;
+    private final ElderRepository elders;
 
-    public Long readableUserId(CustomUserDetails actor, Long requestedUserId) {
-        if (requestedUserId == null || actor.id().equals(requestedUserId)) {
-            return actor.id();
+    public void requireElderAccess(CustomUserDetails actor, String elderId) {
+        boolean allowed = switch (actor.role()) {
+            case FAMILY_MEMBER -> elders.existsByIdAndFamilyMember_Id(elderId, actor.id());
+            case STAFF -> elders.existsByIdAndAssignedStaff_Id(elderId, actor.id());
+            case MANAGER -> elders.existsByIdAndManagedByManager_Id(elderId, actor.id());
+            default -> false;
+        };
+        if (!allowed) {
+            throw new ForbiddenException();
         }
-        if (actor.role() == UserRole.relative
-                && familyLinks.existsByElderlyUser_IdAndElderlyUser_RoleAndRelativeUser_IdAndStatus(
-                        requestedUserId, UserRole.elderly, actor.id(), FamilyLinkStatus.active)) {
-            return requestedUserId;
-        }
-        throw new ForbiddenException();
     }
 }
