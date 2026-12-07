@@ -1,0 +1,281 @@
+package com.carenest.backend.service.impl;
+
+import com.carenest.backend.dto.request.ShiftRequest;
+import com.carenest.backend.dto.response.AssignedElderResponse;
+import com.carenest.backend.dto.response.PageResponse;
+import com.carenest.backend.dto.response.ShiftResponse;
+import com.carenest.backend.entity.Elder;
+import com.carenest.backend.entity.MonitoringShift;
+import com.carenest.backend.entity.MonitoringShiftElder;
+import com.carenest.backend.entity.Staff;
+import com.carenest.backend.enums.AccountStatus;
+import com.carenest.backend.enums.ShiftStatus;
+import com.carenest.backend.enums.WorkShift;
+import com.carenest.backend.exception.BadRequestException;
+import com.carenest.backend.exception.ConflictException;
+import com.carenest.backend.exception.ResourceNotFoundException;
+import com.carenest.backend.repository.ElderRepository;
+import com.carenest.backend.repository.MonitoringShiftRepository;
+import com.carenest.backend.repository.StaffRepository;
+import com.carenest.backend.security.CustomUserDetails;
+import com.carenest.backend.service.MonitoringShiftService;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class MonitoringShiftServiceImpl implements MonitoringShiftService {
+    private static final List<ShiftStatus> OPEN_SHIFT_STATUSES =
+            List.of(ShiftStatus.ACTIVE, ShiftStatus.SCHEDULED);
+
+    private final MonitoringShiftRepository shifts;
+    private final StaffRepository staffs;
+    private final ElderRepository elders;
+
+    /**
+     * Lấy danh sách kế hoạch ca trực có phân trang, hỗ trợ lọc theo ngày, loại ca (Sáng/Chiều/Đêm) hoặc nhân viên.
+     */
+    @Override
+    public PageResponse<ShiftResponse> list(
+            LocalDate date, WorkShift workShift, String staffId, int page, int size) {
+        var pageRequest = ApiPage.of(page, size);
+        Page<MonitoringShift> result;
+        if (date != null && workShift != null) {
+            result = shifts.findByShiftDateAndWorkShift(date, workShift, pageRequest);
+        } else if (date != null) {
+            result = shifts.findByShiftDate(date, pageRequest);
+        } else if (staffId != null) {
+            result = shifts.findByStaff_Id(staffId, pageRequest);
+        } else {
+            result = shifts.findAll(pageRequest);
+        }
+        return PageResponse.from(result.map(this::toResponse));
+    }
+
+    /**
+     * Tạo ca trực mới sau khi kiểm tra nhân viên còn hoạt động và không trùng lịch Staff/Người cao tuổi;
+     * nếu ca ở trạng thái ACTIVE sẽ đồng bộ người trực phụ trách vào bảng elders.
+     */
+    @Override
+    @Transactional
+    public ShiftResponse create(ShiftRequest request) {
+        Staff staff = validateActiveStaff(request.staffId());
+        List<Elder> targetElders = resolveElders(request.elderIds());
+        validateTimingAndConflicts(request, targetElders, null);
+
+        MonitoringShift shift = new MonitoringShift();
+        applyRequest(shift, staff, targetElders, request);
+        MonitoringShift saved = shifts.save(shift);
+        syncAssignedStaffIfActive(saved, staff, targetElders);
+        return toResponse(saved);
+    }
+
+    /**
+     * Cập nhật ca trực hiện có (giờ trực, nhân viên, danh sách người cao tuổi) kèm kiểm tra chống trùng lịch.
+     */
+    @Override
+    @Transactional
+    public ShiftResponse update(String id, ShiftRequest request) {
+        MonitoringShift shift = shifts.findById(id).orElseThrow(ResourceNotFoundException::new);
+        Staff staff = validateActiveStaff(request.staffId());
+        List<Elder> targetElders = resolveElders(request.elderIds());
+        validateTimingAndConflicts(request, targetElders, id);
+
+        shift.getShiftElders().clear();
+        applyRequest(shift, staff, targetElders, request);
+        MonitoringShift saved = shifts.save(shift);
+        syncAssignedStaffIfActive(saved, staff, targetElders);
+        return toResponse(saved);
+    }
+
+    /**
+     * Xóa ca trực theo mã UUID (tự động xóa các bản ghi liên kết người cao tuổi trong monitoring_shift_elders).
+     */
+    @Override
+    @Transactional
+    public void delete(String id) {
+        MonitoringShift shift = shifts.findById(id).orElseThrow(ResourceNotFoundException::new);
+        shifts.delete(shift);
+    }
+
+    /**
+     * Lấy danh sách người cao tuổi được phân công cho nhân viên đang đăng nhập từ các ca ACTIVE và SCHEDULED.
+     */
+    @Override
+    public List<AssignedElderResponse> listMyAssignedElders(CustomUserDetails actor) {
+        List<MonitoringShift> myShifts = shifts.findByStaff_IdAndShiftStatusIn(actor.id(), OPEN_SHIFT_STATUSES);
+        Map<String, AssignedElderResponse> unique = new LinkedHashMap<>();
+        for (MonitoringShift sh : myShifts) {
+            for (MonitoringShiftElder se : sh.getShiftElders()) {
+                Elder elder = se.getElder();
+                unique.putIfAbsent(elder.getId(), new AssignedElderResponse(
+                        elder.getId(),
+                        elder.getFullName(),
+                        elder.getHomeAddress(),
+                        elder.getLocalEmergencyPhone(),
+                        elder.getMedicalHistoryNotes(),
+                        elder.getProfileStatus(),
+                        sh.getId(),
+                        sh.getShiftDate(),
+                        sh.getWorkShift(),
+                        sh.getShiftStart(),
+                        sh.getShiftEnd(),
+                        sh.getShiftStatus()));
+            }
+        }
+        return List.copyOf(unique.values());
+    }
+
+    /**
+     * Tự động tìm nhân viên chịu trách nhiệm giám sát một người cao tuổi khi phát sinh cảnh báo SOS/AI:
+     * ưu tiên ca ACTIVE → ca SCHEDULED → nhân viên gán trực tiếp trên hồ sơ → bất kỳ nhân viên ONLINE nào.
+     */
+    @Override
+    public Optional<Staff> findResponsibleStaffForElder(String elderId) {
+        List<MonitoringShift> covering = shifts.findCoveringElder(elderId, OPEN_SHIFT_STATUSES);
+        if (!covering.isEmpty()) {
+            return Optional.of(covering.getFirst().getStaff());
+        }
+        Optional<Staff> directStaff = elders.findById(elderId)
+                .map(Elder::getAssignedStaff)
+                .filter(s -> s.getAccountStatus() == AccountStatus.ACTIVE);
+        if (directStaff.isPresent()) {
+            return directStaff;
+        }
+        return staffs.findByIsOnlineOnDutyTrueAndAccountStatus(AccountStatus.ACTIVE).stream().findFirst();
+    }
+
+    private Staff validateActiveStaff(String staffId) {
+        Staff staff = staffs.findById(staffId).orElseThrow(ResourceNotFoundException::new);
+        if (staff.getAccountStatus() == AccountStatus.LOCKED) {
+            throw new ConflictException("Cannot assign shifts to locked staff account: " + staff.getFullName());
+        }
+        return staff;
+    }
+
+    private List<Elder> resolveElders(List<String> elderIds) {
+        Set<String> uniqueIds = new LinkedHashSet<>(elderIds);
+        return uniqueIds.stream()
+                .map(eid -> elders.findById(eid).orElseThrow(ResourceNotFoundException::new))
+                .toList();
+    }
+
+    /**
+     * Kiểm tra tính hợp lệ của khung giờ và phát hiện xung đột lịch:
+     * (1) Trùng khung giờ của cùng 1 nhân viên trong ngày; (2) Gán cùng 1 người cao tuổi cho 2 nhân viên giao giờ.
+     */
+    private void validateTimingAndConflicts(ShiftRequest request, List<Elder> targetElders, String editingId) {
+        if (request.shiftStart().equals(request.shiftEnd())) {
+            throw new BadRequestException("Shift start and end times cannot be identical");
+        }
+
+        List<MonitoringShift> sameDayShifts =
+                shifts.findByShiftDateAndShiftStatusNot(request.shiftDate(), ShiftStatus.CANCELLED);
+
+        for (MonitoringShift existing : sameDayShifts) {
+            if (editingId != null && editingId.equals(existing.getId())) {
+                continue;
+            }
+            if (!intervalsOverlap(request.shiftStart(), request.shiftEnd(),
+                    existing.getShiftStart(), existing.getShiftEnd())) {
+                continue;
+            }
+
+            if (existing.getStaff().getId().equals(request.staffId())) {
+                throw new ConflictException(
+                        "Staff schedule overlap: " + existing.getStaff().getFullName()
+                                + " already has a shift " + existing.getShiftStart() + "-" + existing.getShiftEnd()
+                                + " on " + request.shiftDate());
+            }
+
+            Set<String> existingElderIds = existing.getShiftElders().stream()
+                    .map(se -> se.getElder().getId())
+                    .collect(Collectors.toSet());
+            for (Elder elder : targetElders) {
+                if (existingElderIds.contains(elder.getId())) {
+                    throw new ConflictException(
+                            "Elder assignment overlap: " + elder.getFullName()
+                                    + " is already assigned to " + existing.getStaff().getFullName()
+                                    + " (" + existing.getShiftStart() + "-" + existing.getShiftEnd() + ")");
+                }
+            }
+        }
+    }
+
+    /**
+     * Kiểm tra hai khoảng thời gian [startA, endA] và [startB, endB] có giao nhau hay không
+     * (tự động cộng 1440 phút cho ca đêm vắt qua nửa đêm như 22:00–06:00).
+     */
+    static boolean intervalsOverlap(LocalTime startA, LocalTime endA, LocalTime startB, LocalTime endB) {
+        int a0 = startA.getHour() * 60 + startA.getMinute();
+        int a1 = endA.getHour() * 60 + endA.getMinute();
+        if (a1 <= a0) {
+            a1 += 1440;
+        }
+        int b0 = startB.getHour() * 60 + startB.getMinute();
+        int b1 = endB.getHour() * 60 + endB.getMinute();
+        if (b1 <= b0) {
+            b1 += 1440;
+        }
+        return a0 < b1 && b0 < a1;
+    }
+
+    private void applyRequest(
+            MonitoringShift shift, Staff staff, List<Elder> targetElders, ShiftRequest request) {
+        shift.setStaff(staff);
+        shift.setShiftDate(request.shiftDate());
+        shift.setWorkShift(request.workShift());
+        shift.setShiftStart(request.shiftStart());
+        shift.setShiftEnd(request.shiftEnd());
+        shift.setShiftStatus(request.shiftStatus() == null ? ShiftStatus.SCHEDULED : request.shiftStatus());
+        shift.setNote(request.note() == null ? null : request.note().trim());
+
+        for (Elder elder : targetElders) {
+            MonitoringShiftElder link = new MonitoringShiftElder();
+            link.setShift(shift);
+            link.setElder(elder);
+            shift.getShiftElders().add(link);
+        }
+    }
+
+    /**
+     * Đồng bộ trường assigned_staff_id trên hồ sơ người cao tuổi khi ca trực đang hoạt động (ACTIVE).
+     */
+    private void syncAssignedStaffIfActive(MonitoringShift shift, Staff staff, List<Elder> targetElders) {
+        if (shift.getShiftStatus() == ShiftStatus.ACTIVE) {
+            for (Elder elder : targetElders) {
+                elder.setAssignedStaff(staff);
+                elders.save(elder);
+            }
+        }
+    }
+
+    private ShiftResponse toResponse(MonitoringShift entity) {
+        List<String> elderIds = entity.getShiftElders().stream()
+                .map(se -> se.getElder().getId())
+                .toList();
+        return new ShiftResponse(
+                entity.getId(),
+                entity.getStaff().getId(),
+                entity.getStaff().getFullName(),
+                entity.getShiftDate(),
+                entity.getWorkShift(),
+                entity.getShiftStart(),
+                entity.getShiftEnd(),
+                entity.getShiftStatus(),
+                entity.getNote(),
+                elderIds);
+    }
+}

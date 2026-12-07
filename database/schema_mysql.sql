@@ -24,6 +24,8 @@ DROP TABLE IF EXISTS emergency_alerts;
 DROP TABLE IF EXISTS vital_records;
 DROP TABLE IF EXISTS smartwatches;
 DROP TABLE IF EXISTS cameras;
+DROP TABLE IF EXISTS monitoring_shift_elders;
+DROP TABLE IF EXISTS monitoring_shifts;
 DROP TABLE IF EXISTS elders;
 DROP TABLE IF EXISTS family_members;
 DROP TABLE IF EXISTS managers;
@@ -144,6 +146,41 @@ CREATE TABLE elders (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =============================================================================
+-- 5B. BẢNG MONITORING_SHIFTS & MONITORING_SHIFT_ELDERS (UC-37: Lịch ca trực Staff)
+-- =============================================================================
+CREATE TABLE monitoring_shifts (
+    id CHAR(36) NOT NULL DEFAULT (UUID()),
+    staff_id CHAR(36) NOT NULL,
+    shift_date DATE NOT NULL,
+    work_shift VARCHAR(20) NOT NULL DEFAULT 'AFTERNOON',
+    shift_start TIME NOT NULL,
+    shift_end TIME NOT NULL,
+    shift_status VARCHAR(20) NOT NULL DEFAULT 'SCHEDULED',
+    note VARCHAR(255) NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_monitoring_shifts_staff_date (staff_id, shift_date),
+    KEY idx_monitoring_shifts_date_status (shift_date, shift_status),
+    CONSTRAINT fk_monitoring_shifts_staff
+        FOREIGN KEY (staff_id) REFERENCES staffs(id) ON DELETE CASCADE,
+    CONSTRAINT chk_monitoring_shifts_work CHECK (work_shift IN ('MORNING', 'AFTERNOON', 'NIGHT')),
+    CONSTRAINT chk_monitoring_shifts_status CHECK (shift_status IN ('SCHEDULED', 'ACTIVE', 'COMPLETED', 'CANCELLED'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE monitoring_shift_elders (
+    id CHAR(36) NOT NULL DEFAULT (UUID()),
+    shift_id CHAR(36) NOT NULL,
+    elder_id CHAR(36) NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_shift_elder (shift_id, elder_id),
+    KEY idx_shift_elders_elder (elder_id),
+    CONSTRAINT fk_shift_elders_shift
+        FOREIGN KEY (shift_id) REFERENCES monitoring_shifts(id) ON DELETE CASCADE,
+    CONSTRAINT fk_shift_elders_elder
+        FOREIGN KEY (elder_id) REFERENCES elders(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- =============================================================================
 -- 6. BẢNG CAMERAS (Camera AI lắp tại nhà - gửi hình ảnh về Điện thoại & Web)
 -- =============================================================================
 CREATE TABLE cameras (
@@ -217,22 +254,33 @@ CREATE TABLE emergency_alerts (
     elder_id CHAR(36) NOT NULL,
     camera_id CHAR(36) NULL,
     smartwatch_id CHAR(36) NULL,
+    assigned_staff_id CHAR(36) NULL,
     trigger_source VARCHAR(30) NOT NULL,
+    severity VARCHAR(20) NOT NULL DEFAULT 'CRITICAL',
     watch_voice_asked BOOLEAN NOT NULL DEFAULT FALSE,
     elder_responded_on_watch BOOLEAN NOT NULL DEFAULT FALSE,
     snapshot_clip_url TEXT NULL,
     alert_status VARCHAR(20) NOT NULL DEFAULT 'NEW',
+    occurrence_count INT NOT NULL DEFAULT 1,
+    last_triggered_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    is_simulated BOOLEAN NOT NULL DEFAULT FALSE,
+    description TEXT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     KEY idx_alerts_status_created (alert_status, created_at DESC),
     KEY idx_alerts_elder (elder_id),
+    KEY idx_alerts_staff (assigned_staff_id, alert_status),
+    KEY idx_alerts_dedup (elder_id, trigger_source, alert_status, last_triggered_at),
     CONSTRAINT fk_alerts_elder
         FOREIGN KEY (elder_id) REFERENCES elders(id) ON DELETE CASCADE,
     CONSTRAINT fk_alerts_camera
         FOREIGN KEY (camera_id) REFERENCES cameras(id) ON DELETE SET NULL,
     CONSTRAINT fk_alerts_watch
         FOREIGN KEY (smartwatch_id) REFERENCES smartwatches(id) ON DELETE SET NULL,
-    CONSTRAINT chk_alerts_source CHECK (trigger_source IN ('CAMERA_STROKE', 'WATCH_VITAL_VIOLATION', 'WATCH_SOS')),
+    CONSTRAINT fk_alerts_staff
+        FOREIGN KEY (assigned_staff_id) REFERENCES staffs(id) ON DELETE SET NULL,
+    CONSTRAINT chk_alerts_source CHECK (trigger_source IN ('CAMERA_STROKE', 'WATCH_VITAL_VIOLATION', 'WATCH_SOS', 'NO_RESPONSE')),
+    CONSTRAINT chk_alerts_severity CHECK (severity IN ('LOW', 'MEDIUM', 'HIGH', 'CRITICAL')),
     CONSTRAINT chk_alerts_status CHECK (alert_status IN ('NEW', 'PROCESSING', 'RESOLVED'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

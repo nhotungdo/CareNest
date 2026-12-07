@@ -12,4 +12,5 @@ public interface VitalRecordRepository extends JpaRepository<VitalRecord, String
     Page<VitalRecord> findByElder_IdOrderByMeasuredAtDesc(String id, Pageable page);
     Page<VitalRecord> findByElder_IdAndMeasuredAtBetweenOrderByMeasuredAtDesc(
             String id, LocalDateTime from, LocalDateTime to, Pageable page);
+    java.util.Optional<VitalRecord> findFirstByElder_IdOrderByMeasuredAtDesc(String elderId);
 }

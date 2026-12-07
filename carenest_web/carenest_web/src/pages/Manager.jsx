@@ -5,27 +5,29 @@ import { useStore } from '../store.jsx';
 import { Overview } from './shared.jsx';
 
 export function ManagerHome() {
-  const { applications, careFb } = useStore();
+  const { applications, careFb, staffs, shifts } = useStore();
   const pending = careFb.filter((f) => !f.done).length;
   const wait = (g) => applications.filter((a) => a.group === g).length;
+  const onlineStaff = staffs.filter((s) => s.dutyStatus === 'ONLINE' && s.accountStatus === 'ACTIVE').length;
+  const activeShifts = shifts.filter((s) => s.status === 'ACTIVE').length;
   return (
     <Overview
       tag="Tổng quan điều hành Manager" tagTone="teal" title="Mô tả vai trò & Thống kê vận hành"
-      text="Manager phụ trách xét duyệt hồ sơ tham gia nền tảng (Staff, Caregiver, Family), điều phối ca trực Camera AI cho Staff cùng dịch vụ hỗ trợ ngoài cho Caregiver, và theo dõi phản hồi của Family về chất lượng Caregiver. Các thao tác chi tiết được tách riêng tại từng màn hình ở thanh điều hướng bên trái."
-      side={['Cập nhật hôm nay', '100% Ca trực phủ sóng', '3 phân hệ hoạt động ổn định', 'ok-text']}
+      text="Manager phụ trách quản lý hồ sơ Monitoring Staff, lập lịch ca trực Camera AI, xét duyệt hồ sơ tham gia nền tảng (Staff, Caregiver, Family), điều phối dịch vụ hỗ trợ ngoài và theo dõi phản hồi của Family về chất lượng Caregiver."
+      side={['Cập nhật hôm nay', `${onlineStaff}/${staffs.length} Staff đang trực`, `${shifts.length} ca giám sát đã lập lịch`, 'ok-text']}
       stats={[
+        ['Monitoring Staff', staffs.length, `${onlineStaff} đang trực Online`, 'badge', 'teal', '', 'ok-text'],
+        ['Ca trực Giám sát', `${activeShifts} / ${shifts.length}`, 'Lịch trực Sáng · Chiều · Đêm', 'calendar_month', 'purple', '', 'ok-text'],
         ['Hồ sơ chờ duyệt', applications.length, '3 nhóm vai trò', 'pending_actions', 'orange', 'warn-text'],
-        ['Ca trực Camera', '10 / 12', '83% đã gán Staff', 'videocam', 'purple', '', 'ok-text'],
-        ['Dịch vụ ngoài hôm nay', '14 ca', '8 tắm rửa · 6 dọn dẹp', 'cleaning_services', 'green'],
-        ['Đánh giá Caregiver', '4.8 ★', `${pending} phản hồi mới`, 'reviews', 'teal', 'ok-text', 'warn-text'],
+        ['Đánh giá Caregiver', '4.8 ★', `${pending} phản hồi mới`, 'reviews', 'green', 'ok-text', 'warn-text'],
       ]}
       panels={[
-        { title: 'Phê duyệt hồ sơ', icon: 'how_to_reg', badge: `${applications.length} chờ`, tone: 'orange', to: '/manager/approvals', link: 'Đi tới màn hình Phê duyệt',
-          rows: [['Staff trực camera', `${wait('Staff')} chờ · 8 duyệt`], ['Caregiver', `${wait('Caregiver')} chờ · 14 duyệt`], ['Family & Elder', `${wait('Family')} chờ · 124 duyệt`]] },
-        { title: 'Phân công ca', icon: 'assignment_ind', badge: '24 ca', tone: 'green', to: '/manager/assignments', link: 'Đi tới màn hình Phân công',
-          rows: [['Ca Camera (Staff)', '10/12 cụm', 'ok-text'], ['Tắm rửa (Tự chia)', '8/8 đã gán', 'ok-text'], ['Dọn dẹp (Tự chia)', '6/6 hoàn tất']] },
-        { title: 'Feedback Caregiver', icon: 'reviews', badge: '38 lượt', tone: 'teal', to: '/manager/feedback', link: 'Đi tới màn hình Feedback',
-          rows: [['Đánh giá 5 sao', '31 lượt (81.5%)', 'ok-text'], ['Đánh giá 4 sao', '6 lượt (15.8%)'], ['Chờ Manager ghi nhận', `${pending} phản hồi mới`, 'warn-text']] },
+        { title: 'Quản lý Staff & Ca trực', icon: 'badge', badge: `${onlineStaff} online`, tone: 'teal', to: '/manager/staffs', link: 'Đi tới Quản lý Staff',
+          rows: [['Tổng Monitoring Staff', `${staffs.length} nhân sự`], ['Đang trực Online', `${onlineStaff} nhân sự`, 'ok-text'], ['Lịch ca hôm nay', `${shifts.length} ca (${activeShifts} đang trực)`, 'ok-text']] },
+        { title: 'Lịch ca trực Camera AI', icon: 'calendar_month', badge: `${shifts.length} ca`, tone: 'purple', to: '/manager/shifts', link: 'Đi tới Lập lịch Ca trực',
+          rows: [['Ca sáng (06:00–14:00)', `${shifts.filter((s) => s.shiftType === 'MORNING').length} ca`], ['Ca chiều (14:00–22:00)', `${shifts.filter((s) => s.shiftType === 'AFTERNOON').length} ca`, 'ok-text'], ['Ca đêm (22:00–06:00)', `${shifts.filter((s) => s.shiftType === 'NIGHT').length} ca`]] },
+        { title: 'Phê duyệt & Feedback', icon: 'how_to_reg', badge: `${applications.length} chờ`, tone: 'orange', to: '/manager/approvals', link: 'Đi tới màn hình Phê duyệt',
+          rows: [['Staff / Caregiver chờ', `${wait('Staff') + wait('Caregiver')} hồ sơ`], ['Family & Elder chờ', `${wait('Family')} hồ sơ`], ['Feedback chờ ghi nhận', `${pending} phản hồi`, 'warn-text']] },
       ]}
     />
   );
