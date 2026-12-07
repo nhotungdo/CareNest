@@ -18,7 +18,7 @@ class ApiException implements Exception {
 /// Client HTTP nhẹ dùng [HttpClient] mặc định của Dart để giao tiếp backend.
 class ApiClient {
   ApiClient({
-    this.baseUrl = 'http://10.0.2.2:3000/api/v1',
+    this.baseUrl = 'http://10.0.2.2:8080/api/v1',
     HttpClient? httpClient,
   }) : _httpClient = httpClient ?? HttpClient();
 

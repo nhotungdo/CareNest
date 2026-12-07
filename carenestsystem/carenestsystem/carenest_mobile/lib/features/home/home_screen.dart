@@ -7,6 +7,8 @@ import 'package:carenest_mobile/features/camera/camera_screen.dart';
 import 'package:carenest_mobile/features/emergency/emergency_screen.dart';
 import 'package:carenest_mobile/features/health/health_screen.dart';
 import 'package:carenest_mobile/features/profile/profile_screen.dart';
+import 'package:carenest_mobile/features/watch/companion_settings_screen.dart';
+import 'package:carenest_mobile/features/watch/watch_simulator_screen.dart';
 import 'package:carenest_mobile/shared/widgets/bottom_nav_bar.dart';
 import 'package:carenest_mobile/shared/widgets/service_card.dart';
 import 'package:carenest_mobile/shared/widgets/sos_button.dart';
@@ -68,6 +70,46 @@ class _HomeDashboardTab extends StatelessWidget {
                 ),
               );
             },
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const WatchSimulatorScreen(),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.watch_rounded, size: 18),
+                  label: const Text('Đồng hồ AI (UC-22)'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.primary,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const CompanionSettingsScreen(),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.tune_rounded, size: 18),
+                  label: const Text('Cài đặt AI (UC-21)'),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 20),
           const Text('Dịch vụ nổi bật', style: AppTextStyles.heading2),

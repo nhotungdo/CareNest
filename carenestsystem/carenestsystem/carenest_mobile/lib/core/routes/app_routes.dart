@@ -11,6 +11,8 @@ import 'package:carenest_mobile/features/health/health_screen.dart';
 import 'package:carenest_mobile/features/home/home_screen.dart';
 import 'package:carenest_mobile/features/medication/medication_screen.dart';
 import 'package:carenest_mobile/features/profile/profile_screen.dart';
+import 'package:carenest_mobile/features/watch/companion_settings_screen.dart';
+import 'package:carenest_mobile/features/watch/watch_simulator_screen.dart';
 
 /// Định nghĩa tên route và bộ điều hướng tập trung của CareNest.
 abstract final class AppRoutes {
@@ -25,6 +27,8 @@ abstract final class AppRoutes {
   static const String medication = '/medication';
   static const String emergency = '/emergency';
   static const String profile = '/profile';
+  static const String watchSimulator = '/watch-simulator';
+  static const String companionSettings = '/companion-settings';
 
   static Route<dynamic> onGenerateRoute(RouteSettings settings) {
     switch (settings.name) {
@@ -84,6 +88,16 @@ abstract final class AppRoutes {
       case profile:
         return MaterialPageRoute<void>(
           builder: (_) => const ProfileScreen(),
+          settings: settings,
+        );
+      case watchSimulator:
+        return MaterialPageRoute<void>(
+          builder: (_) => const WatchSimulatorScreen(),
+          settings: settings,
+        );
+      case companionSettings:
+        return MaterialPageRoute<void>(
+          builder: (_) => const CompanionSettingsScreen(),
           settings: settings,
         );
       default:
