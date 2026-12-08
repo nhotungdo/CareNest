@@ -56,16 +56,23 @@ CREATE TABLE admins (
 -- =============================================================================
 CREATE TABLE staffs (
     id CHAR(36) NOT NULL DEFAULT (UUID()),
+    staff_code VARCHAR(30) NULL,
     created_by_admin_id CHAR(36) NULL,
     password_hash TEXT NOT NULL,
     full_name VARCHAR(120) NOT NULL,
     phone VARCHAR(20) NOT NULL,
+    backup_phone VARCHAR(20) NULL,
     work_shift VARCHAR(20) NOT NULL DEFAULT 'MORNING',
+    monitoring_zone VARCHAR(120) NULL,
+    emergency_skills VARCHAR(255) NULL,
+    max_concurrent_elders INT NOT NULL DEFAULT 10,
+    dispatch_notes TEXT NULL,
     is_online_on_duty BOOLEAN NOT NULL DEFAULT FALSE,
     account_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     UNIQUE KEY uk_staffs_phone (phone),
+    UNIQUE KEY uk_staffs_code (staff_code),
     CONSTRAINT fk_staffs_admin
         FOREIGN KEY (created_by_admin_id) REFERENCES admins(id) ON DELETE SET NULL,
     CONSTRAINT chk_staffs_shift CHECK (work_shift IN ('MORNING', 'AFTERNOON', 'NIGHT')),
@@ -451,8 +458,8 @@ CREATE TABLE feedbacks (
 INSERT INTO admins (id, username, password_hash, full_name, phone)
 VALUES ('a0000000-0000-0000-0000-000000000001', 'sysadmin', '$2b$10$demoHashAdmin', 'Nguyễn Quản Trị', '0901000111');
 
-INSERT INTO staffs (id, created_by_admin_id, password_hash, full_name, phone, work_shift, is_online_on_duty)
-VALUES ('b0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', '$2b$10$demoHashStaff', 'Trần Minh Trực', '0902000222', 'MORNING', TRUE);
+INSERT INTO staffs (id, staff_code, created_by_admin_id, password_hash, full_name, phone, work_shift, monitoring_zone, emergency_skills, max_concurrent_elders, is_online_on_duty)
+VALUES ('b0000000-0000-0000-0000-000000000001', 'STF-B000', 'a0000000-0000-0000-0000-000000000001', '$2b$10$demoHashStaff', 'Trần Minh Trực', '0902000222', 'MORNING', 'Cụm Camera AI Trung tâm', 'Giám sát Camera AI, Xử lý SOS, Điều phối 115', 10, TRUE);
 
 INSERT INTO managers (id, created_by_admin_id, password_hash, full_name, phone)
 VALUES ('c0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', '$2b$10$demoHashMgr', 'Lê Thu Quản Lý', '0903000333');

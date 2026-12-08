@@ -1,9 +1,16 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Icon } from '../components/ui.jsx';
+import { USE_MOCK, apiRequest, setAuthSession } from '../services/apiClient.js';
+import { useStore } from '../store.jsx';
 import logo from '../assets/logo.png';
 
 const roles = { staff: 'Staff trực camera', manager: 'Manager', admin: 'Admin' };
+const DEFAULT_PHONES = {
+  staff: '0902000222',
+  manager: '0903000333',
+  admin: '0901000111',
+};
 const features = [
   ['videocam', 'Staff · Trực Camera AI & Xử lý SOS', 'Xem camera gia đình, xác minh cảnh báo và gọi cấp cứu 115'],
   ['how_to_reg', 'Manager · Duyệt hồ sơ & Phân công', 'Phê duyệt Staff, Caregiver, Family và phân công ca trực'],
@@ -12,17 +19,60 @@ const features = [
 
 export default function Login() {
   const navigate = useNavigate();
-  const [role, setRole] = useState('staff');
-  const [phone, setPhone] = useState('0903 445 112');
+  const [searchParams] = useSearchParams();
+  const initialRole = roles[searchParams.get('role')] ? searchParams.get('role') : 'manager';
+  const { refreshFromApi } = useStore();
+  const [role, setRole] = useState(initialRole);
+  const [phone, setPhone] = useState(DEFAULT_PHONES[initialRole]);
   const [password, setPassword] = useState('12345678');
   const [show, setShow] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState('');
 
-  // Đăng nhập bằng Số điện thoại + mật khẩu (tương thích POST /api/v1/auth/login)
-  const submit = (e) => {
+  // Chuyển vai trò sẽ gợi ý sẵn SĐT mẫu tương ứng trong DB
+  const selectRole = (nextRole) => {
+    setRole(nextRole);
+    setPhone(DEFAULT_PHONES[nextRole] || '');
+    setMessage('');
+  };
+
+  // Đăng nhập bằng Số điện thoại + mật khẩu (gọi POST /api/v1/auth/login khi nối Backend)
+  const submit = async (e) => {
     e.preventDefault();
-    if (!phone.trim() || !password) return setMessage('Vui lòng nhập đầy đủ số điện thoại và mật khẩu.');
-    navigate(`/${role}`);
+    const cleanPhone = phone.replace(/\s+/g, '').trim();
+    if (!cleanPhone || !password) {
+      return setMessage('Vui lòng nhập đầy đủ số điện thoại và mật khẩu.');
+    }
+
+    if (USE_MOCK) {
+      navigate(`/${role}`);
+      return;
+    }
+
+    setSubmitting(true);
+    setMessage('');
+    try {
+      const auth = await apiRequest('/auth/login', {
+        method: 'POST',
+        auth: false,
+        body: {
+          identifier: cleanPhone,
+          password,
+          accountType: role.toUpperCase(),
+        },
+      });
+      setAuthSession(auth.accessToken, role, cleanPhone);
+      await refreshFromApi(role);
+      navigate(`/${role}`);
+    } catch (err) {
+      if (err?.name === 'TypeError') {
+        setMessage('Không kết nối được Backend (localhost:8080). Vui lòng khởi chạy CareNestApplication trước.');
+      } else {
+        setMessage(err?.message || 'Đăng nhập thất bại. Vui lòng kiểm tra SĐT và mật khẩu.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -51,13 +101,13 @@ export default function Login() {
           <span className="label">Vai trò truy cập Web</span>
           <div className="segment role">
             {Object.entries(roles).map(([k, v]) => (
-              <button type="button" key={k} className={role === k ? 'on' : ''} onClick={() => setRole(k)}>{v}</button>
+              <button type="button" key={k} className={role === k ? 'on' : ''} onClick={() => selectRole(k)}>{v}</button>
             ))}
           </div>
           <label className="label" htmlFor="uid">Số điện thoại</label>
           <div className="field">
             <Icon name="call" />
-            <input id="uid" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Nhập số điện thoại (VD: 0903 445 112)" />
+            <input id="uid" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Nhập số điện thoại (VD: 0903000333)" />
           </div>
           <label className="label" htmlFor="pwd">Mật khẩu</label>
           <div className="field">
@@ -70,7 +120,9 @@ export default function Login() {
             <button type="button" className="link" onClick={() => setMessage('Vui lòng liên hệ Admin để đặt lại mật khẩu.')}>Quên mật khẩu?</button>
           </div>
           {message && <div className="form-msg" role="alert">{message}</div>}
-          <button type="submit" className="btn primary block big">Đăng nhập với vai trò {roles[role]}</button>
+          <button type="submit" className="btn primary block big" disabled={submitting}>
+            {submitting ? 'Đang xác thực...' : `Đăng nhập với vai trò ${roles[role]}`}
+          </button>
         </form>
       </div>
     </div>

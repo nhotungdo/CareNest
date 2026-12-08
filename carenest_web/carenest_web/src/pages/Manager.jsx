@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Badge, Button, Icon, PageHead, Table, Tabs } from '../components/ui.jsx';
 import { profiles, roleTone } from '../data/mock.js';
+import { USE_MOCK } from '../services/apiClient.js';
 import { useStore } from '../store.jsx';
 import { Overview } from './shared.jsx';
 
@@ -25,7 +26,7 @@ export function ManagerHome() {
         { title: 'Quản lý Staff & Ca trực', icon: 'badge', badge: `${onlineStaff} online`, tone: 'teal', to: '/manager/staffs', link: 'Đi tới Quản lý Staff',
           rows: [['Tổng Monitoring Staff', `${staffs.length} nhân sự`], ['Đang trực Online', `${onlineStaff} nhân sự`, 'ok-text'], ['Lịch ca hôm nay', `${shifts.length} ca (${activeShifts} đang trực)`, 'ok-text']] },
         { title: 'Lịch ca trực Camera AI', icon: 'calendar_month', badge: `${shifts.length} ca`, tone: 'purple', to: '/manager/shifts', link: 'Đi tới Lập lịch Ca trực',
-          rows: [['Ca sáng (06:00–14:00)', `${shifts.filter((s) => s.shiftType === 'MORNING').length} ca`], ['Ca chiều (14:00–22:00)', `${shifts.filter((s) => s.shiftType === 'AFTERNOON').length} ca`, 'ok-text'], ['Ca đêm (22:00–06:00)', `${shifts.filter((s) => s.shiftType === 'NIGHT').length} ca`]] },
+          rows: [['Ca sáng (07:00–15:00)', `${shifts.filter((s) => s.shiftType === 'MORNING').length} ca`], ['Ca chiều (15:00–23:00)', `${shifts.filter((s) => s.shiftType === 'AFTERNOON').length} ca`, 'ok-text'], ['Ca đêm (23:00–07:00)', `${shifts.filter((s) => s.shiftType === 'NIGHT').length} ca`]] },
         { title: 'Phê duyệt & Feedback', icon: 'how_to_reg', badge: `${applications.length} chờ`, tone: 'orange', to: '/manager/approvals', link: 'Đi tới màn hình Phê duyệt',
           rows: [['Staff / Caregiver chờ', `${wait('Staff') + wait('Caregiver')} hồ sơ`], ['Family & Elder chờ', `${wait('Family')} hồ sơ`], ['Feedback chờ ghi nhận', `${pending} phản hồi`, 'warn-text']] },
       ]}
@@ -94,7 +95,7 @@ export function Assignments() {
       </PageHead>
       <div className="assign-grid">
         <section className="card">
-          <div className="card-head"><h2><Icon name="videocam" size={20} />Phân công ca trực Camera (Staff)</h2><b className="primary-text">Ca đêm 22:00 – 06:00</b></div>
+          <div className="card-head"><h2><Icon name="videocam" size={20} />Phân công ca trực Camera (Staff)</h2><b className="primary-text">Ca đêm 23:00 – 07:00</b></div>
           <Slot title="Cụm Camera A (40 gia đình)" sub="Phạm Quỳnh Anh · Đã xác nhận" badge="Đã phân công" tone="green" />
           {assigned ? <Slot title="Cụm Camera B (42 gia đình)" sub={`${assigned} · Chờ xác nhận`} badge="Đã phân công" tone="green" /> : (
             <Slot title="Cụm Camera B (42 gia đình)" sub="Chưa gán nhân sự trực đêm" badge="Chờ gán" tone="orange">
@@ -121,21 +122,54 @@ export function Assignments() {
 }
 
 export function Profiles() {
-  const { match, setModal } = useStore();
+  const { staffs, families, match, setModal } = useStore();
   const [tab, setTab] = useState('all');
-  const list = profiles.filter((p) => (tab === 'all' || p.group === tab) && match(p.name, p.info, p.scope));
+
+  const liveProfiles = USE_MOCK
+    ? profiles
+    : [
+        ...families.map((f) => ({
+          id: f.id,
+          name: f.name,
+          group: 'Gia đình',
+          info: `${f.address} · Khẩn cấp: ${f.phone}`,
+          scope: f.medicalHistory,
+          status: f.status,
+          tone: 'green',
+        })),
+        ...staffs.map((s) => ({
+          id: s.id,
+          name: `${s.fullName} (${s.staffCode})`,
+          group: 'Staff trực camera',
+          info: `SĐT: ${s.phone} · Ca mặc định: ${s.shiftPreference}`,
+          scope: s.clusterName,
+          status: s.accountStatus === 'LOCKED' ? 'Đã khóa' : s.dutyStatus === 'ONLINE' ? 'Đang trực' : 'Nghỉ ca',
+          tone: s.accountStatus === 'LOCKED' ? 'red' : s.dutyStatus === 'ONLINE' ? 'green' : 'orange',
+        })),
+      ];
+
+  const countGroup = (g) => liveProfiles.filter((p) => p.group === g).length;
+  const list = liveProfiles.filter((p) => (tab === 'all' || p.group === tab) && match(p.name, p.info, p.scope));
   return (
     <>
-      <PageHead title="Hồ sơ chung hệ thống" sub="Chọn nhóm đối tượng để xem danh sách và thông tin chi tiết của Gia đình, Staff trực camera và Caregiver">
-        <Tabs value={tab} onChange={setTab} items={[['all', 'Tất cả (146)'], ['Gia đình', 'Gia đình (124)'], ['Staff trực camera', 'Staff (8)'], ['Caregiver', 'Caregiver (14)']]} />
+      <PageHead title="Hồ sơ chung hệ thống" sub="Dữ liệu hồ sơ Gia đình (Người cao tuổi) và Staff trực camera tải trực tiếp từ cơ sở dữ liệu">
+        <Tabs
+          value={tab}
+          onChange={setTab}
+          items={[
+            ['all', `Tất cả (${liveProfiles.length})`],
+            ['Gia đình', `Gia đình (${countGroup('Gia đình')})`],
+            ['Staff trực camera', `Staff (${countGroup('Staff trực camera')})`],
+          ]}
+        />
       </PageHead>
       <div className="card flush">
-        <div className="card-head pad"><h2><Icon name="folder_shared" size={20} />Danh sách hồ sơ đang hoạt động</h2><small className="strong">Hiển thị {list.length} hồ sơ tiêu biểu</small></div>
-        <Table head={['Họ tên / Gia đình', 'Nhóm hồ sơ', 'Phạm vi / Thiết bị', 'Trạng thái', 'Thao tác']}>
+        <div className="card-head pad"><h2><Icon name="folder_shared" size={20} />Danh sách hồ sơ trong database</h2><small className="strong">Hiển thị {list.length} hồ sơ</small></div>
+        <Table head={['Họ tên / Gia đình', 'Nhóm hồ sơ', 'Phạm vi / Ghi chú', 'Trạng thái', 'Thao tác']} empty="Chưa có hồ sơ nào trong cơ sở dữ liệu.">
           {list.map((p) => (
-            <tr key={p.name}>
+            <tr key={p.id || p.name}>
               <td><b>{p.name}</b><small>{p.info}</small></td>
-              <td><Badge tone={roleTone[p.group]}>{p.group}</Badge></td>
+              <td><Badge tone={roleTone[p.group] || 'teal'}>{p.group}</Badge></td>
               <td>{p.scope}</td>
               <td><Badge tone={p.tone}>{p.status}</Badge></td>
               <td className="right"><Button variant="outline" onClick={() => setModal({ title: p.name, rows: [['Nhóm', p.group], ['Thông tin', p.info], ['Phạm vi', p.scope], ['Trạng thái', p.status]] })}>Xem chi tiết</Button></td>

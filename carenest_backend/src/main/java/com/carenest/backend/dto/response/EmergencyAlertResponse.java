@@ -3,6 +3,7 @@ package com.carenest.backend.dto.response;
 import com.carenest.backend.enums.AlertSeverity;
 import com.carenest.backend.enums.AlertStatus;
 import com.carenest.backend.enums.AlertTriggerSource;
+import com.carenest.backend.enums.ProblemSolvingAction;
 import java.time.LocalDateTime;
 
 public record EmergencyAlertResponse(
@@ -21,4 +22,5 @@ public record EmergencyAlertResponse(
         Boolean isSimulated,
         String description,
         String elderFullName,
-        Boolean deduplicated) {}
+        Boolean deduplicated,
+        ProblemSolvingAction latestActionTaken) {}

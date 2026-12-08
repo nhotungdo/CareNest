@@ -163,7 +163,11 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
                         alert.getId(),
                         ps.getActionTaken(),
                         ps.getSolvingStatus(),
-                        ps.getSolvedAt()))
+                        ps.getSolvedAt(),
+                        ps.getStaff() == null ? null : ps.getStaff().getFullName(),
+                        ps.getResolutionNote(),
+                        ps.getFamilyContacted(),
+                        ps.getEmergencyDispatched()))
                 .toList();
 
         Staff assigned = alert.getAssignedStaff();
@@ -271,7 +275,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
             if (!owner.getId().equals(actor.id())) {
                 throw new ConflictException("Alert already acknowledged by " + owner.getFullName());
             }
-            return toResponse(alert, false, owner);
+            return toResponse(alert, false, owner, existingLock.get().getActionTaken());
         }
 
         Staff staff = staffs.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
@@ -289,7 +293,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
         lock.setSolvedAt(LocalDateTime.now());
         problemSolvings.save(lock);
 
-        EmergencyAlertResponse response = toResponse(savedAlert, false, staff);
+        EmergencyAlertResponse response = toResponse(savedAlert, false, staff, lock.getActionTaken());
         streamService.broadcast("alert.acknowledged", response);
         return response;
     }
@@ -320,11 +324,14 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
         EmergencyAlert savedAlert = repository.save(alert);
 
         Staff resolverStaff = null;
+        ProblemSolvingAction resolvedAction = request == null || request.actionTaken() == null
+                ? ProblemSolvingAction.VERIFYING : request.actionTaken();
         if (existingLock.isPresent()) {
             ProblemSolving ps = existingLock.get();
             applyResolution(ps, request);
             problemSolvings.save(ps);
             resolverStaff = ps.getStaff();
+            resolvedAction = ps.getActionTaken();
         } else if (actor.role() == UserRole.STAFF) {
             resolverStaff = staffs.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
             ProblemSolving ps = new ProblemSolving();
@@ -332,9 +339,10 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
             ps.setStaff(resolverStaff);
             applyResolution(ps, request);
             problemSolvings.save(ps);
+            resolvedAction = ps.getActionTaken();
         }
 
-        EmergencyAlertResponse response = toResponse(savedAlert, false, resolverStaff);
+        EmergencyAlertResponse response = toResponse(savedAlert, false, resolverStaff, resolvedAction);
         streamService.broadcast("alert.resolved", response);
         return response;
     }
@@ -377,13 +385,15 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
     }
 
     private EmergencyAlertResponse toResponse(EmergencyAlert entity, boolean deduplicated) {
-        Staff ackStaff = problemSolvings.findFirstByAlert_IdOrderBySolvedAtDesc(entity.getId())
-                .map(ProblemSolving::getStaff)
+        ProblemSolving latest = problemSolvings.findFirstByAlert_IdOrderBySolvedAtDesc(entity.getId())
                 .orElse(null);
-        return toResponse(entity, deduplicated, ackStaff);
+        Staff ackStaff = latest == null ? null : latest.getStaff();
+        ProblemSolvingAction latestAction = latest == null ? null : latest.getActionTaken();
+        return toResponse(entity, deduplicated, ackStaff, latestAction);
     }
 
-    private EmergencyAlertResponse toResponse(EmergencyAlert entity, boolean deduplicated, Staff ackStaff) {
+    private EmergencyAlertResponse toResponse(
+            EmergencyAlert entity, boolean deduplicated, Staff ackStaff, ProblemSolvingAction latestAction) {
         Elder elder = entity.getElder();
         Staff assigned = entity.getAssignedStaff();
         return new EmergencyAlertResponse(
@@ -402,6 +412,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
                 entity.getIsSimulated(),
                 entity.getDescription(),
                 elder.getFullName(),
-                deduplicated);
+                deduplicated,
+                latestAction);
     }
 }

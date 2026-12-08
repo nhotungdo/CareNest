@@ -20,6 +20,7 @@ import jakarta.validation.constraints.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -28,7 +29,6 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -72,14 +72,15 @@ public class EmergencyAlertController {
         return ApiResponse.ok(service.getDetail(actor, id));
     }
 
-    /** Kích hoạt cảnh báo SOS / Không phản hồi / Giả lập có chống trùng lặp trong 120 giây. */
+    /** Kích hoạt cảnh báo SOS / Không phản hồi / Giả lập có chống trùng lặp trong 120 giây (201 mới, 200 nếu gộp trùng). */
     @PostMapping("/sos")
-    @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Trigger SOS")
-    public ApiResponse<EmergencyAlertResponse> triggerSos(
+    public ResponseEntity<ApiResponse<EmergencyAlertResponse>> triggerSos(
             @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
             @Valid @RequestBody SosTriggerRequest request) {
-        return ApiResponse.ok(service.triggerSos(actor, request));
+        EmergencyAlertResponse result = service.triggerSos(actor, request);
+        HttpStatus status = Boolean.TRUE.equals(result.deduplicated()) ? HttpStatus.OK : HttpStatus.CREATED;
+        return ResponseEntity.status(status).body(ApiResponse.ok(result));
     }
 
     /** Nhân viên trực tiếp nhận và khóa cảnh báo để tránh nhiều người cùng nhận trùng. */

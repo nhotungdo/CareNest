@@ -179,15 +179,28 @@ class Iteration1BackendTest {
 
         var actor = new CustomUserDetails(MANAGER_ID, manager.getPhone(), UserRole.MANAGER, true, false, null);
         var created = staffService.create(actor, new CreateStaffRequest(
-                "Do Hoang Long", "0911223445", "Secret123", WorkShift.NIGHT));
+                "STF-09", "Do Hoang Long", "0911223445", "0988777666", "Secret123", WorkShift.NIGHT,
+                "Cum Camera Cau Giay", "So cap cuu dot quy, Dieu phoi 115", 8, "Truc dem khu vuc Cau Giay"));
+        assertThat(created.staffCode()).isEqualTo("STF-09");
         assertThat(created.phone()).isEqualTo("0911223445");
+        assertThat(created.backupPhone()).isEqualTo("0988777666");
+        assertThat(created.monitoringZone()).isEqualTo("Cum Camera Cau Giay");
+        assertThat(created.emergencySkills()).contains("115");
+        assertThat(created.maxConcurrentElders()).isEqualTo(8);
         assertThat(created.accountStatus()).isEqualTo(AccountStatus.ACTIVE);
         assertThat(created.isOnlineOnDuty()).isFalse();
 
         when(staffs.existsByPhone("0911223445")).thenReturn(true);
         assertThatThrownBy(() -> staffService.create(actor, new CreateStaffRequest(
-                "Dup", "0911223445", null, WorkShift.MORNING)))
+                null, "Dup", "0911223445", null, null, WorkShift.MORNING, null, null, null, null)))
                 .isInstanceOf(ConflictException.class);
+
+        when(staffs.existsByPhone("0911223446")).thenReturn(false);
+        when(staffs.existsByStaffCode("STF-09")).thenReturn(true);
+        assertThatThrownBy(() -> staffService.create(actor, new CreateStaffRequest(
+                "STF-09", "Dup Code", "0911223446", null, null, WorkShift.MORNING, null, null, null, null)))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("Staff code");
 
         staff2.setAccountStatus(AccountStatus.LOCKED);
         assertThatThrownBy(() -> staffService.updateDutyStatus(STAFF2_ID, new DutyStatusRequest(true)))
@@ -239,6 +252,14 @@ class Iteration1BackendTest {
                 STAFF1_ID, today, WorkShift.MORNING, LocalTime.of(6, 0), LocalTime.of(14, 0),
                 List.of(ELDER1_ID), ShiftStatus.SCHEDULED, "Ca sang"));
         assertThat(saved.elderIds()).containsExactly(ELDER1_ID);
+
+        // 5. Exceeding staff maxConcurrentElders limit -> 409 Conflict
+        staff1.setMaxConcurrentElders(1);
+        assertThatThrownBy(() -> shiftService.create(new ShiftRequest(
+                STAFF1_ID, today, WorkShift.MORNING, LocalTime.of(6, 0), LocalTime.of(14, 0),
+                List.of(ELDER1_ID, ELDER2_ID), ShiftStatus.SCHEDULED, "Qua tai")))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("max concurrent elders");
     }
 
     @Test
@@ -369,14 +390,22 @@ class Iteration1BackendTest {
                 .andExpect(jsonPath("$.data.alertStatus").value("PROCESSING"))
                 .andExpect(jsonPath("$.data.acknowledgedByStaffId").value(STAFF1_ID));
 
-        // 3. Staff 2 tries to double-claim -> 409 Conflict
+        // 3. Staff 2 tries to double-claim or resolve -> 409 Conflict
         when(problemSolvings.findFirstByAlert_IdOrderBySolvedAtDesc(ALERT_ID)).thenReturn(Optional.of(lock));
         mvc.perform(patch("/api/v1/emergency-alerts/{id}/acknowledge", ALERT_ID)
                         .header("Authorization", bearer(STAFF2_ID, UserRole.STAFF)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.success").value(false));
+        mvc.perform(patch("/api/v1/emergency-alerts/{id}/resolve", ALERT_ID)
+                        .header("Authorization", bearer(STAFF2_ID, UserRole.STAFF))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"actionTaken":"FALSE_ALARM","resolutionNote":"Staff 2 thu dong"}
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.success").value(false));
 
-        // 4. Staff 1 resolves -> 200 RESOLVED
+        // 4. Staff 1 resolves as FALSE_ALARM -> 200 RESOLVED with latestActionTaken=FALSE_ALARM
         mvc.perform(patch("/api/v1/emergency-alerts/{id}/resolve", ALERT_ID)
                         .header("Authorization", bearer(STAFF1_ID, UserRole.STAFF))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -384,7 +413,69 @@ class Iteration1BackendTest {
                                 {"actionTaken":"FALSE_ALARM","familyContacted":true,"resolutionNote":"Bac on dinh"}
                                 """))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.alertStatus").value("RESOLVED"));
+                .andExpect(jsonPath("$.data.alertStatus").value("RESOLVED"))
+                .andExpect(jsonPath("$.data.latestActionTaken").value("FALSE_ALARM"));
+    }
+
+    @Test
+    void sosHttpReturns201ForNewAnd200ForDeduplicatedAndStreamRequiresStaffOrManager() throws Exception {
+        LocalDate today = LocalDate.of(2026, 12, 8);
+        MonitoringShift covering = makeShift(SHIFT_ID, staff1, today, WorkShift.AFTERNOON,
+                LocalTime.of(14, 0), LocalTime.of(22, 0), ShiftStatus.ACTIVE, elder1);
+        when(shifts.findCoveringElder(eq(ELDER1_ID), any())).thenReturn(List.of(covering));
+        when(cameras.findFirstByElder_Id(ELDER1_ID)).thenReturn(Optional.empty());
+        when(smartwatches.findByElder_Id(ELDER1_ID)).thenReturn(Optional.empty());
+        when(problemSolvings.findFirstByAlert_IdOrderBySolvedAtDesc(any())).thenReturn(Optional.empty());
+
+        EmergencyAlert stored = new EmergencyAlert();
+        when(alerts.save(any(EmergencyAlert.class))).thenAnswer(inv -> {
+            EmergencyAlert a = inv.getArgument(0);
+            if (a.getId() == null) a.setId(ALERT_ID);
+            stored.setId(a.getId());
+            stored.setElder(a.getElder());
+            stored.setTriggerSource(a.getTriggerSource());
+            stored.setSeverity(a.getSeverity());
+            stored.setAlertStatus(a.getAlertStatus());
+            stored.setAssignedStaff(a.getAssignedStaff());
+            stored.setOccurrenceCount(a.getOccurrenceCount());
+            stored.setLastTriggeredAt(a.getLastTriggeredAt());
+            stored.setIsSimulated(a.getIsSimulated());
+            return a;
+        });
+
+        when(alerts.findFirstByElder_IdAndTriggerSourceAndAlertStatusInAndLastTriggeredAtAfterOrderByLastTriggeredAtDesc(
+                eq(ELDER1_ID), eq(AlertTriggerSource.WATCH_SOS), any(), any())).thenReturn(Optional.empty());
+
+        mvc.perform(post("/api/v1/emergency-alerts/sos")
+                        .header("Authorization", bearer(STAFF1_ID, UserRole.STAFF))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"elderId":"%s","triggerSource":"WATCH_SOS","isSimulated":true}
+                                """.formatted(ELDER1_ID)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.deduplicated").value(false))
+                .andExpect(jsonPath("$.data.occurrenceCount").value(1));
+
+        when(alerts.findFirstByElder_IdAndTriggerSourceAndAlertStatusInAndLastTriggeredAtAfterOrderByLastTriggeredAtDesc(
+                eq(ELDER1_ID), eq(AlertTriggerSource.WATCH_SOS), any(), any())).thenReturn(Optional.of(stored));
+
+        mvc.perform(post("/api/v1/emergency-alerts/sos")
+                        .header("Authorization", bearer(STAFF1_ID, UserRole.STAFF))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"elderId":"%s","triggerSource":"WATCH_SOS","isSimulated":true}
+                                """.formatted(ELDER1_ID)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.deduplicated").value(true))
+                .andExpect(jsonPath("$.data.occurrenceCount").value(2));
+
+        // SSE stream requires valid bearer token
+        mvc.perform(get("/api/v1/emergency-alerts/stream"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/emergency-alerts/stream")
+                        .header("Authorization", bearer(STAFF1_ID, UserRole.STAFF)))
+                .andExpect(status().isOk())
+                .andExpect(request().asyncStarted());
     }
 
     @Test

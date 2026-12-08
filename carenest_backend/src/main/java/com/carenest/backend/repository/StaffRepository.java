@@ -14,6 +14,8 @@ public interface StaffRepository extends JpaRepository<Staff, String> {
     Optional<Staff> findByIdAndAccountStatus(String id, AccountStatus status);
     boolean existsByPhone(String phone);
     boolean existsByPhoneAndIdNot(String phone, String id);
+    boolean existsByStaffCode(String staffCode);
+    boolean existsByStaffCodeAndIdNot(String staffCode, String id);
     Page<Staff> findByWorkShift(WorkShift workShift, Pageable page);
     Page<Staff> findByIsOnlineOnDuty(Boolean isOnlineOnDuty, Pageable page);
     Page<Staff> findByWorkShiftAndIsOnlineOnDuty(WorkShift workShift, Boolean isOnlineOnDuty, Pageable page);

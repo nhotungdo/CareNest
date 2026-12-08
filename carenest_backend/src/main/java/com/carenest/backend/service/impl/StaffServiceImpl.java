@@ -16,6 +16,7 @@ import com.carenest.backend.repository.AdminRepository;
 import com.carenest.backend.repository.StaffRepository;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.StaffService;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -65,21 +66,34 @@ public class StaffServiceImpl implements StaffService {
     }
 
     /**
-     * Tạo mới tài khoản và hồ sơ Monitoring Staff bằng SĐT (kiểm tra trùng SĐT, mã hóa mật khẩu bằng BCrypt).
+     * Tạo mới tài khoản và hồ sơ Monitoring Staff bằng SĐT kèm thông tin nghiệp vụ giám sát & ứng biến sự cố
+     * (kiểm tra trùng SĐT & mã nhân viên, mã hóa mật khẩu bằng BCrypt).
      */
     @Override
     @Transactional
     public StaffResponse create(CustomUserDetails actor, CreateStaffRequest request) {
         String phone = request.phone().trim();
-
         if (repository.existsByPhone(phone)) {
             throw new ConflictException("Phone " + phone + " is already in use");
         }
 
+        String staffCode = normalizeStaffCode(request.staffCode());
+        if (staffCode == null) {
+            staffCode = generateStaffCode();
+        } else if (repository.existsByStaffCode(staffCode)) {
+            throw new ConflictException("Staff code " + staffCode + " is already in use");
+        }
+
         Staff staff = new Staff();
+        staff.setStaffCode(staffCode);
         staff.setFullName(request.fullName().trim());
         staff.setPhone(phone);
+        staff.setBackupPhone(normalizeOptional(request.backupPhone()));
         staff.setWorkShift(request.workShift());
+        staff.setMonitoringZone(normalizeOrDefault(request.monitoringZone(), "Cụm Camera AI Trung tâm"));
+        staff.setEmergencySkills(normalizeOrDefault(request.emergencySkills(), "Giám sát Camera AI, Xử lý SOS, Điều phối 115"));
+        staff.setMaxConcurrentElders(request.maxConcurrentElders() != null ? request.maxConcurrentElders() : 10);
+        staff.setDispatchNotes(normalizeOptional(request.dispatchNotes()));
         staff.setIsOnlineOnDuty(false);
         staff.setAccountStatus(AccountStatus.ACTIVE);
         String rawPassword = (request.password() == null || request.password().isBlank())
@@ -92,7 +106,8 @@ public class StaffServiceImpl implements StaffService {
     }
 
     /**
-     * Cập nhật thông tin hồ sơ nhân viên (họ tên, SĐT, ca ưu tiên) và kiểm tra chống trùng SĐT với tài khoản khác.
+     * Cập nhật thông tin hồ sơ nhân viên (họ tên, SĐT, ca ưu tiên và các trường nghiệp vụ giám sát/ứng biến)
+     * kèm kiểm tra chống trùng SĐT và mã nhân viên với tài khoản khác.
      */
     @Override
     @Transactional
@@ -104,9 +119,30 @@ public class StaffServiceImpl implements StaffService {
             throw new ConflictException("Phone " + phone + " is already in use");
         }
 
+        String requestedCode = normalizeStaffCode(request.staffCode());
+        if (requestedCode != null) {
+            if (repository.existsByStaffCodeAndIdNot(requestedCode, id)) {
+                throw new ConflictException("Staff code " + requestedCode + " is already in use");
+            }
+            staff.setStaffCode(requestedCode);
+        }
+
         staff.setFullName(request.fullName().trim());
         staff.setPhone(phone);
+        staff.setBackupPhone(normalizeOptional(request.backupPhone()));
         staff.setWorkShift(request.workShift());
+        if (request.monitoringZone() != null) {
+            staff.setMonitoringZone(normalizeOrDefault(request.monitoringZone(), "Cụm Camera AI Trung tâm"));
+        }
+        if (request.emergencySkills() != null) {
+            staff.setEmergencySkills(normalizeOrDefault(request.emergencySkills(), "Giám sát Camera AI, Xử lý SOS, Điều phối 115"));
+        }
+        if (request.maxConcurrentElders() != null) {
+            staff.setMaxConcurrentElders(request.maxConcurrentElders());
+        }
+        if (request.dispatchNotes() != null) {
+            staff.setDispatchNotes(normalizeOptional(request.dispatchNotes()));
+        }
         return toResponse(repository.save(staff));
     }
 
@@ -144,13 +180,46 @@ public class StaffServiceImpl implements StaffService {
      * Chuyển đổi entity Staff sang DTO StaffResponse (loại bỏ passwordHash nhạy cảm).
      */
     private StaffResponse toResponse(Staff entity) {
+        String code = entity.getStaffCode();
+        if (code == null || code.isBlank()) {
+            String raw = entity.getId() != null ? entity.getId().replace("-", "") : "0000";
+            code = "STF-" + raw.substring(0, Math.min(4, raw.length())).toUpperCase();
+        }
         return new StaffResponse(
                 entity.getId(),
+                code,
                 entity.getFullName(),
                 entity.getPhone(),
+                entity.getBackupPhone(),
                 entity.getWorkShift(),
+                entity.getMonitoringZone(),
+                entity.getEmergencySkills(),
+                entity.getMaxConcurrentElders() != null ? entity.getMaxConcurrentElders() : 10,
+                entity.getDispatchNotes(),
                 entity.getIsOnlineOnDuty(),
                 entity.getAccountStatus(),
                 entity.getCreatedAt());
+    }
+
+    private String normalizeStaffCode(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        return raw.trim().toUpperCase();
+    }
+
+    private String generateStaffCode() {
+        return "STF-" + UUID.randomUUID().toString().replace("-", "").substring(0, 4).toUpperCase();
+    }
+
+    private String normalizeOptional(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        return raw.trim();
+    }
+
+    private String normalizeOrDefault(String raw, String fallback) {
+        return (raw == null || raw.isBlank()) ? fallback : raw.trim();
     }
 }

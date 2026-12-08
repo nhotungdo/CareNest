@@ -5,9 +5,9 @@ import lan from '../assets/lan.png';
 export const TODAY = new Date().toISOString().slice(0, 10);
 
 export const SHIFT_TYPES = {
-  MORNING: { code: 'MORNING', label: 'Ca sáng', start: '06:00', end: '14:00', tone: 'blue' },
-  AFTERNOON: { code: 'AFTERNOON', label: 'Ca chiều', start: '14:00', end: '22:00', tone: 'teal' },
-  NIGHT: { code: 'NIGHT', label: 'Ca đêm', start: '22:00', end: '06:00', tone: 'purple' },
+  MORNING: { code: 'MORNING', label: 'Ca sáng', start: '07:00', end: '15:00', tone: 'blue' },
+  AFTERNOON: { code: 'AFTERNOON', label: 'Ca chiều', start: '15:00', end: '23:00', tone: 'teal' },
+  NIGHT: { code: 'NIGHT', label: 'Ca đêm', start: '23:00', end: '07:00', tone: 'purple' },
 };
 
 export const ALERT_SOURCES = {
@@ -176,7 +176,7 @@ export const staffs = [
     accountStatus: 'ACTIVE',
     clusterName: 'Cụm Camera A & B (Ca đêm)',
     skills: 'Trực đêm, Điều phối 115',
-    notes: 'Chuyên trách trực ca đêm 22:00 – 06:00.',
+    notes: 'Chuyên trách trực ca đêm 23:00 – 07:00.',
     joinedAt: '2026-01-15',
   },
   {
@@ -191,7 +191,7 @@ export const staffs = [
     accountStatus: 'ACTIVE',
     clusterName: 'Cụm Camera C (Sáng)',
     skills: 'Theo dõi chỉ số sinh tồn, Kiểm tra thiết bị',
-    notes: 'Ca sáng 06:00 – 14:00.',
+    notes: 'Ca sáng 07:00 – 15:00.',
     joinedAt: '2026-02-01',
   },
 ];
@@ -202,8 +202,8 @@ export const shifts = [
     staffId: 'stf-1',
     shiftDate: TODAY,
     shiftType: 'AFTERNOON',
-    shiftStart: '14:00',
-    shiftEnd: '22:00',
+    shiftStart: '15:00',
+    shiftEnd: '23:00',
     elderlyIds: ['lan', 'hung', 'tu'],
     status: 'ACTIVE',
     note: 'Ca trực chính cụm Q.1',
@@ -213,8 +213,8 @@ export const shifts = [
     staffId: 'stf-2',
     shiftDate: TODAY,
     shiftType: 'AFTERNOON',
-    shiftStart: '14:00',
-    shiftEnd: '22:00',
+    shiftStart: '15:00',
+    shiftEnd: '23:00',
     elderlyIds: ['mai', 'binh'],
     status: 'ACTIVE',
     note: 'Ca trực cụm Q.3',
@@ -224,8 +224,8 @@ export const shifts = [
     staffId: 'stf-3',
     shiftDate: TODAY,
     shiftType: 'NIGHT',
-    shiftStart: '22:00',
-    shiftEnd: '06:00',
+    shiftStart: '23:00',
+    shiftEnd: '07:00',
     elderlyIds: ['lan', 'hung', 'mai'],
     status: 'SCHEDULED',
     note: 'Ca đêm giám sát nhóm nguy cơ cao',
@@ -235,8 +235,8 @@ export const shifts = [
     staffId: 'stf-4',
     shiftDate: TODAY,
     shiftType: 'MORNING',
-    shiftStart: '06:00',
-    shiftEnd: '14:00',
+    shiftStart: '07:00',
+    shiftEnd: '15:00',
     elderlyIds: ['lan', 'hung', 'mai', 'binh'],
     status: 'COMPLETED',
     note: 'Đã bàn giao ca sáng ổn định',

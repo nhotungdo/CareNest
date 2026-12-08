@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Avatar, Badge, Button, Icon, PageHead, Table, Tabs } from '../components/ui.jsx';
 import {
@@ -51,148 +51,6 @@ function useFamilyActions() {
   return { detail, call, watch };
 }
 
-function WatchSimulatorPanel() {
-  const { families, triggerEmergencyEvent, notify } = useStore();
-  const [open, setOpen] = useState(true);
-  const [selectedElderlyId, setSelectedElderlyId] = useState(families[0]?.id || 'lan');
-  const [timeoutSec, setTimeoutSec] = useState(15);
-  const [countdown, setCountdown] = useState(null); // { elderlyId, secondsLeft, total }
-
-  useEffect(() => {
-    if (!countdown) return undefined;
-    if (countdown.secondsLeft <= 0) {
-      const targetId = countdown.elderlyId;
-      const total = countdown.total;
-      setCountdown(null);
-      triggerEmergencyEvent({
-        elderlyId: targetId,
-        sourceType: 'NO_RESPONSE',
-        isSimulated: true,
-        note: `Camera Check hỏi thăm sau ${total} giây nhưng người cao tuổi không bấm "Tôi ổn" (auto-fire NO_RESPONSE).`,
-      });
-      return undefined;
-    }
-    const timer = setTimeout(() => {
-      setCountdown((prev) => (prev ? { ...prev, secondsLeft: prev.secondsLeft - 1 } : null));
-    }, 1000);
-    return () => clearTimeout(timer);
-  }, [countdown, triggerEmergencyEvent]);
-
-  const elderForCountdown = countdown ? families.find((f) => f.id === countdown.elderlyId) : null;
-
-  // Gửi sự kiện cảnh báo giả lập (WATCH_SOS, CAMERA_STROKE, WATCH_VITAL) thẳng lên trạm trực realtime
-  const fire = (sourceType, customVitals = null) => {
-    triggerEmergencyEvent({
-      elderlyId: selectedElderlyId,
-      sourceType,
-      isSimulated: true,
-      customVitals,
-    });
-  };
-
-  // Bắt đầu đếm ngược Camera Check: nếu hết giờ không bấm "Tôi ổn" sẽ tự động bắn cảnh báo NO_RESPONSE
-  const startNoResponseTest = () => {
-    setCountdown({ elderlyId: selectedElderlyId, secondsLeft: timeoutSec, total: timeoutSec });
-    const elder = families.find((f) => f.id === selectedElderlyId);
-    notify(`Đã gửi Camera Check tới Đồng hồ của ${elder?.name}. Đếm ngược ${timeoutSec}s...`);
-  };
-
-  // Mô phỏng người cao tuổi bấm xác nhận "Tôi ổn" trên đồng hồ để hủy đếm ngược No-Response
-  const confirmImOkay = () => {
-    const elder = families.find((f) => f.id === countdown?.elderlyId);
-    setCountdown(null);
-    notify(`${elder?.name || 'Người cao tuổi'} đã bấm "Tôi ổn" → Hủy cảnh báo NO_RESPONSE.`);
-  };
-
-  return (
-    <section className="card sim-panel">
-      <div className="card-head" style={{ marginBottom: open ? 12 : 0 }}>
-        <div className="row wrap">
-          <h2><Icon name="science" size={20} />Bộ giả lập Đồng hồ & Camera AI</h2>
-          <Badge tone="orange">[MOCK / SIMULATED]</Badge>
-        </div>
-        <Button variant="outline" icon={open ? 'expand_less' : 'expand_more'} onClick={() => setOpen((v) => !v)}>
-          {open ? 'Thu gọn' : 'Mở giả lập'}
-        </Button>
-      </div>
-
-      {open && (
-        <div className="sim-body">
-          <div className="sim-controls">
-            <label className="sim-field">
-              <span>Chọn Người cao tuổi giả lập</span>
-              <select value={selectedElderlyId} onChange={(e) => setSelectedElderlyId(e.target.value)}>
-                {families.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.name} ({f.cam})
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="sim-field sm">
-              <span>Thời gian chờ No-Response</span>
-              <select value={timeoutSec} onChange={(e) => setTimeoutSec(Number(e.target.value))}>
-                <option value={10}>10 giây (Test nhanh)</option>
-                <option value={15}>15 giây</option>
-                <option value={30}>30 giây (Mặc định)</option>
-              </select>
-            </label>
-
-            <div className="sim-buttons">
-              <Button variant="danger" icon="sos" className="lg" onClick={() => fire('WATCH_SOS')}>
-                Bắn SOS (Test Dedup 120s)
-              </Button>
-              <Button
-                variant="warn"
-                icon="timer"
-                className="lg"
-                disabled={Boolean(countdown)}
-                onClick={startNoResponseTest}
-              >
-                Camera Check → No-Response
-              </Button>
-              <Button variant="danger-soft" icon="videocam" className="lg" onClick={() => fire('CAMERA_STROKE')}>
-                Fixture Đột quỵ (Camera)
-              </Button>
-              <Button
-                variant="tint"
-                icon="monitor_heart"
-                className="lg"
-                onClick={() => fire('WATCH_VITAL', { bpm: 132, spo2: 88, battery: 72, watchOnline: true })}
-              >
-                Fixture Sinh tồn (132 bpm)
-              </Button>
-            </div>
-          </div>
-
-          {countdown && (
-            <div className="watch-prompt" role="status">
-              <div className="row">
-                <span className="countdown-ring">{countdown.secondsLeft}s</span>
-                <div>
-                  <b>Đồng hồ đang rung hỏi thăm: "{elderForCountdown?.name}, bác có ổn không?"</b>
-                  <small>
-                    Nếu hết {countdown.total} giây không phản hồi, hệ thống sẽ tự động bắn cảnh báo{' '}
-                    <b>NO_RESPONSE (CRITICAL)</b> lên trạm trực Staff.
-                  </small>
-                </div>
-              </div>
-              <Button variant="primary" icon="thumb_up" className="lg" onClick={confirmImOkay}>
-                Người già bấm: "Tôi ổn"
-              </Button>
-            </div>
-          )}
-
-          <small>
-            Mẹo kiểm thử: Bấm <b>"Bắn SOS"</b> 2–3 lần liên tiếp cho cùng một người trong vòng 120 giây để xem cơ chế chống trùng lặp tăng badge <b>×N lần</b> thay vì tạo cảnh báo rác.
-          </small>
-        </div>
-      )}
-    </section>
-  );
-}
-
 export function StaffAlerts() {
   const {
     alerts,
@@ -200,7 +58,9 @@ export function StaffAlerts() {
     staffs,
     shifts,
     currentStaff,
+    liveConnected,
     acknowledgeAlert,
+    refreshFromApi,
     match,
     notify,
   } = useStore();
@@ -253,12 +113,18 @@ export function StaffAlerts() {
     <>
       <PageHead
         title="Trạm tiếp nhận Cảnh báo Thời gian thực"
-        sub="Tiếp nhận & kiểm tra cảnh báo từ 4 nguồn: Camera Đột quỵ, Đồng hồ Sinh tồn, Đồng hồ SOS và Không phản hồi (No-Response)"
+        sub="Nhận trực tiếp tín hiệu SOS / Không phản hồi từ Đồng hồ CareNest (Wear OS / Mobile) qua SSE và khóa xử lý sự cố"
       >
         <div className="row wrap">
+          <Badge tone={liveConnected ? 'green' : 'orange'}>
+            {liveConnected ? 'SSE Realtime đang trực' : 'SSE đang kết nối lại'}
+          </Badge>
           <Badge tone={newCount > 0 ? 'red' : 'green'}>
             {newCount > 0 ? `${newCount} cảnh báo chờ tiếp nhận` : 'Không có cảnh báo mới'}
           </Badge>
+          <Button variant="outline" icon="refresh" onClick={() => refreshFromApi()}>
+            Làm mới
+          </Button>
           <select
             className="compact-select"
             value={statusFilter}
@@ -273,8 +139,6 @@ export function StaffAlerts() {
           </select>
         </div>
       </PageHead>
-
-      <WatchSimulatorPanel />
 
       <div className="row between wrap">
         <Tabs
@@ -297,7 +161,7 @@ export function StaffAlerts() {
         <div className="stack">
           {!list.length && (
             <div className="card empty">
-              Không có cảnh báo nào khớp bộ lọc hiện tại. Thử dùng <b>Bộ giả lập</b> phía trên để bắn thử cảnh báo!
+              Trạm trực đang kết nối realtime (SSE). Chưa có cảnh báo nào khớp bộ lọc — khi người cao tuổi bấm <b>SOS trên Đồng hồ Wear OS / Mobile</b>, cảnh báo sẽ tự xuất hiện tại đây!
             </div>
           )}
 
@@ -327,7 +191,12 @@ export function StaffAlerts() {
                       <img src={camera} alt={elder?.room || 'Camera'} />
                       <span className="cam-id">{elder?.cam} · {srcMeta.short}</span>
                       <span className="cam-time">{formatTimeHHMM(a.lastTriggeredAt)}</span>
-                      <span className="cam-caption">{elder?.room} · {a.vitalsSnapshot?.bpm} bpm / SpO2 {a.vitalsSnapshot?.spo2}%</span>
+                      <span className="cam-caption">
+                        {elder?.room || 'Camera AI'}
+                        {(a.vitalsSnapshot?.bpm ?? elder?.bpm) != null
+                          ? ` · ${a.vitalsSnapshot?.bpm ?? elder?.bpm} bpm / SpO2 ${a.vitalsSnapshot?.spo2 ?? elder?.spo2}%`
+                          : ''}
+                      </span>
                     </button>
                   ) : (
                     <span className={`square ${srcMeta.tone}`}>
@@ -352,13 +221,13 @@ export function StaffAlerts() {
                     </div>
 
                     <h3 style={{ marginTop: 4 }}>
-                      {elder?.name || a.elderlyId} — <span className="alert-sub">{a.title}</span>
+                      {elder?.name || a.elderFullName || a.elderlyId} — <span className="alert-sub">{a.title}</span>
                     </h3>
                     <p>{a.description}</p>
 
                     <div className="row between wrap" style={{ marginTop: 6 }}>
                       <small className="strong">
-                        Phụ trách: <b className="dark">{assigned ? `${assigned.fullName} (${assigned.staffCode})` : 'Chưa gán'}</b>
+                        Phụ trách: <b className="dark">{assigned ? `${assigned.fullName} (${assigned.staffCode})` : (a.assignedStaffName || 'Chưa gán')}</b>
                         {elder && <> · Người thân: {elder.relative} ({elder.phone})</>}
                       </small>
                       {a.acknowledgedBy && (

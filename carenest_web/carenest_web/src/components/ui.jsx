@@ -43,3 +43,90 @@ export const Table = ({ head, children, empty }) => (
     </table>
   </div>
 );
+
+export const Pagination = ({
+  page,
+  pageSize,
+  totalItems,
+  onPageChange,
+  onPageSizeChange,
+  pageSizeOptions = [5, 10, 20],
+  label = 'bản ghi',
+}) => {
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const safePage = Math.min(Math.max(1, page), totalPages);
+  const start = totalItems === 0 ? 0 : (safePage - 1) * pageSize + 1;
+  const end = Math.min(safePage * pageSize, totalItems);
+
+  const pages = [];
+  for (let p = 1; p <= totalPages; p += 1) {
+    if (p === 1 || p === totalPages || Math.abs(p - safePage) <= 1) {
+      pages.push(p);
+    } else if (pages[pages.length - 1] !== '...') {
+      pages.push('...');
+    }
+  }
+
+  return (
+    <div className="pagination">
+      <div className="pagination-info">
+        <span>
+          Hiển thị <b>{start}–{end}</b> / <b>{totalItems}</b> {label}
+        </span>
+        {onPageSizeChange && (
+          <select
+            className="compact-select"
+            value={pageSize}
+            onChange={(e) => {
+              onPageSizeChange(Number(e.target.value));
+              onPageChange(1);
+            }}
+            aria-label="Số dòng mỗi trang"
+          >
+            {pageSizeOptions.map((opt) => (
+              <option key={opt} value={opt}>{opt} / trang</option>
+            ))}
+          </select>
+        )}
+      </div>
+
+      <div className="pagination-controls">
+        <button
+          type="button"
+          className="page-btn"
+          disabled={safePage <= 1}
+          onClick={() => onPageChange(safePage - 1)}
+        >
+          <Icon name="chevron_left" size={16} />
+          Trước
+        </button>
+
+        {pages.map((p, idx) =>
+          p === '...' ? (
+            <span className="page-ellipsis" key={`dots-${idx}`}>…</span>
+          ) : (
+            <button
+              type="button"
+              key={p}
+              className={`page-btn num ${p === safePage ? 'on' : ''}`}
+              onClick={() => onPageChange(p)}
+              aria-current={p === safePage ? 'page' : undefined}
+            >
+              {p}
+            </button>
+          )
+        )}
+
+        <button
+          type="button"
+          className="page-btn"
+          disabled={safePage >= totalPages}
+          onClick={() => onPageChange(safePage + 1)}
+        >
+          Sau
+          <Icon name="chevron_right" size={16} />
+        </button>
+      </div>
+    </div>
+  );
+};

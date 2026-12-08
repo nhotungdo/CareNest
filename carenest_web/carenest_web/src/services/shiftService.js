@@ -10,12 +10,57 @@ function toRange(startStr, endStr) {
   const s = toMinutes(startStr);
   const e = toMinutes(endStr);
   if (s === null || e === null || s === e) return null;
-  // Hỗ trợ ca đêm qua nửa đêm (VD: 22:00 -> 06:00 thành 1320 -> 1800)
   return [s, e > s ? e : e + 1440];
 }
 
+function hhmm(timeStr) {
+  return String(timeStr || '00:00').slice(0, 5);
+}
+
+/** Ánh xạ ShiftResponse từ Spring Boot sang định dạng hiển thị của ShiftPlanner. */
+export function mapBackendShift(dto) {
+  return {
+    id: dto.id,
+    staffId: dto.staffId,
+    shiftDate: dto.shiftDate,
+    shiftType: dto.workShift || 'AFTERNOON',
+    shiftStart: hhmm(dto.shiftStart),
+    shiftEnd: hhmm(dto.shiftEnd),
+    elderlyIds: Array.isArray(dto.elderIds) ? dto.elderIds : [],
+    status: dto.shiftStatus || 'SCHEDULED',
+    note: dto.note || '',
+  };
+}
+
+/** Ánh xạ ElderResponse từ Spring Boot sang định dạng hiển thị hộ gia đình. */
+export function mapBackendElder(dto, index = 0) {
+  const tones = ['teal', 'blue', 'green', 'purple'];
+  const fullName = dto.fullName || 'Người cao tuổi';
+  const parts = fullName.trim().split(/\s+/);
+  const letter = (parts[parts.length - 1] || fullName).charAt(0).toUpperCase();
+  return {
+    id: dto.id,
+    letter,
+    tone: tones[index % tones.length],
+    name: fullName,
+    age: 72,
+    address: dto.homeAddress || 'Hồ sơ từ hệ thống',
+    relative: 'Người thân',
+    relation: 'Gia đình',
+    phone: dto.localEmergencyPhone || '115',
+    cam: `CAM-${String(index + 1).padStart(3, '0')}`,
+    room: 'Phòng khách',
+    bpm: 78,
+    spo2: 97,
+    watchBattery: 88,
+    watchOnline: true,
+    medicalHistory: dto.medicalHistoryNotes || 'Đang theo dõi sức khỏe định kỳ.',
+    status: dto.profileStatus === 'ACTIVE' ? 'Đang theo dõi' : 'Ổn định',
+  };
+}
+
 /**
- * Kiểm tra hai khung giờ ca trực có giao nhau hay không (hỗ trợ cả ca đêm vắt qua 00:00 như 22:00–06:00).
+ * Kiểm tra hai khung giờ ca trực có giao nhau hay không (hỗ trợ cả ca đêm vắt qua 00:00 như 23:00–07:00).
  */
 export function intervalsOverlap(startA, endA, startB, endB) {
   const rA = toRange(startA, endA);
@@ -44,12 +89,17 @@ export function validateShiftPayload(payload, existingShifts = [], staffs = [], 
   if (!Array.isArray(elderlyIds) || elderlyIds.length === 0) {
     throw new ApiError(400, 'Vui lòng chọn ít nhất 1 người cao tuổi cho ca trực này.');
   }
+  if (staff.maxConcurrentElders && elderlyIds.length > staff.maxConcurrentElders) {
+    throw new ApiError(
+      409,
+      `Vượt ngưỡng giám sát an toàn: ${staff.fullName} chỉ nhận tối đa ${staff.maxConcurrentElders} người cao tuổi/ca (đang chọn ${elderlyIds.length}).`
+    );
+  }
 
   const sameDayOthers = existingShifts.filter(
     (s) => s.id !== editingId && s.shiftDate === shiftDate && s.status !== 'CANCELLED'
   );
 
-  // 1. Kiểm tra trùng ca của cùng 1 Staff
   const staffConflict = sameDayOthers.find(
     (s) => s.staffId === staffId && intervalsOverlap(shiftStart, shiftEnd, s.shiftStart, s.shiftEnd)
   );
@@ -60,7 +110,6 @@ export function validateShiftPayload(payload, existingShifts = [], staffs = [], 
     );
   }
 
-  // 2. Kiểm tra trùng người cao tuổi bị gán cho 2 Staff trong cùng khung giờ
   for (const existing of sameDayOthers) {
     if (!intervalsOverlap(shiftStart, shiftEnd, existing.shiftStart, existing.shiftEnd)) continue;
     const overlapElderlyId = elderlyIds.find((eid) => existing.elderlyIds.includes(eid));
@@ -86,17 +135,57 @@ export function validateShiftPayload(payload, existingShifts = [], staffs = [], 
   };
 }
 
-/** Lấy danh sách ca trực giám sát (gọi GET /api/v1/shifts khi nối Backend). */
-export async function listShifts(currentShifts) {
-  if (!USE_MOCK) return apiRequest('/shifts');
+/** Lấy danh sách ca trực giám sát từ Spring Boot (GET /api/v1/shifts) hoặc Mock. */
+export async function listShifts(currentShifts = []) {
+  if (!USE_MOCK) {
+    const page = await apiRequest('/shifts?page=0&size=100');
+    return (page?.items || []).map(mapBackendShift);
+  }
   return currentShifts;
+}
+
+/** Lấy danh sách người cao tuổi theo phạm vi tài khoản từ Spring Boot (GET /api/v1/elders). */
+export async function listElders(currentFamilies = []) {
+  if (!USE_MOCK) {
+    const page = await apiRequest('/elders?page=0&size=100');
+    const items = page?.items || [];
+    return items.length ? items.map((dto, idx) => mapBackendElder(dto, idx)) : [];
+  }
+  return currentFamilies;
+}
+
+/** Lấy danh sách ca trực và người cao tuổi được phân công cho Staff hiện tại từ MySQL (GET /api/v1/staffs/me/elders). */
+export async function listMyAssignedShifts(staffId) {
+  if (USE_MOCK) return [];
+  const rows = (await apiRequest('/staffs/me/elders')) || [];
+  const byShift = new Map();
+  for (const row of rows) {
+    if (!byShift.has(row.shiftId)) {
+      byShift.set(row.shiftId, {
+        id: row.shiftId,
+        staffId,
+        shiftDate: row.shiftDate,
+        shiftType: row.workShift || 'AFTERNOON',
+        shiftStart: hhmm(row.shiftStart),
+        shiftEnd: hhmm(row.shiftEnd),
+        elderlyIds: [],
+        status: row.shiftStatus || 'SCHEDULED',
+        note: '',
+      });
+    }
+    const sh = byShift.get(row.shiftId);
+    if (row.elderId && !sh.elderlyIds.includes(row.elderId)) {
+      sh.elderlyIds.push(row.elderId);
+    }
+  }
+  return Array.from(byShift.values());
 }
 
 /** Tạo ca trực mới sau khi vượt qua kiểm tra xung đột lịch. */
 export async function createShift(payload, currentShifts, staffs, families) {
   const clean = validateShiftPayload(payload, currentShifts, staffs, families);
   if (!USE_MOCK) {
-    return apiRequest('/shifts', {
+    const dto = await apiRequest('/shifts', {
       method: 'POST',
       body: {
         staffId: clean.staffId,
@@ -109,6 +198,7 @@ export async function createShift(payload, currentShifts, staffs, families) {
         note: clean.note,
       },
     });
+    return mapBackendShift(dto);
   }
   return {
     id: `shf-${Date.now()}`,
@@ -122,7 +212,7 @@ export async function updateShift(id, payload, currentShifts, staffs, families) 
   if (!existing) throw new ApiError(404, 'Không tìm thấy ca trực.');
   const clean = validateShiftPayload({ ...existing, ...payload }, currentShifts, staffs, families, id);
   if (!USE_MOCK) {
-    return apiRequest(`/shifts/${id}`, {
+    const dto = await apiRequest(`/shifts/${id}`, {
       method: 'PUT',
       body: {
         staffId: clean.staffId,
@@ -135,6 +225,7 @@ export async function updateShift(id, payload, currentShifts, staffs, families) 
         note: clean.note,
       },
     });
+    return mapBackendShift(dto);
   }
   return { ...existing, ...clean };
 }
@@ -145,7 +236,8 @@ export async function deleteShift(id, currentShifts) {
     throw new ApiError(404, 'Không tìm thấy ca trực cần xóa.');
   }
   if (!USE_MOCK) {
-    return apiRequest(`/shifts/${id}`, { method: 'DELETE' });
+    await apiRequest(`/shifts/${id}`, { method: 'DELETE' });
+    return { deletedId: id };
   }
   return { deletedId: id };
 }
@@ -171,7 +263,6 @@ export function getAssignedElderlyForStaff(staffId, shifts = [], families = []) 
 
 /** Tìm Staff chịu trách nhiệm giám sát người cao tuổi (ưu tiên ca ACTIVE → SCHEDULED → Staff ONLINE). */
 export function findResponsibleStaffForElderly(elderlyId, shifts = [], staffs = []) {
-  // Ưu tiên ca ACTIVE, sau đó SCHEDULED, sau đó bất kỳ nhân viên ONLINE nào
   const activeShift = shifts.find((s) => s.status === 'ACTIVE' && s.elderlyIds.includes(elderlyId));
   if (activeShift) {
     const found = staffs.find((st) => st.id === activeShift.staffId);

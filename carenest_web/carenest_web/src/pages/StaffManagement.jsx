@@ -1,26 +1,51 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Avatar, Badge, Button, Icon, PageHead, Table, Tabs } from '../components/ui.jsx';
+import { Avatar, Badge, Button, Icon, PageHead, Pagination, Table, Tabs } from '../components/ui.jsx';
 import { SHIFT_TYPES } from '../data/mock.js';
 import { getAssignedElderlyForStaff } from '../services/shiftService.js';
 import { useStore } from '../store.jsx';
+
+const SKILL_PRESETS = [
+  'Giám sát Camera AI',
+  'Sơ cấp cứu đột quỵ',
+  'Điều phối cấp cứu 115',
+  'Xử lý té ngã khẩn cấp',
+  'Trực đêm 24/7',
+];
 
 const EMPTY_FORM = {
   staffCode: '',
   fullName: '',
   phone: '',
+  backupPhone: '',
+  password: '',
   shiftPreference: 'AFTERNOON',
   clusterName: '',
-  skills: 'Xử lý SOS, Trực Camera AI',
+  skills: 'Giám sát Camera AI, Điều phối cấp cứu 115',
+  maxConcurrentElders: 10,
   notes: '',
   dutyStatus: 'OFFLINE',
 };
 
+function toggleSkillPreset(currentSkills, preset) {
+  const parts = String(currentSkills || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const exists = parts.some((s) => s.toLowerCase() === preset.toLowerCase());
+  const next = exists
+    ? parts.filter((s) => s.toLowerCase() !== preset.toLowerCase())
+    : [...parts, preset];
+  return next.join(', ');
+}
+
 export function StaffList() {
-  const { staffs, shifts, families, match, createStaff, toggleStaffDuty, notify } = useStore();
+  const { staffs, shifts, families, loading, match, createStaff, toggleStaffDuty, refreshFromApi, notify } = useStore();
   const navigate = useNavigate();
   const [tab, setTab] = useState('all');
   const [shiftFilter, setShiftFilter] = useState('ALL');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(5);
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [error, setError] = useState('');
@@ -34,8 +59,12 @@ export function StaffList() {
     if (tab === 'offline' && !(s.dutyStatus === 'OFFLINE' && s.accountStatus === 'ACTIVE')) return false;
     if (tab === 'locked' && s.accountStatus !== 'LOCKED') return false;
     if (shiftFilter !== 'ALL' && s.shiftPreference !== shiftFilter) return false;
-    return match(s.fullName, s.staffCode, s.phone, s.clusterName, s.skills);
+    return match(s.fullName, s.staffCode, s.phone, s.backupPhone, s.clusterName, s.skills, s.notes);
   });
+
+  const totalPages = Math.max(1, Math.ceil(list.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pagedList = list.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   // Xử lý submit biểu mẫu tạo mới hồ sơ Monitoring Staff và hiển thị lỗi nếu trùng mã/SĐT
   const handleCreate = async (e) => {
@@ -66,6 +95,14 @@ export function StaffList() {
         sub="Quản lý hồ sơ Staff trực Camera AI, trạng thái trực ca (Online/Offline) và phạm vi theo dõi"
       >
         <div className="row">
+          <Button
+            variant="outline"
+            icon="refresh"
+            className="lg"
+            onClick={() => refreshFromApi()}
+          >
+            Làm mới từ DB
+          </Button>
           <Link to="/manager/shifts" className="btn outline lg">
             <Icon name="calendar_month" size={16} />
             Lịch ca trực
@@ -129,16 +166,8 @@ export function StaffList() {
           </div>
           <form className="form" onSubmit={handleCreate}>
             {error && <div className="alert-banner danger"><Icon name="error" size={18} />{error}</div>}
-            <div className="grid-3">
-              <label>
-                Mã nhân viên *
-                <input
-                  placeholder="VD: STF-05"
-                  value={form.staffCode}
-                  onChange={(e) => setForm({ ...form, staffCode: e.target.value })}
-                  required
-                />
-              </label>
+            <small className="strong">1. Thông tin tài khoản & ca trực</small>
+            <div className="grid-2">
               <label>
                 Họ và tên *
                 <input
@@ -146,6 +175,24 @@ export function StaffList() {
                   value={form.fullName}
                   onChange={(e) => setForm({ ...form, fullName: e.target.value })}
                   required
+                />
+              </label>
+              <label>
+                Số điện thoại đăng nhập *
+                <input
+                  placeholder="0911223445"
+                  value={form.phone}
+                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                  required
+                />
+              </label>
+              <label>
+                Mật khẩu đăng nhập
+                <input
+                  type="password"
+                  placeholder="Để trống mặc định: 12345678"
+                  value={form.password}
+                  onChange={(e) => setForm({ ...form, password: e.target.value })}
                 />
               </label>
               <label>
@@ -161,36 +208,77 @@ export function StaffList() {
                   ))}
                 </select>
               </label>
+            </div>
+
+            <small className="strong" style={{ marginTop: 4 }}>2. Thông tin nghiệp vụ giám sát & ứng biến sự cố</small>
+            <div className="grid-2">
               <label>
-                Số điện thoại đăng nhập *
+                Mã nhân viên trực
                 <input
-                  placeholder="0911 223 445"
-                  value={form.phone}
-                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                  placeholder="VD: STF-05 (để trống hệ thống tự sinh)"
+                  value={form.staffCode}
+                  onChange={(e) => setForm({ ...form, staffCode: e.target.value })}
+                />
+              </label>
+              <label>
+                Cụm Camera / Địa bàn phụ trách *
+                <input
+                  placeholder="VD: Cụm Camera Cầu Giấy – Ba Đình"
+                  value={form.clusterName}
+                  onChange={(e) => setForm({ ...form, clusterName: e.target.value })}
                   required
                 />
               </label>
               <label>
-                Cụm Camera phụ trách
+                SĐT khẩn cấp / dự phòng (bàn giao ca)
                 <input
-                  placeholder="VD: Cụm Camera D (Q.7)"
-                  value={form.clusterName}
-                  onChange={(e) => setForm({ ...form, clusterName: e.target.value })}
+                  placeholder="VD: 0988111222 (khác SĐT chính)"
+                  value={form.backupPhone}
+                  onChange={(e) => setForm({ ...form, backupPhone: e.target.value })}
                 />
               </label>
               <label>
-                Kỹ năng / Chứng chỉ
+                Hạn mức hộ giám sát tối đa / ca (1–50) *
                 <input
-                  placeholder="VD: Sơ cấp cứu, Xử lý SOS, Trực đêm"
-                  value={form.skills}
-                  onChange={(e) => setForm({ ...form, skills: e.target.value })}
+                  type="number"
+                  min={1}
+                  max={50}
+                  value={form.maxConcurrentElders}
+                  onChange={(e) => setForm({ ...form, maxConcurrentElders: e.target.value })}
+                  required
                 />
               </label>
             </div>
             <label>
-              Ghi chú điều phối
+              Kỹ năng & chứng chỉ ứng biến khẩn cấp *
               <input
-                placeholder="Ghi chú nội bộ cho Manager..."
+                placeholder="VD: Sơ cấp cứu đột quỵ, Điều phối 115, Giám sát Camera AI"
+                value={form.skills}
+                onChange={(e) => setForm({ ...form, skills: e.target.value })}
+                required
+              />
+              <div className="row wrap tight" style={{ marginTop: 6 }}>
+                {SKILL_PRESETS.map((preset) => {
+                  const active = String(form.skills || '').toLowerCase().includes(preset.toLowerCase());
+                  return (
+                    <button
+                      type="button"
+                      key={preset}
+                      className={`btn ${active ? 'primary' : 'outline'}`}
+                      style={{ fontSize: 12, padding: '4px 10px' }}
+                      onClick={() => setForm({ ...form, skills: toggleSkillPreset(form.skills, preset) })}
+                    >
+                      {active ? '✓ ' : '+ '}
+                      {preset}
+                    </button>
+                  );
+                })}
+              </div>
+            </label>
+            <label>
+              Ghi chú nghiệp vụ & phương án bàn giao ca
+              <input
+                placeholder="VD: Nắm rõ tuyến BV Bạch Mai / 115 Cầu Giấy, nhận bàn giao ca đêm từ STF-01"
                 value={form.notes}
                 onChange={(e) => setForm({ ...form, notes: e.target.value })}
               />
@@ -207,7 +295,10 @@ export function StaffList() {
         <div className="card-head pad">
           <Tabs
             value={tab}
-            onChange={setTab}
+            onChange={(nextTab) => {
+              setTab(nextTab);
+              setPage(1);
+            }}
             items={[
               ['all', `Tất cả (${staffs.length})`],
               ['online', `Đang trực (${onlineCount})`],
@@ -219,7 +310,10 @@ export function StaffList() {
             <select
               className="compact-select"
               value={shiftFilter}
-              onChange={(e) => setShiftFilter(e.target.value)}
+              onChange={(e) => {
+                setShiftFilter(e.target.value);
+                setPage(1);
+              }}
               aria-label="Lọc theo ca mặc định"
             >
               <option value="ALL">Mọi ca trực</option>
@@ -232,9 +326,9 @@ export function StaffList() {
 
         <Table
           head={['Nhân viên & Mã', 'Liên hệ & Cụm trực', 'Ca ưu tiên', 'Hộ được giao', 'Trạng thái trực', 'Thao tác']}
-          empty="Không tìm thấy nhân viên phù hợp."
+          empty={loading ? 'Đang tải danh sách nhân viên từ máy chủ...' : 'Không tìm thấy nhân viên phù hợp.'}
         >
-          {list.map((s) => {
+          {pagedList.map((s) => {
             const shiftMeta = SHIFT_TYPES[s.shiftPreference] || SHIFT_TYPES.AFTERNOON;
             const assigned = getAssignedElderlyForStaff(s.id, shifts, families);
             const isOnline = s.dutyStatus === 'ONLINE' && s.accountStatus === 'ACTIVE';
@@ -251,14 +345,19 @@ export function StaffList() {
                 </td>
                 <td>
                   <b>{s.phone}</b>
-                  <small>{s.clusterName}</small>
+                  <small>
+                    {s.clusterName}
+                    {s.backupPhone ? ` · Dự phòng: ${s.backupPhone}` : ''}
+                  </small>
                 </td>
                 <td>
                   <Badge tone={shiftMeta.tone}>{shiftMeta.label}</Badge>
                   <small>{shiftMeta.start} – {shiftMeta.end}</small>
                 </td>
                 <td>
-                  <b>{assigned.length} người cao tuổi</b>
+                  <b className={assigned.length >= (s.maxConcurrentElders || 10) ? 'warn-text' : ''}>
+                    {assigned.length} / {s.maxConcurrentElders || 10} hộ
+                  </b>
                   <small>{assigned.length ? assigned.map((e) => e.cam).join(', ') : 'Chưa gán ca'}</small>
                 </td>
                 <td>
@@ -292,6 +391,14 @@ export function StaffList() {
             );
           })}
         </Table>
+        <Pagination
+          page={safePage}
+          pageSize={pageSize}
+          totalItems={list.length}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          label="nhân viên"
+        />
       </div>
     </>
   );
@@ -300,37 +407,50 @@ export function StaffList() {
 export function StaffProfile() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { staffs, shifts, families, updateStaff, toggleStaffDuty, toggleStaffAccount, notify } = useStore();
+  const { staffs, shifts, families, loading, updateStaff, toggleStaffDuty, toggleStaffAccount, notify } = useStore();
   const staff = staffs.find((s) => s.id === id);
 
-  const [form, setForm] = useState(null);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    if (staff) {
-      setForm({
-        staffCode: staff.staffCode,
-        fullName: staff.fullName,
-        phone: staff.phone,
-        shiftPreference: staff.shiftPreference,
-        clusterName: staff.clusterName,
-        skills: staff.skills,
-        notes: staff.notes || '',
-      });
-      setError('');
-    }
-  }, [staff]);
-
-  if (!staff || !form) {
+  if (!staff) {
     return (
       <div className="card empty">
-        <p>Không tìm thấy hồ sơ nhân viên.</p>
-        <div style={{ marginTop: 12 }}>
-          <Button variant="primary" onClick={() => navigate('/manager/staffs')}>Quay lại danh sách Staff</Button>
-        </div>
+        <p>{loading ? 'Đang tải hồ sơ nhân viên từ máy chủ...' : 'Không tìm thấy hồ sơ nhân viên.'}</p>
+        {!loading && (
+          <div style={{ marginTop: 12 }}>
+            <Button variant="primary" onClick={() => navigate('/manager/staffs')}>Quay lại danh sách Staff</Button>
+          </div>
+        )}
       </div>
     );
   }
+
+  return (
+    <StaffProfileEditor
+      key={staff.id}
+      staff={staff}
+      shifts={shifts}
+      families={families}
+      navigate={navigate}
+      updateStaff={updateStaff}
+      toggleStaffDuty={toggleStaffDuty}
+      toggleStaffAccount={toggleStaffAccount}
+      notify={notify}
+    />
+  );
+}
+
+function StaffProfileEditor({ staff, shifts, families, navigate, updateStaff, toggleStaffDuty, toggleStaffAccount, notify }) {
+  const [form, setForm] = useState(() => ({
+    staffCode: staff.staffCode || '',
+    fullName: staff.fullName || '',
+    phone: staff.phone || '',
+    backupPhone: staff.backupPhone || '',
+    shiftPreference: staff.shiftPreference || 'AFTERNOON',
+    clusterName: staff.clusterName || '',
+    skills: staff.skills || '',
+    maxConcurrentElders: staff.maxConcurrentElders || 10,
+    notes: staff.notes || '',
+  }));
+  const [error, setError] = useState('');
 
   const myShifts = shifts.filter((s) => s.staffId === staff.id);
   const assignedElderly = getAssignedElderlyForStaff(staff.id, shifts, families);
@@ -380,12 +500,20 @@ export function StaffProfile() {
                 <input value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} required />
               </label>
               <label>
-                Mã nhân viên *
+                Mã nhân viên trực *
                 <input value={form.staffCode} onChange={(e) => setForm({ ...form, staffCode: e.target.value })} required />
               </label>
               <label>
                 Số điện thoại đăng nhập *
                 <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} required />
+              </label>
+              <label>
+                SĐT khẩn cấp / dự phòng
+                <input
+                  placeholder="Khác SĐT đăng nhập chính"
+                  value={form.backupPhone}
+                  onChange={(e) => setForm({ ...form, backupPhone: e.target.value })}
+                />
               </label>
               <label>
                 Ca trực ưu tiên *
@@ -396,16 +524,27 @@ export function StaffProfile() {
                 </select>
               </label>
               <label>
-                Cụm Camera phụ trách
-                <input value={form.clusterName} onChange={(e) => setForm({ ...form, clusterName: e.target.value })} />
+                Hạn mức hộ giám sát tối đa / ca (1–50) *
+                <input
+                  type="number"
+                  min={1}
+                  max={50}
+                  value={form.maxConcurrentElders}
+                  onChange={(e) => setForm({ ...form, maxConcurrentElders: e.target.value })}
+                  required
+                />
               </label>
               <label>
-                Kỹ năng / Chứng chỉ
-                <input value={form.skills} onChange={(e) => setForm({ ...form, skills: e.target.value })} />
+                Cụm Camera / Địa bàn phụ trách *
+                <input value={form.clusterName} onChange={(e) => setForm({ ...form, clusterName: e.target.value })} required />
+              </label>
+              <label>
+                Kỹ năng & chứng chỉ ứng biến *
+                <input value={form.skills} onChange={(e) => setForm({ ...form, skills: e.target.value })} required />
               </label>
             </div>
             <label>
-              Ghi chú điều phối
+              Ghi chú nghiệp vụ & phương án bàn giao ca
               <input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
             </label>
             <div className="row right">

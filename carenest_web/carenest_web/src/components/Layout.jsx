@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { Button, Icon } from './ui.jsx';
 import { SHIFT_TYPES } from '../data/mock.js';
+import { USE_MOCK } from '../services/apiClient.js';
 import { getAssignedElderlyForStaff } from '../services/shiftService.js';
 import { useStore } from '../store.jsx';
 
@@ -28,7 +29,7 @@ const config = {
       ['/manager/shifts', 'calendar_month', 'Lịch ca trực', s.shifts.length, 'teal', true],
       ['/manager/approvals', 'how_to_reg', 'Phê duyệt hồ sơ', s.applications.length, 'orange', true],
       ['/manager/assignments', 'assignment_ind', 'Phân công công việc', 0, '', true],
-      ['/manager/profiles', 'folder_shared', 'Hồ sơ chung', 146, 'teal', true],
+      ['/manager/profiles', 'folder_shared', 'Hồ sơ chung', USE_MOCK ? 146 : s.staffs.length + s.families.length, 'teal', true],
       ['/manager/feedback', 'reviews', 'Feedback Caregiver', s.careFb.filter((f) => !f.done).length, 'orange', true],
     ],
     search: {
@@ -67,10 +68,12 @@ export default function Layout({ role }) {
   const c = config[role];
   const page = pathname.split('/')[2] || '';
 
+  const { setSearch, setModal } = store;
+
   useEffect(() => {
-    store.setSearch('');
-    store.setModal(null);
-  }, [pathname]);
+    setSearch('');
+    setModal(null);
+  }, [pathname, setSearch, setModal]);
 
   const activeStaff = role === 'staff' ? store.currentStaff : null;
   const activeShift = activeStaff
@@ -79,8 +82,19 @@ export default function Layout({ role }) {
   const shiftMeta = activeShift ? SHIFT_TYPES[activeShift.shiftType] : null;
 
   const userLetter = activeStaff ? activeStaff.letter : c.user[0];
-  const userName = activeStaff ? activeStaff.fullName : c.user[1];
-  const userRoleLabel = activeStaff ? `${activeStaff.staffCode} · ${activeStaff.dutyStatus === 'ONLINE' ? 'Đang trực' : 'Nghỉ ca'}` : c.user[2];
+  const userName = activeStaff
+    ? activeStaff.fullName
+    : (!USE_MOCK && store.authSession?.phone ? `${c.user[1]} (${store.authSession.phone})` : c.user[1]);
+  const userRoleLabel = activeStaff
+    ? `${activeStaff.staffCode} · ${activeStaff.dutyStatus === 'ONLINE' ? 'Đang trực' : 'Nghỉ ca'}`
+    : c.user[2];
+
+  const sessionRole = String(store.authSession?.role || '').toLowerCase();
+  const roleMismatch =
+    !USE_MOCK &&
+    Boolean(store.authSession) &&
+    ((role === 'manager' && sessionRole !== 'manager' && sessionRole !== 'admin') ||
+      (role === 'admin' && sessionRole !== 'admin'));
 
   return (
     <div className="shell">
@@ -111,7 +125,13 @@ export default function Layout({ role }) {
             </div>
           )}
           {role === 'staff' && (
-            <Link to="/manager/staffs" className="nav-item"><Icon name="swap_horiz" size={19} />Chuyển sang Manager</Link>
+            USE_MOCK ? (
+              <Link to="/manager/staffs" className="nav-item"><Icon name="swap_horiz" size={19} />Chuyển sang Manager</Link>
+            ) : (
+              <Link to="/?role=manager" className="nav-item" onClick={() => store.logout()}>
+                <Icon name="swap_horiz" size={19} />Đổi sang tài khoản Manager
+              </Link>
+            )
           )}
           {role === 'manager' && (
             <Link to="/staff" className="nav-item"><Icon name="videocam" size={19} />Mở Trạm trực Staff</Link>
@@ -119,7 +139,7 @@ export default function Layout({ role }) {
           {role === 'admin' && page === 'feedback' && (
             <Link to="/staff" className="nav-item"><Icon name="videocam" size={19} />Trạm trực Staff</Link>
           )}
-          <Link to="/" className="nav-item"><Icon name="logout" size={19} />Đăng xuất</Link>
+          <Link to="/" className="nav-item" onClick={() => store.logout()}><Icon name="logout" size={19} />Đăng xuất</Link>
         </div>
       </aside>
 
@@ -166,7 +186,22 @@ export default function Layout({ role }) {
             </div>
           </div>
         </header>
-        <main className="content"><Outlet /></main>
+        <main className="content">
+          {!USE_MOCK && (store.authError || roleMismatch) && (
+            <div className="alert-banner danger" style={{ marginBottom: 16, justifyContent: 'space-between' }}>
+              <span className="row tight">
+                <Icon name="lock" size={18} />
+                {roleMismatch
+                  ? `Phiên hiện tại đang đăng nhập bằng vai trò ${sessionRole.toUpperCase()} (${store.authSession?.phone || ''}), không có quyền truy cập trang ${role.toUpperCase()}. Vui lòng đăng nhập lại bằng tài khoản Manager (0903000333 / 12345678).`
+                  : store.authError}
+              </span>
+              <Link to={`/?role=${role}`} className="btn outline" onClick={() => store.logout()}>
+                Đăng nhập lại ({role.toUpperCase()})
+              </Link>
+            </div>
+          )}
+          <Outlet />
+        </main>
       </div>
 
       {store.modal && (

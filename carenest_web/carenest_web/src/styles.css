@@ -319,6 +319,41 @@ form.form { display: flex; flex-direction: column; gap: 12px; }
 .timeline-item p { color: var(--muted); margin-top: 2px; font-size: 13.5px; }
 .iter2-box { margin-top: 8px; padding-top: 12px; border-top: 1px dashed var(--line); }
 
+/* Phân trang bảng dữ liệu */
+.pagination { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 18px; border-top: 1px solid var(--line); background: var(--surface); }
+.pagination-info { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+.pagination-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.page-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font-size: 13px; font-weight: 600; transition: background .15s, border-color .15s; }
+.page-btn.num { min-width: 32px; padding: 0 8px; }
+.page-btn:hover:not(:disabled) { background: var(--soft); border-color: #b7c4c2; }
+.page-btn.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+.page-btn:disabled { opacity: .45; cursor: not-allowed; }
+.page-ellipsis { padding: 0 4px; color: var(--muted); font-weight: 600; }
+
+/* Slide-over Drawer & Smart Elder Picker cho Lịch ca trực (scale 100+ người cao tuổi) */
+.stat.clickable { cursor: pointer; transition: border-color .15s, transform .15s; }
+.stat.clickable:hover { border-color: var(--primary); transform: translateY(-1px); }
+.view-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.chip-more { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 99px; border: 1px dashed var(--primary); background: var(--tint); color: var(--primary); font-size: 12px; font-weight: 700; }
+.chip-more:hover { background: #b5f5e8; }
+.drawer-overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, .42); z-index: 60; display: flex; justify-content: flex-end; }
+.drawer { width: min(540px, 100vw); height: 100vh; background: var(--surface); border-left: 1px solid var(--line); box-shadow: -12px 0 32px rgba(15, 23, 42, .16); display: flex; flex-direction: column; }
+.drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+.drawer-head h2 { display: flex; align-items: center; gap: 8px; font-size: 17px; }
+.drawer-body { flex: 1; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; }
+.drawer-foot { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--line); background: var(--surface); }
+.picker-box { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--bg); display: flex; flex-direction: column; gap: 10px; }
+.picker-search { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 9px; padding: 0 10px; height: 36px; }
+.picker-search input { border: 0; outline: 0; background: transparent; width: 100%; font-size: 13px; }
+.capacity-track { width: 100%; height: 6px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.capacity-fill { height: 100%; background: var(--primary); transition: width .2s; }
+.capacity-fill.warn { background: #d97706; }
+.capacity-fill.danger { background: var(--danger); }
+.check-grid.tall { max-height: 280px; }
+.elder-pick.busy { opacity: .68; background: #fff7ed; border-color: #f4c8a6; cursor: not-allowed; }
+.inline-search { display: flex; align-items: center; gap: 6px; background: var(--soft); border: 1px solid var(--line); border-radius: 9px; padding: 0 10px; height: 34px; min-width: 220px; }
+.inline-search input { border: 0; outline: 0; background: transparent; width: 100%; font-size: 13px; }
+
 @media (max-width: 1180px) {
   .planner-grid, .detail-grid { grid-template-columns: minmax(0, 1fr); }
 }

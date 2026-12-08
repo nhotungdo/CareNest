@@ -73,6 +73,7 @@ public class MonitoringShiftServiceImpl implements MonitoringShiftService {
     public ShiftResponse create(ShiftRequest request) {
         Staff staff = validateActiveStaff(request.staffId());
         List<Elder> targetElders = resolveElders(request.elderIds());
+        validateStaffCapacity(staff, targetElders);
         validateTimingAndConflicts(request, targetElders, null);
 
         MonitoringShift shift = new MonitoringShift();
@@ -91,6 +92,7 @@ public class MonitoringShiftServiceImpl implements MonitoringShiftService {
         MonitoringShift shift = shifts.findById(id).orElseThrow(ResourceNotFoundException::new);
         Staff staff = validateActiveStaff(request.staffId());
         List<Elder> targetElders = resolveElders(request.elderIds());
+        validateStaffCapacity(staff, targetElders);
         validateTimingAndConflicts(request, targetElders, id);
 
         shift.getShiftElders().clear();
@@ -165,6 +167,15 @@ public class MonitoringShiftServiceImpl implements MonitoringShiftService {
         return staff;
     }
 
+    /** Kiểm tra ngưỡng tải giám sát đồng thời (maxConcurrentElders) để tránh quá tải ca trực. */
+    private void validateStaffCapacity(Staff staff, List<Elder> targetElders) {
+        Integer limit = staff.getMaxConcurrentElders();
+        if (limit != null && targetElders.size() > limit) {
+            throw new ConflictException("Staff " + staff.getFullName() + " exceeds max concurrent elders limit ("
+                    + limit + ", requested " + targetElders.size() + ")");
+        }
+    }
+
     private List<Elder> resolveElders(List<String> elderIds) {
         Set<String> uniqueIds = new LinkedHashSet<>(elderIds);
         return uniqueIds.stream()
@@ -216,7 +227,7 @@ public class MonitoringShiftServiceImpl implements MonitoringShiftService {
 
     /**
      * Kiểm tra hai khoảng thời gian [startA, endA] và [startB, endB] có giao nhau hay không
-     * (tự động cộng 1440 phút cho ca đêm vắt qua nửa đêm như 22:00–06:00).
+     * (tự động cộng 1440 phút cho ca đêm vắt qua nửa đêm như 23:00–07:00).
      */
     static boolean intervalsOverlap(LocalTime startA, LocalTime endA, LocalTime startB, LocalTime endB) {
         int a0 = startA.getHour() * 60 + startA.getMinute();

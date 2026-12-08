@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Avatar, Badge, Button, Icon, PageHead } from '../components/ui.jsx';
 import { ALERT_SOURCES, ALERT_STATUS_META, SEVERITY_META } from '../data/mock.js';
-import { formatRelativeTime, formatTimeHHMM } from '../services/alertService.js';
+import { formatRelativeTime, formatTimeHHMM, getAlertById } from '../services/alertService.js';
+import { USE_MOCK } from '../services/apiClient.js';
 import { useStore } from '../store.jsx';
 import cameraImg from '../assets/camera.jpg';
 
@@ -22,8 +23,59 @@ export function AlertDetail() {
 
   const [note, setNote] = useState('');
   const [errMsg, setErrMsg] = useState('');
+  const [detailAlert, setDetailAlert] = useState(null);
+  const [detailLoading, setDetailLoading] = useState(!USE_MOCK);
+  const [localNotes, setLocalNotes] = useState([]);
 
-  const alert = alerts.find((a) => a.id === id);
+  const loadDetail = useCallback(async () => {
+    if (USE_MOCK) return;
+    setDetailLoading(true);
+    try {
+      const data = await getAlertById(id);
+      setDetailAlert(data);
+    } catch (err) {
+      setDetailAlert(null);
+      if (err?.status && err.status !== 404) {
+        setErrMsg(err.message || 'Không tải được chi tiết cảnh báo từ máy chủ.');
+      }
+    } finally {
+      setDetailLoading(false);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    if (USE_MOCK) return undefined;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      if (!cancelled) loadDetail();
+    }, 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [loadDetail]);
+
+  const storeAlert = alerts.find((a) => a.id === id);
+  const alert = detailAlert
+    ? {
+        ...storeAlert,
+        ...detailAlert,
+        status: storeAlert?.status || detailAlert.status,
+        occurrenceCount: Math.max(storeAlert?.occurrenceCount || 1, detailAlert.occurrenceCount || 1),
+        acknowledgedBy: storeAlert?.acknowledgedBy || detailAlert.acknowledgedBy,
+        acknowledgedById: storeAlert?.acknowledgedById || detailAlert.acknowledgedById,
+        timeline: [...(detailAlert.timeline || []), ...localNotes],
+      }
+    : storeAlert;
+
+  if (detailLoading && !alert) {
+    return (
+      <div className="card empty">
+        <p>Đang tải chi tiết cảnh báo <b>{id}</b> từ hệ thống...</p>
+      </div>
+    );
+  }
+
   if (!alert) {
     return (
       <div className="card empty">
@@ -35,8 +87,11 @@ export function AlertDetail() {
     );
   }
 
-  const elder = families.find((f) => f.id === alert.elderlyId);
+  const elder = alert.elderDetail || families.find((f) => f.id === alert.elderlyId);
   const assignedStaff = staffs.find((s) => s.id === alert.assignedStaffId);
+  const assignedLabel = assignedStaff
+    ? `${assignedStaff.fullName} (${assignedStaff.staffCode})`
+    : (alert.assignedStaffName || 'Chưa gán');
   const srcMeta = ALERT_SOURCES[alert.sourceType] || ALERT_SOURCES.WATCH_SOS;
   const sevMeta = SEVERITY_META[alert.severity] || SEVERITY_META.HIGH;
   const stMeta = ALERT_STATUS_META[alert.status] || ALERT_STATUS_META.NEW;
@@ -53,6 +108,7 @@ export function AlertDetail() {
     setErrMsg('');
     try {
       await acknowledgeAlert(alert.id);
+      if (!USE_MOCK) await loadDetail();
     } catch (err) {
       setErrMsg(err.message);
       notify(err.message);
@@ -65,16 +121,27 @@ export function AlertDetail() {
     try {
       await resolveAlert(alert.id, nextStatus, note.trim());
       setNote('');
+      if (!USE_MOCK) await loadDetail();
     } catch (err) {
       setErrMsg(err.message);
     }
   };
 
+  const addLocalTimelineEntry = async (text) => {
+    if (USE_MOCK) {
+      await appendAlertNote(alert.id, text);
+      return;
+    }
+    const actorLabel = currentStaff
+      ? `${currentStaff.fullName} (${currentStaff.staffCode})`
+      : 'Nhân viên trực';
+    setLocalNotes((prev) => [...prev, { at: new Date().toISOString(), actor: actorLabel, text }]);
+  };
+
   // Ghi nhận cuộc gọi liên hệ người thân khẩn cấp vào nhật ký sự cố (Incident Timeline)
   const handleCallRelative = async () => {
     if (!elder) return;
-    await appendAlertNote(
-      alert.id,
+    await addLocalTimelineEntry(
       `Gọi điện cho người thân: ${elder.relative} (${elder.relation}) · ${elder.phone}.`
     );
     notify(`Đang kết nối gọi ${elder.relative} · ${elder.phone}`);
@@ -82,8 +149,7 @@ export function AlertDetail() {
 
   // Mô phỏng khởi tạo cuộc gọi xác minh thoại 2 chiều qua đồng hồ (Preview Iteration 2)
   const handlePreviewVoice = async () => {
-    await appendAlertNote(
-      alert.id,
+    await addLocalTimelineEntry(
       '[Mô phỏng] Khởi tạo cuộc gọi xác minh thoại tới Đồng hồ người cao tuổi.'
     );
     notify('Đã ghi nhận mô phỏng cuộc gọi xác minh thoại.');
@@ -94,8 +160,7 @@ export function AlertDetail() {
     if (!window.confirm('[MÔ PHỎNG AN TOÀN] Ghi nhận điều phối cấp cứu 115 vào nhật ký sự cố? (Không thực hiện cuộc gọi thật)')) {
       return;
     }
-    await appendAlertNote(
-      alert.id,
+    await addLocalTimelineEntry(
       `[MÔ PHỎNG] Ghi nhận yêu cầu điều phối cấp cứu 115 tới địa chỉ: ${elder?.address || 'N/A'}.`
     );
     notify('Đã ghi nhận log điều phối 115 mô phỏng (không gọi thật).');
@@ -160,9 +225,7 @@ export function AlertDetail() {
           </div>
           <small className="strong">
             Phụ trách theo ca:{' '}
-            <b className="dark">
-              {assignedStaff ? `${assignedStaff.fullName} (${assignedStaff.staffCode})` : 'Chưa gán'}
-            </b>
+            <b className="dark">{assignedLabel}</b>
             {alert.acknowledgedBy && (
               <>
                 {' '}· Đã tiếp nhận: <b className="ok-text">{alert.acknowledgedBy}</b>
@@ -225,7 +288,7 @@ export function AlertDetail() {
               <div className="vital-box">
                 <small>Pin Đồng hồ</small>
                 <strong>{vitals.battery}<span>%</span></strong>
-                <small>Cập nhật {formatTimeHHMM(alert.lastTriggeredAt)}</small>
+                <small>Cập nhật {formatTimeHHMM(vitals.measuredAt || alert.lastTriggeredAt)}</small>
               </div>
             </div>
           </section>
@@ -257,7 +320,7 @@ export function AlertDetail() {
             <section className="card side-card">
               <div className="card-head" style={{ marginBottom: 4 }}>
                 <h2><Icon name="elderly" size={20} />Hồ sơ Người cao tuổi</h2>
-                <Badge tone="teal">{elder.age} tuổi</Badge>
+                {elder.age != null && <Badge tone="teal">{elder.age} tuổi</Badge>}
               </div>
               <div className="row">
                 <Avatar src={elder.avatar} letter={elder.letter} tone={elder.tone} size={48} />

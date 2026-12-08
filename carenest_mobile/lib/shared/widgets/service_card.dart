@@ -58,9 +58,15 @@ class ServiceCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Text(
-                priceLabel,
-                style: AppTextStyles.link,
+              Flexible(
+                flex: 0,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    priceLabel,
+                    style: AppTextStyles.link,
+                  ),
+                ),
               ),
             ],
           ),
