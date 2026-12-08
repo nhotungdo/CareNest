@@ -4,7 +4,7 @@
     <uses-feature android:name="android.hardware.type.watch" android:required="false" />
 
     <application
-        android:label="CareNest Watch"
+        android:label="CareNest"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true">

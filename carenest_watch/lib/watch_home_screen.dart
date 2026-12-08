@@ -152,6 +152,10 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
 
   Future<void> _onHeartInteract({bool fromHold = false}) async {
     if (_isBusy) return;
+    if (_isListening) {
+      await _audio.stopListening();
+      return;
+    }
     setState(() {
       _isHoldingHeart = false;
       _isListening = true;
@@ -165,8 +169,8 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
     if (!mounted) return;
     setState(() => _isListening = false);
 
-    if (spoken == 'PERMISSION_REQUESTED') {
-      setState(() => _statusText = 'Cấp quyền Micro rồi chạm ♥ lại');
+    if (spoken == 'PERMISSION_DENIED') {
+      setState(() => _statusText = 'Cần cấp quyền Micro để nói');
       await _openQuickAskSheet();
       return;
     }
@@ -176,8 +180,8 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
       return;
     }
 
-    // Nếu máy ảo Wear OS chưa cài SpeechRecognizer hoặc chưa bắt được tiếng,
-    // mở ngay bảng chọn câu nói nhanh / bàn phím tối ưu cho màn hình tròn.
+    // Nếu máy ảo Wear OS chưa bật Host Mic hoặc chưa có Google Speech,
+    // mở ngay bảng chọn câu nói nhanh / nhập giọng nói trên đồng hồ.
     setState(() => _statusText = 'Chọn hoặc nhập câu hỏi');
     await _openQuickAskSheet();
   }
@@ -374,6 +378,19 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
     );
   }
 
+  void _goToPage(int index) {
+    if (_pageController.hasClients) {
+      _pageController.animateToPage(
+        index,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+      );
+    }
+    if (index == 2) {
+      _loadVitals();
+    }
+  }
+
   String _clockNow() {
     final DateTime now = DateTime.now();
     return '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
@@ -428,15 +445,24 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: List<Widget>.generate(
                           3,
-                          (int i) => Container(
-                            width: _pageIndex == i ? 12 : 5,
-                            height: 5,
-                            margin: const EdgeInsets.symmetric(horizontal: 2),
-                            decoration: BoxDecoration(
-                              color: _pageIndex == i
-                                  ? const Color(0xFF81D4C3)
-                                  : const Color(0xFF33413F),
-                              borderRadius: BorderRadius.circular(3),
+                          (int i) => GestureDetector(
+                            onTap: () => _goToPage(i),
+                            behavior: HitTestBehavior.opaque,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 4,
+                              ),
+                              child: Container(
+                                width: _pageIndex == i ? 12 : 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  color: _pageIndex == i
+                                      ? const Color(0xFF81D4C3)
+                                      : const Color(0xFF33413F),
+                                  borderRadius: BorderRadius.circular(3),
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -598,26 +624,47 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
   }
 
   Widget _buildConversationFace(bool compact) {
+    final double greenHeartSize = compact
+        ? (_isHoldingHeart || _isListening ? 48 : 42)
+        : (_isHoldingHeart || _isListening ? 56 : 48);
+
     return Padding(
       padding: EdgeInsets.fromLTRB(
         compact ? 18 : 24,
-        compact ? 14 : 20,
+        compact ? 12 : 18,
         compact ? 18 : 24,
-        compact ? 16 : 22,
+        compact ? 18 : 24,
       ),
       child: Column(
         children: [
-          Text(
-            _sosTriggered ? 'CẢNH BÁO SOS' : 'AI CareNest',
-            style: TextStyle(
-              color: _sosTriggered
-                  ? const Color(0xFFFCA5A5)
-                  : const Color(0xFF81D4C3),
-              fontWeight: FontWeight.w800,
-              fontSize: compact ? 11 : 13,
-            ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              GestureDetector(
+                key: const ValueKey<String>('watch-back-home-button'),
+                onTap: () => _goToPage(0),
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: Icon(
+                    Icons.arrow_back_ios_new_rounded,
+                    color: const Color(0xFF81D4C3),
+                    size: compact ? 12 : 14,
+                  ),
+                ),
+              ),
+              Text(
+                _sosTriggered ? 'CẢNH BÁO SOS' : 'AI CareNest',
+                style: TextStyle(
+                  color: _sosTriggered
+                      ? const Color(0xFFFCA5A5)
+                      : const Color(0xFF81D4C3),
+                  fontWeight: FontWeight.w800,
+                  fontSize: compact ? 11 : 13,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           Expanded(
             child: SingleChildScrollView(
               child: Column(
@@ -632,17 +679,19 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
                         fontSize: compact ? 10 : 12,
                       ),
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 4),
                   ],
                   Text(
-                    _lastAiReply.isEmpty
-                        ? 'Chạm biểu tượng trái tim để trò chuyện cùng AI.'
-                        : _lastAiReply,
+                    _isListening
+                        ? 'Đang nghe bạn nói...'
+                        : (_lastAiReply.isEmpty
+                            ? 'Chạm trái tim xanh bên dưới để nói chuyện cùng AI.'
+                            : _lastAiReply),
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: Colors.white,
-                      fontSize: compact ? 11 : 14,
-                      height: 1.3,
+                      fontSize: compact ? 11 : 13,
+                      height: 1.25,
                     ),
                   ),
                 ],
@@ -650,31 +699,51 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
             ),
           ),
           const SizedBox(height: 6),
-          Wrap(
-            alignment: WrapAlignment.center,
-            spacing: 6,
-            runSpacing: 4,
-            children: [
-              _MiniWatchAction(
-                key: const ValueKey<String>('watch-replay-audio-button'),
-                icon: Icons.volume_up_rounded,
-                label: compact ? 'Nghe' : 'Nghe lại',
-                compact: compact,
-                onTap: () => _audio.speak(
-                  _lastAiReply,
-                  speechRate: _speechRate,
-                  volumeLevel: _volumeLevel,
-                  audioBase64: _lastAudioBase64,
+          GestureDetector(
+            key: const ValueKey<String>('watch-page2-heart-button'),
+            onTap: _isBusy ? null : () => _onHeartInteract(fromHold: false),
+            onLongPressStart: _isBusy ? null : (_) => _onHeartHoldStart(),
+            onLongPressEnd:
+                _isBusy ? null : (_) => _onHeartInteract(fromHold: true),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 140),
+              width: greenHeartSize,
+              height: greenHeartSize,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: _isHoldingHeart || _isListening
+                    ? const Color(0xFF065F46)
+                    : const Color(0xFF10372E),
+                border: Border.all(
+                  color: const Color(0xFF22C55E),
+                  width: _isHoldingHeart || _isListening ? 3 : 2,
                 ),
+                boxShadow: [
+                  BoxShadow(
+                    color: _isHoldingHeart || _isListening
+                        ? const Color(0x8822C55E)
+                        : const Color(0x4422C55E),
+                    blurRadius: _isHoldingHeart || _isListening ? 14 : 8,
+                    spreadRadius: _isHoldingHeart || _isListening ? 2 : 1,
+                  ),
+                ],
               ),
-              _MiniWatchAction(
-                icon: Icons.favorite_rounded,
-                label: compact ? 'Hỏi' : 'Hỏi tiếp',
-                compact: compact,
-                accent: const Color(0xFFF43F5E),
-                onTap: () => _onHeartInteract(fromHold: false),
-              ),
-            ],
+              child: _isBusy
+                  ? const Padding(
+                      padding: EdgeInsets.all(11),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Color(0xFF86EFAC),
+                      ),
+                    )
+                  : Icon(
+                      _isListening
+                          ? Icons.graphic_eq_rounded
+                          : Icons.favorite_rounded,
+                      color: const Color(0xFF22C55E),
+                      size: compact ? 22 : 26,
+                    ),
+            ),
           ),
         ],
       ),
@@ -721,11 +790,24 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
               ),
             ],
           ),
-          _MiniWatchAction(
-            icon: Icons.refresh_rounded,
-            label: 'Cập nhật',
-            compact: compact,
-            onTap: _loadVitals,
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              _MiniWatchAction(
+                icon: Icons.arrow_back_rounded,
+                label: 'Về',
+                compact: compact,
+                onTap: () => _goToPage(0),
+              ),
+              _MiniWatchAction(
+                icon: Icons.refresh_rounded,
+                label: compact ? 'Tải' : 'Cập nhật',
+                compact: compact,
+                onTap: _loadVitals,
+              ),
+            ],
           ),
         ],
       ),

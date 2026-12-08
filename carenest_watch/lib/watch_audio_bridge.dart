@@ -47,6 +47,12 @@ class WatchAudioBridge {
     }
   }
 
+  Future<void> stopListening() async {
+    try {
+      await _channel.invokeMethod<void>('stopListening');
+    } catch (_) {}
+  }
+
   Future<void> stopAudio() async {
     try {
       await _channel.invokeMethod<void>('stopAudio');

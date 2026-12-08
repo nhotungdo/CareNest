@@ -1,6 +1,7 @@
 package com.carenest.carenest_watch
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
@@ -26,6 +27,7 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
     companion object {
         private const val CHANNEL = "carenest.watch/audio"
         private const val REQ_RECORD_AUDIO = 2041
+        private const val REQ_SPEECH_INTENT = 2042
     }
 
     private var tts: TextToSpeech? = null
@@ -34,6 +36,7 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
     private var mediaPlayer: MediaPlayer? = null
     private var speechRecognizer: SpeechRecognizer? = null
     private var pendingListenResult: MethodChannel.Result? = null
+    private var latestPartialTranscript: String = ""
     private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -89,6 +92,13 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
                     "startListening" -> {
                         handleStartListening(result)
                     }
+                    "stopListening" -> {
+                        try {
+                            speechRecognizer?.stopListening()
+                        } catch (_: Exception) {
+                        }
+                        result.success(true)
+                    }
                     "stopAudio" -> {
                         stopAllAudio()
                         result.success(true)
@@ -104,7 +114,6 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
                 playMp3Base64(audioBase64, volume)
                 return "mp3"
             } catch (_: Exception) {
-                // Fall back to device TTS or audible tone
             }
         }
         if (text.isBlank()) return "empty"
@@ -176,61 +185,129 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
             generator.startTone(toneType, durationMs)
             mainHandler.postDelayed({ generator.release() }, (durationMs + 150).toLong())
         } catch (_: Exception) {
-            // Ignore if audio device unavailable
         }
     }
 
     private fun handleStartListening(result: MethodChannel.Result) {
+        pendingListenResult?.let { prev ->
+            pendingListenResult = null
+            prev.success("")
+        }
+        pendingListenResult = result
+        latestPartialTranscript = ""
+
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_RECORD_AUDIO)
-            result.success("PERMISSION_REQUESTED")
             return
         }
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            result.success("UNAVAILABLE")
-            return
-        }
+        beginSpeechCapture()
+    }
 
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_RECORD_AUDIO) {
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                beginSpeechCapture()
+            } else {
+                finishListen("PERMISSION_DENIED")
+            }
+        }
+    }
+
+    private fun beginSpeechCapture() {
         mainHandler.post {
             try {
-                pendingListenResult?.let { prev ->
-                    pendingListenResult = null
-                    prev.success("")
-                }
-                pendingListenResult = result
-                speechRecognizer?.destroy()
-                val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
-                speechRecognizer = recognizer
+                if (SpeechRecognizer.isRecognitionAvailable(this)) {
+                    speechRecognizer?.destroy()
+                    val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
+                    speechRecognizer = recognizer
 
-                recognizer.setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) {}
-                    override fun onBeginningOfSpeech() {}
-                    override fun onRmsChanged(rmsdB: Float) {}
-                    override fun onBufferReceived(buffer: ByteArray?) {}
-                    override fun onEndOfSpeech() {}
-                    override fun onPartialResults(partialResults: Bundle?) {}
-                    override fun onEvent(eventType: Int, params: Bundle?) {}
+                    recognizer.setRecognitionListener(object : RecognitionListener {
+                        override fun onReadyForSpeech(params: Bundle?) {}
+                        override fun onBeginningOfSpeech() {}
+                        override fun onRmsChanged(rmsdB: Float) {}
+                        override fun onBufferReceived(buffer: ByteArray?) {}
+                        override fun onEndOfSpeech() {}
+                        override fun onEvent(eventType: Int, params: Bundle?) {}
 
-                    override fun onError(error: Int) {
-                        finishListen("")
+                        override fun onPartialResults(partialResults: Bundle?) {
+                            val partial = partialResults
+                                ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                                ?.firstOrNull()
+                                ?.trim()
+                            if (!partial.isNullOrEmpty()) {
+                                latestPartialTranscript = partial
+                            }
+                        }
+
+                        override fun onError(error: Int) {
+                            if (latestPartialTranscript.isNotEmpty()) {
+                                finishListen(latestPartialTranscript)
+                            } else {
+                                launchSystemSpeechIntentOrFallback()
+                            }
+                        }
+
+                        override fun onResults(results: Bundle?) {
+                            val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            val text = matches?.firstOrNull()?.trim() ?: latestPartialTranscript
+                            finishListen(text)
+                        }
+                    })
+
+                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
+                        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
                     }
-
-                    override fun onResults(results: Bundle?) {
-                        val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        finishListen(matches?.firstOrNull()?.trim() ?: "")
-                    }
-                })
-
-                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
-                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+                    recognizer.startListening(intent)
+                    mainHandler.postDelayed({
+                        if (pendingListenResult != null) {
+                            finishListen(latestPartialTranscript)
+                        }
+                    }, 7000L)
+                } else {
+                    launchSystemSpeechIntentOrFallback()
                 }
-                recognizer.startListening(intent)
-                mainHandler.postDelayed({ finishListen("") }, 8000L)
             } catch (_: Exception) {
+                launchSystemSpeechIntentOrFallback()
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun launchSystemSpeechIntentOrFallback() {
+        try {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Nói với CareNest AI")
+            }
+            if (intent.resolveActivity(packageManager) != null) {
+                startActivityForResult(intent, REQ_SPEECH_INTENT)
+            } else {
                 finishListen("UNAVAILABLE")
+            }
+        } catch (_: Exception) {
+            finishListen("UNAVAILABLE")
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_SPEECH_INTENT) {
+            if (resultCode == Activity.RESULT_OK) {
+                val matches = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                finishListen(matches?.firstOrNull()?.trim() ?: "")
+            } else {
+                finishListen("")
             }
         }
     }
@@ -238,6 +315,7 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
     private fun finishListen(value: String) {
         val pending = pendingListenResult ?: return
         pendingListenResult = null
+        latestPartialTranscript = ""
         try {
             speechRecognizer?.stopListening()
         } catch (_: Exception) {
