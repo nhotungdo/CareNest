@@ -9,4 +9,5 @@ public record ServerMaintenanceResponse(
         ServerModule serverModule,
         String actionTitle,
         MaintenanceStatus status,
-        LocalDateTime performedAt) {}
+        LocalDateTime performedAt,
+        String technicalLog) {}

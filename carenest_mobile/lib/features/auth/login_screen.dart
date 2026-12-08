@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/constants/app_text_styles.dart';
+import 'package:carenest_mobile/core/network/api_client.dart';
+import 'package:carenest_mobile/core/routes/app_routes.dart';
+import 'package:carenest_mobile/features/auth/auth_service.dart';
 import 'package:carenest_mobile/features/auth/forgot_password_screen.dart';
 import 'package:carenest_mobile/shared/widgets/auth_ui.dart';
 
@@ -41,7 +44,7 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _handleSubmit() {
+  Future<void> _handleSubmit() async {
     FocusScope.of(context).unfocus();
     if (!(_formKey.currentState?.validate() ?? false)) {
       return;
@@ -55,14 +58,41 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(
-          content: Text('Đang xử lý đăng nhập...'),
-          behavior: SnackBarBehavior.floating,
-        ),
+    final String normalizedPhone = phone.replaceAll(' ', '');
+    try {
+      await AuthService().login(
+        identifier: normalizedPhone,
+        password: password,
       );
+      if (!mounted) return;
+      Navigator.of(context).pushReplacementNamed(AppRoutes.home);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('Đăng nhập thất bại: ${e.message}'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: const Text('Không kết nối được BE (cổng 8080).'),
+            behavior: SnackBarBehavior.floating,
+            action: SnackBarAction(
+              label: 'Vào Demo',
+              onPressed: () {
+                Navigator.of(context).pushReplacementNamed(AppRoutes.home);
+              },
+            ),
+          ),
+        );
+    }
   }
 
   void _handleForgotPassword() {
@@ -171,15 +201,22 @@ class _LoginScreenState extends State<LoginScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                const AuthFieldLabel('Mật khẩu'),
-                GestureDetector(
-                  onTap: _handleForgotPassword,
-                  behavior: HitTestBehavior.opaque,
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 2),
-                    child: Text(
-                      'Quên mật khẩu?',
-                      style: AppTextStyles.link,
+                const Flexible(
+                  child: AuthFieldLabel('Mật khẩu'),
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  fit: FlexFit.loose,
+                  child: GestureDetector(
+                    onTap: _handleForgotPassword,
+                    behavior: HitTestBehavior.opaque,
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 2),
+                      child: Text(
+                        'Quên mật khẩu?',
+                        style: AppTextStyles.link,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
                 ),

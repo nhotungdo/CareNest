@@ -7,4 +7,6 @@ import com.carenest.backend.security.CustomUserDetails;
 
 public interface EmergencyAlertService {
     PageResponse<EmergencyAlertResponse> list(CustomUserDetails actor, String elderId, AlertStatus status, int page, int size);
+
+    EmergencyAlertResponse resolve(CustomUserDetails actor, String id);
 }

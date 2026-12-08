@@ -14,6 +14,8 @@ import jakarta.validation.constraints.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -35,5 +37,13 @@ public class EmergencyAlertController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         return ApiResponse.ok(service.list(actor, elderId, status, page, size));
+    }
+
+    @PatchMapping("/{id}/resolve")
+    @Operation(summary = "Resolve an emergency alert")
+    public ApiResponse<EmergencyAlertResponse> resolve(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable @Pattern(regexp = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}") String id) {
+        return ApiResponse.ok(service.resolve(actor, id));
     }
 }

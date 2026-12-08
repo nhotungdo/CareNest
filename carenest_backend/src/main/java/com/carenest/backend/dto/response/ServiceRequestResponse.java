@@ -7,4 +7,7 @@ public record ServiceRequestResponse(
         String id,
         String serviceName,
         LocalDateTime requestedTime,
-        ServiceRequestStatus status) {}
+        ServiceRequestStatus status,
+        String elderName,
+        String caregiverName,
+        String familyMemberName) {}

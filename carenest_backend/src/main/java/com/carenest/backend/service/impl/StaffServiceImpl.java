@@ -1,5 +1,6 @@
 package com.carenest.backend.service.impl;
 
+import com.carenest.backend.dto.response.PageResponse;
 import com.carenest.backend.dto.response.StaffResponse;
 import com.carenest.backend.entity.Staff;
 import com.carenest.backend.enums.UserRole;
@@ -24,6 +25,15 @@ public class StaffServiceImpl implements StaffService {
             throw new ForbiddenException();
         }
         return repository.findById(id).map(this::toResponse).orElseThrow(ResourceNotFoundException::new);
+    }
+
+    @Override
+    public PageResponse<StaffResponse> list(CustomUserDetails actor, int page, int size) {
+        if (actor.role() != UserRole.ADMIN && actor.role() != UserRole.MANAGER) {
+            throw new ForbiddenException();
+        }
+        var pageRequest = ApiPage.of(page, size);
+        return PageResponse.from(repository.findAll(pageRequest).map(this::toResponse));
     }
 
     private StaffResponse toResponse(Staff entity) {

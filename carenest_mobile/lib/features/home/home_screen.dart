@@ -7,6 +7,7 @@ import 'package:carenest_mobile/features/camera/camera_screen.dart';
 import 'package:carenest_mobile/features/emergency/emergency_screen.dart';
 import 'package:carenest_mobile/features/health/health_screen.dart';
 import 'package:carenest_mobile/features/profile/profile_screen.dart';
+import 'package:carenest_mobile/features/watch/companion_settings_screen.dart';
 import 'package:carenest_mobile/shared/widgets/bottom_nav_bar.dart';
 import 'package:carenest_mobile/shared/widgets/service_card.dart';
 import 'package:carenest_mobile/shared/widgets/sos_button.dart';
@@ -68,6 +69,25 @@ class _HomeDashboardTab extends StatelessWidget {
                 ),
               );
             },
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                padding: const EdgeInsets.symmetric(vertical: 13),
+              ),
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const CompanionSettingsScreen(),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.tune_rounded, size: 18),
+              label: const Text('Cài đặt AI Bạn đồng hành (UC-21)'),
+            ),
           ),
           const SizedBox(height: 20),
           const Text('Dịch vụ nổi bật', style: AppTextStyles.heading2),

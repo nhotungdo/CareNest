@@ -1,0 +1,415 @@
+package com.carenest.backend.service.impl;
+
+import com.carenest.backend.dto.request.UpdateCompanionSettingRequest;
+import com.carenest.backend.dto.response.CompanionOptionsResponse;
+import com.carenest.backend.dto.response.CompanionSessionResponse;
+import com.carenest.backend.dto.response.CompanionSettingResponse;
+import com.carenest.backend.dto.response.PromptTemplateResponse;
+import com.carenest.backend.dto.response.VoicePreviewResponse;
+import com.carenest.backend.dto.response.VoiceProfileResponse;
+import com.carenest.backend.dto.response.WatchTurnResponse;
+import com.carenest.backend.entity.AiCompanionSession;
+import com.carenest.backend.entity.AiCompanionSetting;
+import com.carenest.backend.entity.AiConversationTurn;
+import com.carenest.backend.entity.AiPromptTemplate;
+import com.carenest.backend.entity.AiVoiceProfile;
+import com.carenest.backend.entity.Elder;
+import com.carenest.backend.entity.EmergencyAlert;
+import com.carenest.backend.entity.Smartwatch;
+import com.carenest.backend.entity.VitalRecord;
+import com.carenest.backend.enums.AlertStatus;
+import com.carenest.backend.enums.AlertTriggerSource;
+import com.carenest.backend.enums.UserRole;
+import com.carenest.backend.exception.BadRequestException;
+import com.carenest.backend.exception.ForbiddenException;
+import com.carenest.backend.exception.ResourceNotFoundException;
+import com.carenest.backend.integration.gemini.GeminiClient;
+import com.carenest.backend.integration.googlecloud.GoogleCloudSpeechClient;
+import com.carenest.backend.repository.AiCompanionSessionRepository;
+import com.carenest.backend.repository.AiCompanionSettingRepository;
+import com.carenest.backend.repository.AiConversationTurnRepository;
+import com.carenest.backend.repository.AiPromptTemplateRepository;
+import com.carenest.backend.repository.AiVoiceProfileRepository;
+import com.carenest.backend.repository.ElderRepository;
+import com.carenest.backend.repository.EmergencyAlertRepository;
+import com.carenest.backend.repository.SmartwatchRepository;
+import com.carenest.backend.repository.VitalRecordRepository;
+import com.carenest.backend.security.CustomUserDetails;
+import com.carenest.backend.security.UserDataAccess;
+import com.carenest.backend.service.CompanionService;
+import java.time.LocalDateTime;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class CompanionServiceImpl implements CompanionService {
+    private static final List<String> CRITICAL_KEYWORDS = List.of(
+            "đau ngực", "khó thở", "ngã rồi", "té rồi", "chóng mặt quá",
+            "choáng", "cứu tôi", "cấp cứu", "khó chịu"
+    );
+
+    private final AiCompanionSettingRepository settings;
+    private final AiPromptTemplateRepository templates;
+    private final AiVoiceProfileRepository voices;
+    private final AiCompanionSessionRepository sessions;
+    private final AiConversationTurnRepository turns;
+    private final ElderRepository elders;
+    private final SmartwatchRepository smartwatches;
+    private final VitalRecordRepository vitalRecords;
+    private final EmergencyAlertRepository emergencyAlerts;
+    private final UserDataAccess access;
+    private final GeminiClient geminiClient;
+    private final GoogleCloudSpeechClient speechClient;
+
+    @Override
+    public CompanionOptionsResponse getOptions(CustomUserDetails actor, String elderId) {
+        access.requireElderAccess(actor, elderId);
+        List<PromptTemplateResponse> publishedTemplates = templates.findByStatus("PUBLISHED").stream()
+                .map(CompanionServiceImpl::toTemplateResponse)
+                .toList();
+        List<VoiceProfileResponse> activeVoices = voices.findByIsActiveTrue().stream()
+                .map(CompanionServiceImpl::toVoiceResponse)
+                .toList();
+        return new CompanionOptionsResponse(publishedTemplates, activeVoices);
+    }
+
+    @Override
+    @Transactional
+    public CompanionSettingResponse getSettings(CustomUserDetails actor, String elderId) {
+        access.requireElderAccess(actor, elderId);
+        return toSettingResponse(getOrCreateDefaultSetting(elderId, actor));
+    }
+
+    @Override
+    @Transactional
+    public CompanionSettingResponse updateSettings(
+            CustomUserDetails actor, String elderId, UpdateCompanionSettingRequest request) {
+        if (actor.role() != UserRole.FAMILY_MEMBER && actor.role() != UserRole.MANAGER) {
+            throw new ForbiddenException();
+        }
+        access.requireElderAccess(actor, elderId);
+        AiPromptTemplate template = templates.findById(request.promptTemplateId())
+                .orElseThrow(ResourceNotFoundException::new);
+        AiVoiceProfile voice = voices.findById(request.voiceProfileId())
+                .orElseThrow(ResourceNotFoundException::new);
+
+        AiCompanionSetting existing = getOrCreateDefaultSetting(elderId, actor);
+        existing.setPromptTemplateId(template.getId());
+        existing.setVoiceProfileId(voice.getId());
+        existing.setCompanionName(request.companionName().trim());
+        existing.setElderHonorific(request.elderHonorific().trim());
+        existing.setAiSelfPronoun(request.aiSelfPronoun().trim());
+        existing.setSpeechRate(request.speechRate());
+        existing.setVolumeLevel(request.volumeLevel());
+        existing.setMicSensitivity(request.micSensitivity());
+        existing.setWakeWordEnabled(request.wakeWordEnabled());
+        existing.setCustomFamilyInstructions(request.customFamilyInstructions() != null
+                ? request.customFamilyInstructions().trim() : null);
+        existing.setAutoEscalateDistress(request.autoEscalateDistress());
+        existing.setConfigVersion(existing.getConfigVersion() + 1);
+        if (actor.role() == UserRole.FAMILY_MEMBER) {
+            existing.setUpdatedByFamilyId(actor.id());
+        }
+        existing.setUpdatedAt(LocalDateTime.now());
+        AiCompanionSetting saved = settings.save(existing);
+
+        smartwatches.findByElder_Id(elderId).ifPresent(watch -> {
+            watch.setCompanionRoleTitle(saved.getAiSelfPronoun() + " (" + saved.getCompanionName() + ")");
+            watch.setLastSyncAt(LocalDateTime.now());
+            smartwatches.save(watch);
+        });
+        return toSettingResponse(saved);
+    }
+
+    @Override
+    @Transactional
+    public VoicePreviewResponse previewVoice(CustomUserDetails actor, String elderId) {
+        if (actor.role() != UserRole.FAMILY_MEMBER && actor.role() != UserRole.MANAGER) {
+            throw new ForbiddenException();
+        }
+        access.requireElderAccess(actor, elderId);
+        AiCompanionSetting setting = getOrCreateDefaultSetting(elderId, actor);
+        AiVoiceProfile voice = voices.findById(setting.getVoiceProfileId())
+                .orElseThrow(ResourceNotFoundException::new);
+        String greeting = setting.getAiSelfPronoun() + " chào " + setting.getElderHonorific()
+                + ", hôm nay " + setting.getElderHonorific() + " thấy trong người thế nào ạ?";
+        String audioBase64 = speechClient.textToSpeechBase64(
+                greeting, voice.getProviderVoiceId(), setting.getSpeechRate().doubleValue());
+        return new VoicePreviewResponse(greeting, audioBase64);
+    }
+
+    @Override
+    public List<CompanionSessionResponse> listSessions(CustomUserDetails actor, String elderId) {
+        access.requireElderAccess(actor, elderId);
+        return sessions.findByElderIdOrderByStartedAtDesc(elderId).stream()
+                .map(CompanionServiceImpl::toSessionResponse)
+                .toList();
+    }
+
+    @Override
+    @Transactional
+    public CompanionSessionResponse startSession(
+            CustomUserDetails actor, String elderId, String smartwatchId, String triggerType) {
+        access.requireElderAccess(actor, elderId);
+        String resolvedWatchId = resolveOwnedSmartwatchId(elderId, smartwatchId);
+        AiCompanionSetting setting = getOrCreateDefaultSetting(elderId, actor);
+
+        AiCompanionSession session = new AiCompanionSession();
+        session.setElderId(elderId);
+        session.setSmartwatchId(resolvedWatchId);
+        session.setTriggerType((triggerType != null && !triggerType.isBlank()) ? triggerType.trim() : "MANUAL_PTT");
+        session.setAppliedTemplateId(setting.getPromptTemplateId());
+        session.setAppliedConfigVersion(setting.getConfigVersion());
+        return toSessionResponse(sessions.save(session));
+    }
+
+    @Override
+    @Transactional
+    public WatchTurnResponse processVoiceTurn(
+            CustomUserDetails actor, String sessionId, byte[] audioBytes, String textOverride, boolean forceSos) {
+        long startedAtMs = System.currentTimeMillis();
+        AiCompanionSession session = sessions.findById(sessionId)
+                .orElseThrow(ResourceNotFoundException::new);
+        access.requireElderAccess(actor, session.getElderId());
+        if ("COMPLETED".equals(session.getStatus())) {
+            throw new BadRequestException();
+        }
+
+        AiCompanionSetting setting = getOrCreateDefaultSetting(session.getElderId(), actor);
+        AiVoiceProfile voice = voices.findById(setting.getVoiceProfileId())
+                .orElseThrow(ResourceNotFoundException::new);
+        AiPromptTemplate template = templates.findById(setting.getPromptTemplateId())
+                .orElseThrow(ResourceNotFoundException::new);
+
+        String elderText = (textOverride != null && !textOverride.isBlank())
+                ? textOverride.trim()
+                : speechClient.speechToText(audioBytes, voice.getLanguageCode()).trim();
+        if (forceSos && elderText.isBlank()) {
+            elderText = "Tôi khó chịu";
+        }
+        if (elderText.isBlank()) {
+            String retryMsg = "Dạ, " + setting.getAiSelfPronoun().toLowerCase() + " chưa nghe rõ lắm, "
+                    + setting.getElderHonorific().toLowerCase() + " nói lại giúp với nhé.";
+            String retryAudio = speechClient.textToSpeechBase64(
+                    retryMsg, voice.getProviderVoiceId(), setting.getSpeechRate().doubleValue());
+            int latency = (int) (System.currentTimeMillis() - startedAtMs);
+            return new WatchTurnResponse("", retryMsg, retryAudio, false, "", latency);
+        }
+
+        int nextIdx = session.getTurnCount() + 1;
+        boolean criticalKeywordMatched = isCriticalDistress(elderText);
+        boolean shouldEscalate = forceSos
+                || (criticalKeywordMatched && Boolean.TRUE.equals(setting.getAutoEscalateDistress()));
+
+        AiConversationTurn elderTurn = new AiConversationTurn();
+        elderTurn.setSessionId(sessionId);
+        elderTurn.setTurnIndex(nextIdx);
+        elderTurn.setSpeaker("ELDERLY");
+        elderTurn.setTranscriptText(elderText);
+        elderTurn.setSafetyFlag(shouldEscalate ? "CRITICAL_SOS" : "NONE");
+        turns.save(elderTurn);
+
+        String replyText;
+        String alertId = "";
+        if (shouldEscalate) {
+            replyText = setting.getElderHonorific() + " ơi bình tĩnh ngồi yên tại chỗ nhé! "
+                    + setting.getAiSelfPronoun()
+                    + " đã gửi cảnh báo khẩn cấp cho người thân và đội trực CareNest ngay bây giờ rồi ạ.";
+            alertId = createEmergencyAlert(session.getElderId(), session.getSmartwatchId());
+            session.setSafetyEscalated(true);
+            session.setEmergencyAlertId(alertId);
+            session.setStatus("ESCALATED");
+        } else {
+            String assembledPrompt = assemblePrompt(template, setting, session.getElderId());
+            replyText = geminiClient.generateReply(assembledPrompt, elderText, template.getModelName());
+        }
+
+        String audioBase64 = speechClient.textToSpeechBase64(
+                replyText, voice.getProviderVoiceId(), setting.getSpeechRate().doubleValue());
+        int latency = (int) (System.currentTimeMillis() - startedAtMs);
+
+        AiConversationTurn aiTurn = new AiConversationTurn();
+        aiTurn.setSessionId(sessionId);
+        aiTurn.setTurnIndex(nextIdx + 1);
+        aiTurn.setSpeaker("ASSISTANT");
+        aiTurn.setTranscriptText(replyText);
+        aiTurn.setTotalLatencyMs(latency);
+        turns.save(aiTurn);
+
+        session.setTurnCount(nextIdx + 1);
+        sessions.save(session);
+
+        syncSmartwatchConversationNote(session.getElderId(), elderText, replyText);
+
+        return new WatchTurnResponse(elderText, replyText, audioBase64, shouldEscalate, alertId, latency);
+    }
+
+    @Override
+    @Transactional
+    public CompanionSessionResponse endSession(CustomUserDetails actor, String sessionId) {
+        AiCompanionSession session = sessions.findById(sessionId)
+                .orElseThrow(ResourceNotFoundException::new);
+        access.requireElderAccess(actor, session.getElderId());
+        if ("ACTIVE".equals(session.getStatus())) {
+            session.setStatus("COMPLETED");
+        }
+        session.setEndedAt(LocalDateTime.now());
+        return toSessionResponse(sessions.save(session));
+    }
+
+    private AiCompanionSetting getOrCreateDefaultSetting(String elderId, CustomUserDetails actor) {
+        return settings.findByElderId(elderId).orElseGet(() -> {
+            AiPromptTemplate defaultTpl = templates.findFirstByIsDefaultTrueAndStatus("PUBLISHED")
+                    .orElseThrow(ResourceNotFoundException::new);
+            AiVoiceProfile defaultVoice = voices.findByIsActiveTrue().stream().findFirst()
+                    .orElseThrow(ResourceNotFoundException::new);
+            AiCompanionSetting created = new AiCompanionSetting();
+            created.setElderId(elderId);
+            created.setPromptTemplateId(defaultTpl.getId());
+            created.setVoiceProfileId(defaultVoice.getId());
+            if (actor.role() == UserRole.FAMILY_MEMBER) {
+                created.setUpdatedByFamilyId(actor.id());
+            }
+            return settings.save(created);
+        });
+    }
+
+    private String resolveOwnedSmartwatchId(String elderId, String smartwatchId) {
+        if (smartwatchId != null && !smartwatchId.isBlank()) {
+            Smartwatch watch = smartwatches.findById(smartwatchId)
+                    .orElseThrow(ResourceNotFoundException::new);
+            if (!watch.getElder().getId().equals(elderId)) {
+                throw new ForbiddenException();
+            }
+            return watch.getId();
+        }
+        return smartwatches.findByElder_Id(elderId).map(Smartwatch::getId).orElse(null);
+    }
+
+    private boolean isCriticalDistress(String text) {
+        String lower = text.toLowerCase();
+        return CRITICAL_KEYWORDS.stream().anyMatch(lower::contains);
+    }
+
+    private String assemblePrompt(AiPromptTemplate template, AiCompanionSetting setting, String elderId) {
+        String healthSnapshot = "Chưa có dữ liệu đo mới";
+        List<VitalRecord> latest = vitalRecords.findByElder_IdOrderByMeasuredAtDesc(
+                elderId, PageRequest.of(0, 1)).getContent();
+        if (!latest.isEmpty()) {
+            VitalRecord record = latest.getFirst();
+            healthSnapshot = "Nhịp tim " + record.getHeartRate() + " bpm, SpO2 " + record.getSpo2() + "%";
+        }
+
+        String smartwatchContext = smartwatches.findByElder_Id(elderId)
+                .map(watch -> "\n[Cấu hình đồng hồ] Vai trò: " + watch.getCompanionRoleTitle()
+                        + ", Câu hỏi gợi ý: " + watch.getCompanionQuestions())
+                .orElse("");
+
+        String prompt = template.getSystemPrompt()
+                .replace("{{companion_name}}", setting.getCompanionName())
+                .replace("{{ai_self_pronoun}}", setting.getAiSelfPronoun())
+                .replace("{{elder_honorific}}", setting.getElderHonorific())
+                .replace("{{elder_name}}", setting.getElderHonorific())
+                .replace("{{family_instructions}}", setting.getCustomFamilyInstructions() != null
+                        ? setting.getCustomFamilyInstructions() : "")
+                .replace("{{health_snapshot}}", healthSnapshot);
+
+        return prompt + smartwatchContext + "\n\n[SAFETY GUARDRAILS]\n" + template.getSafetyGuardrails();
+    }
+
+    private void syncSmartwatchConversationNote(String elderId, String elderText, String replyText) {
+        smartwatches.findByElder_Id(elderId).ifPresent(watch -> {
+            watch.setLastConversationNote("Elder: " + elderText + " | AI: " + replyText);
+            watch.setLastSyncAt(LocalDateTime.now());
+            smartwatches.save(watch);
+        });
+    }
+
+    private String createEmergencyAlert(String elderId, String smartwatchId) {
+        Elder elder = elders.findById(elderId).orElseThrow(ResourceNotFoundException::new);
+        Smartwatch watch = smartwatchId != null
+                ? smartwatches.findById(smartwatchId).orElse(null)
+                : smartwatches.findByElder_Id(elderId).orElse(null);
+
+        EmergencyAlert alert = new EmergencyAlert();
+        alert.setElder(elder);
+        alert.setSmartwatch(watch);
+        alert.setTriggerSource(AlertTriggerSource.WATCH_SOS);
+        alert.setWatchVoiceAsked(true);
+        alert.setElderRespondedOnWatch(true);
+        alert.setAlertStatus(AlertStatus.NEW);
+        return emergencyAlerts.save(alert).getId();
+    }
+
+    static VoiceProfileResponse toVoiceResponse(AiVoiceProfile entity) {
+        return new VoiceProfileResponse(
+                entity.getId(),
+                entity.getCode(),
+                entity.getDisplayName(),
+                entity.getLanguageCode(),
+                entity.getRegion(),
+                entity.getGender(),
+                entity.getProviderVoiceId(),
+                entity.getDefaultSpeechRate(),
+                entity.getIsActive());
+    }
+
+    static PromptTemplateResponse toTemplateResponse(AiPromptTemplate entity) {
+        return new PromptTemplateResponse(
+                entity.getId(),
+                entity.getCode(),
+                entity.getName(),
+                entity.getStyleCategory(),
+                entity.getSystemPrompt(),
+                entity.getSafetyGuardrails(),
+                entity.getSampleGreeting(),
+                entity.getModelName(),
+                entity.getTemperature(),
+                entity.getCurrentVersion(),
+                entity.getStatus(),
+                entity.getIsDefault(),
+                entity.getUpdatedAt());
+    }
+
+    private static CompanionSettingResponse toSettingResponse(AiCompanionSetting entity) {
+        return new CompanionSettingResponse(
+                entity.getId(),
+                entity.getElderId(),
+                entity.getPromptTemplateId(),
+                entity.getVoiceProfileId(),
+                entity.getCompanionName(),
+                entity.getElderHonorific(),
+                entity.getAiSelfPronoun(),
+                entity.getSpeechRate(),
+                entity.getVolumeLevel(),
+                entity.getMicSensitivity(),
+                entity.getWakeWordEnabled(),
+                entity.getQuietHoursStart(),
+                entity.getQuietHoursEnd(),
+                entity.getCustomFamilyInstructions(),
+                entity.getAutoEscalateDistress(),
+                entity.getConfigVersion(),
+                entity.getUpdatedAt());
+    }
+
+    private static CompanionSessionResponse toSessionResponse(AiCompanionSession entity) {
+        return new CompanionSessionResponse(
+                entity.getId(),
+                entity.getElderId(),
+                entity.getSmartwatchId(),
+                entity.getTriggerType(),
+                entity.getAppliedTemplateId(),
+                entity.getAppliedConfigVersion(),
+                entity.getStatus(),
+                entity.getTurnCount(),
+                entity.getSafetyEscalated(),
+                entity.getEmergencyAlertId(),
+                entity.getStartedAt(),
+                entity.getEndedAt());
+    }
+}

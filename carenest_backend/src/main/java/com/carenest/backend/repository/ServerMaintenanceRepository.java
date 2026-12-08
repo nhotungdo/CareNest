@@ -7,4 +7,5 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface ServerMaintenanceRepository extends JpaRepository<ServerMaintenance, String> {
     Page<ServerMaintenance> findByAdmin_Id(String id, Pageable page);
+    Page<ServerMaintenance> findAllByOrderByPerformedAtDesc(Pageable page);
 }

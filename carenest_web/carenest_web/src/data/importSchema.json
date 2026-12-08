@@ -1,0 +1,587 @@
+{
+ "family": {
+  "label": "Family & Elder",
+  "file": "CareNest_Family_Elder.xlsx",
+  "sheets": [
+   {
+    "name": "Gia_dinh",
+    "fields": [
+     {
+      "header": "Mã gia đình",
+      "type": "code",
+      "required": true,
+      "example": "GD-001",
+      "note": "Mã duy nhất, không trùng",
+      "unique": true
+     },
+     {
+      "header": "Họ tên người đại diện",
+      "type": "text",
+      "required": true,
+      "example": "Nguyễn Minh Anh",
+      "note": ""
+     },
+     {
+      "header": "Quan hệ với người cao tuổi",
+      "type": "enum",
+      "required": true,
+      "example": "Con gái",
+      "note": "",
+      "options": [
+       "Con trai",
+       "Con gái",
+       "Cháu",
+       "Vợ/Chồng",
+       "Khác"
+      ]
+     },
+     {
+      "header": "Số điện thoại",
+      "type": "phone",
+      "required": true,
+      "example": "0900000101",
+      "note": "10 số, bắt đầu bằng 0"
+     },
+     {
+      "header": "Email",
+      "type": "email",
+      "required": true,
+      "example": "minhanh@example.com",
+      "note": "Dùng làm tài khoản đăng nhập",
+      "unique": true
+     },
+     {
+      "header": "Địa chỉ",
+      "type": "text",
+      "required": true,
+      "example": "Số 1 ngõ Mẫu, phường Dịch Vọng",
+      "note": ""
+     },
+     {
+      "header": "Tỉnh/Thành phố",
+      "type": "text",
+      "required": true,
+      "example": "Hà Nội",
+      "note": ""
+     },
+     {
+      "header": "Số điện thoại khẩn cấp phụ",
+      "type": "phone",
+      "required": false,
+      "example": "0900000102",
+      "note": ""
+     },
+     {
+      "header": "Gói dịch vụ",
+      "type": "enum",
+      "required": true,
+      "example": "Camera + Đồng hồ",
+      "note": "",
+      "options": [
+       "Camera",
+       "Đồng hồ",
+       "Camera + Đồng hồ"
+      ]
+     }
+    ]
+   },
+   {
+    "name": "Nguoi_cao_tuoi",
+    "fields": [
+     {
+      "header": "Mã người cao tuổi",
+      "type": "code",
+      "required": true,
+      "example": "NCT-001",
+      "note": "Mã duy nhất, không trùng",
+      "unique": true
+     },
+     {
+      "header": "Mã gia đình",
+      "type": "code",
+      "required": true,
+      "example": "GD-001",
+      "note": "Phải có ở sheet Gia_dinh",
+      "ref": "Gia_dinh"
+     },
+     {
+      "header": "Họ và tên",
+      "type": "text",
+      "required": true,
+      "example": "Nguyễn Thị Lan",
+      "note": ""
+     },
+     {
+      "header": "Ngày sinh",
+      "type": "date",
+      "required": true,
+      "example": "12/03/1958",
+      "note": "dd/mm/yyyy"
+     },
+     {
+      "header": "Giới tính",
+      "type": "enum",
+      "required": true,
+      "example": "Nữ",
+      "note": "",
+      "options": [
+       "Nam",
+       "Nữ",
+       "Khác"
+      ]
+     },
+     {
+      "header": "Số CCCD",
+      "type": "cccd",
+      "required": false,
+      "example": "000000000101",
+      "note": "Đúng 12 chữ số",
+      "unique": true
+     },
+     {
+      "header": "Nhóm máu",
+      "type": "enum",
+      "required": false,
+      "example": "O+",
+      "note": "",
+      "options": [
+       "A+",
+       "A-",
+       "B+",
+       "B-",
+       "AB+",
+       "AB-",
+       "O+",
+       "O-",
+       "Chưa rõ"
+      ]
+     },
+     {
+      "header": "Bệnh nền",
+      "type": "text",
+      "required": false,
+      "example": "Tăng huyết áp",
+      "note": ""
+     },
+     {
+      "header": "Dị ứng",
+      "type": "text",
+      "required": false,
+      "example": "Không",
+      "note": ""
+     },
+     {
+      "header": "Thuốc đang dùng",
+      "type": "text",
+      "required": false,
+      "example": "Theo đơn bác sĩ",
+      "note": ""
+     },
+     {
+      "header": "Mã camera",
+      "type": "text",
+      "required": false,
+      "example": "CAM-012",
+      "note": ""
+     },
+     {
+      "header": "Vị trí lắp camera",
+      "type": "text",
+      "required": false,
+      "example": "Phòng khách",
+      "note": ""
+     },
+     {
+      "header": "Mã đồng hồ",
+      "type": "text",
+      "required": false,
+      "example": "DH-012",
+      "note": ""
+     },
+     {
+      "header": "Nhịp tim tối thiểu",
+      "type": "number",
+      "required": false,
+      "example": 50,
+      "note": "bpm, theo chỉ định bác sĩ",
+      "min": 30,
+      "max": 220
+     },
+     {
+      "header": "Nhịp tim tối đa",
+      "type": "number",
+      "required": false,
+      "example": 110,
+      "note": "bpm, theo chỉ định bác sĩ",
+      "min": 30,
+      "max": 220
+     },
+     {
+      "header": "SpO2 tối thiểu",
+      "type": "number",
+      "required": false,
+      "example": 94,
+      "note": "%, theo chỉ định bác sĩ",
+      "min": 50,
+      "max": 100
+     },
+     {
+      "header": "Ghi chú",
+      "type": "text",
+      "required": false,
+      "example": "",
+      "note": ""
+     }
+    ]
+   }
+  ]
+ },
+ "staff": {
+  "label": "Staff trực camera",
+  "file": "CareNest_Staff.xlsx",
+  "sheets": [
+   {
+    "name": "Staff",
+    "fields": [
+     {
+      "header": "Mã Staff",
+      "type": "code",
+      "required": true,
+      "example": "STF-101",
+      "note": "Mã duy nhất, không trùng",
+      "unique": true
+     },
+     {
+      "header": "Họ và tên",
+      "type": "text",
+      "required": true,
+      "example": "Trần Văn Mẫu",
+      "note": ""
+     },
+     {
+      "header": "Ngày sinh",
+      "type": "date",
+      "required": true,
+      "example": "05/09/1998",
+      "note": "dd/mm/yyyy"
+     },
+     {
+      "header": "Giới tính",
+      "type": "enum",
+      "required": true,
+      "example": "Nam",
+      "note": "",
+      "options": [
+       "Nam",
+       "Nữ",
+       "Khác"
+      ]
+     },
+     {
+      "header": "Số CCCD",
+      "type": "cccd",
+      "required": true,
+      "example": "000000000201",
+      "note": "Đúng 12 chữ số",
+      "unique": true
+     },
+     {
+      "header": "Số điện thoại",
+      "type": "phone",
+      "required": true,
+      "example": "0900000201",
+      "note": "10 số, bắt đầu bằng 0"
+     },
+     {
+      "header": "Email",
+      "type": "email",
+      "required": true,
+      "example": "staff101@example.com",
+      "note": "Dùng làm tài khoản đăng nhập",
+      "unique": true
+     },
+     {
+      "header": "Địa chỉ",
+      "type": "text",
+      "required": true,
+      "example": "Cầu Giấy, Hà Nội",
+      "note": ""
+     },
+     {
+      "header": "Cụm camera",
+      "type": "enum",
+      "required": false,
+      "example": "Cụm A",
+      "note": "",
+      "options": [
+       "Cụm A",
+       "Cụm B",
+       "Cụm C"
+      ]
+     },
+     {
+      "header": "Ca trực",
+      "type": "enum",
+      "required": true,
+      "example": "Ca tối",
+      "note": "",
+      "options": [
+       "Ca sáng",
+       "Ca chiều",
+       "Ca tối",
+       "Ca đêm"
+      ]
+     },
+     {
+      "header": "Chứng chỉ",
+      "type": "text",
+      "required": false,
+      "example": "Sơ cấp cứu",
+      "note": ""
+     },
+     {
+      "header": "Số năm kinh nghiệm",
+      "type": "number",
+      "required": false,
+      "example": 2,
+      "note": "",
+      "min": 0,
+      "max": 60
+     },
+     {
+      "header": "Ngày vào làm",
+      "type": "date",
+      "required": false,
+      "example": "01/12/2026",
+      "note": "dd/mm/yyyy"
+     }
+    ]
+   }
+  ]
+ },
+ "manager": {
+  "label": "Manager",
+  "file": "CareNest_Manager.xlsx",
+  "sheets": [
+   {
+    "name": "Manager",
+    "fields": [
+     {
+      "header": "Mã Manager",
+      "type": "code",
+      "required": true,
+      "example": "MNG-101",
+      "note": "Mã duy nhất, không trùng",
+      "unique": true
+     },
+     {
+      "header": "Họ và tên",
+      "type": "text",
+      "required": true,
+      "example": "Lê Thị Mẫu",
+      "note": ""
+     },
+     {
+      "header": "Ngày sinh",
+      "type": "date",
+      "required": true,
+      "example": "20/04/1990",
+      "note": "dd/mm/yyyy"
+     },
+     {
+      "header": "Giới tính",
+      "type": "enum",
+      "required": true,
+      "example": "Nữ",
+      "note": "",
+      "options": [
+       "Nam",
+       "Nữ",
+       "Khác"
+      ]
+     },
+     {
+      "header": "Số CCCD",
+      "type": "cccd",
+      "required": true,
+      "example": "000000000301",
+      "note": "Đúng 12 chữ số",
+      "unique": true
+     },
+     {
+      "header": "Số điện thoại",
+      "type": "phone",
+      "required": true,
+      "example": "0900000301",
+      "note": "10 số, bắt đầu bằng 0"
+     },
+     {
+      "header": "Email",
+      "type": "email",
+      "required": true,
+      "example": "manager101@example.com",
+      "note": "Dùng làm tài khoản đăng nhập",
+      "unique": true
+     },
+     {
+      "header": "Địa chỉ",
+      "type": "text",
+      "required": true,
+      "example": "Thanh Xuân, Hà Nội",
+      "note": ""
+     },
+     {
+      "header": "Khu vực phụ trách",
+      "type": "text",
+      "required": true,
+      "example": "Cầu Giấy",
+      "note": ""
+     },
+     {
+      "header": "Ngày vào làm",
+      "type": "date",
+      "required": false,
+      "example": "01/11/2026",
+      "note": "dd/mm/yyyy"
+     }
+    ]
+   }
+  ]
+ },
+ "caregiver": {
+  "label": "Caregiver",
+  "file": "CareNest_Caregiver.xlsx",
+  "sheets": [
+   {
+    "name": "Caregiver",
+    "fields": [
+     {
+      "header": "Mã Caregiver",
+      "type": "code",
+      "required": true,
+      "example": "CG-101",
+      "note": "Mã duy nhất, không trùng",
+      "unique": true
+     },
+     {
+      "header": "Họ và tên",
+      "type": "text",
+      "required": true,
+      "example": "Phạm Thị Mẫu",
+      "note": ""
+     },
+     {
+      "header": "Ngày sinh",
+      "type": "date",
+      "required": true,
+      "example": "15/07/1992",
+      "note": "dd/mm/yyyy"
+     },
+     {
+      "header": "Giới tính",
+      "type": "enum",
+      "required": true,
+      "example": "Nữ",
+      "note": "",
+      "options": [
+       "Nam",
+       "Nữ",
+       "Khác"
+      ]
+     },
+     {
+      "header": "Số CCCD",
+      "type": "cccd",
+      "required": true,
+      "example": "000000000401",
+      "note": "Đúng 12 chữ số",
+      "unique": true
+     },
+     {
+      "header": "Số điện thoại",
+      "type": "phone",
+      "required": true,
+      "example": "0900000401",
+      "note": "10 số, bắt đầu bằng 0"
+     },
+     {
+      "header": "Email",
+      "type": "email",
+      "required": false,
+      "example": "caregiver101@example.com",
+      "note": "Có email thì được tạo tài khoản",
+      "unique": true
+     },
+     {
+      "header": "Địa chỉ",
+      "type": "text",
+      "required": true,
+      "example": "Đống Đa, Hà Nội",
+      "note": ""
+     },
+     {
+      "header": "Khu vực hoạt động",
+      "type": "text",
+      "required": true,
+      "example": "Đống Đa",
+      "note": ""
+     },
+     {
+      "header": "Dịch vụ",
+      "type": "enum",
+      "required": true,
+      "example": "Tắm rửa + Dọn dẹp",
+      "note": "",
+      "options": [
+       "Tắm rửa",
+       "Dọn dẹp",
+       "Tắm rửa + Dọn dẹp",
+       "Chăm sóc cá nhân"
+      ]
+     },
+     {
+      "header": "Ngày làm việc",
+      "type": "text",
+      "required": false,
+      "example": "Thứ 2 - Thứ 6",
+      "note": ""
+     },
+     {
+      "header": "Khung giờ",
+      "type": "text",
+      "required": false,
+      "example": "08:00 - 17:00",
+      "note": ""
+     },
+     {
+      "header": "Chứng chỉ",
+      "type": "text",
+      "required": false,
+      "example": "Điều dưỡng",
+      "note": ""
+     },
+     {
+      "header": "Lý lịch tư pháp",
+      "type": "enum",
+      "required": true,
+      "example": "Đã nộp",
+      "note": "",
+      "options": [
+       "Đã nộp",
+       "Chưa nộp"
+      ]
+     },
+     {
+      "header": "Số năm kinh nghiệm",
+      "type": "number",
+      "required": false,
+      "example": 3,
+      "note": "",
+      "min": 0,
+      "max": 60
+     }
+    ]
+   }
+  ]
+ }
+}

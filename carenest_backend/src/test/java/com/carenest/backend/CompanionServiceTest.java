@@ -1,0 +1,218 @@
+package com.carenest.backend;
+
+import com.carenest.backend.dto.request.UpdateCompanionSettingRequest;
+import com.carenest.backend.entity.*;
+import com.carenest.backend.enums.AlertStatus;
+import com.carenest.backend.enums.AlertTriggerSource;
+import com.carenest.backend.enums.UserRole;
+import com.carenest.backend.exception.ForbiddenException;
+import com.carenest.backend.integration.gemini.GeminiClient;
+import com.carenest.backend.integration.googlecloud.GoogleCloudSpeechClient;
+import com.carenest.backend.repository.*;
+import com.carenest.backend.security.CustomUserDetails;
+import com.carenest.backend.security.UserDataAccess;
+import com.carenest.backend.service.impl.CompanionServiceImpl;
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.PageImpl;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyDouble;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+class CompanionServiceTest {
+    private static final String FAMILY_ID = "d0000000-0000-0000-0000-000000000001";
+    private static final String ELDER_ID = "e0000000-0000-0000-0000-000000000001";
+    private static final String OTHER_ELDER_ID = "e0000000-0000-0000-0000-000000000099";
+    private static final String WATCH_ID = "10000000-0000-0000-0000-000000000001";
+    private static final String TEMPLATE_ID = "40000000-0000-0000-0000-000000000001";
+    private static final String VOICE_ID = "50000000-0000-0000-0000-000000000001";
+    private static final String SESSION_ID = "60000000-0000-0000-0000-000000000001";
+
+    private AiCompanionSettingRepository settings;
+    private AiPromptTemplateRepository templates;
+    private AiVoiceProfileRepository voices;
+    private AiCompanionSessionRepository sessions;
+    private AiConversationTurnRepository turns;
+    private ElderRepository elders;
+    private SmartwatchRepository smartwatches;
+    private VitalRecordRepository vitalRecords;
+    private EmergencyAlertRepository alerts;
+    private GeminiClient geminiClient;
+    private GoogleCloudSpeechClient speechClient;
+    private CompanionServiceImpl service;
+
+    @BeforeEach
+    void setUp() {
+        settings = mock(AiCompanionSettingRepository.class);
+        templates = mock(AiPromptTemplateRepository.class);
+        voices = mock(AiVoiceProfileRepository.class);
+        sessions = mock(AiCompanionSessionRepository.class);
+        turns = mock(AiConversationTurnRepository.class);
+        elders = mock(ElderRepository.class);
+        smartwatches = mock(SmartwatchRepository.class);
+        vitalRecords = mock(VitalRecordRepository.class);
+        alerts = mock(EmergencyAlertRepository.class);
+        geminiClient = mock(GeminiClient.class);
+        speechClient = mock(GoogleCloudSpeechClient.class);
+
+        var access = new UserDataAccess(elders);
+        service = new CompanionServiceImpl(
+                settings, templates, voices, sessions, turns,
+                elders, smartwatches, vitalRecords, alerts,
+                access, geminiClient, speechClient);
+
+        when(elders.existsByIdAndFamilyMember_Id(ELDER_ID, FAMILY_ID)).thenReturn(true);
+        when(speechClient.textToSpeechBase64(any(), any(), anyDouble())).thenReturn("");
+    }
+
+    @Test
+    void updateSettingsIncrementsConfigVersionAndSyncsWatchRoleTitle() {
+        var setting = defaultSetting();
+        var watch = watchFor(ELDER_ID);
+        when(templates.findById(TEMPLATE_ID)).thenReturn(Optional.of(defaultTemplate()));
+        when(voices.findById(VOICE_ID)).thenReturn(Optional.of(defaultVoice()));
+        when(settings.findByElderId(ELDER_ID)).thenReturn(Optional.of(setting));
+        when(settings.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(smartwatches.findByElder_Id(ELDER_ID)).thenReturn(Optional.of(watch));
+
+        var req = new UpdateCompanionSettingRequest(
+                TEMPLATE_ID, VOICE_ID, "Bình An", "Mẹ", "Cháu",
+                new BigDecimal("0.95"), 90, "HIGH", true, "Nhắc uống nước ấm", true);
+        var res = service.updateSettings(familyActor(), ELDER_ID, req);
+
+        assertThat(res.configVersion()).isEqualTo(2);
+        assertThat(res.companionName()).isEqualTo("Bình An");
+        assertThat(watch.getCompanionRoleTitle()).isEqualTo("Cháu (Bình An)");
+        verify(smartwatches).save(watch);
+    }
+
+    @Test
+    void discomfortPhraseAndForceSosBothTriggerEmergencyAlert() {
+        var setting = defaultSetting();
+        var session = activeSession();
+        var elder = new Elder();
+        elder.setId(ELDER_ID);
+        var watch = watchFor(ELDER_ID);
+
+        when(sessions.findById(SESSION_ID)).thenReturn(Optional.of(session));
+        when(settings.findByElderId(ELDER_ID)).thenReturn(Optional.of(setting));
+        when(voices.findById(VOICE_ID)).thenReturn(Optional.of(defaultVoice()));
+        when(templates.findById(TEMPLATE_ID)).thenReturn(Optional.of(defaultTemplate()));
+        when(elders.findById(ELDER_ID)).thenReturn(Optional.of(elder));
+        when(smartwatches.findById(WATCH_ID)).thenReturn(Optional.of(watch));
+        when(alerts.save(any())).thenAnswer(inv -> {
+            EmergencyAlert alert = inv.getArgument(0);
+            alert.setId("99000000-0000-0000-0000-000000000001");
+            return alert;
+        });
+
+        var res = service.processVoiceTurn(familyActor(), SESSION_ID, new byte[0], "Tôi khó chịu", false);
+
+        assertThat(res.safetyEscalated()).isTrue();
+        assertThat(res.emergencyAlertId()).isEqualTo("99000000-0000-0000-0000-000000000001");
+        assertThat(session.getStatus()).isEqualTo("ESCALATED");
+        verify(alerts).save(argThat(a ->
+                a.getTriggerSource() == AlertTriggerSource.WATCH_SOS
+                        && a.getAlertStatus() == AlertStatus.NEW));
+        verifyNoInteractions(geminiClient);
+    }
+
+    @Test
+    void normalVoiceTurnIncludesVitalSnapshotAndUpdatesConversationNote() {
+        var setting = defaultSetting();
+        var session = activeSession();
+        var watch = watchFor(ELDER_ID);
+        var vital = new VitalRecord();
+        vital.setHeartRate(78);
+        vital.setSpo2(98);
+
+        when(sessions.findById(SESSION_ID)).thenReturn(Optional.of(session));
+        when(settings.findByElderId(ELDER_ID)).thenReturn(Optional.of(setting));
+        when(voices.findById(VOICE_ID)).thenReturn(Optional.of(defaultVoice()));
+        when(templates.findById(TEMPLATE_ID)).thenReturn(Optional.of(defaultTemplate()));
+        when(vitalRecords.findByElder_IdOrderByMeasuredAtDesc(eq(ELDER_ID), any()))
+                .thenReturn(new PageImpl<>(List.of(vital)));
+        when(smartwatches.findByElder_Id(ELDER_ID)).thenReturn(Optional.of(watch));
+        when(geminiClient.generateReply(any(), eq("Hôm nay tôi thấy khỏe"), eq("gemini-2.5-flash")))
+                .thenReturn("Dạ con mừng quá ạ!");
+
+        var res = service.processVoiceTurn(familyActor(), SESSION_ID, new byte[0], "Hôm nay tôi thấy khỏe", false);
+
+        assertThat(res.safetyEscalated()).isFalse();
+        assertThat(res.replyText()).isEqualTo("Dạ con mừng quá ạ!");
+        assertThat(watch.getLastConversationNote()).contains("Hôm nay tôi thấy khỏe").contains("Dạ con mừng quá ạ!");
+        verify(geminiClient).generateReply(argThat(prompt -> prompt.contains("Nhịp tim 78 bpm, SpO2 98%")),
+                eq("Hôm nay tôi thấy khỏe"), eq("gemini-2.5-flash"));
+    }
+
+    @Test
+    void startSessionRejectsSmartwatchBelongingToAnotherElder() {
+        var foreignWatch = watchFor(OTHER_ELDER_ID);
+        when(smartwatches.findById(WATCH_ID)).thenReturn(Optional.of(foreignWatch));
+
+        assertThatThrownBy(() -> service.startSession(familyActor(), ELDER_ID, WATCH_ID, "MANUAL_PTT"))
+                .isInstanceOf(ForbiddenException.class);
+    }
+
+    private static CustomUserDetails familyActor() {
+        return new CustomUserDetails(FAMILY_ID, "0912345678", UserRole.FAMILY_MEMBER, true, false, null);
+    }
+
+    private static AiCompanionSetting defaultSetting() {
+        var setting = new AiCompanionSetting();
+        setting.setId("30000000-0000-0000-0000-000000000001");
+        setting.setElderId(ELDER_ID);
+        setting.setPromptTemplateId(TEMPLATE_ID);
+        setting.setVoiceProfileId(VOICE_ID);
+        return setting;
+    }
+
+    private static AiPromptTemplate defaultTemplate() {
+        var template = new AiPromptTemplate();
+        template.setId(TEMPLATE_ID);
+        template.setCode("family_warm_default");
+        template.setName("Default");
+        template.setSystemPrompt("{{companion_name}} {{elder_honorific}} {{health_snapshot}}");
+        template.setSafetyGuardrails("No diagnosis");
+        template.setSampleGreeting("Hello");
+        return template;
+    }
+
+    private static AiVoiceProfile defaultVoice() {
+        var voice = new AiVoiceProfile();
+        voice.setId(VOICE_ID);
+        voice.setCode("vi_north");
+        voice.setDisplayName("Mai Linh");
+        voice.setProviderVoiceId("vi-VN-Neural2-A");
+        return voice;
+    }
+
+    private static AiCompanionSession activeSession() {
+        var session = new AiCompanionSession();
+        session.setId(SESSION_ID);
+        session.setElderId(ELDER_ID);
+        session.setSmartwatchId(WATCH_ID);
+        session.setAppliedTemplateId(TEMPLATE_ID);
+        return session;
+    }
+
+    private static Smartwatch watchFor(String elderId) {
+        var elder = new Elder();
+        elder.setId(elderId);
+        var watch = new Smartwatch();
+        watch.setId(WATCH_ID);
+        watch.setElder(elder);
+        return watch;
+    }
+}

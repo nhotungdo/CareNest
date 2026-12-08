@@ -1,6 +1,7 @@
 package com.carenest.backend.controller;
 
 import com.carenest.backend.dto.response.ApiResponse;
+import com.carenest.backend.dto.response.PageResponse;
 import com.carenest.backend.dto.response.StaffResponse;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.StaffService;
@@ -14,6 +15,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -23,6 +25,15 @@ import org.springframework.web.bind.annotation.RestController;
 @SecurityRequirement(name = "bearerAuth")
 public class StaffController {
     private final StaffService service;
+
+    @GetMapping
+    @Operation(summary = "List staff accounts")
+    public ApiResponse<PageResponse<StaffResponse>> list(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return ApiResponse.ok(service.list(actor, page, size));
+    }
 
     @GetMapping("/{id}")
     @Operation(summary = "Read own account")

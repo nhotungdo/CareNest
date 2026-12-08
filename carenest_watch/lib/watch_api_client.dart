@@ -1,0 +1,208 @@
+import 'dart:convert';
+import 'dart:io';
+
+class WatchApiException implements Exception {
+  const WatchApiException({required this.message, this.statusCode});
+
+  final String message;
+  final int? statusCode;
+
+  @override
+  String toString() => 'WatchApiException($statusCode): $message';
+}
+
+/// Client HTTP kết nối Smartwatch độc lập tới CareNest Spring Boot Backend (`/api/v1`).
+class WatchApiClient {
+  WatchApiClient({
+    this.baseUrl = const String.fromEnvironment(
+      'API_BASE_URL',
+      defaultValue: 'http://10.0.2.2:8080/api/v1',
+    ),
+    this.pairedIdentifier = const String.fromEnvironment(
+      'WATCH_PAIRED_IDENTIFIER',
+      defaultValue: '0912345678',
+    ),
+    this.pairedPassword = const String.fromEnvironment(
+      'WATCH_PAIRED_PASSWORD',
+      defaultValue: '12345678',
+    ),
+    HttpClient? httpClient,
+  }) : _httpClient = httpClient ?? HttpClient();
+
+  static const String fallbackElderId = 'e0000000-0000-0000-0000-000000000001';
+
+  final String baseUrl;
+  final String pairedIdentifier;
+  final String pairedPassword;
+  final HttpClient _httpClient;
+
+  String? _token;
+  String? _elderId;
+  String _elderName = 'Nguyễn Văn An';
+
+  bool get isPaired => _token != null && _token!.isNotEmpty;
+  String get elderId => _elderId ?? fallbackElderId;
+  String get elderName => _elderName;
+
+  /// Đồng hồ tự động xác thực thiết bị ghép đôi với tài khoản gia đình để Elder không cần gõ mật khẩu trên mặt đồng hồ.
+  Future<bool> ensurePairedSession() async {
+    if (isPaired) return true;
+    final Map<String, dynamic> loginRes = await _send(
+      'POST',
+      '/auth/login',
+      body: <String, dynamic>{
+        'identifier': pairedIdentifier,
+        'password': pairedPassword,
+        'accountType': 'FAMILY_MEMBER',
+      },
+    );
+    final Map<String, dynamic> data =
+        (loginRes['data'] as Map<String, dynamic>?) ?? loginRes;
+    final String token = (data['accessToken'] as String?) ?? '';
+    if (token.isEmpty) {
+      return false;
+    }
+    _token = token;
+
+    try {
+      final Map<String, dynamic> eldersRes =
+          await _send('GET', '/elders?page=0&size=10');
+      final Map<String, dynamic> page =
+          (eldersRes['data'] as Map<String, dynamic>?) ?? <String, dynamic>{};
+      final List<dynamic> items =
+          (page['items'] as List<dynamic>?) ?? const <dynamic>[];
+      if (items.isNotEmpty) {
+        Map<String, dynamic> picked = items.first as Map<String, dynamic>;
+        for (final dynamic item in items) {
+          if (item is Map<String, dynamic> && item['id'] == fallbackElderId) {
+            picked = item;
+            break;
+          }
+        }
+        _elderId = (picked['id'] as String?) ?? fallbackElderId;
+        _elderName = (picked['fullName'] as String?) ?? _elderName;
+      }
+    } catch (_) {
+      _elderId ??= fallbackElderId;
+    }
+    return true;
+  }
+
+  Future<Map<String, dynamic>> getCompanionSettings() async {
+    await ensurePairedSession();
+    final Map<String, dynamic> res =
+        await _send('GET', '/watch/companion/bootstrap?elderId=$elderId');
+    return (res['data'] as Map<String, dynamic>?) ?? <String, dynamic>{};
+  }
+
+  Future<Map<String, dynamic>?> getLatestVitalRecord() async {
+    await ensurePairedSession();
+    final Map<String, dynamic> res = await _send(
+      'GET',
+      '/vital-records?elderId=$elderId&page=0&size=1',
+    );
+    final dynamic rawData = res['data'];
+    if (rawData is Map<String, dynamic>) {
+      final List<dynamic> items =
+          (rawData['items'] as List<dynamic>?) ?? const <dynamic>[];
+      if (items.isNotEmpty && items.first is Map<String, dynamic>) {
+        return items.first as Map<String, dynamic>;
+      }
+    }
+    return null;
+  }
+
+  Future<String> startWatchSession({String triggerType = 'MANUAL_PTT'}) async {
+    await ensurePairedSession();
+    final Map<String, dynamic> res = await _send(
+      'POST',
+      '/watch/companion/sessions?elderId=$elderId&triggerType=$triggerType',
+    );
+    final Map<String, dynamic> data =
+        (res['data'] as Map<String, dynamic>?) ?? <String, dynamic>{};
+    return (data['id'] as String?) ?? '';
+  }
+
+  Future<Map<String, dynamic>> sendWatchTurn({
+    required String sessionId,
+    required String textOverride,
+    bool forceSos = false,
+  }) async {
+    await ensurePairedSession();
+    final Map<String, dynamic> res = await _postMultipart(
+      '/watch/companion/sessions/$sessionId/turns/voice',
+      fields: <String, String>{
+        'textOverride': textOverride,
+        'forceSos': forceSos.toString(),
+      },
+    );
+    return (res['data'] as Map<String, dynamic>?) ?? <String, dynamic>{};
+  }
+
+  Future<void> endWatchSession(String sessionId) async {
+    if (sessionId.isEmpty || !isPaired) return;
+    await _send('POST', '/watch/companion/sessions/$sessionId/end');
+  }
+
+  Future<Map<String, dynamic>> _send(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+  }) async {
+    final Uri uri = Uri.parse('$baseUrl$path');
+    final HttpClientRequest request = await _httpClient.openUrl(method, uri);
+    request.headers.contentType = ContentType.json;
+    request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+    if (_token != null && _token!.isNotEmpty) {
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $_token');
+    }
+    if (body != null) {
+      request.write(jsonEncode(body));
+    }
+    return _decode(await request.close());
+  }
+
+  Future<Map<String, dynamic>> _postMultipart(
+    String path, {
+    required Map<String, String> fields,
+  }) async {
+    final Uri uri = Uri.parse('$baseUrl$path');
+    final String boundary =
+        '----CareNestWatch${DateTime.now().millisecondsSinceEpoch}';
+    final HttpClientRequest request = await _httpClient.postUrl(uri);
+    request.headers.set(
+      HttpHeaders.contentTypeHeader,
+      'multipart/form-data; boundary=$boundary',
+    );
+    request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+    if (_token != null && _token!.isNotEmpty) {
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $_token');
+    }
+
+    final StringBuffer buffer = StringBuffer();
+    for (final MapEntry<String, String> entry in fields.entries) {
+      buffer
+        ..write('--$boundary\r\n')
+        ..write('Content-Disposition: form-data; name="${entry.key}"\r\n\r\n')
+        ..write('${entry.value}\r\n');
+    }
+    buffer.write('--$boundary--\r\n');
+    request.add(utf8.encode(buffer.toString()));
+
+    return _decode(await request.close());
+  }
+
+  Future<Map<String, dynamic>> _decode(HttpClientResponse response) async {
+    final String raw = await response.transform(utf8.decoder).join();
+    final Map<String, dynamic> decoded = raw.isEmpty
+        ? <String, dynamic>{}
+        : (jsonDecode(raw) as Map<String, dynamic>);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw WatchApiException(
+        statusCode: response.statusCode,
+        message: (decoded['message'] as String?) ?? 'Lỗi máy chủ',
+      );
+    }
+    return decoded;
+  }
+}
