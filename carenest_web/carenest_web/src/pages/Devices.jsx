@@ -13,7 +13,6 @@ function LinkDeviceModal({ elderId, elderName, hasWatch, onLinkCamera, onLinkWat
   const [streamUrl, setStreamUrl] = useState('webrtc://stream.eldercare.vn/live/cam-new');
   const [sendMobile, setSendMobile] = useState(true);
   const [sendWeb, setSendWeb] = useState(true);
-  const [battery, setBattery] = useState(100);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -36,7 +35,7 @@ function LinkDeviceModal({ elderId, elderName, hasWatch, onLinkCamera, onLinkWat
         await onLinkWatch({
           elderId,
           serialNumber: serial.trim(),
-          batteryPercent: Number(battery),
+          batteryPercent: 100,
           isConnected: true,
         });
       }
@@ -57,7 +56,7 @@ function LinkDeviceModal({ elderId, elderName, hasWatch, onLinkCamera, onLinkWat
       <label>Mã Serial thiết bị
         <input required value={serial} onChange={(e) => setSerial(e.target.value)} placeholder={kind === 'camera' ? 'VD: CAM-AI-HN-002' : 'VD: WATCH-AI-HN-002'} />
       </label>
-      {kind === 'camera' ? (
+      {kind === 'camera' && (
         <>
           <label>Phòng lắp đặt<input required value={roomName} onChange={(e) => setRoomName(e.target.value)} /></label>
           <label>URL luồng RTSP / WebRTC (lưu bảo mật nội bộ)<input required value={streamUrl} onChange={(e) => setStreamUrl(e.target.value)} /></label>
@@ -66,10 +65,6 @@ function LinkDeviceModal({ elderId, elderName, hasWatch, onLinkCamera, onLinkWat
             <label className="check"><input type="checkbox" checked={sendWeb} onChange={(e) => setSendWeb(e.target.checked)} />Phát về Web Trực cam</label>
           </div>
         </>
-      ) : (
-        <label>Mức pin ban đầu (0–100%)
-          <input type="number" min="0" max="100" required value={battery} onChange={(e) => setBattery(e.target.value)} />
-        </label>
       )}
       {error && <div className="form-msg">{error}</div>}
       <button type="submit" className="btn primary block big" disabled={busy}>

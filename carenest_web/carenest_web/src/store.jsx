@@ -13,8 +13,8 @@ const SEED_CAMERAS = [
 ];
 
 const SEED_WATCHES = [
-  { id: '10000000-0000-0000-0000-000000000001', elderId: 'e0000000-0000-0000-0000-000000000001', serialNumber: 'WATCH-AI-HN-001', batteryPercent: 88, isConnected: true, minHeartRateSetup: 55, maxHeartRateSetup: 110, minSpo2Setup: 94, lastSyncAt: '2026-12-07T19:40:00' },
-  { id: '10000000-0000-0000-0000-000000000002', elderId: 'e0000000-0000-0000-0000-000000000002', serialNumber: 'WATCH-AI-HN-002', batteryPercent: 84, isConnected: true, minHeartRateSetup: 50, maxHeartRateSetup: 110, minSpo2Setup: 94, lastSyncAt: '2026-12-07T19:42:00' },
+  { id: '10000000-0000-0000-0000-000000000001', elderId: 'e0000000-0000-0000-0000-000000000001', serialNumber: 'WATCH-AI-HN-001', batteryPercent: 100, isConnected: true, minHeartRateSetup: 55, maxHeartRateSetup: 110, minSpo2Setup: 94, lastSyncAt: '2026-12-07T19:40:00' },
+  { id: '10000000-0000-0000-0000-000000000002', elderId: 'e0000000-0000-0000-0000-000000000002', serialNumber: 'WATCH-AI-HN-002', batteryPercent: 100, isConnected: true, minHeartRateSetup: 50, maxHeartRateSetup: 110, minSpo2Setup: 94, lastSyncAt: '2026-12-07T19:42:00' },
 ];
 
 const SEED_VITALS = [

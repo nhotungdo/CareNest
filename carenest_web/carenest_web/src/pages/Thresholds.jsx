@@ -82,27 +82,20 @@ export default function Thresholds() {
 
           <form className="form" onSubmit={submit}>
             <div className="grid-3">
-              <label>Nhịp tim min (bpm)
+              <label>Nhịp tim thấp (bpm)
                 <input type="number" value={minHr} onChange={(e) => setMinHr(e.target.value)} />
               </label>
-              <label>Nhịp tim max (bpm)
+              <label>Nhịp tim cao (bpm)
                 <input type="number" value={maxHr} onChange={(e) => setMaxHr(e.target.value)} />
               </label>
-              <label>SpO2 tối thiểu (%)
+              <label>SpO2 (%)
                 <input type="number" value={minSpo2} onChange={(e) => setMinSpo2(e.target.value)} />
               </label>
             </div>
 
-            <div className="info-box">
-              Quy tắc kích hoạt: Hệ thống sẽ tự động báo động khi nhịp tim <b>&lt; {minHr}</b> hoặc <b>&gt; {maxHr} bpm</b>, hoặc khi chỉ số SpO2 <b>&lt; {minSpo2}%</b>.
-            </div>
-
             {error && <div className="form-msg" role="alert">{error}</div>}
 
-            <div className="row between wrap">
-              <Button variant="soft" onClick={() => { setMinHr(50); setMaxHr(110); setMinSpo2(94); setError(''); }}>
-                Khôi phục mặc định (50 / 110 / 94)
-              </Button>
+            <div className="row right">
               <button type="submit" className="btn primary lg" disabled={!activeWatch}>Lưu ngưỡng sức khỏe</button>
             </div>
           </form>
@@ -113,7 +106,7 @@ export default function Thresholds() {
             <h2><Icon name="tune" size={20} />Bảng ngưỡng đang áp dụng</h2>
             <Badge tone="purple">Theo từng hồ sơ</Badge>
           </div>
-          <Table head={['Người cao tuổi', 'Đồng hồ', 'Nhịp tim an toàn', 'SpO2 tối thiểu', 'Chọn']} empty="Chưa có Smartwatch nào đang cấu hình.">
+          <Table head={['Người cao tuổi', 'Đồng hồ', 'Nhịp tim an toàn', 'Ngưỡng SpO2', 'Chọn']} empty="Chưa có Smartwatch nào đang cấu hình.">
             {elders.map((elder) => {
               const w = elder.id === selectedElderId
                 ? activeWatch
