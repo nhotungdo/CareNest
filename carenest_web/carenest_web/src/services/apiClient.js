@@ -43,7 +43,7 @@ export function getAuthSession() {
     const claims = decodeJwtPayload();
     if (!saved && !claims) return null;
     return {
-      role: saved?.role || String(claims?.role || '').toLowerCase(),
+      role: saved?.role || String(claims?.account_type || claims?.role || '').toLowerCase(),
       phone: saved?.phone || '',
       userId: claims?.sub || saved?.userId || '',
     };
@@ -110,16 +110,23 @@ export async function apiRequest(path, { method = 'GET', body, headers = {}, sig
     } else if (path.startsWith('/staffs') || path.startsWith('/shifts') || path.startsWith('/verification-templates')) {
       forbiddenHint = `Thao tác quản trị này chỉ dành cho vai trò MANAGER hoặc ADMIN (403). Phiên hiện tại: ${currentRoleLabel} — vui lòng đăng nhập tài khoản Manager (0903000333 / 12345678).`;
     }
+    const isLoginPath = path.startsWith('/auth/login');
     const message =
       fieldMsg ||
       (res.status === 403
         ? forbiddenHint
         : res.status === 401
-          ? 'Phiên đăng nhập chưa hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.'
-          : rawMsg ||
-            (res.status === 409
-              ? 'Xung đột dữ liệu, vui lòng kiểm tra lại.'
-              : `Lỗi máy chủ (${res.status}).`));
+          ? isLoginPath
+            ? 'Sai số điện thoại, mật khẩu hoặc chọn sai vai trò đăng nhập.'
+            : 'Phiên đăng nhập chưa hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.'
+          : res.status === 429
+            ? 'Bạn đã nhập sai quá 5 lần. Tài khoản tạm khóa đăng nhập trong 15 phút.'
+            : isLoginPath && res.status === 400
+              ? 'Số điện thoại phải gồm đúng 10 chữ số và bắt đầu bằng số 0 (VD: 0903000333).'
+              : rawMsg ||
+                (res.status === 409
+                  ? 'Xung đột dữ liệu, vui lòng kiểm tra lại.'
+                  : `Lỗi máy chủ (${res.status}).`));
     throw new ApiError(res.status, message, payload);
   }
 

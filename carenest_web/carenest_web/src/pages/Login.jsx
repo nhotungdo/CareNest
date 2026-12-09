@@ -6,11 +6,6 @@ import { useStore } from '../store.jsx';
 import logo from '../assets/logo.png';
 
 const roles = { staff: 'Staff trực camera', manager: 'Manager', admin: 'Admin' };
-const DEFAULT_PHONES = {
-  staff: '0902000222',
-  manager: '0903000333',
-  admin: '0901000111',
-};
 const features = [
   ['videocam', 'Staff · Trực Camera AI & Xử lý SOS', 'Xem camera gia đình, xác minh cảnh báo và gọi cấp cứu 115'],
   ['how_to_reg', 'Manager · Duyệt hồ sơ & Phân công', 'Phê duyệt Staff, Caregiver, Family và phân công ca trực'],
@@ -23,16 +18,14 @@ export default function Login() {
   const initialRole = roles[searchParams.get('role')] ? searchParams.get('role') : 'manager';
   const { refreshFromApi, setSession } = useStore();
   const [role, setRole] = useState(initialRole);
-  const [phone, setPhone] = useState(DEFAULT_PHONES[initialRole]);
-  const [password, setPassword] = useState('12345678');
+  const [phone, setPhone] = useState('');
+  const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState('');
 
-  // Chuyển vai trò sẽ gợi ý sẵn SĐT mẫu tương ứng trong DB (Phone-Only)
   const selectRole = (nextRole) => {
     setRole(nextRole);
-    setPhone(DEFAULT_PHONES[nextRole] || '');
     setMessage('');
   };
 
@@ -114,7 +107,7 @@ export default function Login() {
               id="uid"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              placeholder="Nhập số điện thoại (VD: 0903000333)"
+              placeholder="Nhập số điện thoại"
               autoComplete="tel"
             />
           </div>
@@ -126,14 +119,14 @@ export default function Login() {
               type={show ? 'text' : 'password'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              placeholder="Nhập mật khẩu"
               autoComplete="current-password"
             />
             <button type="button" className="icon-btn" aria-label="Hiện mật khẩu" onClick={() => setShow(!show)}>
               <Icon name={show ? 'visibility_off' : 'visibility'} />
             </button>
           </div>
-          <div className="row between">
-            <small className="muted">Demo: <b>{DEFAULT_PHONES[role]}</b> / <code>12345678</code></small>
+          <div className="row right" style={{ margin: '10px 0' }}>
             <button
               type="button"
               className="link"
