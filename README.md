@@ -46,3 +46,147 @@ CareNest/
 ├── database/             # MySQL schema and migrations
 ├── samples/              # Sample Excel data
 └── templates/            # Excel templates
+```
+
+## Yêu cầu môi trường
+
+- JDK 21
+- Maven (hoặc Maven Wrapper có trong backend)
+- MySQL 8 trở lên
+- Node.js 20.19 trở lên
+- Flutter SDK tương thích với Dart 3.11+ cho mobile và Dart 3.13+ cho watch
+- Android Studio hoặc thiết bị/emulator để chạy ứng dụng mobile/watch
+
+## Thiết lập cơ sở dữ liệu
+
+Database schema mặc định là `elder_care_db`.
+
+```sql
+CREATE DATABASE elder_care_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+```
+
+Sau đó import schema:
+
+```bash
+mysql -u root -p elder_care_db < database/schema_mysql.sql
+```
+
+Các file migration bổ sung nằm trong `database/migrations/` và các file `migration_*.sql` ở thư mục gốc của `database/`.
+
+> Không chạy các script seed hoặc migration trên dữ liệu production nếu chưa kiểm tra kỹ nội dung.
+
+## Chạy backend
+
+```bash
+cd carenest_backend
+cp .env.example .env
+```
+
+Cập nhật kết nối MySQL, JWT secret và các biến môi trường cần thiết trong `.env`, sau đó khởi động:
+
+**Linux/macOS**
+
+```bash
+export SPRING_CONFIG_IMPORT='file:./.env[.properties]'
+export SPRING_PROFILES_ACTIVE='dev'
+./mvnw spring-boot:run
+```
+
+**Windows PowerShell**
+
+```powershell
+$env:SPRING_CONFIG_IMPORT = 'file:./.env[.properties]'
+$env:SPRING_PROFILES_ACTIVE = 'dev'
+.\mvnw.cmd spring-boot:run
+```
+
+Backend mặc định chạy tại `http://localhost:8080`.
+
+Các endpoint phát triển:
+
+- Swagger UI: `http://localhost:8080/swagger-ui/index.html`
+- OpenAPI JSON: `http://localhost:8080/v3/api-docs`
+
+Lưu ý: JWT secret phải dùng Base64 của ít nhất 32 byte ngẫu nhiên và không được commit secret thật lên Git.
+
+## Chạy ứng dụng web
+
+```bash
+cd carenest_web/carenest_web
+npm install
+npm run dev
+```
+
+Web mặc định chạy tại `http://localhost:5173`.
+
+Các lệnh khác:
+
+```bash
+npm run build
+npm run lint
+npm run preview
+```
+
+Vite proxy `/api` sang backend tại `http://localhost:8080`.
+
+## Chạy ứng dụng mobile
+
+```bash
+cd carenest_mobile
+flutter pub get
+flutter run
+```
+
+Ứng dụng khai thác camera/microphone cần cấp quyền tương ứng trên thiết bị hoặc emulator.
+
+## Chạy ứng dụng đồng hồ
+
+```bash
+cd carenest_watch
+flutter pub get
+flutter run
+```
+
+## Kiểm thử
+
+```bash
+cd carenest_backend
+./mvnw test
+```
+
+Trên Windows dùng:
+
+```powershell
+cd carenest_backend
+.\mvnw.cmd test
+```
+
+Có thể chạy test của từng dự án Flutter bằng:
+
+```bash
+cd carenest_mobile
+flutter test
+
+cd ../carenest_watch
+flutter test
+```
+
+## Tài liệu liên quan
+
+- [Backend README](carenest_backend/README.md)
+- [Backend API permissions](carenest_backend/API-PERMISSIONS.md)
+- [Mobile README](carenest_mobile/README.md)
+- [Watch README](carenest_watch/README.md)
+- [Web README](carenest_web/carenest_web/README.md)
+- [Database schema](database/schema_mysql.sql)
+
+## Đóng góp
+
+1. Tạo branch từ `main`.
+2. Thực hiện thay đổi và bổ sung test khi phù hợp.
+3. Chạy test, lint/build liên quan trước khi tạo Pull Request.
+4. Không commit credential, JWT secret, API key hoặc dữ liệu cá nhân.
+
+## Bản quyền
+
+Chưa cấu hình license cho repository này.
