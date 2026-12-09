@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { Button, Icon } from './ui.jsx';
 import { useStore } from '../store.jsx';
+import { clearManagerSession } from '../managerApi.js';
 
 const config = {
   staff: {
@@ -83,7 +84,7 @@ export default function Layout({ role }) {
           {role === 'admin' && page === 'feedback' && (
             <Link to="/staff" className="nav-item"><Icon name="videocam" size={19} />Trạm trực Staff</Link>
           )}
-          <Link to="/" className="nav-item"><Icon name="logout" size={19} />Đăng xuất</Link>
+          <Link to="/" className="nav-item" onClick={clearManagerSession}><Icon name="logout" size={19} />Đăng xuất</Link>
         </div>
       </aside>
 
@@ -106,7 +107,7 @@ export default function Layout({ role }) {
 
       {store.modal && (
         <div className="overlay" onClick={() => store.setModal(null)}>
-          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+          <div className={store.modal.className ? `modal ${store.modal.className}` : 'modal'} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
             <h3>{store.modal.title}</h3>
             {store.modal.rows?.map(([k, v]) => <div className="kv" key={k}><span>{k}</span><b>{v}</b></div>)}
             {store.modal.content}

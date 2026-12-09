@@ -1,8 +1,12 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/constants/app_text_styles.dart';
+import 'package:carenest_mobile/core/routes/app_routes.dart';
+import 'package:carenest_mobile/features/auth/auth_service.dart';
 import 'package:carenest_mobile/features/auth/forgot_password_screen.dart';
+import 'package:carenest_mobile/core/network/api_client.dart';
 import 'package:carenest_mobile/shared/widgets/auth_ui.dart';
 
 /// Màn hình đăng nhập bằng số điện thoại và mật khẩu.
@@ -33,6 +37,50 @@ class _LoginScreenState extends State<LoginScreen> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
+  bool _caregiver = false;
+  bool _signingIn = false;
+
+  Future<void> _loginCaregiver(String phone, String password) async {
+    if (_signingIn) return;
+    setState(() => _signingIn = true);
+    final client = ApiClient(
+      baseUrl: const String.fromEnvironment(
+        'CARENEST_API_URL',
+        defaultValue: 'http://10.0.2.2:8080/api/v1',
+      ),
+    );
+    try {
+      await AuthService(apiClient: client).authenticate(
+        identifier: phone,
+        password: password,
+        accountType: 'CAREGIVER',
+      );
+      if (!mounted) return;
+      _passwordController.clear();
+      const previewRegistration =
+          kDebugMode && bool.fromEnvironment('CARENEST_TEST_UC06_REGISTRATION');
+      await Navigator.of(context).pushNamed<void>(
+        previewRegistration
+            ? AppRoutes.caregiverRegistrationDocuments
+            : AppRoutes.caregiverProfile,
+        arguments: client,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            error is ApiException
+                ? error.message
+                : 'Không thể kết nối máy chủ.',
+          ),
+        ),
+      );
+    } finally {
+      client.close();
+      if (mounted) setState(() => _signingIn = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -52,6 +100,11 @@ class _LoginScreenState extends State<LoginScreen> {
 
     if (widget.onLogin != null) {
       widget.onLogin!(phone, password);
+      return;
+    }
+
+    if (_caregiver) {
+      _loginCaregiver(phone, password);
       return;
     }
 
@@ -177,10 +230,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   behavior: HitTestBehavior.opaque,
                   child: const Padding(
                     padding: EdgeInsets.symmetric(vertical: 2),
-                    child: Text(
-                      'Quên mật khẩu?',
-                      style: AppTextStyles.link,
-                    ),
+                    child: Text('Quên mật khẩu?', style: AppTextStyles.link),
                   ),
                 ),
               ],
@@ -191,8 +241,22 @@ class _LoginScreenState extends State<LoginScreen> {
               onFieldSubmitted: (_) => _handleSubmit(),
             ),
             const SizedBox(height: 18),
+            if (widget.onLogin == null)
+              Material(
+                type: MaterialType.transparency,
+                child: CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Đăng nhập với vai trò người chăm sóc'),
+                  value: _caregiver,
+                  onChanged: _signingIn
+                      ? null
+                      : (selected) {
+                          setState(() => _caregiver = selected ?? false);
+                        },
+                ),
+              ),
             AuthPrimaryButton(
-              label: 'Đăng nhập',
+              label: _signingIn ? 'Đang đăng nhập…' : 'Đăng nhập',
               onPressed: _handleSubmit,
             ),
           ],

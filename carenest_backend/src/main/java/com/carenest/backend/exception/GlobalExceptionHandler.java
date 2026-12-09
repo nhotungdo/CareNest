@@ -39,7 +39,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return new ResponseEntity<>(ApiResponse.error(message, null), headers, status);
     }
 
-    @ExceptionHandler({BadRequestException.class, ConstraintViolationException.class})
+    @ExceptionHandler(BadRequestException.class)
+    public ResponseEntity<ApiResponse<Void>> badRequest(BadRequestException ex) {
+        return error(HttpStatus.BAD_REQUEST, ex.getMessage());
+    }
+
+    @ExceptionHandler(ConstraintViolationException.class)
     public ResponseEntity<ApiResponse<Void>> badRequest() {
         return error(HttpStatus.BAD_REQUEST, "Invalid request");
     }

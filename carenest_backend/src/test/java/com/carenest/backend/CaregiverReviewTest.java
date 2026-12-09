@@ -1,0 +1,67 @@
+package com.carenest.backend;
+
+import com.carenest.backend.dto.request.CaregiverReviewRequest;
+import com.carenest.backend.entity.Caregiver;
+import com.carenest.backend.entity.Manager;
+import com.carenest.backend.enums.CaregiverDocType;
+import com.carenest.backend.enums.RecruitmentStatus;
+import com.carenest.backend.enums.UserRole;
+import com.carenest.backend.exception.BadRequestException;
+import com.carenest.backend.exception.ConflictException;
+import com.carenest.backend.repository.CaregiverDocRepository;
+import com.carenest.backend.repository.CaregiverRepository;
+import com.carenest.backend.repository.ManagerRepository;
+import com.carenest.backend.security.CustomUserDetails;
+import com.carenest.backend.service.impl.CaregiverProfileServiceImpl;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+class CaregiverReviewTest {
+    @Test
+    void rejectedProfileCanBeResubmittedAndAnOldDecisionCannotOverwriteIt() {
+        var caregivers = mock(CaregiverRepository.class);
+        var docs = mock(CaregiverDocRepository.class);
+        var managers = mock(ManagerRepository.class);
+        var mapper = new ObjectMapper();
+        var service = new CaregiverProfileServiceImpl(caregivers, docs, managers, mapper);
+        var caregiver = new Caregiver();
+        caregiver.setId("caregiver");
+        caregiver.setExperienceYears(2);
+        caregiver.setSkills(mapper.valueToTree(List.of("Personal care")));
+        var original = LocalDateTime.of(2025, 1, 1, 0, 0);
+        caregiver.setSubmittedAt(original);
+        when(caregivers.findForUpdate("caregiver")).thenReturn(Optional.of(caregiver));
+        when(docs.uploadedTypes("caregiver")).thenReturn(List.of(CaregiverDocType.values()));
+        var manager = new Manager();
+        when(managers.getReferenceById("manager")).thenReturn(manager);
+        var reviewer = new CustomUserDetails("manager", "manager@example.test", UserRole.MANAGER, true, false, null);
+        var owner = new CustomUserDetails("caregiver", "000", UserRole.CAREGIVER, true, false, null);
+
+        assertThatThrownBy(() -> service.review(reviewer, "caregiver",
+                new CaregiverReviewRequest(RecruitmentStatus.REJECTED, original, " ")))
+                .isInstanceOf(BadRequestException.class);
+        var rejection = service.review(reviewer, "caregiver",
+                new CaregiverReviewRequest(RecruitmentStatus.REJECTED, original, " Replace the CV "));
+        assertThat(rejection.rejectionReason()).isEqualTo("Replace the CV");
+        assertThat(rejection.recruitmentStatus()).isEqualTo(RecruitmentStatus.REJECTED);
+
+        var resubmission = service.submit(owner);
+        assertThat(resubmission.recruitmentStatus()).isEqualTo(RecruitmentStatus.PENDING);
+        assertThat(resubmission.submittedAt()).isNotEqualTo(original);
+        assertThatThrownBy(() -> service.review(reviewer, "caregiver",
+                new CaregiverReviewRequest(RecruitmentStatus.APPROVED, original, null)))
+                .isInstanceOf(ConflictException.class);
+        var approval = service.review(reviewer, "caregiver",
+                new CaregiverReviewRequest(RecruitmentStatus.APPROVED, resubmission.submittedAt(), null));
+        assertThat(approval.recruitmentStatus()).isEqualTo(RecruitmentStatus.APPROVED);
+        assertThat(caregiver.getApprovedByManager()).isSameAs(manager);
+    }
+}

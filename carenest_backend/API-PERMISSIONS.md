@@ -28,6 +28,18 @@ Only ACTIVE accounts authenticate. An identifier matching two different accounts
 | `GET /managers/{id}` | `MANAGER` reads their own account UUID. |
 | `GET /family-members/{id}` | `FAMILY_MEMBER` reads their own account UUID. |
 | `GET /caregivers/{id}` | `CAREGIVER` reads their own account UUID. |
+| `GET /caregiver-profiles/me` | `CAREGIVER` reads their own UC-06 profile, account phone. |
+| `PUT /caregiver-profiles/me` | `CAREGIVER` edits their own unsubmitted or rejected profile. |
+| `PUT /caregiver-profiles/me/documents/{type}` | `CAREGIVER` uploads or replaces a document on their own unsubmitted or rejected profile using multipart field `file`. Accepts PDF, JPEG and PNG up to 10 MB. |
+| `POST /caregiver-profiles/me/submit` | `CAREGIVER` submits or resubmits a complete profile for review. Repeating a successful submission while pending returns the existing profile. |
+
+UC-06 profile responses include `desiredJobs`, a list of selected jobs. On PUT,
+omit the field to retain existing selections or send an empty list to clear them.
+Supported values are `BATHING`, `HOUSE_CLEANING`, `MEAL_ASSISTANCE`, and
+`MEDICAL_ESCORT`. Job selection is optional for submission.
+| `GET /caregiver-profiles/pending` | `MANAGER` lists submitted profiles awaiting review. |
+| `POST /caregiver-profiles/{id}/review` | `MANAGER` approves or rejects the pending submission identified by `submittedAt`. Send `decision` as `APPROVED` or `REJECTED`, with a non-blank `reason` for rejection. A stale submission or a decision already recorded returns 409. |
+| `GET /caregiver-profiles/{id}`, `GET /caregiver-profiles/{id}/documents/{type}` | `CAREGIVER` reads their own profile and documents. `MANAGER` reads profiles and documents after submission. |
 | `GET /elders` | `FAMILY_MEMBER` sees their elders, `STAFF` sees assigned elders, and `MANAGER` sees managed elders. |
 | `GET /vital-records?elderId=…` | Same relationship scope as elders. The smartwatch must belong to the same elder as the record. |
 | `GET /emergency-alerts?elderId=…` | Same relationship scope as elders. Optional `status` filters by `NEW`, `PROCESSING` or `RESOLVED`. Snapshots and clips are excluded. |

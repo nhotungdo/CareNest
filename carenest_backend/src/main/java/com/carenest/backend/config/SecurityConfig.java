@@ -51,6 +51,15 @@ public class SecurityConfig {
                             .requestMatchers(HttpMethod.GET, "/api/v1/managers/{id}").hasRole("MANAGER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/family-members/{id}").hasRole("FAMILY_MEMBER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/caregivers/{id}").hasRole("CAREGIVER")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/caregiver-profiles/pending").hasRole("MANAGER")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/caregiver-profiles/me").hasRole("CAREGIVER")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/caregiver-profiles/{id}",
+                                    "/api/v1/caregiver-profiles/{id}/documents/{type}")
+                            .hasAnyRole("CAREGIVER", "MANAGER")
+                            .requestMatchers(HttpMethod.PUT, "/api/v1/caregiver-profiles/me",
+                                    "/api/v1/caregiver-profiles/me/documents/{type}").hasRole("CAREGIVER")
+                            .requestMatchers(HttpMethod.POST, "/api/v1/caregiver-profiles/me/submit").hasRole("CAREGIVER")
+                            .requestMatchers(HttpMethod.POST, "/api/v1/caregiver-profiles/{id}/review").hasRole("MANAGER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/elders", "/api/v1/emergency-alerts",
                                     "/api/v1/vital-records")
                             .hasAnyRole("FAMILY_MEMBER", "STAFF", "MANAGER")

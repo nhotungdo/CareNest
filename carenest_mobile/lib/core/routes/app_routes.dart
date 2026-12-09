@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:carenest_mobile/core/network/api_client.dart';
+import 'package:carenest_mobile/features/profile/caregiver_profile_screen.dart';
 
 import 'package:carenest_mobile/features/auth/forgot_password_screen.dart';
 import 'package:carenest_mobile/features/auth/login_screen.dart';
@@ -25,6 +27,9 @@ abstract final class AppRoutes {
   static const String medication = '/medication';
   static const String emergency = '/emergency';
   static const String profile = '/profile';
+  static const String caregiverProfile = '/caregiver/profile';
+  static const String caregiverRegistrationDocuments =
+      '/register/caregiver/documents';
 
   static Route<dynamic> onGenerateRoute(RouteSettings settings) {
     switch (settings.name) {
@@ -79,6 +84,19 @@ abstract final class AppRoutes {
       case emergency:
         return MaterialPageRoute<void>(
           builder: (_) => const EmergencyScreen(),
+          settings: settings,
+        );
+      case caregiverProfile:
+      case caregiverRegistrationDocuments:
+        final client = settings.arguments;
+        return MaterialPageRoute<void>(
+          builder: (_) => client is ApiClient
+              ? CaregiverProfileScreen(
+                  client: client,
+                  fromRegistration:
+                      settings.name == caregiverRegistrationDocuments,
+                )
+              : const LoginScreen(),
           settings: settings,
         );
       case profile:

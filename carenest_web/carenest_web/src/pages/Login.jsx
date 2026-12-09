@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Icon } from '../components/ui.jsx';
 import logo from '../assets/logo.png';
+import { loginManager } from '../managerApi.js';
 
 const roles = { staff: 'Staff trực camera', manager: 'Manager', admin: 'Admin' };
 const features = [
@@ -18,11 +19,23 @@ export default function Login() {
   const [password, setPassword] = useState('12345678');
   const [show, setShow] = useState(false);
   const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
 
-  // TODO: gọi POST /api/auth/login (Spring Boot) rồi mới chuyển trang
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
     if (!id.trim() || !password) return setMessage('Vui lòng nhập đầy đủ thông tin đăng nhập.');
+    if (role === 'manager') {
+      setBusy(true);
+      setMessage('');
+      try {
+        await loginManager(id.trim(), password);
+      } catch (error) {
+        setMessage(error.status === 401 ? 'Thông tin đăng nhập Manager không hợp lệ.' : 'Không thể kết nối máy chủ.');
+        return;
+      } finally {
+        setBusy(false);
+      }
+    }
     navigate(`/${role}`);
   };
   const pick = (m) => { setMethod(m); setId(m === 'phone' ? '0903 445 112' : ''); setMessage(''); };
@@ -53,7 +66,10 @@ export default function Login() {
           <span className="label">Vai trò truy cập Web</span>
           <div className="segment role">
             {Object.entries(roles).map(([k, v]) => (
-              <button type="button" key={k} className={role === k ? 'on' : ''} onClick={() => setRole(k)}>{v}</button>
+              <button type="button" key={k} disabled={busy} className={role === k ? 'on' : ''} onClick={() => {
+                setRole(k);
+                if (k === 'manager') pick('gmail');
+              }}>{v}</button>
             ))}
           </div>
           <div className="segment method">
@@ -76,7 +92,7 @@ export default function Login() {
             <button type="button" className="link" onClick={() => setMessage('Vui lòng liên hệ Admin để đặt lại mật khẩu.')}>Quên mật khẩu?</button>
           </div>
           {message && <div className="form-msg" role="alert">{message}</div>}
-          <button type="submit" className="btn primary block big">Đăng nhập với vai trò {roles[role]}</button>
+          <button type="submit" disabled={busy} className="btn primary block big">Đăng nhập với vai trò {roles[role]}</button>
           <div className="divider">hoặc</div>
           <Button variant="outline" icon="mail" className="block big" onClick={() => setMessage('Đăng nhập Gmail cần cấu hình OAuth ở backend.')}>Tiếp tục với tài khoản Gmail</Button>
         </form>

@@ -7,16 +7,35 @@ class AuthService {
 
   final ApiClient _apiClient;
 
+  Future<void> authenticate({
+    required String identifier,
+    required String password,
+    required String accountType,
+  }) async {
+    _apiClient.setAuthToken(null);
+    final response = await _apiClient.post(
+      '/auth/login',
+      body: {
+        'identifier': identifier,
+        'password': password,
+        'accountType': accountType,
+      },
+    );
+    final data = response['data'];
+    final token = data is Map<String, dynamic> ? data['accessToken'] : null;
+    if (token is! String || token.trim().isEmpty) {
+      throw const ApiException(message: 'Máy chủ chưa cấp phiên đăng nhập.');
+    }
+    _apiClient.setAuthToken(token);
+  }
+
   Future<({String token, UserModel user})> login({
     required String phone,
     required String password,
   }) async {
     final Map<String, dynamic> response = await _apiClient.post(
       '/auth/login',
-      body: <String, dynamic>{
-        'phone': phone,
-        'password': password,
-      },
+      body: <String, dynamic>{'phone': phone, 'password': password},
     );
 
     final Map<String, dynamic> data =
@@ -43,10 +62,7 @@ class AuthService {
   }) async {
     await _apiClient.post(
       '/auth/verify-pin',
-      body: <String, dynamic>{
-        'phone': phone,
-        'pin': pin,
-      },
+      body: <String, dynamic>{'phone': phone, 'pin': pin},
     );
   }
 
