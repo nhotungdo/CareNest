@@ -301,6 +301,7 @@ export function Approvals() {
         ? profile.desiredJobs.map((job) => desiredJobLabels[job]).filter(Boolean)
         : [];
       const docs = Array.isArray(profile.documents) ? profile.documents : [];
+      const workArea = profile.preferredWorkArea || item.preferredWorkArea;
       const details = {
         title: profile.fullName,
         className: 'caregiver-details-modal',
@@ -315,9 +316,15 @@ export function Approvals() {
               ? desiredJobs.map((job) => <span className="caregiver-desired-job" key={job}>{job}</span>)
               : 'Chưa chọn',
           ],
+          ['Khu vực muốn nhận việc', workArea || 'Chưa cung cấp'],
           ['Trạng thái tuyển dụng', (recruitmentMeta[profile.recruitmentStatus] || recruitmentMeta.PENDING).label],
         ],
-        content: docs.length > 0 ? (
+        content: (
+          <>
+          {!workArea && profile.recruitmentStatus === 'PENDING' && (
+            <p className="muted">Hồ sơ đã nộp thiếu khu vực. Từ chối hồ sơ kèm lý do nếu cần ứng viên bổ sung và nộp lại.</p>
+          )}
+          {docs.length > 0 ? (
           <div className="row tight wrap">
             {docs.map((type) => (
               <Button
@@ -335,6 +342,8 @@ export function Approvals() {
           </div>
         ) : (
           <p className="muted">Ứng viên chưa tải lên giấy tờ xác minh.</p>
+          )}
+          </>
         ),
       };
       setModal(details);
@@ -344,6 +353,7 @@ export function Approvals() {
         title: item.fullName,
         rows: [
           ['SĐT', item.phone || '—'],
+          ['Khu vực muốn nhận việc', item.preferredWorkArea || 'Chưa có dữ liệu'],
           ['Tuyển dụng', st.label],
           ['Trạng thái tài khoản', item.accountStatus || '—'],
           ['Ngày tạo', formatDateTime(item.createdAt)],
@@ -380,7 +390,7 @@ export function Approvals() {
         });
 
   const list = sourceList.filter((item) =>
-    match(item.fullName, item.phone, item.infoText, item.docsText, item.recruitmentStatus),
+    match(item.fullName, item.phone, item.infoText, item.docsText, item.preferredWorkArea, item.recruitmentStatus),
   );
   const pageCount = Math.max(1, Math.ceil(list.length / APPROVALS_PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
@@ -401,6 +411,9 @@ export function Approvals() {
         <Badge tone={submittedProfiles.length > 0 ? 'orange' : 'green'}>
           {submittedProfiles.length} hồ sơ đã nộp chờ duyệt
         </Badge>
+        <Button variant="outline" onClick={retry} disabled={loadingPending}>
+          Làm mới danh sách
+        </Button>
       </PageHead>
       <div className="card flush">
         <div className="card-head pad">
@@ -426,7 +439,7 @@ export function Approvals() {
           </div>
         )}
         <Table
-          head={['Ứng viên Caregiver', 'Giấy tờ / Thông tin', 'Trạng thái', 'Thao tác']}
+          head={['Ứng viên Caregiver', 'Khu vực muốn nhận việc', 'Giấy tờ / Thông tin', 'Trạng thái', 'Thao tác']}
           empty={storeLoading || loadingPending ? 'Đang tải danh sách Caregiver...' : 'Không có hồ sơ Caregiver nào trong mục này.'}
         >
           {list.slice(firstIndex, lastIndex).map((item) => {
@@ -437,6 +450,7 @@ export function Approvals() {
                   <b>{item.fullName}</b>
                   <small>{item.infoText}</small>
                 </td>
+                <td>{item.preferredWorkArea || 'Chưa cung cấp'}</td>
                 <td className="col-docs">{item.docsText}</td>
                 <td><Badge tone={st.tone}>{st.label}</Badge></td>
                 <td>
@@ -604,6 +618,7 @@ export function Profiles() {
       rows: [
         ['Nhóm', 'Caregiver'],
         ['SĐT', c.phone],
+        ['Khu vực muốn nhận việc', c.preferredWorkArea || 'Chưa cung cấp'],
         ['Trạng thái tuyển dụng', c.recruitmentStatus],
         ['Trạng thái tài khoản', c.accountStatus],
       ],
