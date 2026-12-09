@@ -124,7 +124,7 @@ public class AdminServiceImpl implements AdminService {
                 entity.getId(),
                 UserRole.ADMIN,
                 entity.getUsername(),
-                entity.getEmail(),
+                entity.getPhone(),
                 entity.getFullName(),
                 entity.getStatus().name(),
                 entity.getCreatedAt());
@@ -134,8 +134,8 @@ public class AdminServiceImpl implements AdminService {
         return new AccountSummaryResponse(
                 entity.getId(),
                 UserRole.STAFF,
-                entity.getEmail(),
-                entity.getEmail(),
+                entity.getPhone(),
+                entity.getPhone(),
                 entity.getFullName(),
                 entity.getAccountStatus().name(),
                 entity.getCreatedAt());
@@ -145,8 +145,8 @@ public class AdminServiceImpl implements AdminService {
         return new AccountSummaryResponse(
                 entity.getId(),
                 UserRole.MANAGER,
-                entity.getEmail(),
-                entity.getEmail(),
+                entity.getPhone(),
+                entity.getPhone(),
                 entity.getFullName(),
                 entity.getAccountStatus().name(),
                 entity.getCreatedAt());
@@ -157,7 +157,7 @@ public class AdminServiceImpl implements AdminService {
                 entity.getId(),
                 UserRole.FAMILY_MEMBER,
                 entity.getPhone(),
-                entity.getEmail(),
+                entity.getPhone(),
                 entity.getFullName(),
                 entity.getAccountStatus().name(),
                 entity.getCreatedAt());
@@ -168,7 +168,7 @@ public class AdminServiceImpl implements AdminService {
                 entity.getId(),
                 UserRole.CAREGIVER,
                 entity.getPhone(),
-                entity.getEmail(),
+                entity.getPhone(),
                 entity.getFullName(),
                 entity.getAccountStatus().name(),
                 entity.getCreatedAt());

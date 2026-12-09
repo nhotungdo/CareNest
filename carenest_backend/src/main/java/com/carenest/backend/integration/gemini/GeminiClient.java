@@ -13,10 +13,14 @@ import org.springframework.web.client.RestClient;
 @Slf4j
 @Component
 public class GeminiClient {
-    private static final String FALLBACK_MISSING_KEY =
+    public static final String FALLBACK_MISSING_KEY =
             "Dạ con nghe rõ rồi ạ. Bác cứ yên tâm nghỉ ngơi, cần gì bác cứ gọi con nhé!";
-    private static final String FALLBACK_UNAVAILABLE =
+    public static final String FALLBACK_UNAVAILABLE =
             "Dạ con đang lắng nghe bác đây ạ.";
+
+    public static boolean isFallbackReply(String reply) {
+        return FALLBACK_MISSING_KEY.equals(reply) || FALLBACK_UNAVAILABLE.equals(reply);
+    }
 
     private final RestClient restClient;
     private final String apiKey;

@@ -1,5 +1,9 @@
 package com.carenest.backend.service.impl;
 
+import com.carenest.backend.ai.CompanionResponseGuardrail;
+import com.carenest.backend.ai.CompanionSafetyClassifier;
+import com.carenest.backend.ai.CompanionSeverity;
+import com.carenest.backend.ai.FewShotDatasetLoader;
 import com.carenest.backend.dto.request.UpdateCompanionSettingRequest;
 import com.carenest.backend.dto.response.CompanionOptionsResponse;
 import com.carenest.backend.dto.response.CompanionSessionResponse;
@@ -15,8 +19,10 @@ import com.carenest.backend.entity.AiPromptTemplate;
 import com.carenest.backend.entity.AiVoiceProfile;
 import com.carenest.backend.entity.Elder;
 import com.carenest.backend.entity.EmergencyAlert;
+import com.carenest.backend.entity.FamilyMember;
 import com.carenest.backend.entity.Smartwatch;
 import com.carenest.backend.entity.VitalRecord;
+import com.carenest.backend.enums.AlertSeverity;
 import com.carenest.backend.enums.AlertStatus;
 import com.carenest.backend.enums.AlertTriggerSource;
 import com.carenest.backend.enums.UserRole;
@@ -48,11 +54,6 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class CompanionServiceImpl implements CompanionService {
-    private static final List<String> CRITICAL_KEYWORDS = List.of(
-            "đau ngực", "khó thở", "ngã rồi", "té rồi", "chóng mặt quá",
-            "choáng", "cứu tôi", "cấp cứu", "khó chịu"
-    );
-
     private final AiCompanionSettingRepository settings;
     private final AiPromptTemplateRepository templates;
     private final AiVoiceProfileRepository voices;
@@ -65,6 +66,9 @@ public class CompanionServiceImpl implements CompanionService {
     private final UserDataAccess access;
     private final GeminiClient geminiClient;
     private final GoogleCloudSpeechClient speechClient;
+    private final CompanionSafetyClassifier safetyClassifier;
+    private final FewShotDatasetLoader fewShotLoader;
+    private final CompanionResponseGuardrail responseGuardrail;
 
     @Override
     public CompanionOptionsResponse getOptions(CustomUserDetails actor, String elderId) {
@@ -202,31 +206,60 @@ public class CompanionServiceImpl implements CompanionService {
         }
 
         int nextIdx = session.getTurnCount() + 1;
-        boolean criticalKeywordMatched = isCriticalDistress(elderText);
+        VitalRecord latestVital = fetchLatestVital(session.getElderId());
+        CompanionSafetyClassifier.ClassificationResult classification = safetyClassifier.classify(
+                elderText,
+                latestVital == null ? null : latestVital.getHeartRate(),
+                latestVital == null ? null : latestVital.getSpo2(),
+                forceSos);
         boolean shouldEscalate = forceSos
-                || (criticalKeywordMatched && Boolean.TRUE.equals(setting.getAutoEscalateDistress()));
+                || (classification.severity() == CompanionSeverity.L3
+                        && Boolean.TRUE.equals(setting.getAutoEscalateDistress()));
 
         AiConversationTurn elderTurn = new AiConversationTurn();
         elderTurn.setSessionId(sessionId);
         elderTurn.setTurnIndex(nextIdx);
         elderTurn.setSpeaker("ELDERLY");
         elderTurn.setTranscriptText(elderText);
-        elderTurn.setSafetyFlag(shouldEscalate ? "CRITICAL_SOS" : "NONE");
+        elderTurn.setSafetyFlag(shouldEscalate
+                ? "CRITICAL_SOS"
+                : classification.severity().name() + ":" + classification.intent().code());
         turns.save(elderTurn);
 
         String replyText;
         String alertId = "";
         if (shouldEscalate) {
-            replyText = setting.getElderHonorific() + " ơi bình tĩnh ngồi yên tại chỗ nhé! "
-                    + setting.getAiSelfPronoun()
-                    + " đã gửi cảnh báo khẩn cấp cho người thân và đội trực CareNest ngay bây giờ rồi ạ.";
-            alertId = createEmergencyAlert(session.getElderId(), session.getSmartwatchId());
+            if (classification.psychologicalCrisis()) {
+                replyText = setting.getElderHonorific() + " ơi, " + setting.getAiSelfPronoun().toLowerCase()
+                        + " đang ở đây nghe " + setting.getElderHonorific().toLowerCase() + " nói đây. "
+                        + setting.getAiSelfPronoun() + " cũng đang báo ngay cho con cháu để gọi cho "
+                        + setting.getElderHonorific().toLowerCase() + " nhé.";
+            } else {
+                replyText = setting.getElderHonorific() + " ơi bình tĩnh ngồi yên tại chỗ nhé! "
+                        + setting.getAiSelfPronoun()
+                        + " đã gửi cảnh báo khẩn cấp cho người thân và đội trực CareNest ngay bây giờ rồi ạ.";
+            }
+            alertId = createEmergencyAlert(session.getElderId(), session.getSmartwatchId(),
+                    "Từ hội thoại AI (" + classification.intent().code() + "): " + elderText);
             session.setSafetyEscalated(true);
             session.setEmergencyAlertId(alertId);
             session.setStatus("ESCALATED");
         } else {
-            String assembledPrompt = assemblePrompt(template, setting, session.getElderId());
-            replyText = geminiClient.generateReply(assembledPrompt, elderText, template.getModelName());
+            FewShotDatasetLoader.ReplyStyle replyStyle = buildReplyStyle(setting, voice, session.getElderId());
+            String assembledPrompt = assemblePrompt(template, setting, session.getElderId(),
+                    latestVital, classification, elderText, replyStyle);
+            String rawReply = geminiClient.generateReply(assembledPrompt, elderText, template.getModelName());
+            if (rawReply == null || rawReply.isBlank() || GeminiClient.isFallbackReply(rawReply)) {
+                rawReply = fewShotLoader.findBestReply(
+                        classification.intent(),
+                        classification.severity(),
+                        elderText,
+                        replyStyle)
+                        .orElse(rawReply != null && !rawReply.isBlank()
+                                ? rawReply
+                                : GeminiClient.FALLBACK_UNAVAILABLE);
+            }
+            replyText = responseGuardrail.sanitize(rawReply, setting.getElderHonorific(), setting.getAiSelfPronoun());
         }
 
         String audioBase64 = speechClient.textToSpeechBase64(
@@ -246,7 +279,16 @@ public class CompanionServiceImpl implements CompanionService {
 
         syncSmartwatchConversationNote(session.getElderId(), elderText, replyText);
 
-        return new WatchTurnResponse(elderText, replyText, audioBase64, shouldEscalate, alertId, latency);
+        return new WatchTurnResponse(
+                elderText,
+                replyText,
+                audioBase64,
+                shouldEscalate,
+                alertId,
+                latency,
+                classification.intent().code(),
+                classification.severity().name(),
+                classification.action().code());
     }
 
     @Override
@@ -291,23 +333,29 @@ public class CompanionServiceImpl implements CompanionService {
         return smartwatches.findByElder_Id(elderId).map(Smartwatch::getId).orElse(null);
     }
 
-    private boolean isCriticalDistress(String text) {
-        String lower = text.toLowerCase();
-        return CRITICAL_KEYWORDS.stream().anyMatch(lower::contains);
+    private VitalRecord fetchLatestVital(String elderId) {
+        var page = vitalRecords.findByElder_IdOrderByMeasuredAtDesc(elderId, PageRequest.of(0, 1));
+        if (page == null || page.getContent().isEmpty()) {
+            return null;
+        }
+        return page.getContent().getFirst();
     }
 
-    private String assemblePrompt(AiPromptTemplate template, AiCompanionSetting setting, String elderId) {
-        String healthSnapshot = "Chưa có dữ liệu đo mới";
-        List<VitalRecord> latest = vitalRecords.findByElder_IdOrderByMeasuredAtDesc(
-                elderId, PageRequest.of(0, 1)).getContent();
-        if (!latest.isEmpty()) {
-            VitalRecord record = latest.getFirst();
-            healthSnapshot = "Nhịp tim " + record.getHeartRate() + " bpm, SpO2 " + record.getSpo2() + "%";
-        }
+    private String assemblePrompt(
+            AiPromptTemplate template,
+            AiCompanionSetting setting,
+            String elderId,
+            VitalRecord latestVital,
+            CompanionSafetyClassifier.ClassificationResult classification,
+            String elderText,
+            FewShotDatasetLoader.ReplyStyle replyStyle) {
+        String healthSnapshot = latestVital == null
+                ? "Chưa có dữ liệu đo mới"
+                : "Nhịp tim " + latestVital.getHeartRate() + " bpm, SpO2 " + latestVital.getSpo2() + "%";
 
         String smartwatchContext = smartwatches.findByElder_Id(elderId)
                 .map(watch -> "\n[Cấu hình đồng hồ] Vai trò: " + watch.getCompanionRoleTitle()
-                        + ", Câu hỏi gợi ý: " + watch.getCompanionQuestions())
+                        + ", Ghi nhớ gần đây: " + (watch.getLastConversationNote() != null ? watch.getLastConversationNote() : "Chưa có"))
                 .orElse("");
 
         String prompt = template.getSystemPrompt()
@@ -319,7 +367,41 @@ public class CompanionServiceImpl implements CompanionService {
                         ? setting.getCustomFamilyInstructions() : "")
                 .replace("{{health_snapshot}}", healthSnapshot);
 
-        return prompt + smartwatchContext + "\n\n[SAFETY GUARDRAILS]\n" + template.getSafetyGuardrails();
+        String fewShotBlock = fewShotLoader.formatAsPromptBlock(
+                classification.intent(), elderText, 3, replyStyle);
+        String styleRules = "\n\n[QUY TẮC TRÒ CHUYỆN THÂN MẬT]\n"
+                + "- Tối đa 2 câu, khoảng 25 từ mỗi lượt. Mỗi lượt chỉ hỏi 1 câu mở.\n"
+                + "- Đồng cảm trước, hỏi sau. Không giảng đạo, không dùng thuật ngữ y khoa.\n"
+                + "- Không chẩn đoán bệnh, không kê/đổi thuốc. Nếu được hỏi, nói rõ mình là trợ lý AI.\n"
+                + "- Intent nhận diện: " + classification.intent().code()
+                + " | Mức độ: " + classification.severity().name() + ".";
+
+        return prompt + smartwatchContext + styleRules + fewShotBlock
+                + "\n\n[SAFETY GUARDRAILS]\n" + template.getSafetyGuardrails();
+    }
+
+    private FewShotDatasetLoader.ReplyStyle buildReplyStyle(
+            AiCompanionSetting setting, AiVoiceProfile voice, String elderId) {
+        String childName = resolveChildName(elderId);
+        String particle = (voice != null && "SOUTH".equalsIgnoreCase(voice.getRegion())) ? "nha" : "nhé";
+        return new FewShotDatasetLoader.ReplyStyle(
+                setting.getAiSelfPronoun(),
+                setting.getElderHonorific(),
+                childName,
+                particle);
+    }
+
+    private String resolveChildName(String elderId) {
+        return elders.findById(elderId)
+                .map(Elder::getFamilyMember)
+                .map(FamilyMember::getFullName)
+                .map(String::trim)
+                .filter(name -> !name.isEmpty())
+                .map(name -> {
+                    String[] parts = name.split("\\s+");
+                    return parts[parts.length - 1];
+                })
+                .orElse("");
     }
 
     private void syncSmartwatchConversationNote(String elderId, String elderText, String replyText) {
@@ -330,7 +412,7 @@ public class CompanionServiceImpl implements CompanionService {
         });
     }
 
-    private String createEmergencyAlert(String elderId, String smartwatchId) {
+    private String createEmergencyAlert(String elderId, String smartwatchId, String description) {
         Elder elder = elders.findById(elderId).orElseThrow(ResourceNotFoundException::new);
         Smartwatch watch = smartwatchId != null
                 ? smartwatches.findById(smartwatchId).orElse(null)
@@ -340,9 +422,13 @@ public class CompanionServiceImpl implements CompanionService {
         alert.setElder(elder);
         alert.setSmartwatch(watch);
         alert.setTriggerSource(AlertTriggerSource.WATCH_SOS);
+        alert.setSeverity(AlertSeverity.CRITICAL);
         alert.setWatchVoiceAsked(true);
         alert.setElderRespondedOnWatch(true);
         alert.setAlertStatus(AlertStatus.NEW);
+        alert.setOccurrenceCount(1);
+        alert.setLastTriggeredAt(LocalDateTime.now());
+        alert.setDescription(description);
         return emergencyAlerts.save(alert).getId();
     }
 

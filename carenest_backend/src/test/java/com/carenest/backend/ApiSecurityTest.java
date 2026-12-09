@@ -1,5 +1,8 @@
 package com.carenest.backend;
 
+import com.carenest.backend.ai.CompanionResponseGuardrail;
+import com.carenest.backend.ai.CompanionSafetyClassifier;
+import com.carenest.backend.ai.FewShotDatasetLoader;
 import com.carenest.backend.config.SecurityConfig;
 import com.carenest.backend.entity.*;
 import com.carenest.backend.enums.AccountStatus;
@@ -51,6 +54,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         AlertStreamServiceImpl.class, EmergencyAlertServiceImpl.class, ProblemSolvingServiceImpl.class,
         ReminderServiceImpl.class, CaregiverServiceImpl.class, CaregiverDocServiceImpl.class,
         ServiceRequestServiceImpl.class, ServerMaintenanceServiceImpl.class, FeedbackServiceImpl.class,
+        CompanionSafetyClassifier.class, FewShotDatasetLoader.class, CompanionResponseGuardrail.class,
         CompanionServiceImpl.class, AdminAiConfigServiceImpl.class})
 class ApiSecurityTest {
     private static final String ACCOUNT_ID = "96c79a18-9ced-4a6f-8826-d45a923dcfac";
@@ -271,7 +275,7 @@ class ApiSecurityTest {
         when(speechClient.textToSpeechBase64(any(), any(), org.mockito.ArgumentMatchers.anyDouble())).thenReturn("");
 
         mvc.perform(multipart("/api/v1/watch/companion/sessions/{sessionId}/turns/voice", SESSION_ID)
-                        .param("textOverride", "Tôi khó chịu")
+                        .param("textOverride", "Tôi đau tức ngực, khó thở")
                         .header("Authorization", bearer()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.safetyEscalated").value(true))
