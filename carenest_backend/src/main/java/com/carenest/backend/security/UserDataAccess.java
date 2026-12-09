@@ -13,6 +13,7 @@ public class UserDataAccess {
     public void requireElderAccess(CustomUserDetails actor, String elderId) {
         boolean allowed = switch (actor.role()) {
             case FAMILY_MEMBER -> elders.existsByIdAndFamilyMember_Id(elderId, actor.id());
+            case ELDER -> elderId.equals(actor.id());
             case STAFF -> elders.existsByIdAndAssignedStaff_Id(elderId, actor.id());
             case MANAGER -> elders.existsByIdAndManagedByManager_Id(elderId, actor.id());
             default -> false;

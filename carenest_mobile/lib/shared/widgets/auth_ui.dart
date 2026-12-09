@@ -235,21 +235,32 @@ class AuthPhoneField extends StatelessWidget {
       autofillHints: const [AutofillHints.telephoneNumber],
       onFieldSubmitted: onFieldSubmitted,
       inputFormatters: [
-        FilteringTextInputFormatter.allow(RegExp(r'[0-9+\s]')),
+        TextInputFormatter.withFunction((
+          TextEditingValue oldValue,
+          TextEditingValue newValue,
+        ) {
+          final String digits = newValue.text.replaceAll(RegExp(r'\D'), '');
+          final String capped =
+              digits.length > 10 ? digits.substring(0, 10) : digits;
+          return TextEditingValue(
+            text: capped,
+            selection: TextSelection.collapsed(offset: capped.length),
+          );
+        }),
       ],
       style: AppTextStyles.inputText,
       decoration: buildAuthInputDecoration(
         context: context,
-        hintText: '0912 345 678',
+        hintText: '0912345678',
         prefixIcon: Icons.phone_outlined,
       ),
       validator: (String? value) {
-        final String digits = (value ?? '').replaceAll(RegExp(r'\s+'), '');
+        final String digits = (value ?? '').trim();
         if (digits.isEmpty) {
           return 'Vui lòng nhập số điện thoại';
         }
-        if (digits.length < 9) {
-          return 'Số điện thoại không hợp lệ';
+        if (!RegExp(r'^0\d{9}$').hasMatch(digits)) {
+          return 'Số điện thoại phải bắt đầu bằng số 0 và gồm 10 chữ số';
         }
         return null;
       },
@@ -320,8 +331,8 @@ class _AuthPasswordFieldState extends State<AuthPasswordField> {
             if (value == null || value.isEmpty) {
               return 'Vui lòng nhập mật khẩu';
             }
-            if (value.length < 6) {
-              return 'Mật khẩu phải có ít nhất 6 ký tự';
+            if (value.length < 8) {
+              return 'Mật khẩu phải có ít nhất 8 ký tự';
             }
             return null;
           },

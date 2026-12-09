@@ -53,6 +53,7 @@ CREATE TABLE admins (
     PRIMARY KEY (id),
     UNIQUE KEY uk_admins_username (username),
     UNIQUE KEY uk_admins_phone (phone),
+    CONSTRAINT chk_admins_phone CHECK (phone REGEXP '^0[0-9]{9}$'),
     CONSTRAINT chk_admins_status CHECK (status IN ('ACTIVE', 'INACTIVE'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -80,12 +81,13 @@ CREATE TABLE staffs (
     UNIQUE KEY uk_staffs_code (staff_code),
     CONSTRAINT fk_staffs_admin
         FOREIGN KEY (created_by_admin_id) REFERENCES admins(id) ON DELETE SET NULL,
+    CONSTRAINT chk_staffs_phone CHECK (phone REGEXP '^0[0-9]{9}$'),
     CONSTRAINT chk_staffs_shift CHECK (work_shift IN ('MORNING', 'AFTERNOON', 'NIGHT')),
     CONSTRAINT chk_staffs_status CHECK (account_status IN ('ACTIVE', 'LOCKED'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =============================================================================
--- 3. BẢNG MANAGERS (Quản lý Hồ sơ Người già, Tuyển nhận & Phân công Caregiver)
+-- 3. BẢNG MANAGERS (Quản lý Hồ sơ Người cao tuổi, Tuyển nhận & Phân công Người chăm sóc)
 -- =============================================================================
 CREATE TABLE managers (
     id CHAR(36) NOT NULL DEFAULT (UUID()),
@@ -99,11 +101,12 @@ CREATE TABLE managers (
     UNIQUE KEY uk_managers_phone (phone),
     CONSTRAINT fk_managers_admin
         FOREIGN KEY (created_by_admin_id) REFERENCES admins(id) ON DELETE SET NULL,
+    CONSTRAINT chk_managers_phone CHECK (phone REGEXP '^0[0-9]{9}$'),
     CONSTRAINT chk_managers_status CHECK (account_status IN ('ACTIVE', 'LOCKED'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =============================================================================
--- 4. BẢNG FAMILY_MEMBERS (Người nhà sử dụng Mobile App)
+-- 4. BẢNG FAMILY_MEMBERS (Tài khoản Thành viên gia đình sử dụng Mobile App)
 -- =============================================================================
 CREATE TABLE family_members (
     id CHAR(36) NOT NULL DEFAULT (UUID()),
@@ -118,27 +121,32 @@ CREATE TABLE family_members (
     UNIQUE KEY uk_family_members_phone (phone),
     CONSTRAINT fk_family_members_admin
         FOREIGN KEY (managed_by_admin_id) REFERENCES admins(id) ON DELETE SET NULL,
+    CONSTRAINT chk_family_members_phone CHECK (phone REGEXP '^0[0-9]{9}$'),
     CONSTRAINT chk_family_members_status CHECK (account_status IN ('ACTIVE', 'LOCKED'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =============================================================================
--- 5. BẢNG ELDERS (Hồ sơ Người cao tuổi - trung tâm theo dõi sức khỏe)
+-- 5. BẢNG ELDERS (Hồ sơ & Tài khoản Người cao tuổi - hỗ trợ cả tự đăng ký cô đơn hoặc có gia đình)
 -- =============================================================================
 CREATE TABLE elders (
     id CHAR(36) NOT NULL DEFAULT (UUID()),
-    family_member_id CHAR(36) NOT NULL,
+    family_member_id CHAR(36) NULL,
     managed_by_manager_id CHAR(36) NULL,
     assigned_staff_id CHAR(36) NULL,
+    phone VARCHAR(10) NULL,
+    password_hash TEXT NULL,
+    account_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
     full_name VARCHAR(120) NOT NULL,
     date_of_birth DATE NOT NULL,
     gender VARCHAR(10) NOT NULL,
-    relationship_with_family VARCHAR(50) NOT NULL,
+    relationship_with_family VARCHAR(50) NULL,
     home_address TEXT NOT NULL,
     medical_history_notes TEXT NULL,
     local_emergency_phone VARCHAR(20) NULL,
     profile_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
+    UNIQUE KEY uk_elders_phone (phone),
     KEY idx_elders_family (family_member_id),
     KEY idx_elders_manager (managed_by_manager_id),
     KEY idx_elders_staff (assigned_staff_id),
@@ -148,6 +156,8 @@ CREATE TABLE elders (
         FOREIGN KEY (managed_by_manager_id) REFERENCES managers(id) ON DELETE SET NULL,
     CONSTRAINT fk_elders_staff
         FOREIGN KEY (assigned_staff_id) REFERENCES staffs(id) ON DELETE SET NULL,
+    CONSTRAINT chk_elders_phone CHECK (phone IS NULL OR phone REGEXP '^0[0-9]{9}$'),
+    CONSTRAINT chk_elders_account_status CHECK (account_status IN ('ACTIVE', 'LOCKED')),
     CONSTRAINT chk_elders_gender CHECK (gender IN ('MALE', 'FEMALE', 'OTHER')),
     CONSTRAINT chk_elders_status CHECK (profile_status IN ('ACTIVE', 'INACTIVE', 'PENDING_VERIFY'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -331,7 +341,7 @@ CREATE TABLE reminders (
     id CHAR(36) NOT NULL DEFAULT (UUID()),
     elder_id CHAR(36) NOT NULL,
     smartwatch_id CHAR(36) NOT NULL,
-    family_member_id CHAR(36) NOT NULL,
+    family_member_id CHAR(36) NULL,
     reminder_title VARCHAR(150) NOT NULL,
     voice_prompt_text TEXT NOT NULL,
     remind_time VARCHAR(5) NOT NULL,
@@ -345,11 +355,11 @@ CREATE TABLE reminders (
     CONSTRAINT fk_reminders_watch
         FOREIGN KEY (smartwatch_id) REFERENCES smartwatches(id) ON DELETE CASCADE,
     CONSTRAINT fk_reminders_family
-        FOREIGN KEY (family_member_id) REFERENCES family_members(id) ON DELETE CASCADE
+        FOREIGN KEY (family_member_id) REFERENCES family_members(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =============================================================================
--- 11. BẢNG CAREGIVERS (Nhân viên làm dịch vụ phụ trợ bên ngoài: tắm rửa, dọn dẹp...)
+-- 11. BẢNG CAREGIVERS (Người chăm sóc dịch vụ bên ngoài: tắm rửa, dọn dẹp...)
 -- =============================================================================
 CREATE TABLE caregivers (
     id CHAR(36) NOT NULL DEFAULT (UUID()),
@@ -367,6 +377,7 @@ CREATE TABLE caregivers (
     UNIQUE KEY uk_caregivers_phone (phone),
     CONSTRAINT fk_caregivers_manager
         FOREIGN KEY (approved_by_manager_id) REFERENCES managers(id) ON DELETE SET NULL,
+    CONSTRAINT chk_caregivers_phone CHECK (phone REGEXP '^0[0-9]{9}$'),
     CONSTRAINT chk_caregivers_recruitment CHECK (recruitment_status IN ('PENDING', 'APPROVED', 'REJECTED')),
     CONSTRAINT chk_caregivers_status CHECK (account_status IN ('ACTIVE', 'LOCKED'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -396,7 +407,7 @@ CREATE TABLE service_requests (
     id CHAR(36) NOT NULL DEFAULT (UUID()),
     elder_id CHAR(36) NOT NULL,
     smartwatch_id CHAR(36) NULL,
-    family_member_id CHAR(36) NOT NULL,
+    family_member_id CHAR(36) NULL,
     manager_id CHAR(36) NULL,
     caregiver_id CHAR(36) NULL,
     service_name VARCHAR(120) NOT NULL,
@@ -411,7 +422,7 @@ CREATE TABLE service_requests (
     CONSTRAINT fk_service_requests_watch
         FOREIGN KEY (smartwatch_id) REFERENCES smartwatches(id) ON DELETE SET NULL,
     CONSTRAINT fk_service_requests_family
-        FOREIGN KEY (family_member_id) REFERENCES family_members(id) ON DELETE CASCADE,
+        FOREIGN KEY (family_member_id) REFERENCES family_members(id) ON DELETE SET NULL,
     CONSTRAINT fk_service_requests_manager
         FOREIGN KEY (manager_id) REFERENCES managers(id) ON DELETE SET NULL,
     CONSTRAINT fk_service_requests_caregiver
@@ -458,7 +469,7 @@ CREATE TABLE feedbacks (
     CONSTRAINT fk_feedbacks_manager
         FOREIGN KEY (handled_by_manager_id) REFERENCES managers(id) ON DELETE SET NULL,
     CONSTRAINT chk_feedbacks_category CHECK (category IN ('AI', 'SYSTEM', 'CAREGIVER')),
-    CONSTRAINT chk_feedbacks_sender CHECK (sender_type IN ('FAMILY_MEMBER', 'CAREGIVER', 'STAFF')),
+    CONSTRAINT chk_feedbacks_sender CHECK (sender_type IN ('FAMILY_MEMBER', 'ELDER', 'CAREGIVER', 'STAFF')),
     CONSTRAINT chk_feedbacks_status CHECK (status IN ('NEW', 'REVIEWED', 'RESOLVED'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -625,21 +636,27 @@ CREATE TABLE ai_conversation_turns (
 -- =============================================================================
 -- DỮ LIỆU MẪU PHỤC VỤ DEMO ĐỒ ÁN (SEED DATA CHO MYSQL)
 -- =============================================================================
+-- Mật khẩu mặc định của tất cả tài khoản mẫu bên dưới: 12345678
 INSERT INTO admins (id, username, password_hash, full_name, phone)
-VALUES ('a0000000-0000-0000-0000-000000000001', 'sysadmin', '$2b$10$demoHashAdmin', 'Nguyễn Quản Trị', '0901000111');
+VALUES ('a0000000-0000-0000-0000-000000000001', 'sysadmin', '$2a$10$NOBESZtdrN4VCRYvIHAqBevLyarqVOeNw/ap2Y2M.vKMQdRqH02Ke', 'Nguyễn Quản Trị', '0901000111');
 
 INSERT INTO staffs (id, staff_code, created_by_admin_id, password_hash, full_name, phone, work_shift, monitoring_zone, emergency_skills, max_concurrent_elders, is_online_on_duty)
-VALUES ('b0000000-0000-0000-0000-000000000001', 'STF-B000', 'a0000000-0000-0000-0000-000000000001', '$2b$10$demoHashStaff', 'Trần Minh Trực', '0902000222', 'MORNING', 'Cụm Camera AI Trung tâm', 'Giám sát Camera AI, Xử lý SOS, Điều phối 115', 10, TRUE);
+VALUES ('b0000000-0000-0000-0000-000000000001', 'STF-B000', 'a0000000-0000-0000-0000-000000000001', '$2a$10$NOBESZtdrN4VCRYvIHAqBevLyarqVOeNw/ap2Y2M.vKMQdRqH02Ke', 'Trần Minh Trực', '0902000222', 'MORNING', 'Cụm Camera AI Trung tâm', 'Giám sát Camera AI, Xử lý SOS, Điều phối 115', 10, TRUE);
 
 INSERT INTO managers (id, created_by_admin_id, password_hash, full_name, phone)
-VALUES ('c0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', '$2b$10$demoHashMgr', 'Lê Thu Quản Lý', '0903000333');
+VALUES ('c0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', '$2a$10$NOBESZtdrN4VCRYvIHAqBevLyarqVOeNw/ap2Y2M.vKMQdRqH02Ke', 'Lê Thu Quản Lý', '0903000333');
 
 INSERT INTO family_members (id, managed_by_admin_id, phone, password_hash, full_name)
-VALUES ('d0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', '0912345678', '$2b$10$demoHashFam', 'Nguyễn Quốc Hùng');
+VALUES ('d0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', '0912345678', '$2a$10$NOBESZtdrN4VCRYvIHAqBevLyarqVOeNw/ap2Y2M.vKMQdRqH02Ke', 'Nguyễn Quốc Hùng');
 
-INSERT INTO elders (id, family_member_id, managed_by_manager_id, assigned_staff_id, full_name, date_of_birth, gender, relationship_with_family, home_address, medical_history_notes, local_emergency_phone)
+INSERT INTO elders (id, family_member_id, managed_by_manager_id, assigned_staff_id, phone, password_hash, full_name, date_of_birth, gender, relationship_with_family, home_address, medical_history_notes, local_emergency_phone)
 VALUES ('e0000000-0000-0000-0000-000000000001', 'd0000000-0000-0000-0000-000000000001', 'c0000000-0000-0000-0000-000000000001', 'b0000000-0000-0000-0000-000000000001',
-        'Nguyễn Văn An', '1948-05-15', 'MALE', 'Bố ruột', 'Số 18 Cầu Giấy, Hà Nội', 'Tiền sử tăng huyết áp, nguy cơ đột quỵ cao', '115');
+        NULL, NULL, 'Ông Nguyễn Văn An', '1948-05-15', 'MALE', 'Bố ruột', 'Số 18 Cầu Giấy, Hà Nội', 'Tiền sử tăng huyết áp, nguy cơ đột quỵ cao', '0912345678');
+
+-- Hồ sơ mẫu Người cao tuổi cô đơn (tự đăng ký bằng SĐT riêng, không có thành viên gia đình, mật khẩu mặc định: 12345678)
+INSERT INTO elders (id, family_member_id, managed_by_manager_id, assigned_staff_id, phone, password_hash, full_name, date_of_birth, gender, relationship_with_family, home_address, medical_history_notes, local_emergency_phone)
+VALUES ('e0000000-0000-0000-0000-000000000002', NULL, 'c0000000-0000-0000-0000-000000000001', 'b0000000-0000-0000-0000-000000000001',
+        '0918889999', '$2a$10$NOBESZtdrN4VCRYvIHAqBevLyarqVOeNw/ap2Y2M.vKMQdRqH02Ke', 'Bà Trần Thị Hoa', '1951-08-20', 'FEMALE', NULL, '128 Võ Văn Tần, Quận 3, TP.HCM', 'Sống một mình, cần theo dõi huyết áp sáng', '0918889999');
 
 INSERT INTO cameras (id, elder_id, serial_number, room_name, stream_rtsp_or_webrtc_url)
 VALUES ('f0000000-0000-0000-0000-000000000001', 'e0000000-0000-0000-0000-000000000001', 'CAM-AI-HN-001', 'Phòng khách', 'webrtc://stream.eldercare.vn/live/cam-001');

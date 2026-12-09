@@ -3,21 +3,28 @@ package com.carenest.backend.dto.response;
 import com.carenest.backend.enums.ElderProfileStatus;
 import com.carenest.backend.enums.Gender;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 public record ElderResponse(
         String id,
         String fullName,
-        Gender gender,
-        ElderProfileStatus profileStatus,
+        String phone,
         LocalDate dateOfBirth,
+        Gender gender,
+        String relationshipWithFamily,
         String homeAddress,
         String medicalHistoryNotes,
         String localEmergencyPhone,
-        String relationshipWithFamily,
-        String guardianName,
-        String guardianPhone,
+        ElderProfileStatus profileStatus,
+        boolean selfRegistered,
+        String familyMemberId,
         String familyMemberName,
         String familyMemberPhone,
+        String guardianName,
+        String guardianPhone,
+        String managedByManagerId,
+        String assignedStaffId,
+        String assignedStaffName,
         String cameraSerialNumber,
         String cameraRoomName,
         String cameraSerial,
@@ -26,4 +33,12 @@ public record ElderResponse(
         Integer latestHeartRate,
         Integer latestSpo2,
         Integer watchBatteryPercent,
-        Boolean watchConnected) {}
+        Boolean watchConnected,
+        LocalDateTime createdAt) {
+
+    public ElderResponse(String id, String fullName, Gender gender, ElderProfileStatus profileStatus) {
+        this(id, fullName, null, null, gender, null, null, null, null, profileStatus, false,
+                null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null);
+    }
+}

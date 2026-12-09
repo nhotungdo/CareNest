@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+
 /// Ngoại lệ chuẩn hóa khi gọi API thất bại.
 class ApiException implements Exception {
   const ApiException({
@@ -12,7 +14,7 @@ class ApiException implements Exception {
   final int? statusCode;
 
   @override
-  String toString() => 'ApiException($statusCode): $message';
+  String toString() => message;
 }
 
 /// Kết quả trả về kèm mã HTTP để phân biệt 201 (tạo mới) và 200 (gộp trùng 120s).
@@ -41,7 +43,7 @@ class ApiClient {
   /// Phiên bản dùng chung toàn app để giữ JWT token sau khi đăng nhập.
   static final ApiClient instance = ApiClient();
 
-  /// Alias trỏ về cùng singleton [instance] để dùng thống nhất giữa Watch & Companion.
+  /// Alias trỏ về cùng singleton [instance] để dùng thống nhất giữa Watch, Companion & Session.
   static ApiClient get shared => instance;
 
   static const String _envBaseUrl =
@@ -183,7 +185,52 @@ class ApiClient {
     Map<String, dynamic>? body,
     bool includeAuth = true,
   }) async {
-    final Uri uri = Uri.parse('$baseUrl$path');
+    try {
+      return await _executeRequest(
+        baseUrl,
+        method,
+        path,
+        body: body,
+        includeAuth: includeAuth,
+      );
+    } on SocketException catch (e) {
+      // Dự phòng cho máy thật Android cắm cáp chạy `adb reverse tcp:8080 tcp:8080`
+      if (Platform.isAndroid && baseUrl.contains('10.0.2.2')) {
+        try {
+          return await _executeRequest(
+            'http://127.0.0.1:8080/api/v1',
+            method,
+            path,
+            body: body,
+            includeAuth: includeAuth,
+          );
+        } catch (_) {
+          // Fall through to report standard connection message
+        }
+      }
+      debugPrint('[CareNest API] Loi ket noi ($baseUrl$path): $e');
+      throw const ApiException(
+        message:
+            'Không thể kết nối tới máy chủ CareNest (:8080). Vui lòng kiểm tra Spring Boot Backend đã chạy.',
+      );
+    } on ApiException {
+      rethrow;
+    } catch (e) {
+      debugPrint('[CareNest API] Loi xu ly ($baseUrl$path): $e');
+      throw const ApiException(
+        message: 'Đã xảy ra lỗi kết nối máy chủ, vui lòng thử lại.',
+      );
+    }
+  }
+
+  Future<ApiHttpResult> _executeRequest(
+    String targetBaseUrl,
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    bool includeAuth = true,
+  }) async {
+    final Uri uri = Uri.parse('$targetBaseUrl$path');
     final HttpClientRequest request = await _httpClient.openUrl(method, uri);
     request.headers.contentType = ContentType.json;
     request.headers.set(HttpHeaders.acceptHeader, 'application/json');
@@ -208,16 +255,9 @@ class ApiClient {
         decoded is Map<String, dynamic> ? decoded : null;
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      final String errorMessage =
-          (decodedMap?['message'] as String?) ??
-          (response.statusCode == 401
-              ? 'Sai số điện thoại/mật khẩu hoặc phiên đã hết hạn.'
-              : response.statusCode == 403
-                  ? 'Tài khoản không có quyền thực hiện thao tác này.'
-                  : 'Lỗi máy chủ (${response.statusCode}).');
       throw ApiException(
         statusCode: response.statusCode,
-        message: errorMessage,
+        message: _friendlyMessage(response.statusCode, decodedMap),
       );
     }
 
@@ -236,5 +276,29 @@ class ApiClient {
       statusCode: response.statusCode,
       data: decoded,
     );
+  }
+
+  String _friendlyMessage(int status, Map<String, dynamic>? decoded) {
+    final String? serverMsg = decoded?['message'] as String?;
+    if (status == 401) {
+      return serverMsg ??
+          'Thông tin đăng nhập không chính xác hoặc tài khoản đang bị khóa.';
+    }
+    if (status == 429) {
+      return 'Tài khoản tạm khóa đăng nhập 15 phút do nhập sai quá 5 lần liên tiếp.';
+    }
+    if (status == 403) {
+      return 'Tài khoản không có quyền thực hiện thao tác này.';
+    }
+    if (status == 404) {
+      return 'Không tìm thấy dữ liệu yêu cầu.';
+    }
+    if (status == 409) {
+      return 'Số điện thoại này đã được đăng ký.';
+    }
+    if (status == 400) {
+      return serverMsg ?? 'Thông tin nhập không hợp lệ, vui lòng kiểm tra lại.';
+    }
+    return serverMsg ?? 'Lỗi xử lý từ máy chủ ($status).';
   }
 }

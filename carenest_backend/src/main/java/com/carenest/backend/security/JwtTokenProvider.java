@@ -58,6 +58,11 @@ public class JwtTokenProvider {
     }
 
     public String issue(CustomUserDetails account) {
+        return issue(account, expirationMs);
+    }
+
+    public String issue(CustomUserDetails account, long customExpirationMs) {
+        long ttlMs = customExpirationMs > 0 ? customExpirationMs : expirationMs;
         Instant now = Instant.now();
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer(ISSUER)
@@ -65,7 +70,7 @@ public class JwtTokenProvider {
                 .subject(account.id())
                 .claim("account_type", account.role().name())
                 .issuedAt(now)
-                .expiresAt(now.plusMillis(expirationMs))
+                .expiresAt(now.plusMillis(ttlMs))
                 .build();
         return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims))
                 .getTokenValue();

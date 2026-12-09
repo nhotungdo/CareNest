@@ -31,8 +31,8 @@ public class Reminder {
     @JoinColumn(name = "smartwatch_id", nullable = false, columnDefinition = "CHAR(36)", foreignKey = @ForeignKey(name = "fk_reminders_watch"))
     private Smartwatch smartwatch;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "family_member_id", nullable = false, columnDefinition = "CHAR(36)", foreignKey = @ForeignKey(name = "fk_reminders_family"))
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "family_member_id", columnDefinition = "CHAR(36)", foreignKey = @ForeignKey(name = "fk_reminders_family"))
     private FamilyMember familyMember;
 
     @Column(name = "reminder_title", nullable = false, length = 150)

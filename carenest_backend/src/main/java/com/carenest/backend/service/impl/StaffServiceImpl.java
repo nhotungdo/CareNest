@@ -33,9 +33,6 @@ public class StaffServiceImpl implements StaffService {
     private final AdminRepository admins;
     private final PasswordEncoder passwordEncoder;
 
-    /**
-     * Lấy danh sách nhân viên trực (Monitoring Staff) có phân trang, hỗ trợ lọc theo ca mặc định và trạng thái đang trực.
-     */
     @Override
     public PageResponse<StaffResponse> list(WorkShift workShift, Boolean onlineOnly, int page, int size) {
         var pageRequest = ApiPage.of(page, size);
@@ -52,9 +49,6 @@ public class StaffServiceImpl implements StaffService {
         return PageResponse.from(result.map(this::toResponse));
     }
 
-    /**
-     * Xem chi tiết hồ sơ nhân viên: Staff chỉ được xem chính mình, Manager và Admin được xem mọi nhân viên.
-     */
     @Override
     public StaffResponse get(CustomUserDetails actor, String id) {
         boolean selfStaff = actor.role() == UserRole.STAFF && actor.id().equals(id);
@@ -65,10 +59,6 @@ public class StaffServiceImpl implements StaffService {
         return repository.findById(id).map(this::toResponse).orElseThrow(ResourceNotFoundException::new);
     }
 
-    /**
-     * Tạo mới tài khoản và hồ sơ Monitoring Staff bằng SĐT kèm thông tin nghiệp vụ giám sát & ứng biến sự cố
-     * (kiểm tra trùng SĐT & mã nhân viên, mã hóa mật khẩu bằng BCrypt).
-     */
     @Override
     @Transactional
     public StaffResponse create(CustomUserDetails actor, CreateStaffRequest request) {
@@ -105,10 +95,6 @@ public class StaffServiceImpl implements StaffService {
         return toResponse(repository.save(staff));
     }
 
-    /**
-     * Cập nhật thông tin hồ sơ nhân viên (họ tên, SĐT, ca ưu tiên và các trường nghiệp vụ giám sát/ứng biến)
-     * kèm kiểm tra chống trùng SĐT và mã nhân viên với tài khoản khác.
-     */
     @Override
     @Transactional
     public StaffResponse update(String id, UpdateStaffRequest request) {
@@ -146,9 +132,6 @@ public class StaffServiceImpl implements StaffService {
         return toResponse(repository.save(staff));
     }
 
-    /**
-     * Bật/tắt trạng thái đang trực (Online/Offline); từ chối (409) nếu tài khoản nhân viên đang bị khóa.
-     */
     @Override
     @Transactional
     public StaffResponse updateDutyStatus(String id, DutyStatusRequest request) {
@@ -160,9 +143,6 @@ public class StaffServiceImpl implements StaffService {
         return toResponse(repository.save(staff));
     }
 
-    /**
-     * Chuyển đổi trạng thái tài khoản giữa ACTIVE và LOCKED; khi khóa sẽ tự động tắt trạng thái đang trực.
-     */
     @Override
     @Transactional
     public StaffResponse toggleAccountStatus(String id) {
@@ -176,9 +156,6 @@ public class StaffServiceImpl implements StaffService {
         return toResponse(repository.save(staff));
     }
 
-    /**
-     * Chuyển đổi entity Staff sang DTO StaffResponse (loại bỏ passwordHash nhạy cảm).
-     */
     private StaffResponse toResponse(Staff entity) {
         String code = entity.getStaffCode();
         if (code == null || code.isBlank()) {

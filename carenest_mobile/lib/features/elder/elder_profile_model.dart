@@ -1,0 +1,120 @@
+class ElderProfileModel {
+  const ElderProfileModel({
+    required this.id,
+    required this.fullName,
+    required this.gender,
+    required this.profileStatus,
+    this.phone,
+    this.dateOfBirth,
+    this.relationshipWithFamily,
+    this.homeAddress,
+    this.medicalHistoryNotes,
+    this.localEmergencyPhone,
+    this.selfRegistered = false,
+    this.familyMemberId,
+    this.familyMemberName,
+    this.familyMemberPhone,
+    this.assignedStaffId,
+    this.assignedStaffName,
+  });
+
+  final String id;
+  final String fullName;
+  final String? phone;
+  final String? dateOfBirth;
+  final String gender;
+  final String? relationshipWithFamily;
+  final String? homeAddress;
+  final String? medicalHistoryNotes;
+  final String? localEmergencyPhone;
+  final String profileStatus;
+  final bool selfRegistered;
+  final String? familyMemberId;
+  final String? familyMemberName;
+  final String? familyMemberPhone;
+  final String? assignedStaffId;
+  final String? assignedStaffName;
+
+  /// Chuẩn hóa tên Người cao tuổi tự động thêm "Ông " (Nam) hoặc "Bà " (Nữ) ở trước.
+  static String formatHonorificName(String rawName, String gender) {
+    final String trimmed = rawName.trim();
+    if (trimmed.isEmpty) {
+      return '';
+    }
+    final String lower = trimmed.toLowerCase();
+    String core = trimmed;
+    if (lower.startsWith('ông ')) {
+      core = trimmed.substring(4).trim();
+    } else if (lower.startsWith('bà ')) {
+      core = trimmed.substring(3).trim();
+    } else if (lower.startsWith('bác ')) {
+      core = trimmed.substring(4).trim();
+    }
+    if (core.isEmpty) {
+      core = trimmed;
+    }
+    if (gender == 'MALE') {
+      return 'Ông $core';
+    }
+    if (gender == 'FEMALE') {
+      return 'Bà $core';
+    }
+    return core;
+  }
+
+  factory ElderProfileModel.fromJson(Map<String, dynamic> json) {
+    final String rawGender = (json['gender'] ?? 'FEMALE').toString();
+    final String rawName = (json['fullName'] ?? '').toString();
+    final String? famId = json['familyMemberId'] as String?;
+    return ElderProfileModel(
+      id: (json['id'] ?? '').toString(),
+      fullName: rawName.isEmpty ? '' : formatHonorificName(rawName, rawGender),
+      phone: json['phone'] as String?,
+      dateOfBirth: json['dateOfBirth'] as String?,
+      gender: rawGender,
+      relationshipWithFamily: json['relationshipWithFamily'] as String?,
+      homeAddress: json['homeAddress'] as String?,
+      medicalHistoryNotes: json['medicalHistoryNotes'] as String?,
+      localEmergencyPhone: json['localEmergencyPhone'] as String?,
+      profileStatus: (json['profileStatus'] ?? 'ACTIVE').toString(),
+      selfRegistered: (json['selfRegistered'] as bool?) ?? (famId == null),
+      familyMemberId: famId,
+      familyMemberName: json['familyMemberName'] as String?,
+      familyMemberPhone: json['familyMemberPhone'] as String?,
+      assignedStaffId: json['assignedStaffId'] as String?,
+      assignedStaffName: json['assignedStaffName'] as String?,
+    );
+  }
+
+  String get displayName => formatHonorificName(fullName, gender);
+
+  String get honorificWord => gender == 'MALE' ? 'Ông' : 'Bà';
+
+  String get genderLabel {
+    switch (gender) {
+      case 'MALE':
+        return 'Nam';
+      case 'FEMALE':
+        return 'Nữ';
+      default:
+        return 'Khác';
+    }
+  }
+
+  int? get age {
+    if (dateOfBirth == null || dateOfBirth!.isEmpty) {
+      return null;
+    }
+    final DateTime? dob = DateTime.tryParse(dateOfBirth!);
+    if (dob == null) {
+      return null;
+    }
+    final DateTime now = DateTime.now();
+    int years = now.year - dob.year;
+    if (now.month < dob.month ||
+        (now.month == dob.month && now.day < dob.day)) {
+      years--;
+    }
+    return years;
+  }
+}

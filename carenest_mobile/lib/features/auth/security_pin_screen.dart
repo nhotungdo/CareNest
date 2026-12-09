@@ -4,15 +4,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
+import 'package:carenest_mobile/core/network/api_client.dart';
 import 'package:carenest_mobile/features/auth/new_password_screen.dart';
 import 'package:carenest_mobile/shared/widgets/auth_ui.dart';
 
-/// Màn hình nhập mã xác minh gồm 6 chữ số gửi qua SMS.
+/// Màn hình nhập mã xác minh OTP gồm 6 chữ số ngẫu nhiên từ Terminal Visual Studio Code.
 class SecurityPinScreen extends StatefulWidget {
   const SecurityPinScreen({
     super.key,
-    this.phoneNumber = '0912 345 678',
+    this.phoneNumber = '0912345678',
     this.initialCountdownSeconds = 45,
+    this.helperHint,
     this.onVerify,
     this.onResend,
   });
@@ -23,11 +25,14 @@ class SecurityPinScreen extends StatefulWidget {
   /// Số giây đếm ngược trước khi cho phép gửi lại mã.
   final int initialCountdownSeconds;
 
+  /// Gợi ý hướng dẫn lấy mã OTP ngẫu nhiên trên Terminal Visual Studio Code.
+  final String? helperHint;
+
   /// Callback khi người dùng nhập đủ 6 số và nhấn "Xác nhận mã".
-  final void Function(String pin)? onVerify;
+  final FutureOr<void> Function(String pin)? onVerify;
 
   /// Callback khi người dùng nhấn gửi lại mã sau khi hết đếm ngược.
-  final VoidCallback? onResend;
+  final FutureOr<void> Function()? onResend;
 
   @override
   State<SecurityPinScreen> createState() => _SecurityPinScreenState();
@@ -41,6 +46,7 @@ class _SecurityPinScreenState extends State<SecurityPinScreen> {
   Timer? _countdownTimer;
   late int _secondsRemaining;
   String? _errorText;
+  bool _isSubmitting = false;
 
   @override
   void initState() {
@@ -140,7 +146,8 @@ class _SecurityPinScreenState extends State<SecurityPinScreen> {
 
   String get _pinCode => _controllers.map((c) => c.text).join();
 
-  void _handleVerify() {
+  Future<void> _handleVerify() async {
+    if (_isSubmitting) return;
     FocusScope.of(context).unfocus();
     final String pin = _pinCode;
     if (pin.length < _pinLength) {
@@ -151,7 +158,25 @@ class _SecurityPinScreenState extends State<SecurityPinScreen> {
     }
 
     if (widget.onVerify != null) {
-      widget.onVerify!(pin);
+      setState(() {
+        _isSubmitting = true;
+        _errorText = null;
+      });
+      try {
+        await widget.onVerify!(pin);
+      } on ApiException catch (e) {
+        if (mounted) {
+          setState(() => _errorText = e.message);
+        }
+      } catch (_) {
+        if (mounted) {
+          setState(() => _errorText = 'Mã OTP không hợp lệ hoặc đã hết hạn.');
+        }
+      } finally {
+        if (mounted) {
+          setState(() => _isSubmitting = false);
+        }
+      }
       return;
     }
 
@@ -162,8 +187,8 @@ class _SecurityPinScreenState extends State<SecurityPinScreen> {
     );
   }
 
-  void _handleResend() {
-    if (_secondsRemaining > 0) {
+  Future<void> _handleResend() async {
+    if (_secondsRemaining > 0 || _isSubmitting) {
       return;
     }
 
@@ -177,7 +202,13 @@ class _SecurityPinScreenState extends State<SecurityPinScreen> {
     _focusNodes.first.requestFocus();
 
     if (widget.onResend != null) {
-      widget.onResend!();
+      try {
+        await widget.onResend!();
+      } on ApiException catch (e) {
+        if (mounted) {
+          setState(() => _errorText = e.message);
+        }
+      }
       return;
     }
 
@@ -271,7 +302,7 @@ class _SecurityPinScreenState extends State<SecurityPinScreen> {
       subtitle: Text.rich(
         TextSpan(
           children: [
-            const TextSpan(text: 'Mã gồm 6 số đã được gửi tới '),
+            const TextSpan(text: 'Mã OTP gồm 6 số cho '),
             TextSpan(
               text: widget.phoneNumber,
               style: const TextStyle(
@@ -286,6 +317,36 @@ class _SecurityPinScreenState extends State<SecurityPinScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (widget.helperHint != null) ...[
+            Container(
+              margin: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppColors.primaryLight,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.terminal_rounded,
+                    size: 18,
+                    color: AppColors.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      widget.helperHint!,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           Row(
             children: List<Widget>.generate(_pinLength * 2 - 1, (int i) {
               if (i.isOdd) {
@@ -306,8 +367,8 @@ class _SecurityPinScreenState extends State<SecurityPinScreen> {
           ],
           const SizedBox(height: 18),
           AuthPrimaryButton(
-            label: 'Xác nhận mã',
-            onPressed: _handleVerify,
+            label: _isSubmitting ? 'Đang xác minh...' : 'Xác nhận mã',
+            onPressed: _isSubmitting ? () {} : _handleVerify,
           ),
           const SizedBox(height: 16),
           Center(

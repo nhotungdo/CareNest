@@ -1,15 +1,23 @@
 import 'package:flutter/material.dart';
 
+import 'package:carenest_mobile/core/network/carenest_session.dart';
+import 'package:carenest_mobile/features/auth/caregiver_profile_step_screen.dart';
+import 'package:carenest_mobile/features/auth/caregiver_register_screen.dart';
+import 'package:carenest_mobile/features/auth/family_register_screen.dart';
 import 'package:carenest_mobile/features/auth/forgot_password_screen.dart';
 import 'package:carenest_mobile/features/auth/login_screen.dart';
 import 'package:carenest_mobile/features/auth/new_password_screen.dart';
+import 'package:carenest_mobile/features/auth/register_role_screen.dart';
 import 'package:carenest_mobile/features/auth/security_pin_screen.dart';
 import 'package:carenest_mobile/features/booking/booking_screen.dart';
 import 'package:carenest_mobile/features/camera/camera_screen.dart';
+import 'package:carenest_mobile/features/elder/elder_list_screen.dart';
 import 'package:carenest_mobile/features/emergency/emergency_screen.dart';
 import 'package:carenest_mobile/features/health/health_screen.dart';
 import 'package:carenest_mobile/features/home/home_screen.dart';
+import 'package:carenest_mobile/features/home/solo_elder_home_screen.dart';
 import 'package:carenest_mobile/features/medication/medication_screen.dart';
+import 'package:carenest_mobile/features/notifications/notification_screen.dart';
 import 'package:carenest_mobile/features/profile/profile_screen.dart';
 import 'package:carenest_mobile/features/watch/companion_settings_screen.dart';
 import 'package:carenest_mobile/features/watch/watch_sos_screen.dart';
@@ -17,16 +25,24 @@ import 'package:carenest_mobile/features/watch/watch_sos_screen.dart';
 /// Định nghĩa tên route và bộ điều hướng tập trung của CareNest.
 abstract final class AppRoutes {
   static const String login = '/login';
+  static const String registerRole = '/register-role';
+  static const String registerFamily = '/register-family';
+  static const String registerCaregiver = '/register-caregiver';
+  static const String caregiverSubmitProfile = '/caregiver-submit-profile';
+  static const String caregiverHome = '/caregiver-home';
   static const String forgotPassword = '/forgot-password';
   static const String securityPin = '/security-pin';
   static const String newPassword = '/new-password';
   static const String home = '/home';
+  static const String soloElderHome = '/solo-elder-home';
+  static const String elders = '/elders';
   static const String health = '/health';
   static const String camera = '/camera';
   static const String booking = '/booking';
   static const String medication = '/medication';
   static const String emergency = '/emergency';
   static const String watchSos = '/watch-sos';
+  static const String notifications = '/notifications';
   static const String profile = '/profile';
   static const String companionSettings = '/companion-settings';
 
@@ -42,6 +58,31 @@ abstract final class AppRoutes {
           builder: (_) => const WatchSosScreen(),
           settings: settings,
         );
+      case registerRole:
+        return MaterialPageRoute<void>(
+          builder: (_) => const RegisterRoleScreen(),
+          settings: settings,
+        );
+      case registerFamily:
+        return MaterialPageRoute<void>(
+          builder: (_) => const FamilyRegisterScreen(),
+          settings: settings,
+        );
+      case registerCaregiver:
+        return MaterialPageRoute<void>(
+          builder: (_) => const CaregiverRegisterScreen(),
+          settings: settings,
+        );
+      case caregiverSubmitProfile:
+      case caregiverHome:
+        final CareNestSession session = CareNestSession.instance;
+        return MaterialPageRoute<void>(
+          builder: (_) => CaregiverProfileStepScreen(
+            fullName: session.fullName ?? 'Người chăm sóc',
+            phone: session.phone ?? '',
+          ),
+          settings: settings,
+        );
       case forgotPassword:
         final String? initialPhone = settings.arguments as String?;
         return MaterialPageRoute<void>(
@@ -50,7 +91,7 @@ abstract final class AppRoutes {
         );
       case securityPin:
         final String phoneNumber =
-            (settings.arguments as String?) ?? '0912 345 678';
+            (settings.arguments as String?) ?? '0912345678';
         return MaterialPageRoute<void>(
           builder: (_) => SecurityPinScreen(phoneNumber: phoneNumber),
           settings: settings,
@@ -63,6 +104,16 @@ abstract final class AppRoutes {
       case home:
         return MaterialPageRoute<void>(
           builder: (_) => const HomeScreen(),
+          settings: settings,
+        );
+      case soloElderHome:
+        return MaterialPageRoute<void>(
+          builder: (_) => const SoloElderHomeScreen(),
+          settings: settings,
+        );
+      case elders:
+        return MaterialPageRoute<void>(
+          builder: (_) => const ElderListScreen(),
           settings: settings,
         );
       case health:
@@ -88,6 +139,11 @@ abstract final class AppRoutes {
       case emergency:
         return MaterialPageRoute<void>(
           builder: (_) => const EmergencyScreen(),
+          settings: settings,
+        );
+      case notifications:
+        return MaterialPageRoute<void>(
+          builder: (_) => const NotificationScreen(),
           settings: settings,
         );
       case profile:

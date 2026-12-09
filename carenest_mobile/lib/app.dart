@@ -1,14 +1,27 @@
 import 'package:flutter/material.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
+import 'package:carenest_mobile/core/network/carenest_session.dart';
 import 'package:carenest_mobile/core/routes/app_routes.dart';
 
-/// Root widget cấu hình theme và routing cho CareNest Mobile.
+/// Root widget cấu hình theme và tự động điều hướng theo vai trò phiên tài khoản trong Cache:
+/// - CAREGIVER -> Màn hình chỉ có nút "Nộp hồ sơ"
+/// - ELDER (Người già cô đơn, không có family member) -> Giao diện riêng của Người cao tuổi
+/// - FAMILY_MEMBER (Có thành viên gia đình) -> Giao diện Gia đình chuẩn Figma cũ
 class CareNestApp extends StatelessWidget {
   const CareNestApp({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final CareNestSession session = CareNestSession.instance;
+    final String startRoute = !session.isAuthenticated
+        ? AppRoutes.login
+        : session.isCaregiver
+            ? AppRoutes.caregiverSubmitProfile
+            : session.isSoloElder
+                ? AppRoutes.soloElderHome
+                : AppRoutes.home;
+
     return MaterialApp(
       title: 'CareNest',
       debugShowCheckedModeBanner: false,
@@ -19,7 +32,7 @@ class CareNestApp extends StatelessWidget {
         scaffoldBackgroundColor: AppColors.background,
         useMaterial3: true,
       ),
-      initialRoute: AppRoutes.login,
+      initialRoute: startRoute,
       onGenerateRoute: AppRoutes.onGenerateRoute,
     );
   }

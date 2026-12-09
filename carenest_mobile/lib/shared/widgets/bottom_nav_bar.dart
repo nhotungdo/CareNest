@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
 
-/// Thanh điều hướng dưới dùng chung giữa các màn hình chính.
+/// Thanh điều hướng 3 tab chuẩn Figma gốc (78:1536): Trang chủ · Chỉ số · Hồ sơ.
 class CareNestBottomNavBar extends StatelessWidget {
   const CareNestBottomNavBar({
     super.key,
@@ -15,38 +15,95 @@ class CareNestBottomNavBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return NavigationBar(
-      selectedIndex: currentIndex,
-      onDestinationSelected: onTap,
-      backgroundColor: AppColors.card,
-      indicatorColor: AppColors.mintBadge,
-      destinations: const [
-        NavigationDestination(
-          icon: Icon(Icons.home_outlined),
-          selectedIcon: Icon(Icons.home_rounded, color: AppColors.primary),
-          label: 'Trang chủ',
+    return Container(
+      decoration: const BoxDecoration(
+        color: AppColors.card,
+        border: Border(
+          top: BorderSide(color: Color(0x80BDC9C6), width: 1),
         ),
-        NavigationDestination(
-          icon: Icon(Icons.favorite_outline_rounded),
-          selectedIcon: Icon(Icons.favorite_rounded, color: AppColors.primary),
-          label: 'Sức khỏe',
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+          child: Row(
+            children: [
+              _NavItem(
+                icon: Icons.home_outlined,
+                selectedIcon: Icons.home_rounded,
+                label: 'Trang chủ',
+                selected: currentIndex == 0,
+                onTap: () => onTap(0),
+              ),
+              const SizedBox(width: 8),
+              _NavItem(
+                icon: Icons.watch_outlined,
+                selectedIcon: Icons.watch_rounded,
+                label: 'Chỉ số',
+                selected: currentIndex == 1,
+                onTap: () => onTap(1),
+              ),
+              const SizedBox(width: 8),
+              _NavItem(
+                icon: Icons.person_outline_rounded,
+                selectedIcon: Icons.person_rounded,
+                label: 'Hồ sơ',
+                selected: currentIndex == 2,
+                onTap: () => onTap(2),
+              ),
+            ],
+          ),
         ),
-        NavigationDestination(
-          icon: Icon(Icons.videocam_outlined),
-          selectedIcon: Icon(Icons.videocam_rounded, color: AppColors.primary),
-          label: 'Camera',
+      ),
+    );
+  }
+}
+
+class _NavItem extends StatelessWidget {
+  const _NavItem({
+    required this.icon,
+    required this.selectedIcon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final IconData selectedIcon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color color = selected ? AppColors.primary : AppColors.textSecondary;
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                selected ? selectedIcon : icon,
+                size: 25,
+                color: color,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: color,
+                ),
+              ),
+            ],
+          ),
         ),
-        NavigationDestination(
-          icon: Icon(Icons.calendar_today_outlined),
-          selectedIcon: Icon(Icons.calendar_today_rounded, color: AppColors.primary),
-          label: 'Đặt lịch',
-        ),
-        NavigationDestination(
-          icon: Icon(Icons.person_outline_rounded),
-          selectedIcon: Icon(Icons.person_rounded, color: AppColors.primary),
-          label: 'Cá nhân',
-        ),
-      ],
+      ),
     );
   }
 }

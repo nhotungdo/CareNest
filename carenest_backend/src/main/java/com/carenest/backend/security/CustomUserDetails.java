@@ -14,16 +14,23 @@ public class CustomUserDetails implements UserDetails, CredentialsContainer {
     private final UserRole role;
     private final boolean enabled;
     private final boolean locked;
+    private final String fullName;
     private transient String password;
 
     public CustomUserDetails(String id, String identifier, UserRole role, boolean enabled,
                              boolean locked, String password) {
+        this(id, identifier, role, enabled, locked, password, null);
+    }
+
+    public CustomUserDetails(String id, String identifier, UserRole role, boolean enabled,
+                             boolean locked, String password, String fullName) {
         this.id = id;
         this.identifier = identifier;
         this.role = role;
         this.enabled = enabled;
         this.locked = locked;
         this.password = password;
+        this.fullName = fullName;
     }
 
     public String id() {
@@ -32,6 +39,10 @@ public class CustomUserDetails implements UserDetails, CredentialsContainer {
 
     public UserRole role() {
         return role;
+    }
+
+    public String fullName() {
+        return fullName;
     }
 
     @Override

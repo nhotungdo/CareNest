@@ -25,6 +25,7 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
         var requests = switch (actor.role()) {
             case FAMILY_MEMBER -> repository.findByFamilyMember_IdAndElder_FamilyMember_Id(
                     actor.id(), actor.id(), pageRequest);
+            case ELDER -> repository.findByElder_Id(actor.id(), pageRequest);
             case MANAGER -> repository.findByManager_IdAndElder_ManagedByManager_Id(
                     actor.id(), actor.id(), pageRequest);
             case CAREGIVER -> repository.findByCaregiver_IdAndStatusIn(actor.id(),
