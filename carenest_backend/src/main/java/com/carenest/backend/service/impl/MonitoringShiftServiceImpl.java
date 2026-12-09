@@ -71,6 +71,9 @@ public class MonitoringShiftServiceImpl implements MonitoringShiftService {
     @Override
     @Transactional
     public ShiftResponse create(ShiftRequest request) {
+        if (request.shiftDate().isBefore(LocalDate.now())) {
+            throw new BadRequestException("Cannot create a shift for a past date");
+        }
         Staff staff = validateActiveStaff(request.staffId());
         List<Elder> targetElders = resolveElders(request.elderIds());
         validateStaffCapacity(staff, targetElders);
@@ -90,6 +93,13 @@ public class MonitoringShiftServiceImpl implements MonitoringShiftService {
     @Transactional
     public ShiftResponse update(String id, ShiftRequest request) {
         MonitoringShift shift = shifts.findById(id).orElseThrow(ResourceNotFoundException::new);
+        LocalDate today = LocalDate.now();
+        if (shift.getShiftDate().isBefore(today)) {
+            throw new ConflictException("Cannot edit a historical shift from a past date");
+        }
+        if (request.shiftDate().isBefore(today)) {
+            throw new BadRequestException("Cannot move a shift to a past date");
+        }
         Staff staff = validateActiveStaff(request.staffId());
         List<Elder> targetElders = resolveElders(request.elderIds());
         validateStaffCapacity(staff, targetElders);
@@ -265,7 +275,7 @@ public class MonitoringShiftServiceImpl implements MonitoringShiftService {
      * Đồng bộ trường assigned_staff_id trên hồ sơ người cao tuổi khi ca trực đang hoạt động (ACTIVE).
      */
     private void syncAssignedStaffIfActive(MonitoringShift shift, Staff staff, List<Elder> targetElders) {
-        if (shift.getShiftStatus() == ShiftStatus.ACTIVE) {
+        if (shift.getShiftStatus() == ShiftStatus.ACTIVE && !shift.getShiftDate().isAfter(LocalDate.now())) {
             for (Elder elder : targetElders) {
                 elder.setAssignedStaff(staff);
                 elders.save(elder);

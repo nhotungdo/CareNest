@@ -44,10 +44,14 @@ public class AlertStreamServiceImpl implements AlertStreamService {
      */
     @Override
     public void broadcast(String eventType, EmergencyAlertResponse alert) {
-        Map<String, Object> payload = Map.of(
-                "type", eventType,
-                "alert", alert,
-                "timestamp", Instant.now().toString());
+        broadcastEvent(eventType, alert, null);
+    }
+
+    @Override
+    public void broadcastEvent(String eventType, EmergencyAlertResponse alert, Object detail) {
+        Map<String, Object> payload = detail == null
+                ? Map.of("type", eventType, "alert", alert, "timestamp", Instant.now().toString())
+                : Map.of("type", eventType, "alert", alert, "detail", detail, "timestamp", Instant.now().toString());
         for (SseEmitter emitter : emitters) {
             try {
                 emitter.send(SseEmitter.event().name(eventType).data(payload));

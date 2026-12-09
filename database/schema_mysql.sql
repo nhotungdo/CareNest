@@ -295,10 +295,15 @@ CREATE TABLE problem_solvings (
     staff_id CHAR(36) NOT NULL,
     confirm_questions JSON NULL,
     elder_confirm_reply TEXT NULL,
+    verification_status VARCHAR(30) NULL,
+    verification_sent_at DATETIME NULL,
+    verification_replied_at DATETIME NULL,
     action_taken VARCHAR(40) NOT NULL DEFAULT 'VERIFYING',
     emergency_dispatched BOOLEAN NOT NULL DEFAULT FALSE,
     family_contacted BOOLEAN NOT NULL DEFAULT FALSE,
     resolution_note TEXT NULL,
+    false_alarm_reason VARCHAR(60) NULL,
+    remeasure_requested BOOLEAN NOT NULL DEFAULT FALSE,
     solving_status VARCHAR(20) NOT NULL DEFAULT 'IN_PROGRESS',
     solved_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
@@ -450,6 +455,42 @@ CREATE TABLE feedbacks (
     CONSTRAINT chk_feedbacks_category CHECK (category IN ('AI', 'SYSTEM', 'CAREGIVER')),
     CONSTRAINT chk_feedbacks_sender CHECK (sender_type IN ('FAMILY_MEMBER', 'CAREGIVER', 'STAFF')),
     CONSTRAINT chk_feedbacks_status CHECK (status IN ('NEW', 'REVIEWED', 'RESOLVED'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- =============================================================================
+-- 16. BẢNG SHIFT_HANDOVERS (Biên bản họp ca & bàn giao ca trực cho Staff)
+-- =============================================================================
+CREATE TABLE shift_handovers (
+    id CHAR(36) NOT NULL DEFAULT (UUID()),
+    shift_id CHAR(36) NULL,
+    shift_date DATE NOT NULL,
+    work_shift VARCHAR(20) NOT NULL,
+    handed_over_by_staff_id CHAR(36) NOT NULL,
+    received_by_staff_id CHAR(36) NULL,
+    handover_status VARCHAR(20) NOT NULL DEFAULT 'SUBMITTED',
+    open_alerts_snapshot INT NOT NULL DEFAULT 0,
+    dispatched_115_snapshot INT NOT NULL DEFAULT 0,
+    summary_note TEXT NOT NULL,
+    urgent_cases_note TEXT NULL,
+    device_issues_note TEXT NULL,
+    checklist_json JSON NULL,
+    receiver_note TEXT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    acknowledged_at DATETIME NULL,
+    PRIMARY KEY (id),
+    KEY idx_shift_handovers_date_shift (shift_date, work_shift),
+    KEY idx_shift_handovers_from_staff (handed_over_by_staff_id),
+    KEY idx_shift_handovers_status (handover_status),
+    CONSTRAINT fk_shift_handovers_shift
+        FOREIGN KEY (shift_id) REFERENCES monitoring_shifts(id) ON DELETE SET NULL,
+    CONSTRAINT fk_shift_handovers_from_staff
+        FOREIGN KEY (handed_over_by_staff_id) REFERENCES staffs(id) ON DELETE CASCADE,
+    CONSTRAINT fk_shift_handovers_to_staff
+        FOREIGN KEY (received_by_staff_id) REFERENCES staffs(id) ON DELETE SET NULL,
+    CONSTRAINT chk_shift_handovers_work_shift
+        CHECK (work_shift IN ('MORNING', 'AFTERNOON', 'NIGHT')),
+    CONSTRAINT chk_shift_handovers_status
+        CHECK (handover_status IN ('SUBMITTED', 'ACKNOWLEDGED'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =============================================================================

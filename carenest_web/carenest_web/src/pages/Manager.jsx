@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Badge, Button, Icon, PageHead, Table, Tabs } from '../components/ui.jsx';
-import { profiles, roleTone } from '../data/mock.js';
-import { USE_MOCK } from '../services/apiClient.js';
+import { roleTone } from '../data/constants.js';
 import { useStore } from '../store.jsx';
 import { Overview } from './shared.jsx';
 
@@ -125,28 +124,26 @@ export function Profiles() {
   const { staffs, families, match, setModal } = useStore();
   const [tab, setTab] = useState('all');
 
-  const liveProfiles = USE_MOCK
-    ? profiles
-    : [
-        ...families.map((f) => ({
-          id: f.id,
-          name: f.name,
-          group: 'Gia đình',
-          info: `${f.address} · Khẩn cấp: ${f.phone}`,
-          scope: f.medicalHistory,
-          status: f.status,
-          tone: 'green',
-        })),
-        ...staffs.map((s) => ({
-          id: s.id,
-          name: `${s.fullName} (${s.staffCode})`,
-          group: 'Staff trực camera',
-          info: `SĐT: ${s.phone} · Ca mặc định: ${s.shiftPreference}`,
-          scope: s.clusterName,
-          status: s.accountStatus === 'LOCKED' ? 'Đã khóa' : s.dutyStatus === 'ONLINE' ? 'Đang trực' : 'Nghỉ ca',
-          tone: s.accountStatus === 'LOCKED' ? 'red' : s.dutyStatus === 'ONLINE' ? 'green' : 'orange',
-        })),
-      ];
+  const liveProfiles = [
+    ...families.map((f) => ({
+      id: f.id,
+      name: f.name,
+      group: 'Gia đình',
+      info: `${f.address} · Khẩn cấp: ${f.phone}`,
+      scope: f.medicalHistory,
+      status: f.status,
+      tone: 'green',
+    })),
+    ...staffs.map((s) => ({
+      id: s.id,
+      name: `${s.fullName} (${s.staffCode})`,
+      group: 'Staff trực camera',
+      info: `SĐT: ${s.phone} · Ca mặc định: ${s.shiftPreference}`,
+      scope: s.clusterName,
+      status: s.accountStatus === 'LOCKED' ? 'Đã khóa' : s.dutyStatus === 'ONLINE' ? 'Đang trực' : 'Nghỉ ca',
+      tone: s.accountStatus === 'LOCKED' ? 'red' : s.dutyStatus === 'ONLINE' ? 'green' : 'orange',
+    })),
+  ];
 
   const countGroup = (g) => liveProfiles.filter((p) => p.group === g).length;
   const list = liveProfiles.filter((p) => (tab === 'all' || p.group === tab) && match(p.name, p.info, p.scope));

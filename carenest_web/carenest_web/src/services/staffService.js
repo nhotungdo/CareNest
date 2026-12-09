@@ -1,4 +1,4 @@
-import { ApiError, USE_MOCK, apiRequest } from './apiClient.js';
+import { ApiError, apiRequest } from './apiClient.js';
 
 const VALID_SHIFTS = ['MORNING', 'AFTERNOON', 'NIGHT'];
 const TONES = ['teal', 'blue', 'purple', 'green'];
@@ -24,22 +24,20 @@ export function mapBackendStaff(dto, index = 0) {
     shiftPreference: dto.workShift || 'AFTERNOON',
     dutyStatus: dto.isOnlineOnDuty ? 'ONLINE' : 'OFFLINE',
     accountStatus: dto.accountStatus || 'ACTIVE',
-    clusterName: dto.monitoringZone || 'Cụm Camera AI Trung tâm',
-    skills: dto.emergencySkills || 'Giám sát Camera AI, Xử lý SOS, Điều phối 115',
+    clusterName: dto.monitoringZone || 'Chưa gán địa bàn',
+    skills: dto.emergencySkills || '',
     maxConcurrentElders: Number(dto.maxConcurrentElders) || 10,
     notes: dto.dispatchNotes || '',
-    joinedAt: dto.createdAt ? String(dto.createdAt).slice(0, 10) : new Date().toISOString().slice(0, 10),
+    joinedAt: dto.createdAt ? String(dto.createdAt).slice(0, 10) : '',
   };
 }
 
 /**
- * Kiểm tra dữ liệu đầu vào khi tạo/sửa Monitoring Staff (chỉ dùng SĐT + trường nghiệp vụ giám sát & ứng biến):
- * bắt buộc họ tên, SĐT ≥ 9 chữ số, SĐT dự phòng hợp lệ (nếu nhập), hạn mức hộ giám sát 1–50 và không trùng lặp.
+ * Kiểm tra dữ liệu đầu vào khi tạo/sửa Monitoring Staff (chỉ dùng SĐT + trường nghiệp vụ giám sát & ứng biến).
  */
 export function validateStaffPayload(payload, existingStaffs = [], editingId = null) {
   const fullName = String(payload.fullName || '').trim();
-  const rawCode = String(payload.staffCode || '').trim().toUpperCase();
-  const staffCode = rawCode || (USE_MOCK ? `STF-${String(existingStaffs.length + 1).padStart(2, '0')}` : '');
+  const staffCode = String(payload.staffCode || '').trim().toUpperCase();
   const phone = normalizePhone(payload.phone);
   const backupPhone = normalizePhone(payload.backupPhone);
   const shiftPreference = payload.shiftPreference || 'AFTERNOON';
@@ -96,81 +94,63 @@ export function validateStaffPayload(payload, existingStaffs = [], editingId = n
   };
 }
 
-/** Lấy danh sách toàn bộ Monitoring Staff từ Spring Boot (GET /api/v1/staffs) hoặc Mock. */
-export async function listStaffs(currentStaffs = []) {
-  if (!USE_MOCK) {
-    const page = await apiRequest('/staffs?page=0&size=100');
-    const items = page?.items || [];
-    return items.map((dto, idx) => mapBackendStaff(dto, idx));
-  }
-  return currentStaffs;
+/** Lấy danh sách toàn bộ Monitoring Staff trực tiếp từ MySQL (GET /api/v1/staffs). */
+export async function listStaffs() {
+  const page = await apiRequest('/staffs?page=0&size=100');
+  const items = page?.items || [];
+  return items.map((dto, idx) => mapBackendStaff(dto, idx));
 }
 
-/** Lấy chi tiết hồ sơ một Monitoring Staff theo ID. */
-export async function getStaffById(id, currentStaffs = []) {
-  if (!USE_MOCK) {
-    const dto = await apiRequest(`/staffs/${id}`);
-    return mapBackendStaff(dto, 0);
-  }
-  const found = currentStaffs.find((s) => s.id === id);
-  if (!found) throw new ApiError(404, 'Không tìm thấy hồ sơ nhân viên.');
-  return found;
+/** Lấy chi tiết hồ sơ một Monitoring Staff theo ID từ MySQL (GET /api/v1/staffs/{id}). */
+export async function getStaffById(id) {
+  const dto = await apiRequest(`/staffs/${id}`);
+  return mapBackendStaff(dto, 0);
 }
 
-/** Tạo mới hồ sơ Monitoring Staff kèm thông tin nghiệp vụ giám sát (lưu trực tiếp MySQL qua POST /api/v1/staffs). */
+/** Tạo mới hồ sơ Monitoring Staff lưu trực tiếp MySQL (POST /api/v1/staffs). */
 export async function createStaff(payload, currentStaffs = []) {
   const clean = validateStaffPayload(payload, currentStaffs);
-  if (!USE_MOCK) {
-    const dto = await apiRequest('/staffs', {
-      method: 'POST',
-      body: {
-        staffCode: clean.staffCode || null,
-        fullName: clean.fullName,
-        phone: clean.phone,
-        backupPhone: clean.backupPhone || null,
-        password: clean.password || '12345678',
-        workShift: clean.shiftPreference,
-        monitoringZone: clean.clusterName,
-        emergencySkills: clean.skills,
-        maxConcurrentElders: clean.maxConcurrentElders,
-        dispatchNotes: clean.notes || null,
-      },
-    });
-    return mapBackendStaff(dto, currentStaffs.length);
-  }
-  return {
-    id: `stf-${Date.now()}`,
-    ...clean,
-    joinedAt: new Date().toISOString().slice(0, 10),
-  };
+  const dto = await apiRequest('/staffs', {
+    method: 'POST',
+    body: {
+      staffCode: clean.staffCode || null,
+      fullName: clean.fullName,
+      phone: clean.phone,
+      backupPhone: clean.backupPhone || null,
+      password: clean.password || '12345678',
+      workShift: clean.shiftPreference,
+      monitoringZone: clean.clusterName,
+      emergencySkills: clean.skills,
+      maxConcurrentElders: clean.maxConcurrentElders,
+      dispatchNotes: clean.notes || null,
+    },
+  });
+  return mapBackendStaff(dto, currentStaffs.length);
 }
 
-/** Cập nhật hồ sơ Monitoring Staff hiện có trực tiếp trong MySQL (PUT /api/v1/staffs/{id}). */
+/** Cập nhật hồ sơ Monitoring Staff trực tiếp trong MySQL (PUT /api/v1/staffs/{id}). */
 export async function updateStaff(id, payload, currentStaffs = []) {
   const existing = currentStaffs.find((s) => s.id === id);
   if (!existing) throw new ApiError(404, 'Không tìm thấy hồ sơ nhân viên.');
   const clean = validateStaffPayload({ ...existing, ...payload }, currentStaffs, id);
-  if (!USE_MOCK) {
-    const dto = await apiRequest(`/staffs/${id}`, {
-      method: 'PUT',
-      body: {
-        staffCode: clean.staffCode || null,
-        fullName: clean.fullName,
-        phone: clean.phone,
-        backupPhone: clean.backupPhone || null,
-        workShift: clean.shiftPreference,
-        monitoringZone: clean.clusterName,
-        emergencySkills: clean.skills,
-        maxConcurrentElders: clean.maxConcurrentElders,
-        dispatchNotes: clean.notes || null,
-      },
-    });
-    return mapBackendStaff(dto, currentStaffs.findIndex((s) => s.id === id));
-  }
-  return { ...existing, ...clean };
+  const dto = await apiRequest(`/staffs/${id}`, {
+    method: 'PUT',
+    body: {
+      staffCode: clean.staffCode || null,
+      fullName: clean.fullName,
+      phone: clean.phone,
+      backupPhone: clean.backupPhone || null,
+      workShift: clean.shiftPreference,
+      monitoringZone: clean.clusterName,
+      emergencySkills: clean.skills,
+      maxConcurrentElders: clean.maxConcurrentElders,
+      dispatchNotes: clean.notes || null,
+    },
+  });
+  return mapBackendStaff(dto, currentStaffs.findIndex((s) => s.id === id));
 }
 
-/** Bật/tắt trạng thái đang trực (ONLINE/OFFLINE) qua PATCH /api/v1/staffs/{id}/duty-status. */
+/** Bật/tắt trạng thái đang trực (ONLINE/OFFLINE) trong MySQL (PATCH /api/v1/staffs/{id}/duty-status). */
 export async function toggleDutyStatus(id, currentStaffs = []) {
   const existing = currentStaffs.find((s) => s.id === id);
   if (!existing) throw new ApiError(404, 'Không tìm thấy nhân viên.');
@@ -178,27 +158,19 @@ export async function toggleDutyStatus(id, currentStaffs = []) {
     throw new ApiError(409, 'Không thể bật trạng thái đang trực khi tài khoản đang bị khóa.');
   }
   const nextStatus = existing.dutyStatus === 'ONLINE' ? 'OFFLINE' : 'ONLINE';
-  if (!USE_MOCK) {
-    const dto = await apiRequest(`/staffs/${id}/duty-status`, {
-      method: 'PATCH',
-      body: { isOnlineOnDuty: nextStatus === 'ONLINE' },
-    });
-    return mapBackendStaff(dto, currentStaffs.findIndex((s) => s.id === id));
-  }
-  return { ...existing, dutyStatus: nextStatus };
+  const dto = await apiRequest(`/staffs/${id}/duty-status`, {
+    method: 'PATCH',
+    body: { isOnlineOnDuty: nextStatus === 'ONLINE' },
+  });
+  return mapBackendStaff(dto, currentStaffs.findIndex((s) => s.id === id));
 }
 
-/** Khóa hoặc mở khóa tài khoản Staff (ACTIVE/LOCKED) qua PATCH /api/v1/staffs/{id}/account-status. */
+/** Khóa hoặc mở khóa tài khoản Staff trong MySQL (PATCH /api/v1/staffs/{id}/account-status). */
 export async function toggleAccountStatus(id, currentStaffs = []) {
   const existing = currentStaffs.find((s) => s.id === id);
   if (!existing) throw new ApiError(404, 'Không tìm thấy nhân viên.');
-  const nextAccount = existing.accountStatus === 'ACTIVE' ? 'LOCKED' : 'ACTIVE';
-  const nextDuty = nextAccount === 'LOCKED' ? 'OFFLINE' : existing.dutyStatus;
-  if (!USE_MOCK) {
-    const dto = await apiRequest(`/staffs/${id}/account-status`, {
-      method: 'PATCH',
-    });
-    return mapBackendStaff(dto, currentStaffs.findIndex((s) => s.id === id));
-  }
-  return { ...existing, accountStatus: nextAccount, dutyStatus: nextDuty };
+  const dto = await apiRequest(`/staffs/${id}/account-status`, {
+    method: 'PATCH',
+  });
+  return mapBackendStaff(dto, currentStaffs.findIndex((s) => s.id === id));
 }

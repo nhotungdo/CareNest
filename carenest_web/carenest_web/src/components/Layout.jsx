@@ -1,8 +1,7 @@
 import { useEffect } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { Button, Icon } from './ui.jsx';
-import { SHIFT_TYPES } from '../data/mock.js';
-import { USE_MOCK } from '../services/apiClient.js';
+import { SHIFT_TYPES } from '../data/constants.js';
 import { getAssignedElderlyForStaff } from '../services/shiftService.js';
 import { useStore } from '../store.jsx';
 
@@ -12,10 +11,12 @@ const config = {
     user: ['S', 'Nguyễn Minh Tuấn', 'Staff · Trực Camera AI'],
     nav: (s) => [
       ['/staff', 'notifications_active', 'Cảnh báo AI & SOS', s.alerts.filter((a) => a.status === 'NEW' || a.status === 'ACKNOWLEDGED').length, 'red', true],
+      ['/staff/briefing', 'groups', 'Họp ca & Bàn giao', 0, 'purple', true],
       ['/staff/families', 'family_restroom', 'Hộ được phân công', getAssignedElderlyForStaff(s.currentStaff?.id, s.shifts, s.families).length, 'teal', true],
     ],
     search: {
       '': 'Tìm mã cảnh báo, người cao tuổi, nguồn AI, SĐT người thân...',
+      briefing: 'Tìm người cao tuổi, người giao ca, nội dung biên bản họp ca...',
       alerts: 'Tìm trong chi tiết cảnh báo...',
       families: 'Tìm tên người cao tuổi, mã Camera, địa chỉ, SĐT...',
     },
@@ -27,15 +28,17 @@ const config = {
       ['/manager', 'dashboard', 'Trang chính Manager', 0, '', true],
       ['/manager/staffs', 'badge', 'Quản lý Staff', s.staffs.length, 'teal', false],
       ['/manager/shifts', 'calendar_month', 'Lịch ca trực', s.shifts.length, 'teal', true],
+      ['/manager/templates', 'quiz', 'Mẫu câu hỏi xác minh', 0, 'teal', true],
       ['/manager/approvals', 'how_to_reg', 'Phê duyệt hồ sơ', s.applications.length, 'orange', true],
       ['/manager/assignments', 'assignment_ind', 'Phân công công việc', 0, '', true],
-      ['/manager/profiles', 'folder_shared', 'Hồ sơ chung', USE_MOCK ? 146 : s.staffs.length + s.families.length, 'teal', true],
+      ['/manager/profiles', 'folder_shared', 'Hồ sơ chung', s.staffs.length + s.families.length, 'teal', true],
       ['/manager/feedback', 'reviews', 'Feedback Caregiver', s.careFb.filter((f) => !f.done).length, 'orange', true],
     ],
     search: {
       '': 'Tìm thống kê hồ sơ, ca trực, phản hồi...',
       staffs: 'Tìm tên Staff, mã STF, SĐT, cụm Camera...',
       shifts: 'Tìm nhân viên, người cao tuổi, khung giờ ca trực...',
+      templates: 'Tìm tiêu đề, câu hỏi xác minh, loại tình huống...',
       approvals: 'Tìm ứng viên Staff, Caregiver hoặc Gia đình...',
       assignments: 'Tìm ca trực Camera, Staff, Caregiver...',
       profiles: 'Tìm hồ sơ Gia đình, Staff hoặc Caregiver...',
@@ -47,9 +50,9 @@ const config = {
     user: ['A', 'Trần Quốc Việt', 'Admin · Quản trị Web & Server'],
     nav: (s) => [
       ['/admin', 'admin_panel_settings', 'Trang chính Admin', 0, '', true],
-      ['/admin/accounts', 'manage_accounts', 'Quản lý tài khoản', 213 + s.accounts.length, 'teal', true],
+      ['/admin/accounts', 'manage_accounts', 'Quản lý tài khoản', s.accounts.length, 'teal', true],
       ['/admin/maintenance', 'dns', 'Bảo trì Server & API', 0, '', true],
-      ['/admin/feedback', 'reviews', 'Feedback về AI', 10 + s.aiFb.filter((f) => !f.done).length, 'orange', true],
+      ['/admin/feedback', 'reviews', 'Feedback về AI', s.aiFb.filter((f) => !f.done).length, 'orange', true],
       ['/admin/settings', 'settings', 'Cài đặt Web', 0, '', true],
     ],
     search: {
@@ -84,14 +87,13 @@ export default function Layout({ role }) {
   const userLetter = activeStaff ? activeStaff.letter : c.user[0];
   const userName = activeStaff
     ? activeStaff.fullName
-    : (!USE_MOCK && store.authSession?.phone ? `${c.user[1]} (${store.authSession.phone})` : c.user[1]);
+    : (store.authSession?.phone ? `${c.user[1]} (${store.authSession.phone})` : c.user[1]);
   const userRoleLabel = activeStaff
     ? `${activeStaff.staffCode} · ${activeStaff.dutyStatus === 'ONLINE' ? 'Đang trực' : 'Nghỉ ca'}`
     : c.user[2];
 
   const sessionRole = String(store.authSession?.role || '').toLowerCase();
   const roleMismatch =
-    !USE_MOCK &&
     Boolean(store.authSession) &&
     ((role === 'manager' && sessionRole !== 'manager' && sessionRole !== 'admin') ||
       (role === 'admin' && sessionRole !== 'admin'));
@@ -125,13 +127,9 @@ export default function Layout({ role }) {
             </div>
           )}
           {role === 'staff' && (
-            USE_MOCK ? (
-              <Link to="/manager/staffs" className="nav-item"><Icon name="swap_horiz" size={19} />Chuyển sang Manager</Link>
-            ) : (
-              <Link to="/?role=manager" className="nav-item" onClick={() => store.logout()}>
-                <Icon name="swap_horiz" size={19} />Đổi sang tài khoản Manager
-              </Link>
-            )
+            <Link to="/?role=manager" className="nav-item" onClick={() => store.logout()}>
+              <Icon name="swap_horiz" size={19} />Đổi sang tài khoản Manager
+            </Link>
           )}
           {role === 'manager' && (
             <Link to="/staff" className="nav-item"><Icon name="videocam" size={19} />Mở Trạm trực Staff</Link>
@@ -187,7 +185,7 @@ export default function Layout({ role }) {
           </div>
         </header>
         <main className="content">
-          {!USE_MOCK && (store.authError || roleMismatch) && (
+          {(store.authError || roleMismatch) && (
             <div className="alert-banner danger" style={{ marginBottom: 16, justifyContent: 'space-between' }}>
               <span className="row tight">
                 <Icon name="lock" size={18} />

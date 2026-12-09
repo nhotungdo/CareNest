@@ -24,6 +24,97 @@ class ElderSummary {
   }
 }
 
+/// Câu hỏi xác minh 1 lần từ Staff gửi tới đồng hồ (`PendingVerificationResponse`).
+class PendingVerification {
+  const PendingVerification({
+    required this.alertId,
+    required this.elderId,
+    required this.questions,
+    required this.verificationStatus,
+    this.problemSolvingId,
+    this.elderName,
+    this.triggerSource,
+    this.staffName,
+    this.elderConfirmReply,
+  });
+
+  final String alertId;
+  final String? problemSolvingId;
+  final String elderId;
+  final String? elderName;
+  final String? triggerSource;
+  final String? staffName;
+  final List<String> questions;
+  final String verificationStatus;
+  final String? elderConfirmReply;
+
+  factory PendingVerification.fromJson(Map<String, dynamic> json) {
+    final List<dynamic> rawQ = (json['questions'] as List<dynamic>?) ?? <dynamic>[];
+    return PendingVerification(
+      alertId: (json['alertId'] as String?) ?? '',
+      problemSolvingId: json['problemSolvingId'] as String?,
+      elderId: (json['elderId'] as String?) ?? '',
+      elderName: json['elderName'] as String?,
+      triggerSource: json['triggerSource'] as String?,
+      staffName: json['staffName'] as String?,
+      questions: rawQ
+          .map((dynamic item) => item?.toString().trim() ?? '')
+          .where((String q) => q.isNotEmpty)
+          .toList(),
+      verificationStatus: (json['verificationStatus'] as String?) ?? 'PENDING',
+      elderConfirmReply: json['elderConfirmReply'] as String?,
+    );
+  }
+}
+
+/// Nhật ký điều phối cấp cứu 115 & thông báo người giám hộ (`EmergencyDispatchLogResponse`).
+class EmergencyDispatchSummary {
+  const EmergencyDispatchSummary({
+    required this.id,
+    required this.alertId,
+    required this.dispatchHotline,
+    required this.guardianNotified,
+    required this.dispatchStatus,
+    this.staffName,
+    this.dispatchUnit,
+    this.elderAddressSnapshot,
+    this.symptomsNote,
+    this.guardianName,
+    this.guardianPhone,
+    this.dispatchedAt,
+  });
+
+  final String id;
+  final String alertId;
+  final String? staffName;
+  final String dispatchHotline;
+  final String? dispatchUnit;
+  final String? elderAddressSnapshot;
+  final String? symptomsNote;
+  final String? guardianName;
+  final String? guardianPhone;
+  final bool guardianNotified;
+  final String dispatchStatus;
+  final String? dispatchedAt;
+
+  factory EmergencyDispatchSummary.fromJson(Map<String, dynamic> json) {
+    return EmergencyDispatchSummary(
+      id: (json['id'] as String?) ?? '',
+      alertId: (json['alertId'] as String?) ?? '',
+      staffName: json['staffName'] as String?,
+      dispatchHotline: (json['dispatchHotline'] as String?) ?? '115',
+      dispatchUnit: json['dispatchUnit'] as String?,
+      elderAddressSnapshot: json['elderAddressSnapshot'] as String?,
+      symptomsNote: json['symptomsNote'] as String?,
+      guardianName: json['guardianName'] as String?,
+      guardianPhone: json['guardianPhone'] as String?,
+      guardianNotified: (json['guardianNotified'] as bool?) ?? false,
+      dispatchStatus: (json['dispatchStatus'] as String?) ?? 'DISPATCHED',
+      dispatchedAt: json['dispatchedAt'] as String?,
+    );
+  }
+}
+
 /// Kết quả phản hồi cảnh báo khẩn cấp từ Spring Boot (`EmergencyAlertResponse`).
 class EmergencyAlertResult {
   const EmergencyAlertResult({
@@ -56,10 +147,17 @@ class EmergencyAlertResult {
   final String? latestActionTaken;
   final String? description;
 
-  /// Nhãn trạng thái dễ hiểu cho Người cao tuổi / Người thân trên Đồng hồ và Mobile.
+  bool get isDispatched115 => latestActionTaken == 'DISPATCH_AMBULANCE';
+
+  /// Nhãn trạng thái dễ hiểu cho Người cao tuổi / Người giám hộ trên Đồng hồ và Mobile.
   String get statusLabelVi {
     if (alertStatus == 'RESOLVED' && latestActionTaken == 'FALSE_ALARM') {
       return 'Báo động giả (Đã đóng)';
+    }
+    if (latestActionTaken == 'DISPATCH_AMBULANCE') {
+      return alertStatus == 'RESOLVED'
+          ? 'Đã điều phối 115 (Hoàn tất)'
+          : 'Đã điều phối cấp cứu 115!';
     }
     switch (alertStatus) {
       case 'NEW':
@@ -95,7 +193,7 @@ class EmergencyAlertResult {
   }
 }
 
-/// Dịch vụ gửi SOS thật và đồng bộ trạng thái xử lý từ Spring Boot (`/api/v1/emergency-alerts`).
+/// Dịch vụ gửi SOS thật, nhận câu hỏi xác minh 1 lần và đồng bộ điều phối 115 từ Spring Boot.
 class EmergencyService {
   EmergencyService({ApiClient? apiClient})
       : _apiClient = apiClient ?? ApiClient.instance;
@@ -143,7 +241,7 @@ class EmergencyService {
     return EmergencyAlertResult.fromJson(dto, httpStatusCode: res.statusCode);
   }
 
-  /// Tải cảnh báo gần nhất của người cao tuổi để theo dõi Staff trên Web đã tiếp nhận / đóng chưa.
+  /// Tải cảnh báo gần nhất của người cao tuổi để theo dõi Staff trên Web đã tiếp nhận / điều phối / đóng chưa.
   Future<EmergencyAlertResult?> fetchLatestAlert(String elderId) async {
     final ApiHttpResult res = await _apiClient.getResult(
       '/emergency-alerts?elderId=$elderId&page=0&size=1',
@@ -158,5 +256,49 @@ class EmergencyService {
       items.first as Map<String, dynamic>,
       httpStatusCode: res.statusCode,
     );
+  }
+
+  /// Kiểm tra câu hỏi xác minh đang chờ phản hồi (PENDING) của người cao tuổi từ Staff Web.
+  Future<PendingVerification?> fetchPendingVerification(String elderId) async {
+    final ApiHttpResult res = await _apiClient.getResult(
+      '/emergency-alerts/watch/pending-verification?elderId=$elderId',
+    );
+    if (res.data == null || res.data is! Map<String, dynamic>) {
+      return null;
+    }
+    final PendingVerification item =
+        PendingVerification.fromJson(res.data as Map<String, dynamic>);
+    return item.alertId.isEmpty ? null : item;
+  }
+
+  /// Gửi phản hồi xác minh từ đồng hồ (`SAFE` / `NEED_HELP` / `NO_REPLY`).
+  Future<PendingVerification> replyVoiceVerification({
+    required String alertId,
+    required String outcome,
+    String? replyText,
+  }) async {
+    final ApiHttpResult res = await _apiClient.postResult(
+      '/emergency-alerts/$alertId/verify-reply',
+      body: <String, dynamic>{
+        'outcome': outcome,
+        if (replyText != null && replyText.trim().isNotEmpty)
+          'replyText': replyText.trim(),
+      },
+    );
+    final Map<String, dynamic> dto =
+        (res.data as Map<String, dynamic>?) ?? <String, dynamic>{};
+    return PendingVerification.fromJson(dto);
+  }
+
+  /// Lấy danh sách nhật ký điều phối cấp cứu 115 của một cảnh báo (`GET /api/v1/emergency-alerts/{id}`).
+  Future<List<EmergencyDispatchSummary>> fetchDispatchLogs(String alertId) async {
+    final ApiHttpResult res = await _apiClient.getResult('/emergency-alerts/$alertId');
+    final Map<String, dynamic> dto =
+        (res.data as Map<String, dynamic>?) ?? <String, dynamic>{};
+    final List<dynamic> raw = (dto['dispatchLogs'] as List<dynamic>?) ?? <dynamic>[];
+    return raw
+        .whereType<Map<String, dynamic>>()
+        .map(EmergencyDispatchSummary.fromJson)
+        .toList();
   }
 }

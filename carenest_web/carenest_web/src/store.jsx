@@ -1,6 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import * as mock from './data/mock.js';
-import { USE_MOCK, clearAuthSession, getAuthSession, getAuthToken } from './services/apiClient.js';
+import { clearAuthSession, getAuthSession, getAuthToken } from './services/apiClient.js';
 import * as staffService from './services/staffService.js';
 import * as shiftService from './services/shiftService.js';
 import * as alertService from './services/alertService.js';
@@ -9,87 +8,35 @@ const Store = createContext(null);
 // eslint-disable-next-line react-refresh/only-export-components
 export const useStore = () => useContext(Store);
 
-function loadMockState(key, fallback) {
-  try {
-    const raw = localStorage.getItem(key);
-    if (raw) return JSON.parse(raw);
-  } catch {
-    // bỏ qua lỗi đọc storage
-  }
-  return fallback;
-}
-
-function saveMockState(key, value) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // bỏ qua lỗi ghi storage
-  }
-}
-
 export function StoreProvider({ children }) {
-  const [families, setFamilies] = useState(() => (USE_MOCK ? mock.families : []));
-  const [staffs, setStaffs] = useState(() =>
-    USE_MOCK ? loadMockState('carenest_mock_staffs', mock.staffs) : []
-  );
-  const [shifts, setShifts] = useState(() =>
-    USE_MOCK ? loadMockState('carenest_mock_shifts', mock.shifts) : []
-  );
-  const [alerts, setAlerts] = useState(() =>
-    USE_MOCK
-      ? alertService.sortAlertsByPriority(loadMockState('carenest_mock_alerts', mock.alerts))
-      : []
-  );
-  const [currentStaffId, setCurrentStaffId] = useState(() =>
-    USE_MOCK ? loadMockState('carenest_mock_staffs', mock.staffs)[0]?.id || '' : ''
-  );
-  const [liveConnected, setLiveConnected] = useState(USE_MOCK);
-  const [loading, setLoading] = useState(!USE_MOCK);
+  const [families, setFamilies] = useState([]);
+  const [staffs, setStaffs] = useState([]);
+  const [shifts, setShifts] = useState([]);
+  const [alerts, setAlerts] = useState([]);
+  const [currentStaffId, setCurrentStaffId] = useState('');
+  const [liveConnected, setLiveConnected] = useState(false);
+  const [lastAlertEvent, setLastAlertEvent] = useState(null);
+  const [loading, setLoading] = useState(true);
   const [authSession, setAuthSessionState] = useState(() => getAuthSession());
   const [authError, setAuthError] = useState('');
 
-  const [applications, setApplications] = useState(() =>
-    loadMockState('carenest_mock_applications', mock.applications)
-  );
-  const [careFb, setCareFb] = useState(mock.caregiverFeedback);
-  const [aiFb, setAiFb] = useState(mock.aiFeedback);
-  const [accounts, setAccounts] = useState(() =>
-    loadMockState('carenest_mock_accounts', mock.accounts)
-  );
+  // Các danh sách khác khởi tạo rỗng (không dùng mock data)
+  const [applications, setApplications] = useState([]);
+  const [careFb, setCareFb] = useState([]);
+  const [aiFb, setAiFb] = useState([]);
+  const [accounts, setAccounts] = useState([]);
   const [search, setSearch] = useState('');
   const [toast, setToast] = useState('');
   const [modal, setModal] = useState(null);
 
-  const notify = (msg) => {
+  const notify = useCallback((msg) => {
     setToast(msg);
     clearTimeout(window.__toast);
     window.__toast = setTimeout(() => setToast(''), 3200);
-  };
+  }, []);
 
-  // Khi chạy chế độ Mock, tự động lưu vào localStorage để bấm F5 không bị mất dữ liệu vừa thêm
-  useEffect(() => {
-    if (USE_MOCK) saveMockState('carenest_mock_staffs', staffs);
-  }, [staffs]);
-
-  useEffect(() => {
-    if (USE_MOCK) saveMockState('carenest_mock_shifts', shifts);
-  }, [shifts]);
-
-  useEffect(() => {
-    if (USE_MOCK) saveMockState('carenest_mock_alerts', alerts);
-  }, [alerts]);
-
-  useEffect(() => {
-    saveMockState('carenest_mock_applications', applications);
-  }, [applications]);
-
-  useEffect(() => {
-    saveMockState('carenest_mock_accounts', accounts);
-  }, [accounts]);
-
-  // Đồng bộ toàn bộ dữ liệu thật từ Spring Boot + MySQL (chạy khi khởi động / reload trang và sau khi đăng nhập)
+  // Đồng bộ toàn bộ dữ liệu thật từ Spring Boot + MySQL (khi khởi động, nhấn F5 và sau khi đăng nhập)
   const refreshFromApi = useCallback(async (roleOverride = null) => {
-    if (USE_MOCK) return;
     const token = getAuthToken();
     const session = getAuthSession();
     setAuthSessionState(session);
@@ -156,9 +103,8 @@ export function StoreProvider({ children }) {
     }
   }, []);
 
-  // Tự động tải lại dữ liệu thật từ MySQL mỗi khi mở trang hoặc nhấn F5
+  // Tự động tải dữ liệu thật từ MySQL mỗi khi mở trang hoặc nhấn F5
   useEffect(() => {
-    if (USE_MOCK) return undefined;
     const timer = setTimeout(() => {
       refreshFromApi();
     }, 0);
@@ -168,31 +114,32 @@ export function StoreProvider({ children }) {
   const logout = () => {
     clearAuthSession();
     setAuthSessionState(null);
-    if (!USE_MOCK) {
-      setLiveConnected(false);
-      setFamilies([]);
-      setStaffs([]);
-      setShifts([]);
-      setAlerts([]);
-      setCurrentStaffId('');
-    }
+    setLiveConnected(false);
+    setFamilies([]);
+    setStaffs([]);
+    setShifts([]);
+    setAlerts([]);
+    setCurrentStaffId('');
   };
 
-  const match = (...fields) =>
-    fields
-      .filter((v) => v !== null && v !== undefined)
-      .join(' ')
-      .toLowerCase()
-      .includes(search.trim().toLowerCase());
+  const match = useCallback(
+    (...fields) =>
+      fields
+        .filter((v) => v !== null && v !== undefined)
+        .join(' ')
+        .toLowerCase()
+        .includes(search.trim().toLowerCase()),
+    [search]
+  );
 
   const currentStaff = useMemo(
     () => staffs.find((s) => s.id === currentStaffId) || staffs[0] || null,
     [staffs, currentStaffId]
   );
 
-  // Đăng ký kênh sự kiện live (SSE có Bearer JWT khi nối Backend cho Staff/Manager, Event Bus khi chạy Mock)
+  // Đăng ký kênh sự kiện realtime SSE tới Spring Boot cho Staff/Manager
   const streamRole = String(authSession?.role || '').toLowerCase();
-  const canStreamAlerts = USE_MOCK || streamRole === 'staff' || streamRole === 'manager';
+  const canStreamAlerts = streamRole === 'staff' || streamRole === 'manager';
 
   useEffect(() => {
     if (!canStreamAlerts) return undefined;
@@ -206,18 +153,35 @@ export function StoreProvider({ children }) {
             : [evt.alert, ...prev];
           return alertService.sortAlertsByPriority(next);
         });
+        setLastAlertEvent({
+          type: evt.type,
+          alertId: evt.alert.id,
+          detail: evt.detail || null,
+          at: Date.now(),
+        });
         if (evt.type === 'alert.created') {
           notify(`Cảnh báo khẩn cấp mới (${evt.alert.sourceType})${evt.alert.elderFullName ? ` — ${evt.alert.elderFullName}` : ''}!`);
         } else if (evt.type === 'alert.deduplicated') {
           notify(`Gộp cảnh báo lặp lại (×${evt.alert.occurrenceCount})${evt.alert.elderFullName ? ` — ${evt.alert.elderFullName}` : ''}.`);
+        } else if (evt.type === 'alert.verified') {
+          const st = evt.detail?.verificationStatus;
+          const label =
+            st === 'REPLIED_NEED_HELP'
+              ? 'CẦN GIÚP KHẨN CẤP!'
+              : st === 'REPLIED_SAFE'
+                ? 'TÔI ỔN'
+                : 'Không phản hồi';
+          notify(`Đồng hồ phản hồi (${evt.alert.elderFullName || 'Người cao tuổi'}): ${label}`);
+        } else if (evt.type === 'alert.dispatched') {
+          notify(`Đã ghi nhận điều phối cấp cứu ${evt.detail?.dispatchHotline || '115'}.`);
         }
       },
       (connected) => setLiveConnected(connected)
     );
     return unsub;
-  }, [canStreamAlerts, authSession?.userId]);
+  }, [canStreamAlerts, authSession?.userId, notify]);
 
-  // --- UC-37: Quản lý Staff ---
+  // --- Quản lý Staff (MySQL) ---
   const createStaff = async (payload) => {
     const created = await staffService.createStaff(payload, staffs);
     setStaffs((prev) => [created, ...prev]);
@@ -250,7 +214,17 @@ export function StoreProvider({ children }) {
     return updated;
   };
 
-  // --- UC-37: Quản lý Ca trực (Shift Planner) ---
+  // --- Quản lý Ca trực (MySQL) ---
+  const loadShiftsForDate = useCallback(async (dateStr) => {
+    if (!dateStr) return [];
+    const dayRows = await shiftService.listShifts(dateStr);
+    setShifts((prev) => {
+      const others = prev.filter((s) => s.shiftDate !== dateStr);
+      return [...dayRows, ...others];
+    });
+    return dayRows;
+  }, []);
+
   const createShift = async (payload) => {
     const created = await shiftService.createShift(payload, shifts, staffs, families);
     setShifts((prev) => [created, ...prev]);
@@ -271,9 +245,9 @@ export function StoreProvider({ children }) {
     notify('Đã xóa ca trực.');
   };
 
-  // --- UC-16 & UC-15: Cảnh báo thời gian thực & Bộ giả lập ---
+  // --- Cảnh báo khẩn cấp (MySQL + SSE) ---
   const acknowledgeAlert = async (id) => {
-    const updated = await alertService.acknowledgeAlert(id, currentStaff, alerts);
+    const updated = await alertService.acknowledgeAlert(id);
     setAlerts((prev) =>
       alertService.sortAlertsByPriority(prev.map((a) => (a.id === id ? updated : a)))
     );
@@ -281,8 +255,8 @@ export function StoreProvider({ children }) {
     return updated;
   };
 
-  const resolveAlert = async (id, nextStatus, note = '') => {
-    const updated = await alertService.resolveAlert(id, nextStatus, note, currentStaff, alerts);
+  const resolveAlert = async (id, nextStatus, note = '', options = {}) => {
+    const updated = await alertService.resolveAlert(id, nextStatus, note, options);
     setAlerts((prev) =>
       alertService.sortAlertsByPriority(prev.map((a) => (a.id === id ? updated : a)))
     );
@@ -294,19 +268,8 @@ export function StoreProvider({ children }) {
     return updated;
   };
 
-  const appendAlertNote = async (id, actionText) => {
-    const updated = await alertService.appendAlertNote(id, actionText, currentStaff, alerts);
-    setAlerts((prev) => prev.map((a) => (a.id === id ? updated : a)));
-    return updated;
-  };
-
   const triggerEmergencyEvent = async (payload) => {
-    const result = await alertService.triggerEmergencyEvent(payload, {
-      alerts,
-      shifts,
-      staffs,
-      families,
-    });
+    const result = await alertService.triggerEmergencyEvent(payload);
     setAlerts((prev) => {
       const exists = prev.some((a) => a.id === result.alert.id);
       const next = exists
@@ -337,6 +300,7 @@ export function StoreProvider({ children }) {
     setCurrentStaffId,
     currentStaff,
     liveConnected: canStreamAlerts && liveConnected,
+    lastAlertEvent,
     loading,
     authSession,
     authError,
@@ -346,12 +310,12 @@ export function StoreProvider({ children }) {
     updateStaff,
     toggleStaffDuty,
     toggleStaffAccount,
+    loadShiftsForDate,
     createShift,
     updateShift,
     deleteShift,
     acknowledgeAlert,
     resolveAlert,
-    appendAlertNote,
     triggerEmergencyEvent,
     applications,
     setApplications,

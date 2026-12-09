@@ -1,11 +1,16 @@
 package com.carenest.backend.controller;
 
+import com.carenest.backend.dto.request.DispatchEmergencyRequest;
 import com.carenest.backend.dto.request.ResolveAlertRequest;
 import com.carenest.backend.dto.request.SosTriggerRequest;
+import com.carenest.backend.dto.request.VoiceVerificationReplyRequest;
+import com.carenest.backend.dto.request.VoiceVerificationRequest;
 import com.carenest.backend.dto.response.ApiResponse;
 import com.carenest.backend.dto.response.EmergencyAlertDetailResponse;
 import com.carenest.backend.dto.response.EmergencyAlertResponse;
+import com.carenest.backend.dto.response.EmergencyDispatchLogResponse;
 import com.carenest.backend.dto.response.PageResponse;
+import com.carenest.backend.dto.response.PendingVerificationResponse;
 import com.carenest.backend.enums.AlertStatus;
 import com.carenest.backend.enums.AlertTriggerSource;
 import com.carenest.backend.security.CustomUserDetails;
@@ -63,6 +68,15 @@ public class EmergencyAlertController {
         return streamService.subscribe();
     }
 
+    /** Lấy câu hỏi xác minh đang chờ phản hồi cho ứng dụng đồng hồ / điện thoại theo người cao tuổi. */
+    @GetMapping("/watch/pending-verification")
+    @Operation(summary = "Get pending watch verification")
+    public ApiResponse<PendingVerificationResponse> getPendingVerification(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
+            @RequestParam @Pattern(regexp = UUID_REGEX) String elderId) {
+        return ApiResponse.ok(service.getPendingVerification(actor, elderId));
+    }
+
     /** Xem chi tiết cảnh báo gồm hồ sơ người cao tuổi, camera, sinh tồn mới nhất và lịch sử xử lý. */
     @GetMapping("/{id}")
     @Operation(summary = "Get alert detail")
@@ -92,7 +106,38 @@ public class EmergencyAlertController {
         return ApiResponse.ok(service.acknowledge(actor, id));
     }
 
-    /** Đóng sự cố cảnh báo hoặc đánh dấu báo động giả kèm ghi chú xử lý. */
+    /** Nhân viên trực gửi bộ câu hỏi xác minh 1 lần tới đồng hồ thông minh của người cao tuổi. */
+    @PostMapping("/{id}/verify-voice")
+    @Operation(summary = "Send watch voice verification")
+    public ApiResponse<PendingVerificationResponse> sendVoiceVerification(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable @Pattern(regexp = UUID_REGEX) String id,
+            @Valid @RequestBody(required = false) VoiceVerificationRequest request) {
+        return ApiResponse.ok(service.sendVoiceVerification(actor, id, request));
+    }
+
+    /** Đồng hồ thông minh / người cao tuổi gửi phản hồi xác minh (SAFE / NEED_HELP / NO_REPLY). */
+    @PostMapping("/{id}/verify-reply")
+    @Operation(summary = "Reply watch voice verification")
+    public ApiResponse<PendingVerificationResponse> replyVoiceVerification(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable @Pattern(regexp = UUID_REGEX) String id,
+            @Valid @RequestBody VoiceVerificationReplyRequest request) {
+        return ApiResponse.ok(service.replyVoiceVerification(actor, id, request));
+    }
+
+    /** Nhân viên trực ghi nhận điều phối cấp cứu 115 và thông báo người giám hộ. */
+    @PostMapping("/{id}/dispatch")
+    @Operation(summary = "Dispatch emergency 115")
+    public ResponseEntity<ApiResponse<EmergencyDispatchLogResponse>> dispatchEmergency(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable @Pattern(regexp = UUID_REGEX) String id,
+            @Valid @RequestBody(required = false) DispatchEmergencyRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.ok(service.dispatchEmergency(actor, id, request)));
+    }
+
+    /** Đóng sự cố cảnh báo hoặc đánh dấu báo động giả kèm lý do và ghi chú xử lý. */
     @PatchMapping("/{id}/resolve")
     @Operation(summary = "Resolve alert")
     public ApiResponse<EmergencyAlertResponse> resolve(

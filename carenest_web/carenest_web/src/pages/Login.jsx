@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Icon } from '../components/ui.jsx';
-import { USE_MOCK, apiRequest, setAuthSession } from '../services/apiClient.js';
+import { apiRequest, setAuthSession } from '../services/apiClient.js';
 import { useStore } from '../store.jsx';
 import logo from '../assets/logo.png';
 
@@ -42,11 +42,6 @@ export default function Login() {
     const cleanPhone = phone.replace(/\s+/g, '').trim();
     if (!cleanPhone || !password) {
       return setMessage('Vui lòng nhập đầy đủ số điện thoại và mật khẩu.');
-    }
-
-    if (USE_MOCK) {
-      navigate(`/${role}`);
-      return;
     }
 
     setSubmitting(true);

@@ -3,9 +3,11 @@ import Layout from './components/Layout.jsx';
 import Login from './pages/Login.jsx';
 import { StaffAlerts, StaffFamilies } from './pages/Staff.jsx';
 import { AlertDetail } from './pages/AlertDetail.jsx';
+import { StaffBriefing } from './pages/StaffBriefing.jsx';
 import { ManagerHome, Approvals, Assignments, Profiles, CaregiverFeedback } from './pages/Manager.jsx';
 import { StaffList, StaffProfile } from './pages/StaffManagement.jsx';
 import { ShiftPlanner } from './pages/ShiftPlanner.jsx';
+import { VerificationTemplates } from './pages/VerificationTemplates.jsx';
 import { AdminHome, Accounts, Maintenance, AiFeedback, Settings } from './pages/Admin.jsx';
 
 export default function App() {
@@ -14,6 +16,7 @@ export default function App() {
       <Route path="/" element={<Login />} />
       <Route path="/staff" element={<Layout role="staff" />}>
         <Route index element={<StaffAlerts />} />
+        <Route path="briefing" element={<StaffBriefing />} />
         <Route path="alerts/:id" element={<AlertDetail />} />
         <Route path="families" element={<StaffFamilies />} />
       </Route>
@@ -22,6 +25,7 @@ export default function App() {
         <Route path="staffs" element={<StaffList />} />
         <Route path="staffs/:id" element={<StaffProfile />} />
         <Route path="shifts" element={<ShiftPlanner />} />
+        <Route path="templates" element={<VerificationTemplates />} />
         <Route path="approvals" element={<Approvals />} />
         <Route path="assignments" element={<Assignments />} />
         <Route path="profiles" element={<Profiles />} />

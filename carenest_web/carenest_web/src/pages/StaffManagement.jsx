@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Avatar, Badge, Button, Icon, PageHead, Pagination, Table, Tabs } from '../components/ui.jsx';
-import { SHIFT_TYPES } from '../data/mock.js';
+import { SHIFT_TYPES } from '../data/constants.js';
 import { getAssignedElderlyForStaff } from '../services/shiftService.js';
 import { useStore } from '../store.jsx';
 

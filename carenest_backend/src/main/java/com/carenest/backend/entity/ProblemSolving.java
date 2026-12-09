@@ -2,6 +2,7 @@ package com.carenest.backend.entity;
 
 import com.carenest.backend.enums.ProblemSolvingAction;
 import com.carenest.backend.enums.ProblemSolvingStatus;
+import com.carenest.backend.enums.VerificationStatus;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
@@ -45,6 +46,17 @@ public class ProblemSolving {
 
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "verification_status", length = 30)
+    private VerificationStatus verificationStatus;
+
+    @Column(name = "verification_sent_at")
+    private LocalDateTime verificationSentAt;
+
+    @Column(name = "verification_replied_at")
+    private LocalDateTime verificationRepliedAt;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "action_taken", nullable = false, length = 40)
     private ProblemSolvingAction actionTaken = ProblemSolvingAction.VERIFYING;
 
@@ -56,6 +68,12 @@ public class ProblemSolving {
 
     @Column(name = "resolution_note", columnDefinition = "TEXT")
     private String resolutionNote;
+
+    @Column(name = "false_alarm_reason", length = 60)
+    private String falseAlarmReason;
+
+    @Column(name = "remeasure_requested", nullable = false)
+    private Boolean remeasureRequested = false;
 
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)

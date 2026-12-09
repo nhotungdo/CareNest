@@ -38,6 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         StaffServiceImpl.class, MonitoringShiftServiceImpl.class, ManagerServiceImpl.class, FamilyMemberServiceImpl.class,
         ElderServiceImpl.class, CameraServiceImpl.class, SmartwatchServiceImpl.class, VitalRecordServiceImpl.class,
         AlertStreamServiceImpl.class, EmergencyAlertServiceImpl.class, ProblemSolvingServiceImpl.class,
+        VerificationTemplateServiceImpl.class, ShiftHandoverServiceImpl.class,
         ReminderServiceImpl.class, CaregiverServiceImpl.class, CaregiverDocServiceImpl.class,
         ServiceRequestServiceImpl.class, ServerMaintenanceServiceImpl.class, FeedbackServiceImpl.class})
 class ApiSecurityTest {
@@ -52,6 +53,7 @@ class ApiSecurityTest {
     @MockitoBean AdminRepository admins;
     @MockitoBean StaffRepository staff;
     @MockitoBean MonitoringShiftRepository monitoringShifts;
+    @MockitoBean ShiftHandoverRepository shiftHandovers;
     @MockitoBean ManagerRepository managers;
     @MockitoBean FamilyMemberRepository families;
     @MockitoBean CaregiverRepository caregivers;
@@ -61,6 +63,8 @@ class ApiSecurityTest {
     @MockitoBean VitalRecordRepository vitalRecords;
     @MockitoBean EmergencyAlertRepository alerts;
     @MockitoBean ProblemSolvingRepository problemSolvings;
+    @MockitoBean VerificationQuestionTemplateRepository verificationTemplates;
+    @MockitoBean EmergencyDispatchLogRepository dispatchLogs;
     @MockitoBean ServiceRequestRepository serviceRequests;
 
     @Test
@@ -75,9 +79,15 @@ class ApiSecurityTest {
                 "/auth/login", "/auth/register", "/admins/{id}",
                 "/staffs", "/staffs/me/elders", "/staffs/{id}", "/staffs/{id}/duty-status", "/staffs/{id}/account-status",
                 "/shifts", "/shifts/{id}",
+                "/shift-handovers", "/shift-handovers/briefing", "/shift-handovers/{id}/acknowledge",
+                "/verification-templates", "/verification-templates/{id}",
+                "/verification-templates/{id}/reorder", "/verification-templates/{id}/toggle",
                 "/managers/{id}", "/family-members/{id}", "/elders", "/cameras/{id}", "/smartwatches/{id}",
-                "/vital-records", "/emergency-alerts", "/emergency-alerts/stream", "/emergency-alerts/{id}",
-                "/emergency-alerts/sos", "/emergency-alerts/{id}/acknowledge", "/emergency-alerts/{id}/resolve",
+                "/vital-records", "/emergency-alerts", "/emergency-alerts/stream",
+                "/emergency-alerts/watch/pending-verification", "/emergency-alerts/{id}",
+                "/emergency-alerts/sos", "/emergency-alerts/{id}/acknowledge",
+                "/emergency-alerts/{id}/verify-voice", "/emergency-alerts/{id}/verify-reply",
+                "/emergency-alerts/{id}/dispatch", "/emergency-alerts/{id}/resolve",
                 "/problem-solvings/{id}", "/reminders/{id}", "/reminders",
                 "/caregivers/{id}", "/caregiver-docs/{id}", "/service-requests",
                 "/server-maintenances/{id}", "/feedbacks/{id}");

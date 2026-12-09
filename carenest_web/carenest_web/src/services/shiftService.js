@@ -1,4 +1,5 @@
-import { ApiError, USE_MOCK, apiRequest } from './apiClient.js';
+import { ApiError, apiRequest } from './apiClient.js';
+import { formatLocalDate } from '../data/constants.js';
 
 function toMinutes(hhmm) {
   const [h, m] = String(hhmm || '00:00').split(':').map(Number);
@@ -17,7 +18,18 @@ function hhmm(timeStr) {
   return String(timeStr || '00:00').slice(0, 5);
 }
 
-/** Ánh xạ ShiftResponse từ Spring Boot sang định dạng hiển thị của ShiftPlanner. */
+function calcAge(dob) {
+  if (!dob) return null;
+  const birth = new Date(dob);
+  if (Number.isNaN(birth.getTime())) return null;
+  const now = new Date();
+  let age = now.getFullYear() - birth.getFullYear();
+  const m = now.getMonth() - birth.getMonth();
+  if (m < 0 || (m === 0 && now.getDate() < birth.getDate())) age -= 1;
+  return age;
+}
+
+/** Ánh xạ ShiftResponse từ Spring Boot (MySQL) sang định dạng hiển thị của ShiftPlanner. */
 export function mapBackendShift(dto) {
   return {
     id: dto.id,
@@ -32,7 +44,7 @@ export function mapBackendShift(dto) {
   };
 }
 
-/** Ánh xạ ElderResponse từ Spring Boot sang định dạng hiển thị hộ gia đình. */
+/** Ánh xạ ElderResponse thật từ MySQL (elders + family_members + cameras + smartwatches + vital_records). */
 export function mapBackendElder(dto, index = 0) {
   const tones = ['teal', 'blue', 'green', 'purple'];
   const fullName = dto.fullName || 'Người cao tuổi';
@@ -43,18 +55,19 @@ export function mapBackendElder(dto, index = 0) {
     letter,
     tone: tones[index % tones.length],
     name: fullName,
-    age: 72,
-    address: dto.homeAddress || 'Hồ sơ từ hệ thống',
-    relative: 'Người thân',
-    relation: 'Gia đình',
-    phone: dto.localEmergencyPhone || '115',
-    cam: `CAM-${String(index + 1).padStart(3, '0')}`,
-    room: 'Phòng khách',
-    bpm: 78,
-    spo2: 97,
-    watchBattery: 88,
-    watchOnline: true,
-    medicalHistory: dto.medicalHistoryNotes || 'Đang theo dõi sức khỏe định kỳ.',
+    age: calcAge(dto.dateOfBirth),
+    address: dto.homeAddress || 'Chưa cập nhật địa chỉ',
+    relative: dto.guardianName || 'Chưa liên kết người giám hộ',
+    relation: dto.relationshipWithFamily || 'Người giám hộ',
+    phone: dto.guardianPhone || dto.localEmergencyPhone || '115',
+    localEmergencyPhone: dto.localEmergencyPhone || '115',
+    cam: dto.cameraSerialNumber || 'Chưa gán Camera',
+    room: dto.cameraRoomName || 'Chưa rõ phòng',
+    bpm: dto.latestHeartRate ?? '--',
+    spo2: dto.latestSpo2 ?? '--',
+    watchBattery: dto.watchBatteryPercent ?? '--',
+    watchOnline: dto.watchConnected ?? false,
+    medicalHistory: dto.medicalHistoryNotes || 'Chưa có ghi chú tiền sử y tế.',
     status: dto.profileStatus === 'ACTIVE' ? 'Đang theo dõi' : 'Ổn định',
   };
 }
@@ -70,8 +83,7 @@ export function intervalsOverlap(startA, endA, startB, endB) {
 }
 
 /**
- * Kiểm tra dữ liệu ca trực và phát hiện xung đột (409 Conflict):
- * chặn tài khoản bị khóa, chặn trùng lịch cùng Staff và chặn gán cùng Người cao tuổi cho 2 Staff giao giờ.
+ * Kiểm tra dữ liệu ca trực và phát hiện xung đột trước khi gọi Backend (409 Conflict).
  */
 export function validateShiftPayload(payload, existingShifts = [], staffs = [], families = [], editingId = null) {
   const { staffId, shiftDate, shiftType, shiftStart, shiftEnd, elderlyIds = [], note = '', status = 'SCHEDULED' } = payload;
@@ -83,6 +95,10 @@ export function validateShiftPayload(payload, existingShifts = [], staffs = [], 
     throw new ApiError(409, `Nhân viên ${staff.fullName} (${staff.staffCode}) đang bị khóa tài khoản, không thể phân ca.`);
   }
   if (!shiftDate) throw new ApiError(400, 'Vui lòng chọn ngày trực.');
+  const todayStr = formatLocalDate();
+  if (!editingId && shiftDate < todayStr) {
+    throw new ApiError(400, 'Không thể đặt lịch ca trực mới cho ngày đã qua. Vui lòng chọn hôm nay hoặc ngày trong tương lai.');
+  }
   if (!toRange(shiftStart, shiftEnd)) {
     throw new ApiError(400, 'Giờ bắt đầu và giờ kết thúc ca trực không hợp lệ.');
   }
@@ -135,28 +151,22 @@ export function validateShiftPayload(payload, existingShifts = [], staffs = [], 
   };
 }
 
-/** Lấy danh sách ca trực giám sát từ Spring Boot (GET /api/v1/shifts) hoặc Mock. */
-export async function listShifts(currentShifts = []) {
-  if (!USE_MOCK) {
-    const page = await apiRequest('/shifts?page=0&size=100');
-    return (page?.items || []).map(mapBackendShift);
-  }
-  return currentShifts;
+/** Lấy danh sách ca trực giám sát trực tiếp từ MySQL (GET /api/v1/shifts, hỗ trợ lọc theo ngày cụ thể). */
+export async function listShifts(date = null) {
+  const query = date ? `?date=${encodeURIComponent(date)}&page=0&size=100` : '?page=0&size=100';
+  const page = await apiRequest(`/shifts${query}`);
+  return (page?.items || []).map(mapBackendShift);
 }
 
-/** Lấy danh sách người cao tuổi theo phạm vi tài khoản từ Spring Boot (GET /api/v1/elders). */
-export async function listElders(currentFamilies = []) {
-  if (!USE_MOCK) {
-    const page = await apiRequest('/elders?page=0&size=100');
-    const items = page?.items || [];
-    return items.length ? items.map((dto, idx) => mapBackendElder(dto, idx)) : [];
-  }
-  return currentFamilies;
+/** Lấy danh sách người cao tuổi thật trực tiếp từ MySQL (GET /api/v1/elders). */
+export async function listElders() {
+  const page = await apiRequest('/elders?page=0&size=100');
+  const items = page?.items || [];
+  return items.map((dto, idx) => mapBackendElder(dto, idx));
 }
 
 /** Lấy danh sách ca trực và người cao tuổi được phân công cho Staff hiện tại từ MySQL (GET /api/v1/staffs/me/elders). */
 export async function listMyAssignedShifts(staffId) {
-  if (USE_MOCK) return [];
   const rows = (await apiRequest('/staffs/me/elders')) || [];
   const byShift = new Map();
   for (const row of rows) {
@@ -181,64 +191,52 @@ export async function listMyAssignedShifts(staffId) {
   return Array.from(byShift.values());
 }
 
-/** Tạo ca trực mới sau khi vượt qua kiểm tra xung đột lịch. */
+/** Tạo ca trực mới trực tiếp trong MySQL (POST /api/v1/shifts). */
 export async function createShift(payload, currentShifts, staffs, families) {
   const clean = validateShiftPayload(payload, currentShifts, staffs, families);
-  if (!USE_MOCK) {
-    const dto = await apiRequest('/shifts', {
-      method: 'POST',
-      body: {
-        staffId: clean.staffId,
-        shiftDate: clean.shiftDate,
-        workShift: clean.shiftType,
-        shiftStart: clean.shiftStart,
-        shiftEnd: clean.shiftEnd,
-        elderIds: clean.elderlyIds,
-        shiftStatus: clean.status,
-        note: clean.note,
-      },
-    });
-    return mapBackendShift(dto);
-  }
-  return {
-    id: `shf-${Date.now()}`,
-    ...clean,
-  };
+  const dto = await apiRequest('/shifts', {
+    method: 'POST',
+    body: {
+      staffId: clean.staffId,
+      shiftDate: clean.shiftDate,
+      workShift: clean.shiftType,
+      shiftStart: clean.shiftStart,
+      shiftEnd: clean.shiftEnd,
+      elderIds: clean.elderlyIds,
+      shiftStatus: clean.status,
+      note: clean.note,
+    },
+  });
+  return mapBackendShift(dto);
 }
 
-/** Cập nhật thông tin ca trực và danh sách người cao tuổi phụ trách. */
+/** Cập nhật thông tin ca trực trực tiếp trong MySQL (PUT /api/v1/shifts/{id}). */
 export async function updateShift(id, payload, currentShifts, staffs, families) {
   const existing = currentShifts.find((s) => s.id === id);
   if (!existing) throw new ApiError(404, 'Không tìm thấy ca trực.');
   const clean = validateShiftPayload({ ...existing, ...payload }, currentShifts, staffs, families, id);
-  if (!USE_MOCK) {
-    const dto = await apiRequest(`/shifts/${id}`, {
-      method: 'PUT',
-      body: {
-        staffId: clean.staffId,
-        shiftDate: clean.shiftDate,
-        workShift: clean.shiftType,
-        shiftStart: clean.shiftStart,
-        shiftEnd: clean.shiftEnd,
-        elderIds: clean.elderlyIds,
-        shiftStatus: clean.status,
-        note: clean.note,
-      },
-    });
-    return mapBackendShift(dto);
-  }
-  return { ...existing, ...clean };
+  const dto = await apiRequest(`/shifts/${id}`, {
+    method: 'PUT',
+    body: {
+      staffId: clean.staffId,
+      shiftDate: clean.shiftDate,
+      workShift: clean.shiftType,
+      shiftStart: clean.shiftStart,
+      shiftEnd: clean.shiftEnd,
+      elderIds: clean.elderlyIds,
+      shiftStatus: clean.status,
+      note: clean.note,
+    },
+  });
+  return mapBackendShift(dto);
 }
 
-/** Xóa ca trực theo ID. */
+/** Xóa ca trực trực tiếp trong MySQL (DELETE /api/v1/shifts/{id}). */
 export async function deleteShift(id, currentShifts) {
   if (!currentShifts.some((s) => s.id === id)) {
     throw new ApiError(404, 'Không tìm thấy ca trực cần xóa.');
   }
-  if (!USE_MOCK) {
-    await apiRequest(`/shifts/${id}`, { method: 'DELETE' });
-    return { deletedId: id };
-  }
+  await apiRequest(`/shifts/${id}`, { method: 'DELETE' });
   return { deletedId: id };
 }
 
@@ -259,19 +257,4 @@ export function getAssignedElderlyForStaff(staffId, shifts = [], families = []) 
     }
   }
   return Array.from(elderlyMap.values());
-}
-
-/** Tìm Staff chịu trách nhiệm giám sát người cao tuổi (ưu tiên ca ACTIVE → SCHEDULED → Staff ONLINE). */
-export function findResponsibleStaffForElderly(elderlyId, shifts = [], staffs = []) {
-  const activeShift = shifts.find((s) => s.status === 'ACTIVE' && s.elderlyIds.includes(elderlyId));
-  if (activeShift) {
-    const found = staffs.find((st) => st.id === activeShift.staffId);
-    if (found) return found;
-  }
-  const scheduledShift = shifts.find((s) => s.status === 'SCHEDULED' && s.elderlyIds.includes(elderlyId));
-  if (scheduledShift) {
-    const found = staffs.find((st) => st.id === scheduledShift.staffId);
-    if (found) return found;
-  }
-  return staffs.find((st) => st.dutyStatus === 'ONLINE' && st.accountStatus === 'ACTIVE') || staffs[0] || null;
 }

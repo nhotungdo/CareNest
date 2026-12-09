@@ -1,9 +1,7 @@
-// Tầng kết nối REST API chung cho CareNest Web.
-// Mặc định kết nối trực tiếp Spring Boot + MySQL (/api/v1/...). Chỉ bật Mock khi đặt VITE_USE_MOCK=true.
+// Tầng kết nối REST API trực tiếp tới Spring Boot + MySQL (/api/v1/...).
 
 const env = import.meta.env || {};
 export const API_BASE_URL = env.VITE_API_BASE_URL || '/api/v1';
-export const USE_MOCK = env.VITE_USE_MOCK === 'true';
 
 const TOKEN_KEY = 'carenest_token';
 const SESSION_KEY = 'carenest_session';
@@ -75,7 +73,7 @@ export function clearAuthSession() {
 }
 
 /**
- * Gửi yêu cầu HTTP JSON tới REST API Spring Boot, tự động đính kèm JWT token,
+ * Gửi yêu cầu HTTP JSON trực tiếp tới REST API Spring Boot, tự động đính kèm JWT token,
  * mở gói ApiResponse { success, data } và chuẩn hóa lỗi ApiError.
  */
 export async function apiRequest(path, { method = 'GET', body, headers = {}, signal, auth = true } = {}) {
@@ -107,10 +105,10 @@ export async function apiRequest(path, { method = 'GET', body, headers = {}, sig
     const rawMsg = payload && typeof payload === 'object' ? (payload.message || payload.error) : '';
     const currentRoleLabel = String(session?.role || 'chưa đăng nhập').toUpperCase();
     let forbiddenHint = `Không có quyền thực hiện thao tác này (403). Phiên hiện tại: ${currentRoleLabel}.`;
-    if (path.includes('/acknowledge')) {
-      forbiddenHint = `Thao tác Tiếp nhận (Acknowledge) chỉ dành cho vai trò STAFF (403). Phiên hiện tại: ${currentRoleLabel} — vui lòng đăng nhập tài khoản Staff (0902000222 / 12345678).`;
-    } else if (path.startsWith('/staffs') || path.startsWith('/shifts')) {
-      forbiddenHint = `Thao tác quản lý Staff/Ca trực chỉ dành cho vai trò MANAGER hoặc ADMIN (403). Phiên hiện tại: ${currentRoleLabel} — vui lòng đăng nhập tài khoản Manager (0903000333 / 12345678).`;
+    if (path.includes('/acknowledge') || path.includes('/verify-voice') || path.includes('/dispatch') || path === '/shift-handovers') {
+      forbiddenHint = `Thao tác trực ca này chỉ dành cho vai trò STAFF (403). Phiên hiện tại: ${currentRoleLabel} — vui lòng đăng nhập tài khoản Staff (0902000222 / 12345678).`;
+    } else if (path.startsWith('/staffs') || path.startsWith('/shifts') || path.startsWith('/verification-templates')) {
+      forbiddenHint = `Thao tác quản trị này chỉ dành cho vai trò MANAGER hoặc ADMIN (403). Phiên hiện tại: ${currentRoleLabel} — vui lòng đăng nhập tài khoản Manager (0903000333 / 12345678).`;
     }
     const message =
       fieldMsg ||
@@ -125,7 +123,6 @@ export async function apiRequest(path, { method = 'GET', body, headers = {}, sig
     throw new ApiError(res.status, message, payload);
   }
 
-  // Spring Boot trả về ApiResponse { success, message, data, timestamp } -> trả thẳng data
   if (payload && typeof payload === 'object' && 'success' in payload && 'data' in payload) {
     return payload.data;
   }

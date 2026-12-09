@@ -30,6 +30,7 @@ import com.carenest.backend.enums.ProblemSolvingStatus;
 import com.carenest.backend.enums.ShiftStatus;
 import com.carenest.backend.enums.UserRole;
 import com.carenest.backend.enums.WorkShift;
+import com.carenest.backend.exception.BadRequestException;
 import com.carenest.backend.exception.ConflictException;
 import com.carenest.backend.exception.GlobalExceptionHandler;
 import com.carenest.backend.repository.*;
@@ -112,6 +113,8 @@ class Iteration1BackendTest {
     @MockitoBean VitalRecordRepository vitalRecords;
     @MockitoBean EmergencyAlertRepository alerts;
     @MockitoBean ProblemSolvingRepository problemSolvings;
+    @MockitoBean VerificationQuestionTemplateRepository verificationTemplates;
+    @MockitoBean EmergencyDispatchLogRepository dispatchLogs;
 
     private Manager manager;
     private Staff staff1;
@@ -212,7 +215,7 @@ class Iteration1BackendTest {
 
     @Test
     void shiftPlannerRejectsStaffOverlapElderOverlapAndOvernightOverlap() {
-        LocalDate today = LocalDate.of(2026, 12, 8);
+        LocalDate today = LocalDate.now();
         MonitoringShift afternoon = makeShift(SHIFT_ID, staff1, today, WorkShift.AFTERNOON,
                 LocalTime.of(14, 0), LocalTime.of(22, 0), ShiftStatus.ACTIVE, elder1);
         MonitoringShift night = makeShift("80000000-0000-0000-0000-000000000002", staff2, today, WorkShift.NIGHT,
@@ -260,6 +263,22 @@ class Iteration1BackendTest {
                 List.of(ELDER1_ID, ELDER2_ID), ShiftStatus.SCHEDULED, "Qua tai")))
                 .isInstanceOf(ConflictException.class)
                 .hasMessageContaining("max concurrent elders");
+
+        // 6. Past date creation rejected -> 400 Bad Request, future date scheduling succeeds
+        staff1.setMaxConcurrentElders(10);
+        LocalDate yesterday = today.minusDays(1);
+        assertThatThrownBy(() -> shiftService.create(new ShiftRequest(
+                STAFF1_ID, yesterday, WorkShift.MORNING, LocalTime.of(7, 0), LocalTime.of(15, 0),
+                List.of(ELDER1_ID), ShiftStatus.SCHEDULED, "Ngay cu")))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("past date");
+
+        LocalDate tomorrow = today.plusDays(1);
+        when(shifts.findByShiftDateAndShiftStatusNot(tomorrow, ShiftStatus.CANCELLED)).thenReturn(List.of());
+        var futureSaved = shiftService.create(new ShiftRequest(
+                STAFF1_ID, tomorrow, WorkShift.MORNING, LocalTime.of(7, 0), LocalTime.of(15, 0),
+                List.of(ELDER1_ID), ShiftStatus.SCHEDULED, "Lich ngay mai"));
+        assertThat(futureSaved.shiftDate()).isEqualTo(tomorrow);
     }
 
     @Test

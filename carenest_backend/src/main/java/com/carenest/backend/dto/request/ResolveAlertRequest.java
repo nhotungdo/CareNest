@@ -7,4 +7,6 @@ public record ResolveAlertRequest(
         ProblemSolvingAction actionTaken,
         Boolean familyContacted,
         Boolean emergencyDispatched,
-        @Size(max = 500) String resolutionNote) {}
+        @Size(max = 500) String resolutionNote,
+        @Size(max = 60) String falseAlarmReason,
+        Boolean remeasureRequested) {}

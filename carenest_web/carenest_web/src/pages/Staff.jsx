@@ -7,7 +7,7 @@ import {
   SEVERITY_META,
   SHIFT_TYPES,
   statusTone,
-} from '../data/mock.js';
+} from '../data/constants.js';
 import { formatRelativeTime, formatTimeHHMM } from '../services/alertService.js';
 import { getAssignedElderlyForStaff } from '../services/shiftService.js';
 import { useStore } from '../store.jsx';

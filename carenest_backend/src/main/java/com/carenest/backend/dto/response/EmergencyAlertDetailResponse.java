@@ -26,7 +26,9 @@ public record EmergencyAlertDetailResponse(
         ElderSummary elder,
         CameraSummary camera,
         WatchVitalSummary latestVitals,
-        List<ProblemSolvingResponse> solvingHistory) {
+        List<ProblemSolvingResponse> solvingHistory,
+        PendingVerificationResponse activeVerification,
+        List<EmergencyDispatchLogResponse> dispatchLogs) {
 
     public record ElderSummary(
             String id,

@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Avatar, Badge, Button, Icon, PageHead, Pagination, Table, Tabs } from '../components/ui.jsx';
-import { SHIFT_TYPES, TODAY } from '../data/mock.js';
+import { SHIFT_TYPES, TODAY, addDays, formatDateVi } from '../data/constants.js';
 import { intervalsOverlap } from '../services/shiftService.js';
 import { useStore } from '../store.jsx';
 
@@ -51,11 +51,29 @@ function defaultForm(staffs, date, presetType = SHIFT_TYPES.AFTERNOON.code, init
 }
 
 export function ShiftPlanner() {
-  const { staffs, shifts, families, match, createShift, updateShift, deleteShift, setModal } = useStore();
+  const {
+    staffs,
+    shifts,
+    families,
+    match,
+    loadShiftsForDate,
+    createShift,
+    updateShift,
+    deleteShift,
+    setModal,
+    notify,
+  } = useStore();
+
+  const yesterday = addDays(TODAY, -1);
+  const tomorrow = addDays(TODAY, 1);
 
   // Chế độ xem toàn chiều rộng: 'shifts' (Lịch ca trực) | 'coverage' (Độ phủ người cao tuổi)
   const [mainView, setMainView] = useState('shifts');
   const [selectedDate, setSelectedDate] = useState(TODAY);
+  const [dateLoading, setDateLoading] = useState(false);
+
+  const isPastDate = selectedDate < TODAY;
+  const isFutureDate = selectedDate > TODAY;
 
   // Bộ lọc & phân trang cho Tab Lịch ca trực
   const [shiftTab, setShiftTab] = useState(SHIFT_FILTER.ALL);
@@ -75,6 +93,58 @@ export function ShiftPlanner() {
   const [conflictError, setConflictError] = useState('');
   const [elderQuery, setElderQuery] = useState('');
   const [elderPickerTab, setElderPickerTab] = useState('available'); // available | all | selected
+
+  // Tự động tải ca trực trực tiếp từ MySQL mỗi khi chuyển ngày (hôm trước / hôm nay / tương lai)
+  useEffect(() => {
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      if (cancelled) return;
+      setDateLoading(true);
+      try {
+        await loadShiftsForDate(selectedDate);
+      } catch (err) {
+        if (!cancelled) notify(err.message || 'Không tải được lịch ca trực cho ngày đã chọn.');
+      } finally {
+        if (!cancelled) setDateLoading(false);
+      }
+    }, 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [selectedDate, loadShiftsForDate, notify]);
+
+  // Khi mở ngăn đặt lịch và đổi ngày trực sang ngày tương lai khác, tải sẵn ca trực ngày đó để kiểm tra trùng giờ chính xác
+  useEffect(() => {
+    if (!drawerOpen || !form.shiftDate || form.shiftDate === selectedDate) return undefined;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      if (cancelled) return;
+      try {
+        await loadShiftsForDate(form.shiftDate);
+      } catch {
+        // Không chặn giao diện
+      }
+    }, 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [drawerOpen, form.shiftDate, selectedDate, loadShiftsForDate]);
+
+  const selectDate = (nextDate) => {
+    if (!nextDate) return;
+    setSelectedDate(nextDate);
+    setShiftPage(1);
+    setCoveragePage(1);
+    if (!editingId && nextDate >= TODAY) {
+      setForm((prev) => ({
+        ...prev,
+        shiftDate: nextDate,
+        status: nextDate > TODAY ? 'SCHEDULED' : prev.status,
+      }));
+    }
+  };
 
   // Tự động chọn nhân viên đầu tiên khi danh sách Staff tải xong từ database
   const effectiveStaffId = staffs.some((s) => s.id === form.staffId) ? form.staffId : (staffs[0]?.id || '');
@@ -232,14 +302,16 @@ export function ShiftPlanner() {
     [families, conflictingElderMap]
   );
 
-  // Mở Drawer tạo ca trực mới (tùy chọn truyền sẵn 1 người cao tuổi từ nút "+ Gán ca nhanh")
-  const openCreateDrawer = (preselectedElderId = null) => {
+  // Mở Drawer tạo ca trực mới (nếu đang xem ngày quá khứ sẽ tự gợi ý đặt lịch cho hôm nay / ngày mai)
+  const openCreateDrawer = (preselectedElderId = null, targetDateOverride = null) => {
     const presetType = shiftTab !== SHIFT_FILTER.ALL ? shiftTab : SHIFT_TYPES.AFTERNOON.code;
+    const defaultScheduleDate =
+      targetDateOverride || (selectedDate < TODAY ? tomorrow : selectedDate);
     setEditingId(null);
     setConflictError('');
     setElderQuery('');
     setElderPickerTab('available');
-    setForm(defaultForm(staffs, selectedDate, presetType, preselectedElderId ? [preselectedElderId] : []));
+    setForm(defaultForm(staffs, defaultScheduleDate, presetType, preselectedElderId ? [preselectedElderId] : []));
     setDrawerOpen(true);
   };
 
@@ -314,16 +386,22 @@ export function ShiftPlanner() {
     });
   };
 
-  // Lưu ca trực mới hoặc cập nhật ca trực; hiển thị cảnh báo xung đột (409) nếu trùng lịch / vượt ngưỡng
+  // Lưu ca trực mới hoặc cập nhật ca trực; nếu đặt cho ngày tương lai khác thì tự động chuyển tới ngày đó để quan sát ngay
   const handleSubmit = async (e) => {
     e.preventDefault();
     setConflictError('');
     try {
-      const payload = { ...form, staffId: effectiveStaffId };
+      const normalizedStatus = form.shiftDate > TODAY ? 'SCHEDULED' : form.status;
+      const payload = { ...form, staffId: effectiveStaffId, status: normalizedStatus };
       if (editingId) {
         await updateShift(editingId, payload);
       } else {
         await createShift(payload);
+      }
+      if (payload.shiftDate && payload.shiftDate !== selectedDate) {
+        setSelectedDate(payload.shiftDate);
+        setShiftPage(1);
+        setCoveragePage(1);
       }
       closeDrawer();
     } catch (err) {
@@ -351,31 +429,89 @@ export function ShiftPlanner() {
     <>
       <PageHead
         title="Lập lịch Ca trực Giám sát (Monitoring Shift Planner)"
-        sub="Phân công Staff theo khung giờ (Sáng/Chiều/Đêm), theo dõi độ phủ hàng trăm hộ gia đình & tự động chặn trùng lịch"
+        sub="Xem lại lịch sử ca trực những ngày trước, lập lịch cho hôm nay & các ngày tương lai và tự động chặn trùng lịch"
       >
-        <div className="row">
-          <input
-            type="date"
-            className="date-input"
-            value={selectedDate}
-            onChange={(e) => {
-              const d = e.target.value;
-              setSelectedDate(d);
-              setShiftPage(1);
-              setCoveragePage(1);
-              if (!editingId) setForm((prev) => ({ ...prev, shiftDate: d }));
-            }}
-            aria-label="Chọn ngày lập lịch"
-          />
+        <div className="row wrap">
           <Link to="/manager/staffs" className="btn outline lg">
             <Icon name="badge" size={16} />
             Danh sách Staff
           </Link>
           <Button variant="primary" icon="add_circle" className="lg" onClick={() => openCreateDrawer()}>
-            Tạo ca trực mới
+            {isFutureDate ? `Đặt lịch ngày ${formatDateVi(selectedDate).split(', ')[1]}` : 'Tạo ca trực mới'}
           </Button>
         </div>
       </PageHead>
+
+      {/* Thanh điều hướng ngày: xem lịch hôm trước / hôm nay / đặt lịch tương lai */}
+      <div className="card date-nav-bar">
+        <div className="row wrap" style={{ gap: 8 }}>
+          <Button
+            variant="outline"
+            icon="chevron_left"
+            onClick={() => selectDate(addDays(selectedDate, -1))}
+            title="Xem ngày hôm trước"
+          >
+            Ngày trước
+          </Button>
+          <Button
+            variant={selectedDate === yesterday ? 'primary' : 'soft'}
+            onClick={() => selectDate(yesterday)}
+          >
+            Hôm qua
+          </Button>
+          <Button
+            variant={selectedDate === TODAY ? 'primary' : 'soft'}
+            onClick={() => selectDate(TODAY)}
+          >
+            Hôm nay
+          </Button>
+          <Button
+            variant={selectedDate === tomorrow ? 'primary' : 'soft'}
+            onClick={() => selectDate(tomorrow)}
+          >
+            Ngày mai
+          </Button>
+          <input
+            type="date"
+            className="date-input"
+            value={selectedDate}
+            onChange={(e) => selectDate(e.target.value)}
+            aria-label="Chọn ngày xem hoặc đặt lịch"
+          />
+          <Button
+            variant="outline"
+            icon="chevron_right"
+            onClick={() => selectDate(addDays(selectedDate, 1))}
+            title="Xem / đặt lịch ngày tiếp theo"
+          >
+            Ngày sau
+          </Button>
+        </div>
+        <div className="row tight wrap">
+          <b style={{ fontSize: 13.5 }}>{formatDateVi(selectedDate)}</b>
+          {isPastDate && <Badge tone="orange">Lịch sử (Chỉ xem)</Badge>}
+          {selectedDate === TODAY && <Badge tone="green">Hôm nay</Badge>}
+          {isFutureDate && <Badge tone="blue">Kế hoạch tương lai</Badge>}
+          {dateLoading && <Badge tone="teal">Đang tải từ DB...</Badge>}
+        </div>
+      </div>
+
+      {isPastDate && (
+        <div className="alert-banner warn" role="status" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+          <span className="row tight">
+            <Icon name="history" size={18} />
+            <span>
+              Đang xem <b>lịch sử ca trực ngày {formatDateVi(selectedDate)}</b> (chế độ chỉ xem để tra cứu, không chỉnh sửa ca đã qua).
+            </span>
+          </span>
+          <div className="row tight">
+            <Button variant="outline" onClick={() => selectDate(TODAY)}>Về hôm nay</Button>
+            <Button variant="primary" icon="event_upcoming" onClick={() => openCreateDrawer(null, tomorrow)}>
+              Đặt lịch ngày mai
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Thanh KPI tổng quan nhanh độ phủ giám sát trong ngày */}
       <div className="grid-4">
@@ -540,10 +676,16 @@ export function ShiftPlanner() {
                     <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>
                   </td>
                   <td>
-                    <div className="row tight right">
-                      <Button variant="outline" icon="edit" onClick={() => startEdit(sh)}>Sửa</Button>
-                      <Button variant="ghost" icon="delete" onClick={() => handleDelete(sh)}>Xóa</Button>
-                    </div>
+                    {isPastDate ? (
+                      <div className="row tight right">
+                        <Badge tone="gray">Lịch sử</Badge>
+                      </div>
+                    ) : (
+                      <div className="row tight right">
+                        <Button variant="outline" icon="edit" onClick={() => startEdit(sh)}>Sửa</Button>
+                        <Button variant="ghost" icon="delete" onClick={() => handleDelete(sh)}>Xóa</Button>
+                      </div>
+                    )}
                   </td>
                 </tr>
               );
@@ -629,13 +771,17 @@ export function ShiftPlanner() {
                 </td>
                 <td>
                   <div className="row tight right">
-                    <Button
-                      variant={covering.length ? 'outline' : 'primary'}
-                      icon="add_task"
-                      onClick={() => openCreateDrawer(elder.id)}
-                    >
-                      Gán ca nhanh
-                    </Button>
+                    {isPastDate ? (
+                      <Badge tone="gray">Chỉ xem</Badge>
+                    ) : (
+                      <Button
+                        variant={covering.length ? 'outline' : 'primary'}
+                        icon="add_task"
+                        onClick={() => openCreateDrawer(elder.id)}
+                      >
+                        Gán ca nhanh
+                      </Button>
+                    )}
                   </div>
                 </td>
               </tr>
@@ -696,11 +842,19 @@ export function ShiftPlanner() {
 
               <div className="grid-2">
                 <label>
-                  Ngày trực *
+                  Ngày trực * (Hôm nay hoặc tương lai)
                   <input
                     type="date"
+                    min={TODAY}
                     value={form.shiftDate}
-                    onChange={(e) => setForm({ ...form, shiftDate: e.target.value })}
+                    onChange={(e) => {
+                      const nextD = e.target.value;
+                      setForm((prev) => ({
+                        ...prev,
+                        shiftDate: nextD,
+                        status: nextD > TODAY ? 'SCHEDULED' : prev.status,
+                      }));
+                    }}
                     required
                   />
                 </label>
@@ -715,6 +869,31 @@ export function ShiftPlanner() {
                     ))}
                   </select>
                 </label>
+              </div>
+
+              <div className="row tight wrap" style={{ marginTop: -4 }}>
+                <small style={{ color: 'var(--muted)' }}>Chọn nhanh ngày:</small>
+                {[
+                  ['Hôm nay', TODAY],
+                  ['Ngày mai', tomorrow],
+                  ['+2 ngày', addDays(TODAY, 2)],
+                  ['+7 ngày', addDays(TODAY, 7)],
+                ].map(([label, dVal]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    className={`chip-more ${form.shiftDate === dVal ? 'active-chip' : ''}`}
+                    onClick={() =>
+                      setForm((prev) => ({
+                        ...prev,
+                        shiftDate: dVal,
+                        status: dVal > TODAY ? 'SCHEDULED' : prev.status,
+                      }))
+                    }
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
 
               <div className="grid-2">
@@ -741,12 +920,13 @@ export function ShiftPlanner() {
               <label>
                 Trạng thái ca
                 <select
-                  value={form.status}
+                  value={form.shiftDate > TODAY ? 'SCHEDULED' : form.status}
                   onChange={(e) => setForm({ ...form, status: e.target.value })}
+                  disabled={form.shiftDate > TODAY}
                 >
-                  <option value="ACTIVE">Đang trực (ACTIVE)</option>
+                  {form.shiftDate <= TODAY && <option value="ACTIVE">Đang trực (ACTIVE)</option>}
                   <option value="SCHEDULED">Đã lên lịch (SCHEDULED)</option>
-                  <option value="COMPLETED">Hoàn tất (COMPLETED)</option>
+                  {form.shiftDate <= TODAY && <option value="COMPLETED">Hoàn tất (COMPLETED)</option>}
                 </select>
               </label>
 

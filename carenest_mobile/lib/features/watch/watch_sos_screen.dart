@@ -9,18 +9,20 @@ import 'package:carenest_mobile/features/auth/auth_service.dart';
 import 'package:carenest_mobile/features/emergency/emergency_service.dart';
 
 /// Giao diện Đồng hồ CareNest responsive chuẩn hình vuông nội tiếp cho Wear OS Small Round.
-/// Tính toán vùng an toàn hình tròn động theo LayoutBuilder để nội dung hiển thị đầy đủ,
-/// không bị tràn hay cắt góc trên mọi kích thước đồng hồ (192dp, 227dp, 256dp...).
+/// Hỗ trợ đầy đủ: SOS 1 chạm, Hỏi thăm 10s, nhận & phản hồi câu hỏi xác minh 1 lần từ Staff Web,
+/// và hiển thị cảnh báo đã điều phối cấp cứu 115.
 class WatchSosScreen extends StatefulWidget {
   const WatchSosScreen({
     super.key,
     AuthService? authService,
     EmergencyService? emergencyService,
+    this.enablePolling = true,
   })  : _authService = authService,
         _emergencyService = emergencyService;
 
   final AuthService? _authService;
   final EmergencyService? _emergencyService;
+  final bool enablePolling;
 
   @override
   State<WatchSosScreen> createState() => _WatchSosScreenState();
@@ -39,14 +41,17 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
   bool _connecting = false;
   bool _sendingSos = false;
   bool _refreshing = false;
+  bool _replyingVerification = false;
   String? _errorText;
   String? _infoText;
 
   List<ElderSummary> _elders = <ElderSummary>[];
   ElderSummary? _selectedElder;
   EmergencyAlertResult? _lastAlert;
+  PendingVerification? _pendingVerification;
 
   Timer? _checkTimer;
+  Timer? _pollTimer;
   int? _checkSecondsLeft;
 
   @override
@@ -60,9 +65,37 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
   @override
   void dispose() {
     _checkTimer?.cancel();
+    _pollTimer?.cancel();
     _phoneCtrl.dispose();
     _passwordCtrl.dispose();
     super.dispose();
+  }
+
+  void _startPolling() {
+    _pollTimer?.cancel();
+    if (!widget.enablePolling) return;
+    _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (!mounted || _selectedElder == null || _replyingVerification) return;
+      _pollSilently();
+    });
+  }
+
+  Future<void> _pollSilently() async {
+    final ElderSummary? elder = _selectedElder;
+    if (elder == null) return;
+    try {
+      final PendingVerification? pending =
+          await _emergencyService.fetchPendingVerification(elder.id);
+      final EmergencyAlertResult? latest =
+          await _emergencyService.fetchLatestAlert(elder.id);
+      if (!mounted) return;
+      setState(() {
+        _pendingVerification = pending;
+        if (latest != null) _lastAlert = latest;
+      });
+    } catch (_) {
+      // Bỏ qua lỗi mạng tạm thời trong vòng polling nền
+    }
   }
 
   Future<void> _connectWatch() async {
@@ -98,6 +131,7 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
       setState(() {
         _elders = <ElderSummary>[];
         _selectedElder = null;
+        _pendingVerification = null;
         _errorText = 'Chưa có hồ sơ người cao tuổi.';
       });
       return;
@@ -107,18 +141,22 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
         ? list.firstWhere((ElderSummary e) => e.id == _selectedElder!.id)
         : list.first;
     EmergencyAlertResult? latest;
+    PendingVerification? pending;
     try {
       latest = await _emergencyService.fetchLatestAlert(chosen.id);
-    } catch (_) {
-      // Không chặn màn hình nếu chưa có cảnh báo
-    }
+    } catch (_) {}
+    try {
+      pending = await _emergencyService.fetchPendingVerification(chosen.id);
+    } catch (_) {}
     if (!mounted) return;
     setState(() {
       _elders = list;
       _selectedElder = chosen;
       _lastAlert = latest;
+      _pendingVerification = pending;
       _errorText = null;
     });
+    _startPolling();
   }
 
   Future<void> _sendSos({
@@ -162,6 +200,41 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
     }
   }
 
+  Future<void> _replyVerification(String outcome) async {
+    final PendingVerification? pending = _pendingVerification;
+    if (pending == null || _replyingVerification) return;
+
+    setState(() {
+      _replyingVerification = true;
+      _errorText = null;
+    });
+    try {
+      await _emergencyService.replyVoiceVerification(
+        alertId: pending.alertId,
+        outcome: outcome,
+        replyText: outcome == 'SAFE'
+            ? 'Tôi ổn (bấm từ Đồng hồ Wear OS)'
+            : 'Tôi cần giúp đỡ khẩn cấp! (bấm từ Đồng hồ Wear OS)',
+      );
+      if (!mounted) return;
+      setState(() {
+        _pendingVerification = null;
+        _infoText = outcome == 'SAFE'
+            ? 'Đã gửi: TÔI ỔN'
+            : 'Đã gửi: CẦN GIÚP KHẨN CẤP!';
+      });
+      await _pollSilently();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _errorText = e.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _errorText = 'Không gửi được phản hồi.');
+    } finally {
+      if (mounted) setState(() => _replyingVerification = false);
+    }
+  }
+
   Future<void> _refreshStatus() async {
     final ElderSummary? elder = _selectedElder;
     if (elder == null || _refreshing) return;
@@ -172,10 +245,15 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
     try {
       final EmergencyAlertResult? latest =
           await _emergencyService.fetchLatestAlert(elder.id);
+      final PendingVerification? pending =
+          await _emergencyService.fetchPendingVerification(elder.id);
       if (!mounted) return;
       setState(() {
         _lastAlert = latest;
-        _infoText = latest == null ? 'Chưa có cảnh báo.' : latest.statusLabelVi;
+        _pendingVerification = pending;
+        _infoText = pending != null
+            ? 'Staff gửi câu hỏi xác minh!'
+            : (latest == null ? 'Chưa có cảnh báo.' : latest.statusLabelVi);
       });
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -221,11 +299,13 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
 
   void _logout() {
     _checkTimer?.cancel();
+    _pollTimer?.cancel();
     _authService.logout();
     setState(() {
       _elders = <ElderSummary>[];
       _selectedElder = null;
       _lastAlert = null;
+      _pendingVerification = null;
       _checkSecondsLeft = null;
       _infoText = null;
       _errorText = null;
@@ -378,9 +458,139 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
     );
   }
 
+  /// Khối xác minh 1 lần hiển thị gọn trong hình vuông nội tiếp đồng hồ tròn nhỏ.
+  Widget _buildVerificationPrompt(PendingVerification pending, bool compact) {
+    final String mainQuestion = pending.questions.isNotEmpty
+        ? pending.questions.first
+        : 'Bác có đang ổn không?';
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.all(compact ? 6 : 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1E293B),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFF59E0B), width: 1.4),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.record_voice_over_rounded,
+                color: Color(0xFFFDE68A),
+                size: 13,
+              ),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  'Staff xác minh',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: const Color(0xFFFDE68A),
+                    fontSize: compact ? 9.5 : 10.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            mainQuestion,
+            textAlign: TextAlign.center,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: compact ? 9.5 : 10.5,
+              fontWeight: FontWeight.w600,
+              height: 1.25,
+            ),
+          ),
+          if (pending.questions.length > 1) ...[
+            const SizedBox(height: 2),
+            Text(
+              pending.questions[1],
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Color(0xFFCBD5E1),
+                fontSize: 8.5,
+              ),
+            ),
+          ],
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: compact ? 28 : 32,
+                  child: ElevatedButton(
+                    onPressed: _replyingVerification
+                        ? null
+                        : () => _replyVerification('SAFE'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF16A34A),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      shape: const StadiumBorder(),
+                    ),
+                    child: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        'TÔI ỔN',
+                        style: TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 5),
+              Expanded(
+                child: SizedBox(
+                  height: compact ? 28 : 32,
+                  child: ElevatedButton(
+                    onPressed: _replyingVerification
+                        ? null
+                        : () => _replyVerification('NEED_HELP'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.danger,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      shape: const StadiumBorder(),
+                    ),
+                    child: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        'CẦN GIÚP',
+                        style: TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildWatchSosFace(double safeSide, bool compact) {
     final ElderSummary elder = _selectedElder!;
     final EmergencyAlertResult? alert = _lastAlert;
+    final PendingVerification? pending = _pendingVerification;
     final String? handlerName =
         alert?.acknowledgedByStaffName ?? alert?.assignedStaffName;
     final double sosDiameter = (safeSide * 0.50).clamp(58.0, 86.0);
@@ -418,8 +628,10 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
         ),
         SizedBox(height: compact ? 6 : 8),
 
-        // Nút chính ở tâm đồng hồ: nút xanh "TÔI ỔN" (khi đếm ngược) hoặc nút đỏ "SOS"
-        if (_checkSecondsLeft != null) ...[
+        // Ưu tiên 1: Staff gửi câu hỏi xác minh 1 lần tới đồng hồ
+        if (pending != null) ...[
+          _buildVerificationPrompt(pending, compact),
+        ] else if (_checkSecondsLeft != null) ...[
           Text(
             'Bạn ổn không? (${_checkSecondsLeft}s)',
             textAlign: TextAlign.center,
@@ -541,14 +753,18 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
             decoration: BoxDecoration(
-              color: const Color(0xFF17252A),
+              color: alert.isDispatched115
+                  ? const Color(0xFF450A0A)
+                  : const Color(0xFF17252A),
               borderRadius: BorderRadius.circular(10),
               border: Border.all(
-                color: alert.alertStatus == 'RESOLVED'
-                    ? const Color(0xFF22C55E)
-                    : alert.alertStatus == 'PROCESSING'
-                        ? const Color(0xFFF59E0B)
-                        : AppColors.danger,
+                color: alert.isDispatched115
+                    ? AppColors.danger
+                    : alert.alertStatus == 'RESOLVED'
+                        ? const Color(0xFF22C55E)
+                        : alert.alertStatus == 'PROCESSING'
+                            ? const Color(0xFFF59E0B)
+                            : AppColors.danger,
               ),
             ),
             child: Column(
@@ -590,7 +806,6 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
 
         const SizedBox(height: 8),
 
-        // 2 nút phụ gọn nằm trong vùng an toàn hình tròn (cuộn nhẹ để thao tác)
         SizedBox(
           width: double.infinity,
           height: 28,
@@ -644,6 +859,7 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
               setState(() {
                 _selectedElder = next;
                 _lastAlert = null;
+                _pendingVerification = null;
               });
               _refreshStatus();
             },

@@ -6,5 +6,6 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 public interface AlertStreamService {
     SseEmitter subscribe();
     void broadcast(String eventType, EmergencyAlertResponse alert);
+    void broadcastEvent(String eventType, EmergencyAlertResponse alert, Object detail);
 }
 

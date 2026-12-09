@@ -5,6 +5,7 @@ import com.carenest.backend.enums.AlertStatus;
 import com.carenest.backend.enums.AlertTriggerSource;
 import java.time.LocalDateTime;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -25,6 +26,8 @@ public interface EmergencyAlertRepository extends JpaRepository<EmergencyAlert, 
     Page<EmergencyAlert> findByAlertStatusAndTriggerSourceOrderByLastTriggeredAtDesc(
             AlertStatus status, AlertTriggerSource source, Pageable page);
     Page<EmergencyAlert> findAllByOrderByLastTriggeredAtDesc(Pageable page);
+    List<EmergencyAlert> findByAlertStatusInOrderByLastTriggeredAtDesc(Collection<AlertStatus> statuses);
+    List<EmergencyAlert> findByCreatedAtBetweenOrderByLastTriggeredAtDesc(LocalDateTime start, LocalDateTime end);
 
     Optional<EmergencyAlert> findFirstByElder_IdAndTriggerSourceAndAlertStatusInAndLastTriggeredAtAfterOrderByLastTriggeredAtDesc(
             String elderId,

@@ -30,17 +30,25 @@ Only ACTIVE accounts authenticate. An identifier matching two different accounts
 | `PATCH /staffs/{id}/duty-status`, `PATCH /staffs/{id}/account-status` | `MANAGER` or `ADMIN` updates online duty status (409 if account locked) or toggles ACTIVE/LOCKED. |
 | `GET /staffs/me/elders` | `STAFF` lists elders assigned via active/scheduled monitoring shifts. |
 | `GET /shifts`, `POST /shifts`, `PUT /shifts/{id}`, `DELETE /shifts/{id}` | `MANAGER` or `ADMIN` manages monitoring shift plans with staff & elder overlap conflict validation (409, including overnight shifts). |
+| `GET /shift-handovers/briefing`, `GET /shift-handovers` | `STAFF` reads aggregated shift briefing KPIs, open alerts, recent 115 dispatches, elder device/vital health, and handover logs. |
+| `POST /shift-handovers`, `PATCH /shift-handovers/{id}/acknowledge` | `STAFF` submits shift handover notes/checklist (`201 Created`) and incoming `STAFF` acknowledges receipt (409 on self-ack or duplicate ack). |
+| `GET /verification-templates` | `STAFF`, `MANAGER`, or `ADMIN` lists verification question templates (filterable by `triggerSource`, `activeOnly`). |
+| `POST /verification-templates`, `PUT /verification-templates/{id}`, `PATCH /verification-templates/{id}/reorder`, `PATCH /verification-templates/{id}/toggle`, `DELETE /verification-templates/{id}` | `MANAGER` or `ADMIN` creates, edits, reorders (UP/DOWN), toggles active status, and deletes verification question templates. |
 | `GET /managers/{id}` | `MANAGER` reads their own account UUID. |
 | `GET /family-members/{id}` | `FAMILY_MEMBER` reads their own account UUID. |
 | `GET /caregivers/{id}` | `CAREGIVER` reads their own account UUID. |
 | `GET /elders` | `FAMILY_MEMBER` sees their elders, `STAFF` sees assigned elders, and `MANAGER` sees managed elders. |
 | `GET /vital-records?elderId=…` | Same relationship scope as elders. The smartwatch must belong to the same elder as the record. |
 | `GET /emergency-alerts` | `FAMILY_MEMBER` requires `elderId` (own elder); `STAFF` and `MANAGER` can filter by `elderId`, `status`, `triggerSource` or list operations queue. Snapshots and clips are excluded. |
-| `GET /emergency-alerts/{id}` | Alert detail with elder profile, camera metadata (no RTSP secret), latest vitals, and `ProblemSolving` timeline. |
-| `GET /emergency-alerts/stream` | `STAFF` or `MANAGER` subscribes to live Server-Sent Events (`alert.created`, `alert.deduplicated`, `alert.acknowledged`, `alert.resolved`). |
+| `GET /emergency-alerts/{id}` | Alert detail with elder profile, camera metadata (no RTSP secret), latest vitals, active verification, dispatch logs, and `ProblemSolving` timeline. |
+| `GET /emergency-alerts/stream` | `STAFF` or `MANAGER` subscribes to live Server-Sent Events (`alert.created`, `alert.deduplicated`, `alert.acknowledged`, `alert.verification_sent`, `alert.verified`, `alert.dispatched`, `alert.resolved`). |
+| `GET /emergency-alerts/watch/pending-verification?elderId=…` | `FAMILY_MEMBER` (own elder), `STAFF`, or `MANAGER` reads the latest `PENDING` watch verification prompt for an elder. |
 | `POST /emergency-alerts/sos` | `FAMILY_MEMBER` (own elder), `STAFF`, or `MANAGER` triggers SOS/No-Response/simulated alert with 120s deduplication and staff auto-assignment (`201 Created` for new alert, `200 OK` when deduplicated). |
 | `PATCH /emergency-alerts/{id}/acknowledge` | `STAFF` acquires handling lock (`NEW -> PROCESSING` + `ProblemSolving` row). Returns 409 if another staff already acknowledged. |
-| `PATCH /emergency-alerts/{id}/resolve` | `STAFF` (lock owner) or `MANAGER` resolves alert (`RESOLVED`) with action taken and note. |
+| `POST /emergency-alerts/{id}/verify-voice` | `STAFF` (lock owner) sends 1x simulated verification questions to the elder's watch (409 if already sent). |
+| `POST /emergency-alerts/{id}/verify-reply` | `FAMILY_MEMBER` (own elder), `STAFF`, or `MANAGER` submits watch verification reply (`SAFE`, `NEED_HELP`, `NO_REPLY`). |
+| `POST /emergency-alerts/{id}/dispatch` | `STAFF` (lock owner) logs structured 115 emergency dispatch and guardian notification (`201 Created`). |
+| `PATCH /emergency-alerts/{id}/resolve` | `STAFF` (lock owner) or `MANAGER` resolves alert (`RESOLVED`) with action taken, mandatory false alarm reason/note for `FALSE_ALARM`, optional remeasure flag, and note. |
 | `GET /service-requests` | `FAMILY_MEMBER` sees requests under their elder ownership, `MANAGER` sees their assigned requests for managed elders, and `CAREGIVER` sees their assigned or completed requests. |
 
 IDs supplied by clients use lowercase canonical UUID strings. List endpoints accept zero-based `page` and `size` up to 100.

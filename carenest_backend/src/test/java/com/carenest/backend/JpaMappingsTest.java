@@ -31,11 +31,14 @@ class JpaMappingsTest {
             Elder.class,
             MonitoringShift.class,
             MonitoringShiftElder.class,
+            ShiftHandover.class,
             Camera.class,
             Smartwatch.class,
             VitalRecord.class,
             EmergencyAlert.class,
             ProblemSolving.class,
+            VerificationQuestionTemplate.class,
+            EmergencyDispatchLog.class,
             Reminder.class,
             Caregiver.class,
             CaregiverDoc.class,
@@ -50,11 +53,14 @@ class JpaMappingsTest {
             ElderRepository.class,
             MonitoringShiftRepository.class,
             MonitoringShiftElderRepository.class,
+            ShiftHandoverRepository.class,
             CameraRepository.class,
             SmartwatchRepository.class,
             VitalRecordRepository.class,
             EmergencyAlertRepository.class,
             ProblemSolvingRepository.class,
+            VerificationQuestionTemplateRepository.class,
+            EmergencyDispatchLogRepository.class,
             ReminderRepository.class,
             CaregiverRepository.class,
             CaregiverDocRepository.class,
@@ -76,7 +82,7 @@ class JpaMappingsTest {
             try (var factory = sources.buildMetadata().buildSessionFactory();
                  var entityManager = factory.createEntityManager()) {
                 var repositories = new JpaRepositoryFactory(entityManager);
-                assertThat(factory.getMetamodel().getEntities()).hasSize(18);
+                assertThat(factory.getMetamodel().getEntities()).hasSize(21);
                 REPOSITORIES.forEach(type -> assertThat(repositories.getRepository(type)).isNotNull());
                 var metamodel = factory.unwrap(SessionFactoryImplementor.class)
                         .getRuntimeMetamodels().getMappingMetamodel();
@@ -111,6 +117,8 @@ class JpaMappingsTest {
         }
         assertJson(Smartwatch.class, "companionQuestions");
         assertJson(ProblemSolving.class, "confirmQuestions");
+        assertJson(VerificationQuestionTemplate.class, "questionsJson");
+        assertJson(ShiftHandover.class, "checklistJson");
         assertJson(Caregiver.class, "skills");
         assertJson(Caregiver.class, "desiredJobs");
         assertThat(Feedback.class.getDeclaredField("senderId").isAnnotationPresent(JoinColumn.class)).isFalse();

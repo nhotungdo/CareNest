@@ -1,25 +1,34 @@
 package com.carenest.backend.service.impl;
 
+import com.carenest.backend.dto.request.DispatchEmergencyRequest;
 import com.carenest.backend.dto.request.ResolveAlertRequest;
 import com.carenest.backend.dto.request.SosTriggerRequest;
+import com.carenest.backend.dto.request.VoiceVerificationReplyRequest;
+import com.carenest.backend.dto.request.VoiceVerificationRequest;
 import com.carenest.backend.dto.response.EmergencyAlertDetailResponse;
 import com.carenest.backend.dto.response.EmergencyAlertResponse;
+import com.carenest.backend.dto.response.EmergencyDispatchLogResponse;
 import com.carenest.backend.dto.response.PageResponse;
+import com.carenest.backend.dto.response.PendingVerificationResponse;
 import com.carenest.backend.dto.response.ProblemSolvingResponse;
 import com.carenest.backend.entity.Camera;
 import com.carenest.backend.entity.Elder;
 import com.carenest.backend.entity.EmergencyAlert;
+import com.carenest.backend.entity.EmergencyDispatchLog;
 import com.carenest.backend.entity.FamilyMember;
 import com.carenest.backend.entity.ProblemSolving;
 import com.carenest.backend.entity.Smartwatch;
 import com.carenest.backend.entity.Staff;
+import com.carenest.backend.entity.VerificationQuestionTemplate;
 import com.carenest.backend.entity.VitalRecord;
 import com.carenest.backend.enums.AlertSeverity;
 import com.carenest.backend.enums.AlertStatus;
 import com.carenest.backend.enums.AlertTriggerSource;
+import com.carenest.backend.enums.DispatchStatus;
 import com.carenest.backend.enums.ProblemSolvingAction;
 import com.carenest.backend.enums.ProblemSolvingStatus;
 import com.carenest.backend.enums.UserRole;
+import com.carenest.backend.enums.VerificationStatus;
 import com.carenest.backend.exception.BadRequestException;
 import com.carenest.backend.exception.ConflictException;
 import com.carenest.backend.exception.ForbiddenException;
@@ -27,16 +36,21 @@ import com.carenest.backend.exception.ResourceNotFoundException;
 import com.carenest.backend.repository.CameraRepository;
 import com.carenest.backend.repository.ElderRepository;
 import com.carenest.backend.repository.EmergencyAlertRepository;
+import com.carenest.backend.repository.EmergencyDispatchLogRepository;
 import com.carenest.backend.repository.ProblemSolvingRepository;
 import com.carenest.backend.repository.SmartwatchRepository;
 import com.carenest.backend.repository.StaffRepository;
+import com.carenest.backend.repository.VerificationQuestionTemplateRepository;
 import com.carenest.backend.repository.VitalRecordRepository;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.security.UserDataAccess;
 import com.carenest.backend.service.AlertStreamService;
 import com.carenest.backend.service.EmergencyAlertService;
 import com.carenest.backend.service.MonitoringShiftService;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -61,9 +75,12 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
     private final SmartwatchRepository smartwatches;
     private final VitalRecordRepository vitalRecords;
     private final ProblemSolvingRepository problemSolvings;
+    private final VerificationQuestionTemplateRepository verificationTemplates;
+    private final EmergencyDispatchLogRepository dispatchLogs;
     private final UserDataAccess access;
     private final MonitoringShiftService shiftService;
     private final AlertStreamService streamService;
+    private final ObjectMapper mapper;
 
     /**
      * Lấy danh sách cảnh báo khẩn cấp theo phạm vi phân quyền:
@@ -167,7 +184,25 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
                         ps.getStaff() == null ? null : ps.getStaff().getFullName(),
                         ps.getResolutionNote(),
                         ps.getFamilyContacted(),
-                        ps.getEmergencyDispatched()))
+                        ps.getEmergencyDispatched(),
+                        readQuestions(ps.getConfirmQuestions()),
+                        ps.getElderConfirmReply(),
+                        ps.getVerificationStatus(),
+                        ps.getVerificationSentAt(),
+                        ps.getVerificationRepliedAt(),
+                        ps.getFalseAlarmReason(),
+                        ps.getRemeasureRequested()))
+                .toList();
+
+        PendingVerificationResponse activeVerification =
+                (latestLock != null && latestLock.getVerificationStatus() != null)
+                        ? toPendingVerification(latestLock)
+                        : null;
+
+        List<EmergencyDispatchLogResponse> dispatchLogResponses = dispatchLogs
+                .findByAlert_IdOrderByDispatchedAtDesc(alert.getId())
+                .stream()
+                .map(this::toDispatchResponse)
                 .toList();
 
         Staff assigned = alert.getAssignedStaff();
@@ -191,7 +226,9 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
                 elderSummary,
                 cameraSummary,
                 vitalSummary,
-                solvingResponses);
+                solvingResponses,
+                activeVerification,
+                dispatchLogResponses);
     }
 
     /**
@@ -299,8 +336,183 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
     }
 
     /**
+     * Gửi câu hỏi xác minh 1 lần qua đồng hồ (Confirm 1x):
+     * Tự động tiếp nhận khóa nếu chưa khóa, chặn trùng lặp (409) nếu đã gửi xác minh trước đó,
+     * lưu bộ câu hỏi vào problem_solvings và phát sự kiện SSE alert.verification_sent.
+     */
+    @Override
+    @Transactional
+    public PendingVerificationResponse sendVoiceVerification(
+            CustomUserDetails actor, String alertId, VoiceVerificationRequest request) {
+        if (actor.role() != UserRole.STAFF) {
+            throw new ForbiddenException();
+        }
+        EmergencyAlert alert = repository.findById(alertId).orElseThrow(ResourceNotFoundException::new);
+        if (alert.getAlertStatus() == AlertStatus.RESOLVED) {
+            throw new ConflictException("Alert is already resolved");
+        }
+
+        ProblemSolving ps = ensureStaffLock(actor, alert);
+        if (ps.getVerificationStatus() != null) {
+            throw new ConflictException("Voice verification has already been sent for this alert");
+        }
+
+        List<String> questions = resolveVerificationQuestions(alert, request);
+        LocalDateTime now = LocalDateTime.now();
+        ps.setConfirmQuestions(mapper.valueToTree(questions));
+        ps.setVerificationStatus(VerificationStatus.PENDING);
+        ps.setVerificationSentAt(now);
+        ps.setActionTaken(ProblemSolvingAction.VERIFYING);
+        ProblemSolving savedPs = problemSolvings.save(ps);
+
+        alert.setWatchVoiceAsked(true);
+        repository.save(alert);
+
+        PendingVerificationResponse response = toPendingVerification(savedPs);
+        streamService.broadcastEvent("alert.verification_sent",
+                toResponse(alert, false, savedPs.getStaff(), savedPs.getActionTaken()), response);
+        return response;
+    }
+
+    /**
+     * Lấy yêu cầu xác minh đang chờ phản hồi (PENDING) của một người cao tuổi cho ứng dụng đồng hồ Wear OS / Mobile.
+     */
+    @Override
+    public PendingVerificationResponse getPendingVerification(CustomUserDetails actor, String elderId) {
+        if (elderId == null || elderId.isBlank()) {
+            throw new BadRequestException("elderId is required");
+        }
+        if (actor.role() == UserRole.FAMILY_MEMBER) {
+            access.requireElderAccess(actor, elderId);
+        } else if (actor.role() != UserRole.STAFF && actor.role() != UserRole.MANAGER) {
+            throw new ForbiddenException();
+        }
+
+        Optional<ProblemSolving> pending = problemSolvings
+                .findFirstByAlert_Elder_IdAndVerificationStatusOrderByVerificationSentAtDesc(
+                        elderId, VerificationStatus.PENDING);
+        if (pending.isEmpty() || pending.get().getAlert().getAlertStatus() == AlertStatus.RESOLVED) {
+            return null;
+        }
+        return toPendingVerification(pending.get());
+    }
+
+    /**
+     * Ghi nhận phản hồi xác minh từ đồng hồ (SAFE / NEED_HELP / NO_REPLY),
+     * cập nhật trạng thái xác minh và phát sự kiện SSE alert.verified tức thời về màn hình Staff.
+     */
+    @Override
+    @Transactional
+    public PendingVerificationResponse replyVoiceVerification(
+            CustomUserDetails actor, String alertId, VoiceVerificationReplyRequest request) {
+        EmergencyAlert alert = repository.findById(alertId).orElseThrow(ResourceNotFoundException::new);
+        if (actor.role() == UserRole.FAMILY_MEMBER) {
+            access.requireElderAccess(actor, alert.getElder().getId());
+        } else if (actor.role() != UserRole.STAFF && actor.role() != UserRole.MANAGER) {
+            throw new ForbiddenException();
+        }
+        if (alert.getAlertStatus() == AlertStatus.RESOLVED) {
+            throw new ConflictException("Alert is already resolved");
+        }
+
+        ProblemSolving ps = problemSolvings.findFirstByAlert_IdOrderBySolvedAtDesc(alert.getId()).orElse(null);
+        if (ps == null || ps.getVerificationStatus() == null) {
+            throw new ConflictException("No voice verification has been sent for this alert");
+        }
+        if (ps.getVerificationStatus() != VerificationStatus.PENDING) {
+            throw new ConflictException("Voice verification has already been completed");
+        }
+
+        VerificationStatus status = parseVerificationOutcome(request == null ? null : request.outcome());
+        String replyText = trimOrNull(request == null ? null : request.replyText());
+        if (replyText == null) {
+            replyText = switch (status) {
+                case REPLIED_SAFE -> "Tôi ổn, không cần hỗ trợ";
+                case REPLIED_NEED_HELP -> "Tôi cần hỗ trợ khẩn cấp";
+                case NO_REPLY -> "Không có phản hồi từ đồng hồ";
+                case PENDING -> null;
+            };
+        }
+
+        ps.setVerificationStatus(status);
+        ps.setElderConfirmReply(replyText);
+        ps.setVerificationRepliedAt(LocalDateTime.now());
+        ProblemSolving savedPs = problemSolvings.save(ps);
+
+        alert.setElderRespondedOnWatch(status != VerificationStatus.NO_REPLY);
+        repository.save(alert);
+
+        PendingVerificationResponse response = toPendingVerification(savedPs);
+        streamService.broadcastEvent("alert.verified",
+                toResponse(alert, false, savedPs.getStaff(), savedPs.getActionTaken()), response);
+        return response;
+    }
+
+    /**
+     * Điều phối cấp cứu 115 & thông báo người giám hộ: ghi nhật ký vào emergency_dispatch_logs,
+     * đánh dấu đã điều phối/liên hệ người giám hộ trong problem_solvings và phát SSE alert.dispatched.
+     */
+    @Override
+    @Transactional
+    public EmergencyDispatchLogResponse dispatchEmergency(
+            CustomUserDetails actor, String alertId, DispatchEmergencyRequest request) {
+        if (actor.role() != UserRole.STAFF) {
+            throw new ForbiddenException();
+        }
+        EmergencyAlert alert = repository.findById(alertId).orElseThrow(ResourceNotFoundException::new);
+        if (alert.getAlertStatus() == AlertStatus.RESOLVED) {
+            throw new ConflictException("Alert is already resolved");
+        }
+
+        ProblemSolving ps = ensureStaffLock(actor, alert);
+        Elder elder = alert.getElder();
+        FamilyMember guardian = elder.getFamilyMember();
+
+        String hotline = trimOrNull(request == null ? null : request.dispatchHotline());
+        if (hotline == null) {
+            hotline = trimOrNull(elder.getLocalEmergencyPhone());
+        }
+        if (hotline == null) {
+            hotline = "115";
+        }
+        String unit = trimOrNull(request == null ? null : request.dispatchUnit());
+        if (unit == null) {
+            unit = "Trung tâm Cấp cứu 115";
+        }
+        String symptomsNote = trimOrNull(request == null ? null : request.symptomsNote());
+        boolean notifyGuardian = request == null || request.guardianNotified() == null || request.guardianNotified();
+
+        EmergencyDispatchLog log = new EmergencyDispatchLog();
+        log.setAlert(alert);
+        log.setProblemSolving(ps);
+        log.setStaff(ps.getStaff());
+        log.setDispatchHotline(hotline);
+        log.setDispatchUnit(unit);
+        log.setElderAddressSnapshot(elder.getHomeAddress());
+        log.setSymptomsNote(symptomsNote);
+        log.setGuardianName(guardian == null ? null : guardian.getFullName());
+        log.setGuardianPhone(guardian == null ? null : guardian.getPhone());
+        log.setGuardianNotified(notifyGuardian);
+        log.setDispatchStatus(DispatchStatus.DISPATCHED);
+        log.setDispatchedAt(LocalDateTime.now());
+        EmergencyDispatchLog savedLog = dispatchLogs.save(log);
+
+        ps.setEmergencyDispatched(true);
+        if (notifyGuardian) {
+            ps.setFamilyContacted(true);
+        }
+        ps.setActionTaken(ProblemSolvingAction.DISPATCH_AMBULANCE);
+        problemSolvings.save(ps);
+
+        EmergencyDispatchLogResponse response = toDispatchResponse(savedLog);
+        streamService.broadcastEvent("alert.dispatched",
+                toResponse(alert, false, ps.getStaff(), ps.getActionTaken()), response);
+        return response;
+    }
+
+    /**
      * Đóng sự cố (RESOLVED hoặc đánh dấu FALSE_ALARM): kiểm tra quyền khóa của Staff đang xử lý,
-     * lưu hành động đã thực hiện cùng ghi chú vào problem_solvings và phát thông báo cập nhật qua SSE.
+     * bắt buộc lý do/ghi chú khi đánh dấu báo động giả, lưu vào problem_solvings và phát SSE.
      */
     @Override
     @Transactional
@@ -320,12 +532,20 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
             throw new ConflictException("Alert is locked by " + existingLock.get().getStaff().getFullName());
         }
 
+        ProblemSolvingAction resolvedAction = request == null || request.actionTaken() == null
+                ? ProblemSolvingAction.VERIFYING : request.actionTaken();
+        if (resolvedAction == ProblemSolvingAction.FALSE_ALARM) {
+            String reason = trimOrNull(request == null ? null : request.falseAlarmReason());
+            String note = trimOrNull(request == null ? null : request.resolutionNote());
+            if (reason == null && note == null) {
+                throw new BadRequestException("False alarm reason or resolution note is required");
+            }
+        }
+
         alert.setAlertStatus(AlertStatus.RESOLVED);
         EmergencyAlert savedAlert = repository.save(alert);
 
         Staff resolverStaff = null;
-        ProblemSolvingAction resolvedAction = request == null || request.actionTaken() == null
-                ? ProblemSolvingAction.VERIFYING : request.actionTaken();
         if (existingLock.isPresent()) {
             ProblemSolving ps = existingLock.get();
             applyResolution(ps, request);
@@ -348,7 +568,125 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
     }
 
     /**
-     * Ánh xạ thông tin kết quả xử lý (hành động, đã gọi gia đình/115, ghi chú) vào bản ghi ProblemSolving.
+     * Đảm bảo nhân viên hiện tại đang giữ khóa xử lý sự cố (tự động tiếp nhận nếu sự cố đang NEW).
+     */
+    private ProblemSolving ensureStaffLock(CustomUserDetails actor, EmergencyAlert alert) {
+        Optional<ProblemSolving> existingLock = problemSolvings.findFirstByAlert_IdOrderBySolvedAtDesc(alert.getId());
+        if (existingLock.isPresent()) {
+            Staff owner = existingLock.get().getStaff();
+            if (!owner.getId().equals(actor.id())) {
+                throw new ConflictException("Alert is locked by " + owner.getFullName());
+            }
+            return existingLock.get();
+        }
+        Staff staff = staffs.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
+        alert.setAlertStatus(AlertStatus.PROCESSING);
+        if (alert.getAssignedStaff() == null) {
+            alert.setAssignedStaff(staff);
+        }
+        EmergencyAlert savedAlert = repository.save(alert);
+
+        ProblemSolving lock = new ProblemSolving();
+        lock.setAlert(savedAlert);
+        lock.setStaff(staff);
+        lock.setActionTaken(ProblemSolvingAction.VERIFYING);
+        lock.setSolvingStatus(ProblemSolvingStatus.IN_PROGRESS);
+        lock.setSolvedAt(LocalDateTime.now());
+        return problemSolvings.save(lock);
+    }
+
+    private List<String> resolveVerificationQuestions(EmergencyAlert alert, VoiceVerificationRequest request) {
+        if (request != null && request.questions() != null) {
+            List<String> custom = request.questions().stream()
+                    .filter(q -> q != null && !q.isBlank())
+                    .map(String::trim)
+                    .toList();
+            if (!custom.isEmpty()) {
+                return custom;
+            }
+        }
+        if (request != null && request.templateId() != null && !request.templateId().isBlank()) {
+            VerificationQuestionTemplate template = verificationTemplates.findById(request.templateId())
+                    .orElseThrow(ResourceNotFoundException::new);
+            if (!Boolean.TRUE.equals(template.getIsActive())) {
+                throw new BadRequestException("Verification template is inactive");
+            }
+            List<String> fromTemplate = readQuestions(template.getQuestionsJson());
+            if (!fromTemplate.isEmpty()) {
+                return fromTemplate;
+            }
+        }
+        List<VerificationQuestionTemplate> defaults = verificationTemplates
+                .findByTriggerSourceAndIsActiveTrueOrderBySortOrderAscCreatedAtAsc(alert.getTriggerSource());
+        if (!defaults.isEmpty()) {
+            List<String> fromDefault = readQuestions(defaults.getFirst().getQuestionsJson());
+            if (!fromDefault.isEmpty()) {
+                return fromDefault;
+            }
+        }
+        throw new BadRequestException("At least one verification question or active template is required");
+    }
+
+    private VerificationStatus parseVerificationOutcome(String rawOutcome) {
+        if (rawOutcome == null || rawOutcome.isBlank()) {
+            throw new BadRequestException("outcome is required");
+        }
+        return switch (rawOutcome.trim().toUpperCase()) {
+            case "SAFE", "REPLIED_SAFE" -> VerificationStatus.REPLIED_SAFE;
+            case "NEED_HELP", "REPLIED_NEED_HELP" -> VerificationStatus.REPLIED_NEED_HELP;
+            case "NO_REPLY" -> VerificationStatus.NO_REPLY;
+            default -> throw new BadRequestException("outcome must be SAFE, NEED_HELP, or NO_REPLY");
+        };
+    }
+
+    private List<String> readQuestions(JsonNode node) {
+        List<String> list = new ArrayList<>();
+        if (node != null && node.isArray()) {
+            node.forEach(item -> {
+                if (item != null && !item.asText().isBlank()) {
+                    list.add(item.asText());
+                }
+            });
+        }
+        return list;
+    }
+
+    private PendingVerificationResponse toPendingVerification(ProblemSolving ps) {
+        EmergencyAlert alert = ps.getAlert();
+        Elder elder = alert.getElder();
+        return new PendingVerificationResponse(
+                alert.getId(),
+                ps.getId(),
+                elder.getId(),
+                elder.getFullName(),
+                alert.getTriggerSource(),
+                ps.getStaff() == null ? null : ps.getStaff().getFullName(),
+                readQuestions(ps.getConfirmQuestions()),
+                ps.getVerificationStatus(),
+                ps.getVerificationSentAt(),
+                ps.getElderConfirmReply(),
+                ps.getVerificationRepliedAt());
+    }
+
+    private EmergencyDispatchLogResponse toDispatchResponse(EmergencyDispatchLog log) {
+        return new EmergencyDispatchLogResponse(
+                log.getId(),
+                log.getAlert().getId(),
+                log.getStaff() == null ? null : log.getStaff().getId(),
+                log.getStaff() == null ? null : log.getStaff().getFullName(),
+                log.getDispatchHotline(),
+                log.getDispatchUnit(),
+                log.getElderAddressSnapshot(),
+                log.getSymptomsNote(),
+                log.getGuardianName(),
+                log.getGuardianPhone(),
+                log.getGuardianNotified(),
+                log.getDispatchStatus(),
+                log.getDispatchedAt());
+    }
+
+    /**
+     * Ánh xạ thông tin kết quả xử lý (hành động, đã gọi gia đình/115, lý do báo động giả, đo lại thiết bị, ghi chú).
      */
     private void applyResolution(ProblemSolving ps, ResolveAlertRequest request) {
         ps.setActionTaken(request == null || request.actionTaken() == null
@@ -361,6 +699,12 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
         }
         if (request != null && request.resolutionNote() != null) {
             ps.setResolutionNote(trimOrNull(request.resolutionNote()));
+        }
+        if (request != null && request.falseAlarmReason() != null) {
+            ps.setFalseAlarmReason(trimOrNull(request.falseAlarmReason()));
+        }
+        if (request != null && request.remeasureRequested() != null) {
+            ps.setRemeasureRequested(request.remeasureRequested());
         }
         ps.setSolvingStatus(ProblemSolvingStatus.RESOLVED);
         ps.setSolvedAt(LocalDateTime.now());

@@ -1,6 +1,8 @@
 package com.carenest.backend.repository;
 
 import com.carenest.backend.entity.ProblemSolving;
+import com.carenest.backend.enums.VerificationStatus;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
@@ -11,4 +13,8 @@ public interface ProblemSolvingRepository extends JpaRepository<ProblemSolving, 
     Page<ProblemSolving> findByAlert_IdAndStaff_Id(String alertId, String staffId, Pageable page);
     Optional<ProblemSolving> findFirstByAlert_IdOrderBySolvedAtDesc(String alertId);
     List<ProblemSolving> findByAlert_IdOrderBySolvedAtDesc(String alertId);
+    Optional<ProblemSolving> findFirstByAlert_Elder_IdAndVerificationStatusOrderByVerificationSentAtDesc(
+            String elderId, VerificationStatus verificationStatus);
+    List<ProblemSolving> findByRemeasureRequestedTrueAndSolvedAtBetweenOrderBySolvedAtDesc(
+            LocalDateTime start, LocalDateTime end);
 }

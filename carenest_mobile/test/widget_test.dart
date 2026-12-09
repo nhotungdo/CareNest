@@ -2,12 +2,74 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:carenest_mobile/app.dart';
+import 'package:carenest_mobile/core/network/api_client.dart';
 import 'package:carenest_mobile/features/auth/forgot_password_screen.dart';
 import 'package:carenest_mobile/features/auth/login_screen.dart';
 import 'package:carenest_mobile/features/auth/new_password_screen.dart';
 import 'package:carenest_mobile/features/auth/security_pin_screen.dart';
+import 'package:carenest_mobile/features/emergency/emergency_service.dart';
 import 'package:carenest_mobile/features/home/home_screen.dart';
 import 'package:carenest_mobile/features/watch/watch_sos_screen.dart';
+
+class _FakeVerificationEmergencyService extends EmergencyService {
+  _FakeVerificationEmergencyService();
+
+  String? lastOutcome;
+
+  @override
+  Future<List<ElderSummary>> fetchMyElders() async => const <ElderSummary>[
+        ElderSummary(
+          id: 'e0000000-0000-0000-0000-000000000001',
+          fullName: 'Nguyễn Văn An',
+        ),
+      ];
+
+  @override
+  Future<EmergencyAlertResult?> fetchLatestAlert(String elderId) async =>
+      const EmergencyAlertResult(
+        id: '90000000-0000-0000-0000-000000000010',
+        elderId: 'e0000000-0000-0000-0000-000000000001',
+        triggerSource: 'WATCH_SOS',
+        alertStatus: 'PROCESSING',
+        severity: 'CRITICAL',
+        occurrenceCount: 1,
+        deduplicated: false,
+        httpStatusCode: 200,
+        acknowledgedByStaffName: 'Trần Minh Trực',
+      );
+
+  @override
+  Future<PendingVerification?> fetchPendingVerification(String elderId) async {
+    if (lastOutcome != null) return null;
+    return const PendingVerification(
+      alertId: '90000000-0000-0000-0000-000000000010',
+      elderId: 'e0000000-0000-0000-0000-000000000001',
+      questions: <String>[
+        'Bác có đang tỉnh táo và nghe rõ không?',
+        'Bác có bị té ngã hay đau ở đâu không?',
+      ],
+      verificationStatus: 'PENDING',
+      staffName: 'Trần Minh Trực',
+    );
+  }
+
+  @override
+  Future<PendingVerification> replyVoiceVerification({
+    required String alertId,
+    required String outcome,
+    String? replyText,
+  }) async {
+    lastOutcome = outcome;
+    return PendingVerification(
+      alertId: alertId,
+      elderId: 'e0000000-0000-0000-0000-000000000001',
+      questions: const <String>['Bác có đang tỉnh táo và nghe rõ không?'],
+      verificationStatus:
+          outcome == 'SAFE' ? 'REPLIED_SAFE' : 'REPLIED_NEED_HELP',
+      elderConfirmReply: replyText,
+    );
+  }
+}
 
 void main() {
   testWidgets('LoginScreen renders all UI sections matching design', (
@@ -294,6 +356,44 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
     await tester.pumpAndSettle();
     expect(find.text('Tổng quan chăm sóc'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Wear OS Small Round displays UC-17 voice verification prompt without overflow', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(384, 384);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.reset);
+
+    ApiClient.instance.setAuthToken(
+      'test-token',
+      phone: '0912345678',
+    );
+    addTearDown(ApiClient.instance.clearSession);
+
+    final _FakeVerificationEmergencyService fakeService =
+        _FakeVerificationEmergencyService();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: WatchSosScreen(
+          emergencyService: fakeService,
+          enablePolling: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Staff xác minh'), findsOneWidget);
+    expect(find.text('TÔI ỔN'), findsOneWidget);
+    expect(find.text('CẦN GIÚP'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('TÔI ỔN'));
+    await tester.pumpAndSettle();
+    expect(fakeService.lastOutcome, 'SAFE');
+    expect(find.text('Đã gửi: TÔI ỔN'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
