@@ -5,8 +5,7 @@ import 'package:carenest_mobile/core/constants/app_text_styles.dart';
 import 'package:carenest_mobile/core/network/carenest_session.dart';
 import 'package:carenest_mobile/core/routes/app_routes.dart';
 
-/// Màn hình trung gian sau khi đăng ký tài khoản Người chăm sóc (UC-01):
-/// Chỉ hiển thị duy nhất nút "Nộp hồ sơ" (loại bỏ toàn bộ các màn hình sau đó để chờ merge code UC-06).
+/// Màn hình mở hồ sơ Người chăm sóc sau khi đăng ký hoặc mở lại ứng dụng.
 class CaregiverProfileStepScreen extends StatelessWidget {
   const CaregiverProfileStepScreen({
     super.key,
@@ -64,16 +63,10 @@ class CaregiverProfileStepScreen extends StatelessWidget {
                           onSubmitProfile!();
                           return;
                         }
-                        ScaffoldMessenger.of(context)
-                          ..hideCurrentSnackBar()
-                          ..showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Chức năng Nộp hồ sơ Người chăm sóc (UC-06) sẽ được tích hợp khi merge nhánh tiếp theo.',
-                              ),
-                              behavior: SnackBarBehavior.floating,
-                            ),
-                          );
+                        Navigator.of(context).pushNamed(
+                          AppRoutes.caregiverRegistrationDocuments,
+                          arguments: CareNestSession.instance.apiClient,
+                        );
                       },
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.primary,

@@ -61,7 +61,8 @@ void main() {
         MaterialApp(home: CaregiverProfileScreen(client: client)),
       );
       await tester.pumpAndSettle();
-      expect(find.text('0900000000'), findsOneWidget);
+      expect(find.text('Caregiver Test'), findsNothing);
+      expect(find.text('0900000000'), findsNothing);
       expect(find.textContaining('Cập nhật CV'), findsOneWidget);
 
       final bathing = find.text('Tắm rửa người già');
@@ -120,6 +121,17 @@ void main() {
     );
     await tester.tap(find.text('Tiếp tục'));
     await tester.pumpAndSettle();
+    expect(find.text('Họ và tên'), findsNothing);
+    expect(find.text('Số điện thoại'), findsNothing);
+    final scrollable = find.byType(Scrollable).first;
+    final companionship = find.text('Tâm sự');
+    await tester.scrollUntilVisible(companionship, 180, scrollable: scrollable);
+    await tester.ensureVisible(companionship);
+    await tester.pumpAndSettle();
+    await tester.tap(companionship);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Đưa đi du lịch'));
+    await tester.pumpAndSettle();
     final send = find.text('Gửi hồ sơ đăng ký');
     await tester.scrollUntilVisible(
       send,
@@ -130,6 +142,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(send);
     await tester.pumpAndSettle();
+    expect(client.saved?['fullName'], 'Caregiver Test');
+    expect(client.saved?['desiredJobs'], ['COMPANIONSHIP', 'TRAVEL_COMPANION']);
     expect(client.saved?['experienceYears'], 2);
     expect(client.submittedPath, '/caregiver-profiles/me/submit');
     await tester.pumpWidget(const SizedBox.shrink());

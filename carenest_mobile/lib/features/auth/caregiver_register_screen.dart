@@ -11,7 +11,7 @@ import 'package:carenest_mobile/shared/widgets/auth_ui.dart';
 
 /// Bước 1 của Đăng ký Người chăm sóc (Khôi · UC-01):
 /// Chỉ nhập thông tin tài khoản, số điện thoại 10 số và mật khẩu + xác thực OTP ngẫu nhiên trên Terminal VS Code.
-/// Sau khi đăng ký hoàn tất sẽ chuyển sang màn hình mới chỉ có nút "Nộp hồ sơ" (để merge với code UC-06 sau).
+/// Sau khi đăng ký hoàn tất, người chăm sóc có thể mở hồ sơ để nộp.
 class CaregiverRegisterScreen extends StatefulWidget {
   const CaregiverRegisterScreen({
     super.key,
