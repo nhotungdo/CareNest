@@ -14,6 +14,6 @@ public interface CaregiverProfileService {
     CaregiverProfileResponse read(CustomUserDetails actor, String id);
     CaregiverProfileResponse save(CustomUserDetails actor, CaregiverProfileRequest request);
     CaregiverProfileResponse upload(CustomUserDetails actor, CaregiverDocType type, MultipartFile file);
-    CaregiverProfileResponse submit(CustomUserDetails actor);
+    CaregiverProfileResponse submit(CustomUserDetails actor, CaregiverProfileRequest request);
     byte[] download(CustomUserDetails actor, String id, CaregiverDocType type);
 }

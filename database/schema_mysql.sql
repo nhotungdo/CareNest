@@ -372,6 +372,7 @@ CREATE TABLE caregivers (
     rejection_reason VARCHAR(1000) NULL,
     skills JSON NULL,
     desired_jobs JSON NULL,
+    preferred_work_area VARCHAR(255) NULL,
     recruitment_status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
     account_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,

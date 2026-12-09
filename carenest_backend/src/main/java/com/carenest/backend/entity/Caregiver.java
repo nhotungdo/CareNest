@@ -62,6 +62,9 @@ public class Caregiver {
     @Column(name = "desired_jobs")
     private JsonNode desiredJobs;
 
+    @Column(name = "preferred_work_area", length = 255)
+    private String preferredWorkArea;
+
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "recruitment_status", nullable = false, length = 20)

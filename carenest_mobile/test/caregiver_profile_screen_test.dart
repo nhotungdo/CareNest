@@ -5,9 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _ProfileClient extends ApiClient {
-  _ProfileClient({this.firstSubmission = false});
+  _ProfileClient({this.firstSubmission = false, this.awaitingReview = false});
 
   final bool firstSubmission;
+  final bool awaitingReview;
   Map<String, dynamic>? saved;
   String? submittedPath;
 
@@ -18,26 +19,17 @@ class _ProfileClient extends ApiClient {
       'phone': '0900000000',
       'experienceYears': 2,
       'skills': ['Chăm sóc'],
-      'recruitmentStatus': firstSubmission || submittedPath != null
+      'recruitmentStatus': firstSubmission || awaitingReview || submittedPath != null
           ? 'PENDING'
           : 'REJECTED',
       'submittedAt': firstSubmission && submittedPath == null
           ? null
           : '2025-01-01T00:00:00',
-      if (!firstSubmission) 'rejectionReason': 'Cập nhật CV',
+      if (!firstSubmission && !awaitingReview) 'rejectionReason': 'Cập nhật CV',
       'documents': ['CERTIFICATE', 'CRIMINAL_RECORD', 'CV', 'LABOR_CONTRACT'],
       ...?saved,
     },
   };
-
-  @override
-  Future<Map<String, dynamic>> put(
-    String path, {
-    Map<String, dynamic>? body,
-  }) async {
-    saved = body;
-    return get(path);
-  }
 
   @override
   Future<Map<String, dynamic>> post(
@@ -45,12 +37,30 @@ class _ProfileClient extends ApiClient {
     Map<String, dynamic>? body,
     bool includeAuth = true,
   }) async {
+    saved = body;
     submittedPath = path;
     return get(path);
   }
 }
 
 void main() {
+  testWidgets('submitted profile locks location choices', (tester) async {
+    final client = _ProfileClient(awaitingReview: true);
+    addTearDown(client.close);
+    await tester.pumpWidget(
+      MaterialApp(home: CaregiverProfileScreen(client: client)),
+    );
+    await tester.pumpAndSettle();
+    final scrollable = find.byType(Scrollable).first;
+    final province = find.byKey(const ValueKey('work-area-province'));
+    final ward = find.byKey(const ValueKey('work-area-ward'));
+    await tester.scrollUntilVisible(province, 150, scrollable: scrollable);
+    expect(tester.widget<DropdownButton<String>>(province).onChanged, isNull);
+    expect(tester.widget<DropdownButton<String>>(ward).onChanged, isNull);
+    expect(find.text('L?u khu v?c nh?n vi?c'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'rejected profile can save skills and experience before resubmission',
     (tester) async {
@@ -79,6 +89,23 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(save);
       await tester.pumpAndSettle();
+      expect(client.saved, isNull);
+      expect(client.submittedPath, isNull);
+      final province = find.byKey(const ValueKey('work-area-province'));
+      final ward = find.byKey(const ValueKey('work-area-ward'));
+      await tester.scrollUntilVisible(province, -180, scrollable: scrollable);
+      tester.widget<DropdownButton<String>>(province).onChanged!(
+        'Thành phố Hồ Chí Minh',
+      );
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(ward, 150, scrollable: scrollable);
+      tester.widget<DropdownButton<String>>(ward).onChanged!('Phường Bến Thành');
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(save, 220, scrollable: scrollable);
+      await tester.ensureVisible(save);
+      await tester.pumpAndSettle();
+      await tester.tap(save);
+      await tester.pumpAndSettle();
 
       expect(
         client.saved?.keys,
@@ -88,6 +115,7 @@ void main() {
           'experienceYears',
           'skills',
           'desiredJobs',
+          'preferredWorkArea',
         ]),
       );
       expect(client.saved?['experienceYears'], 2);
@@ -132,6 +160,27 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Đưa đi du lịch'));
     await tester.pumpAndSettle();
+    final province = find.byKey(const ValueKey('work-area-province'));
+    final ward = find.byKey(const ValueKey('work-area-ward'));
+    await tester.scrollUntilVisible(province, 150, scrollable: scrollable);
+    expect(tester.widget<DropdownButton<String>>(ward).onChanged, isNull);
+    tester.widget<DropdownButton<String>>(province).onChanged!(
+      'Thành phố Hà Nội',
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<DropdownButton<String>>(ward).items!.map((item) => item.value),
+      isNot(contains('Phường Bến Thành')),
+    );
+    tester.widget<DropdownButton<String>>(ward).onChanged!('Phường Ba Đình');
+    tester.widget<DropdownButton<String>>(province).onChanged!(
+      'Thành phố Hồ Chí Minh',
+    );
+    await tester.pumpAndSettle();
+    expect(tester.widget<DropdownButton<String>>(ward).value, isNull);
+    await tester.scrollUntilVisible(ward, 100, scrollable: scrollable);
+    tester.widget<DropdownButton<String>>(ward).onChanged!('Phường Bến Thành');
+    await tester.pumpAndSettle();
     final send = find.text('Gửi hồ sơ đăng ký');
     await tester.scrollUntilVisible(
       send,
@@ -144,6 +193,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(client.saved?['fullName'], 'Caregiver Test');
     expect(client.saved?['desiredJobs'], ['COMPANIONSHIP', 'TRAVEL_COMPANION']);
+    expect(
+      client.saved?['preferredWorkArea'],
+      'Phường Bến Thành, Thành phố Hồ Chí Minh',
+    );
     expect(client.saved?['experienceYears'], 2);
     expect(client.submittedPath, '/caregiver-profiles/me/submit');
     await tester.pumpWidget(const SizedBox.shrink());

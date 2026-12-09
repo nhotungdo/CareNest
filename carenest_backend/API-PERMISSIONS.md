@@ -55,7 +55,10 @@ Only ACTIVE accounts authenticate. An identifier matching two different accounts
 | `PATCH /emergency-alerts/{id}/resolve` | `STAFF` (lock owner) or `MANAGER` resolves alert (`RESOLVED`) with action taken, mandatory false alarm reason/note for `FALSE_ALARM`, optional remeasure flag, and note. |
 | `GET /service-requests` | `FAMILY_MEMBER` sees requests under their elder ownership, `MANAGER` sees their assigned requests for managed elders, and `CAREGIVER` sees their assigned or completed requests. |
 | `GET /staffs` | `ADMIN` or `MANAGER` lists staff accounts. |
-| `GET /caregivers` | `ADMIN` or `MANAGER` lists caregiver profiles. Optional `status` filters by `RecruitmentStatus`. |
+| `GET /caregivers` | `ADMIN` or `MANAGER` lists caregiver profiles. Optional `status` filters by `RecruitmentStatus`. The response includes `preferredWorkArea` for submitted profiles. |
+| `PUT /caregiver-profiles/me` | `CAREGIVER` saves their editable profile. Optional `preferredWorkArea` accepts up to 255 characters. Omit the field to keep its current value or send an empty string to clear it. |
+| `POST /caregiver-profiles/me/submit` | `CAREGIVER` submits or resubmits their profile. The request can include the profile fields accepted by `PUT /caregiver-profiles/me` and saves them in the submission transaction. Requests without a body use the already saved profile. Both flows require `preferredWorkArea` in the format `ward, province`. A profile awaiting review is read-only. |
+| `GET /caregiver-profiles/{id}` and `GET /caregiver-profiles/pending` | Manager review responses include the submitted `preferredWorkArea`, or null when no area was provided. |
 | `PATCH /caregivers/{id}/recruitment` | `MANAGER` only. Sets caregiver `recruitmentStatus` (`APPROVED` / `REJECTED`) and `approvedByManager`. |
 | `GET /feedbacks` | `ADMIN` sees `AI` and `SYSTEM` feedback; `MANAGER` sees `CAREGIVER` feedback. |
 | `PATCH /feedbacks/{id}/acknowledge` | `ADMIN` (for `AI`/`SYSTEM`) or `MANAGER` (for `CAREGIVER`) marks feedback `REVIEWED` (or `RESOLVED`). |

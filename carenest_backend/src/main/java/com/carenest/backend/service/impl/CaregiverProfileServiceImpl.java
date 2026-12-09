@@ -50,6 +50,11 @@ public class CaregiverProfileServiceImpl implements CaregiverProfileService {
     public CaregiverProfileResponse save(CustomUserDetails actor, CaregiverProfileRequest request) {
         Caregiver caregiver = lockOwn(actor);
         requireEditable(caregiver);
+        applyProfile(caregiver, request);
+        return response(caregiver);
+    }
+
+    private void applyProfile(Caregiver caregiver, CaregiverProfileRequest request) {
         caregiver.setFullName(request.fullName().trim());
         caregiver.setPersonalBio(request.personalBio());
         caregiver.setExperienceYears(request.experienceYears());
@@ -57,7 +62,10 @@ public class CaregiverProfileServiceImpl implements CaregiverProfileService {
         if (request.desiredJobs() != null) {
             caregiver.setDesiredJobs(mapper.valueToTree(request.desiredJobs().stream().distinct().toList()));
         }
-        return response(caregiver);
+        if (request.preferredWorkArea() != null) {
+            String area = request.preferredWorkArea().strip();
+            caregiver.setPreferredWorkArea(area.isEmpty() ? null : area);
+        }
     }
 
     @Override
@@ -79,17 +87,22 @@ public class CaregiverProfileServiceImpl implements CaregiverProfileService {
 
     @Override
     @Transactional
-    public CaregiverProfileResponse submit(CustomUserDetails actor) {
+    public CaregiverProfileResponse submit(CustomUserDetails actor, CaregiverProfileRequest request) {
         Caregiver caregiver = lockOwn(actor);
         if (caregiver.getSubmittedAt() != null && caregiver.getRecruitmentStatus() == RecruitmentStatus.PENDING) {
             return response(caregiver);
         }
         requireEditable(caregiver);
+        String area = requireWorkArea(request == null ? caregiver.getPreferredWorkArea() : request.preferredWorkArea());
+        if (request != null) {
+            applyProfile(caregiver, request);
+        }
         var skills = caregiver.getSkills();
         if (caregiver.getExperienceYears() == null || skills == null || !skills.isArray() || skills.isEmpty()
                 || documents.uploadedTypes(caregiver.getId()).size() != CaregiverDocType.values().length) {
             throw new BadRequestException("Complete your experience, skills and all four documents before submitting.");
         }
+        caregiver.setPreferredWorkArea(area);
         caregiver.setSubmittedAt(LocalDateTime.now().truncatedTo(ChronoUnit.MICROS));
         caregiver.setRecruitmentStatus(RecruitmentStatus.PENDING);
         caregiver.setReviewedAt(null);
@@ -153,6 +166,14 @@ public class CaregiverProfileServiceImpl implements CaregiverProfileService {
         return caregivers.findForUpdate(actor.id()).orElseThrow(ResourceNotFoundException::new);
     }
 
+    private String requireWorkArea(String workArea) {
+        String[] areaParts = workArea == null ? new String[0] : workArea.split(",", -1);
+        if (areaParts.length != 2 || areaParts[0].isBlank() || areaParts[1].isBlank()) {
+            throw new BadRequestException("Chọn đủ tỉnh/thành phố và phường/xã muốn nhận việc.");
+        }
+        return areaParts[0].strip() + ", " + areaParts[1].strip();
+    }
+
     private void requireEditable(Caregiver caregiver) {
         if (caregiver.getRecruitmentStatus() == RecruitmentStatus.REJECTED) {
             return;
@@ -168,7 +189,7 @@ public class CaregiverProfileServiceImpl implements CaregiverProfileService {
                 caregiver.getDesiredJobs() == null ? mapper.createArrayNode() : caregiver.getDesiredJobs(),
                 caregiver.getRecruitmentStatus(),
                 caregiver.getSubmittedAt(), caregiver.getReviewedAt(), caregiver.getRejectionReason(),
-                documents.uploadedTypes(caregiver.getId()), caregiver.getPhone());
+                documents.uploadedTypes(caregiver.getId()), caregiver.getPhone(), caregiver.getPreferredWorkArea());
     }
 
     private byte[] validFile(MultipartFile file) {
