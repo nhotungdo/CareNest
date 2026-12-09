@@ -51,6 +51,23 @@ class AuthService {
     }
 
     _apiClient.setAuthToken(token, phone: normalizedPhone);
+    _apiClient.currentAccountType = accountType;
+
+    // Tự động nạp hồ sơ Elder đầu tiên cho AI Companion & Watch settings.
+    try {
+      final Map<String, dynamic> pageData =
+          await _apiClient.get('/elders?page=0&size=10');
+      final List<dynamic> items =
+          (pageData['items'] as List<dynamic>?) ?? const <dynamic>[];
+      if (items.isNotEmpty && items.first is Map<String, dynamic>) {
+        final Map<String, dynamic> firstElder =
+            items.first as Map<String, dynamic>;
+        _apiClient.currentElderId = firstElder['id'] as String?;
+        _apiClient.currentElderName = firstElder['fullName'] as String?;
+      }
+    } catch (_) {
+      // Giữ token đã đăng nhập ngay cả khi chưa có elder nào được gán.
+    }
 
     return AuthSession(
       accessToken: token,

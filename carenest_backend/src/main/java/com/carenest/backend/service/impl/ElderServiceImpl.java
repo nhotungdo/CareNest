@@ -44,6 +44,10 @@ public class ElderServiceImpl implements ElderService {
         Camera cam = cameras.findFirstByElder_Id(entity.getId()).orElse(null);
         Smartwatch watch = smartwatches.findByElder_Id(entity.getId()).orElse(null);
         VitalRecord vital = vitalRecords.findFirstByElder_IdOrderByMeasuredAtDesc(entity.getId()).orElse(null);
+        String guardianName = guardian == null ? null : guardian.getFullName();
+        String guardianPhone = guardian == null ? null : guardian.getPhone();
+        String camSerial = cam == null ? null : cam.getSerialNumber();
+        String camRoom = cam == null ? null : cam.getRoomName();
         return new ElderResponse(
                 entity.getId(),
                 entity.getFullName(),
@@ -54,10 +58,15 @@ public class ElderServiceImpl implements ElderService {
                 entity.getMedicalHistoryNotes(),
                 entity.getLocalEmergencyPhone(),
                 entity.getRelationshipWithFamily(),
-                guardian == null ? null : guardian.getFullName(),
-                guardian == null ? null : guardian.getPhone(),
-                cam == null ? null : cam.getSerialNumber(),
-                cam == null ? null : cam.getRoomName(),
+                guardianName,
+                guardianPhone,
+                guardianName,
+                guardianPhone,
+                camSerial,
+                camRoom,
+                camSerial,
+                camRoom,
+                watch == null ? null : watch.getSerialNumber(),
                 vital == null ? null : vital.getHeartRate(),
                 vital == null ? null : vital.getSpo2(),
                 watch == null ? null : watch.getBatteryPercent(),

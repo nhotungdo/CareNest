@@ -10,4 +10,5 @@ public record FeedbackResponse(
         FeedbackCategory category,
         FeedbackSenderType senderType,
         FeedbackStatus status,
-        LocalDateTime createdAt) {}
+        LocalDateTime createdAt,
+        String content) {}

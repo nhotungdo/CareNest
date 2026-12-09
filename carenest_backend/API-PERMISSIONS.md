@@ -37,7 +37,7 @@ Only ACTIVE accounts authenticate. An identifier matching two different accounts
 | `GET /managers/{id}` | `MANAGER` reads their own account UUID. |
 | `GET /family-members/{id}` | `FAMILY_MEMBER` reads their own account UUID. |
 | `GET /caregivers/{id}` | `CAREGIVER` reads their own account UUID. |
-| `GET /elders` | `FAMILY_MEMBER` sees their elders, `STAFF` sees assigned elders, and `MANAGER` sees managed elders. |
+| `GET /elders` | `FAMILY_MEMBER` sees their elders, `STAFF` sees assigned elders, and `MANAGER` sees managed elders (including contact and linked camera/watch metadata). |
 | `GET /cameras?elderId=…` | Same elder relationship scope. Returns non-sensitive camera metadata (excludes `streamRtspOrWebrtcUrl`). |
 | `GET /cameras/{id}` | Same elder relationship scope as `GET /cameras`. Excludes `streamRtspOrWebrtcUrl`. |
 | `GET /smartwatches?elderId=…` | Same elder relationship scope. Includes linkage, battery/connection status, and threshold settings. |
@@ -54,6 +54,30 @@ Only ACTIVE accounts authenticate. An identifier matching two different accounts
 | `POST /emergency-alerts/{id}/dispatch` | `STAFF` (lock owner) logs structured 115 emergency dispatch and guardian notification (`201 Created`). |
 | `PATCH /emergency-alerts/{id}/resolve` | `STAFF` (lock owner) or `MANAGER` resolves alert (`RESOLVED`) with action taken, mandatory false alarm reason/note for `FALSE_ALARM`, optional remeasure flag, and note. |
 | `GET /service-requests` | `FAMILY_MEMBER` sees requests under their elder ownership, `MANAGER` sees their assigned requests for managed elders, and `CAREGIVER` sees their assigned or completed requests. |
+| `GET /staffs` | `ADMIN` or `MANAGER` lists staff accounts. |
+| `GET /caregivers` | `ADMIN` or `MANAGER` lists caregiver profiles. Optional `status` filters by `RecruitmentStatus`. |
+| `PATCH /caregivers/{id}/recruitment` | `MANAGER` only. Sets caregiver `recruitmentStatus` (`APPROVED` / `REJECTED`) and `approvedByManager`. |
+| `GET /feedbacks` | `ADMIN` sees `AI` and `SYSTEM` feedback; `MANAGER` sees `CAREGIVER` feedback. |
+| `PATCH /feedbacks/{id}/acknowledge` | `ADMIN` (for `AI`/`SYSTEM`) or `MANAGER` (for `CAREGIVER`) marks feedback `REVIEWED` (or `RESOLVED`). |
+| `GET /server-maintenances` | `ADMIN` only. Lists server maintenance logs ordered by `performedAt` descending. |
+| `POST /server-maintenances` | `ADMIN` only. Records a server/AI maintenance operation. |
+| `GET /admins/accounts` | `ADMIN` only. Lists accounts across roles (or filtered by `accountType`). |
+| `PATCH /admins/accounts/{accountType}/{id}/status` | `ADMIN` only. Locks or unlocks non-`ADMIN` accounts (`ACTIVE` / `LOCKED`). |
+
+## AI Voice Companion (UC-21 & UC-22)
+
+| Route | Required role and data scope |
+| --- | --- |
+| `GET /companion/elders/{elderId}/options` | `FAMILY_MEMBER`, `STAFF` or `MANAGER` with access to `elderId` via `elders` relationship. |
+| `GET /companion/elders/{elderId}/settings` | `FAMILY_MEMBER`, `STAFF` or `MANAGER` with access to `elderId`. Auto-initializes default settings if missing. |
+| `PUT /companion/elders/{elderId}/settings` | `FAMILY_MEMBER` or `MANAGER` with access to `elderId`. Updates settings and syncs `smartwatches.companion_role_title`. |
+| `POST /companion/elders/{elderId}/settings/preview` | `FAMILY_MEMBER` or `MANAGER` with access to `elderId`. Synthesizes TTS greeting preview. |
+| `GET /companion/elders/{elderId}/sessions` | `FAMILY_MEMBER`, `STAFF` or `MANAGER` with access to `elderId`. |
+| `GET /watch/companion/bootstrap?elderId=…` | `FAMILY_MEMBER`, `STAFF` or `MANAGER` with access to `elderId`. |
+| `POST /watch/companion/sessions` | `FAMILY_MEMBER`, `STAFF` or `MANAGER` with access to `elderId` (and matching `smartwatchId` ownership if provided). |
+| `POST /watch/companion/sessions/{sessionId}/turns/voice` | `FAMILY_MEMBER`, `STAFF` or `MANAGER` with access to the session's `elderId`. Detects critical distress / `forceSos` and creates `WATCH_SOS` `emergency_alerts`. |
+| `POST /watch/companion/sessions/{sessionId}/end` | `FAMILY_MEMBER`, `STAFF` or `MANAGER` with access to the session's `elderId`. |
+| `GET/POST/PUT /admin/ai/**` | `ADMIN` only. Manages AI prompt templates and lists TTS voice profiles. |
 
 ## Implemented device & vital writes (UC-08, UC-12, UC-13)
 

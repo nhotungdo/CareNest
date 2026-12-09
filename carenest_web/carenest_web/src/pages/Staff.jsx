@@ -31,10 +31,12 @@ function useFamilyActions() {
       ],
     });
   };
+
   const call = (id) => {
     const f = families.find((x) => x.id === id);
     if (f) notify(`Đang gọi ${f.relative} · ${f.phone}`);
   };
+
   const watch = (id) => {
     const f = families.find((x) => x.id === id);
     if (!f) return;
@@ -42,12 +44,13 @@ function useFamilyActions() {
       title: `${f.cam} · ${f.room}`,
       content: (
         <div className="cam-view">
-          <img src={camera} alt="Ảnh camera mô phỏng" />
-          <small>Ảnh mô phỏng Iteration 1, chưa nối luồng camera RTSP/WebRTC thật.</small>
+          <img src={camera} alt="Xem trước Camera AI" />
+          <small>Hình ảnh minh họa trạm trực; thông tin thiết bị ({f.cam || 'N/A'}) đọc trực tiếp từ MySQL.</small>
         </div>
       ),
     });
   };
+
   return { detail, call, watch };
 }
 
@@ -68,7 +71,7 @@ export function StaffAlerts() {
   const navigate = useNavigate();
 
   const [sourceTab, setSourceTab] = useState('ALL');
-  const [statusFilter, setStatusFilter] = useState('OPEN'); // OPEN | ALL | NEW | ACKNOWLEDGED | CLOSED
+  const [statusFilter, setStatusFilter] = useState('OPEN');
 
   const myElderly = useMemo(
     () => getAssignedElderlyForStaff(currentStaff?.id, shifts, families),
@@ -100,7 +103,6 @@ export function StaffAlerts() {
     );
   });
 
-  // Xử lý tiếp nhận & khóa cảnh báo (Acknowledge) cho Staff hiện tại; báo lỗi nếu Staff khác đã tiếp nhận
   const handleAck = async (alertId) => {
     try {
       await acknowledgeAlert(alertId);
@@ -113,7 +115,7 @@ export function StaffAlerts() {
     <>
       <PageHead
         title="Trạm tiếp nhận Cảnh báo Thời gian thực"
-        sub="Nhận trực tiếp tín hiệu SOS / Không phản hồi từ Đồng hồ CareNest (Wear OS / Mobile) qua SSE và khóa xử lý sự cố"
+        sub="Nhận trực tiếp tín hiệu SOS / AI Companion / Camera từ Đồng hồ CareNest (Wear OS / Mobile) qua SSE và khóa xử lý sự cố"
       >
         <div className="row wrap">
           <Badge tone={liveConnected ? 'green' : 'orange'}>
@@ -326,7 +328,7 @@ export function StaffAlerts() {
 export function StaffFamilies() {
   const { families, shifts, currentStaff, match } = useStore();
   const { detail, call, watch } = useFamilyActions();
-  const [scopeTab, setScopeTab] = useState('mine'); // mine (UC-37 Assigned Elderly List) | all
+  const [scopeTab, setScopeTab] = useState('mine');
 
   const assignedList = useMemo(
     () => getAssignedElderlyForStaff(currentStaff?.id, shifts, families),

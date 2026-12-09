@@ -39,6 +39,9 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
                 entity.getId(),
                 entity.getServiceName(),
                 entity.getRequestedTime(),
-                entity.getStatus());
+                entity.getStatus(),
+                entity.getElder() != null ? entity.getElder().getFullName() : null,
+                entity.getCaregiver() != null ? entity.getCaregiver().getFullName() : null,
+                entity.getFamilyMember() != null ? entity.getFamilyMember().getFullName() : null);
     }
 }

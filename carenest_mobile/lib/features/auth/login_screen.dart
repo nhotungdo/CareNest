@@ -201,16 +201,22 @@ class _LoginScreenState extends State<LoginScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                const Flexible(child: AuthFieldLabel('Mật khẩu')),
+                const Flexible(
+                  child: AuthFieldLabel('Mật khẩu'),
+                ),
                 const SizedBox(width: 8),
-                GestureDetector(
-                  onTap: _handleForgotPassword,
-                  behavior: HitTestBehavior.opaque,
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 2),
-                    child: Text(
-                      'Quên mật khẩu?',
-                      style: AppTextStyles.link,
+                Flexible(
+                  fit: FlexFit.loose,
+                  child: GestureDetector(
+                    onTap: _handleForgotPassword,
+                    behavior: HitTestBehavior.opaque,
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 2),
+                      child: Text(
+                        'Quên mật khẩu?',
+                        style: AppTextStyles.link,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
                 ),

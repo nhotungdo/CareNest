@@ -44,7 +44,12 @@ class JpaMappingsTest {
             CaregiverDoc.class,
             ServiceRequest.class,
             ServerMaintenance.class,
-            Feedback.class);
+            Feedback.class,
+            AiVoiceProfile.class,
+            AiPromptTemplate.class,
+            AiCompanionSetting.class,
+            AiCompanionSession.class,
+            AiConversationTurn.class);
     private static final List<Class<?>> REPOSITORIES = List.of(
             AdminRepository.class,
             StaffRepository.class,
@@ -66,7 +71,12 @@ class JpaMappingsTest {
             CaregiverDocRepository.class,
             ServiceRequestRepository.class,
             ServerMaintenanceRepository.class,
-            FeedbackRepository.class);
+            FeedbackRepository.class,
+            AiVoiceProfileRepository.class,
+            AiPromptTemplateRepository.class,
+            AiCompanionSettingRepository.class,
+            AiCompanionSessionRepository.class,
+            AiConversationTurnRepository.class);
 
     @Test
     void hibernateAndSpringDataBuildMappingsAndQueriesWithoutAConnection() throws Exception {
@@ -82,7 +92,7 @@ class JpaMappingsTest {
             try (var factory = sources.buildMetadata().buildSessionFactory();
                  var entityManager = factory.createEntityManager()) {
                 var repositories = new JpaRepositoryFactory(entityManager);
-                assertThat(factory.getMetamodel().getEntities()).hasSize(21);
+                assertThat(factory.getMetamodel().getEntities()).hasSize(26);
                 REPOSITORIES.forEach(type -> assertThat(repositories.getRepository(type)).isNotNull());
                 var metamodel = factory.unwrap(SessionFactoryImplementor.class)
                         .getRuntimeMetamodels().getMappingMetamodel();

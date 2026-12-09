@@ -10,6 +10,8 @@ import com.carenest.backend.entity.VitalRecord;
 import com.carenest.backend.enums.AccountStatus;
 import com.carenest.backend.enums.CameraStatus;
 import com.carenest.backend.enums.UserRole;
+import com.carenest.backend.integration.gemini.GeminiClient;
+import com.carenest.backend.integration.googlecloud.GoogleCloudSpeechClient;
 import com.carenest.backend.repository.*;
 import com.carenest.backend.security.*;
 import com.carenest.backend.service.impl.*;
@@ -40,7 +42,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         AlertStreamServiceImpl.class, EmergencyAlertServiceImpl.class, ProblemSolvingServiceImpl.class,
         VerificationTemplateServiceImpl.class, ShiftHandoverServiceImpl.class,
         ReminderServiceImpl.class, CaregiverServiceImpl.class, CaregiverDocServiceImpl.class,
-        ServiceRequestServiceImpl.class, ServerMaintenanceServiceImpl.class, FeedbackServiceImpl.class})
+        ServiceRequestServiceImpl.class, ServerMaintenanceServiceImpl.class, FeedbackServiceImpl.class,
+        CompanionServiceImpl.class, AdminAiConfigServiceImpl.class})
 class DeviceAndVitalIntegrationTest {
     private static final String MANAGER_ID = "c0000000-0000-0000-0000-000000000001";
     private static final String FAMILY_ID = "d0000000-0000-0000-0000-000000000001";
@@ -66,6 +69,15 @@ class DeviceAndVitalIntegrationTest {
     @MockitoBean VerificationQuestionTemplateRepository verificationTemplates;
     @MockitoBean EmergencyDispatchLogRepository dispatchLogs;
     @MockitoBean ServiceRequestRepository serviceRequests;
+    @MockitoBean FeedbackRepository feedbacks;
+    @MockitoBean ServerMaintenanceRepository serverMaintenances;
+    @MockitoBean AiVoiceProfileRepository voiceProfiles;
+    @MockitoBean AiPromptTemplateRepository promptTemplates;
+    @MockitoBean AiCompanionSettingRepository companionSettings;
+    @MockitoBean AiCompanionSessionRepository companionSessions;
+    @MockitoBean AiConversationTurnRepository conversationTurns;
+    @MockitoBean GeminiClient geminiClient;
+    @MockitoBean GoogleCloudSpeechClient speechClient;
 
     @Test
     void managerLinksCameraWithoutLeakingStreamUrlAndRejectsDuplicateSerial() throws Exception {

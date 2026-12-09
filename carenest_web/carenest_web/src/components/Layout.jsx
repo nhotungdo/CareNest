@@ -7,8 +7,10 @@ import { useStore } from '../store.jsx';
 
 const config = {
   staff: {
-    logo: 'videocam', subtitle: 'Trạm trực Camera Staff', section: 'TRỰC CA & CẢNH BÁO',
-    user: ['S', 'Nguyễn Minh Tuấn', 'Staff · Trực Camera AI'],
+    logo: 'videocam',
+    subtitle: 'Trạm trực Camera Staff',
+    section: 'TRỰC CA & CẢNH BÁO',
+    user: ['S', 'Staff trực Camera', 'Staff · Trực Camera AI'],
     nav: (s) => [
       ['/staff', 'notifications_active', 'Cảnh báo AI & SOS', s.alerts.filter((a) => a.status === 'NEW' || a.status === 'ACKNOWLEDGED').length, 'red', true],
       ['/staff/briefing', 'groups', 'Họp ca & Bàn giao', 0, 'purple', true],
@@ -22,49 +24,57 @@ const config = {
     },
   },
   manager: {
-    logo: 'shield_with_heart', subtitle: 'Cổng điều phối Manager', section: 'QUẢN LÝ & ĐIỀU PHỐI',
-    user: ['M', 'Lê Thị Hương', 'Manager · Duyệt & Phân công'],
+    logo: 'shield_with_heart',
+    subtitle: 'Cổng điều phối Manager',
+    section: 'QUẢN LÝ & ĐIỀU PHỐI',
+    user: ['M', 'Manager điều phối', 'Manager · Duyệt & Phân công'],
     nav: (s) => [
       ['/manager', 'dashboard', 'Trang chính Manager', 0, '', true],
       ['/manager/staffs', 'badge', 'Quản lý Staff', s.staffs.length, 'teal', false],
       ['/manager/shifts', 'calendar_month', 'Lịch ca trực', s.shifts.length, 'teal', true],
       ['/manager/templates', 'quiz', 'Mẫu câu hỏi xác minh', 0, 'teal', true],
-      ['/manager/approvals', 'how_to_reg', 'Phê duyệt hồ sơ', s.applications.length, 'orange', true],
-      ['/manager/assignments', 'assignment_ind', 'Phân công công việc', 0, '', true],
+      ['/manager/approvals', 'how_to_reg', 'Phê duyệt hồ sơ', s.caregivers.filter((c) => c.recruitmentStatus === 'PENDING').length, 'orange', true],
+      ['/manager/assignments', 'assignment_ind', 'Phân công công việc', s.serviceRequests.length, 'teal', true],
       ['/manager/devices', 'devices', 'Quản lý thiết bị', 0, '', true],
       ['/manager/thresholds', 'monitor_heart', 'Ngưỡng sức khỏe', 0, '', true],
-      ['/manager/profiles', 'folder_shared', 'Hồ sơ chung', s.staffs.length + s.families.length, 'teal', true],
-      ['/manager/feedback', 'reviews', 'Feedback Caregiver', s.careFb.filter((f) => !f.done).length, 'orange', true],
+      ['/manager/profiles', 'folder_shared', 'Hồ sơ chung', s.elders.length + s.staffs.length + s.caregivers.length, 'teal', true],
+      ['/manager/feedback', 'reviews', 'Feedback Caregiver', s.feedbacks.filter((f) => f.status === 'NEW').length, 'orange', true],
+      ['/manager/import', 'upload_file', 'Nhập Excel', 0, '', true],
     ],
     search: {
       '': 'Tìm thống kê hồ sơ, ca trực, phản hồi...',
       staffs: 'Tìm tên Staff, mã STF, SĐT, cụm Camera...',
       shifts: 'Tìm nhân viên, người cao tuổi, khung giờ ca trực...',
       templates: 'Tìm tiêu đề, câu hỏi xác minh, loại tình huống...',
-      approvals: 'Tìm ứng viên Staff, Caregiver hoặc Gia đình...',
-      assignments: 'Tìm ca trực Camera, Staff, Caregiver...',
+      approvals: 'Tìm ứng viên Caregiver theo tên, SĐT...',
+      assignments: 'Tìm Staff trực camera hoặc dịch vụ Caregiver...',
       devices: 'Tìm mã Serial Camera, phòng lắp đặt, trạng thái...',
       thresholds: 'Tìm hồ sơ người cao tuổi, ngưỡng nhịp tim, SpO2...',
       profiles: 'Tìm hồ sơ Gia đình, Staff hoặc Caregiver...',
-      feedback: 'Tìm phản hồi theo tên Caregiver hoặc Family...',
+      feedback: 'Tìm phản hồi dịch vụ Caregiver...',
+      import: 'Tìm trong bảng xem trước dữ liệu Excel...',
     },
   },
   admin: {
-    logo: 'shield_with_heart', subtitle: 'Quản trị hệ thống Admin', section: 'HỆ THỐNG & BẢO TRÌ',
-    user: ['A', 'Trần Quốc Việt', 'Admin · Quản trị Web & Server'],
+    logo: 'shield_with_heart',
+    subtitle: 'Quản trị hệ thống Admin',
+    section: 'HỆ THỐNG & BẢO TRÌ',
+    user: ['A', 'Quản trị viên', 'Admin · Quản trị Web & Server'],
     nav: (s) => [
       ['/admin', 'admin_panel_settings', 'Trang chính Admin', 0, '', true],
       ['/admin/accounts', 'manage_accounts', 'Quản lý tài khoản', s.accounts.length, 'teal', true],
-      ['/admin/maintenance', 'dns', 'Bảo trì Server & API', 0, '', true],
-      ['/admin/feedback', 'reviews', 'Feedback về AI', s.aiFb.filter((f) => !f.done).length, 'orange', true],
+      ['/admin/maintenance', 'dns', 'Bảo trì Server & API', s.maintenances.length, 'green', true],
+      ['/admin/feedback', 'reviews', 'Feedback về AI', s.feedbacks.filter((f) => f.status === 'NEW').length, 'orange', true],
       ['/admin/settings', 'settings', 'Cài đặt Web', 0, '', true],
+      ['/admin/import', 'upload_file', 'Nhập Excel', 0, '', true],
     ],
     search: {
       '': 'Tìm thống kê tài khoản, API, phản hồi AI...',
-      accounts: 'Tìm SĐT tài khoản, vai trò phân quyền...',
-      maintenance: 'Tìm dịch vụ Server, endpoint AI, nhật ký...',
-      feedback: 'Tìm phản hồi về Đồng hồ AI, Camera AI...',
+      accounts: 'Tìm SĐT tài khoản, họ tên hoặc vai trò phân quyền...',
+      maintenance: 'Tìm dịch vụ Server, module AI, nhật ký bảo trì...',
+      feedback: 'Tìm phản hồi về Đồng hồ AI, Camera AI, hệ thống...',
       settings: 'Tìm cài đặt Web, ngưỡng AI, bảo mật...',
+      import: 'Tìm trong bảng xem trước dữ liệu Excel...',
     },
   },
 };
@@ -163,25 +173,30 @@ export default function Layout({ role }) {
                   <Icon name="sensors" size={15} />
                   {store.liveConnected ? 'Live Stream đang trực' : 'Mất kết nối'}
                 </span>
-                <select
-                  className="staff-switcher"
-                  value={store.currentStaffId}
-                  onChange={(e) => {
-                    store.setCurrentStaffId(e.target.value);
-                    const next = store.staffs.find((s) => s.id === e.target.value);
-                    if (next) store.notify(`Đang xem dưới tư cách ${next.fullName} (${next.staffCode}).`);
-                  }}
-                  aria-label="Chuyển nhân viên đang đăng nhập để kiểm thử"
-                  title="Đổi nhân viên trực để kiểm thử phân quyền ca & khóa Acknowledge"
-                >
-                  {store.staffs.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.staffCode} · {s.fullName}
-                    </option>
-                  ))}
-                </select>
+                {store.staffs.length > 0 && (
+                  <select
+                    className="staff-switcher"
+                    value={store.currentStaffId}
+                    onChange={(e) => {
+                      store.setCurrentStaffId(e.target.value);
+                      const next = store.staffs.find((s) => s.id === e.target.value);
+                      if (next) store.notify(`Đang xem dưới tư cách ${next.fullName} (${next.staffCode}).`);
+                    }}
+                    aria-label="Chuyển nhân viên đang đăng nhập để kiểm thử"
+                    title="Đổi nhân viên trực để kiểm thử phân quyền ca & khóa Acknowledge"
+                  >
+                    {store.staffs.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.staffCode} · {s.fullName}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </>
             )}
+            <Button variant="outline" icon="refresh" onClick={() => store.refreshFromApi(role)} disabled={store.loading}>
+              {store.loading ? 'Đang tải...' : 'Làm mới'}
+            </Button>
             <div className="user">
               <span className={`avatar ${activeStaff?.tone || 'teal'}`}>{userLetter}</span>
               <div><b>{userName}</b><small>{userRoleLabel}</small></div>
@@ -194,12 +209,17 @@ export default function Layout({ role }) {
               <span className="row tight">
                 <Icon name="lock" size={18} />
                 {roleMismatch
-                  ? `Phiên hiện tại đang đăng nhập bằng vai trò ${sessionRole.toUpperCase()} (${store.authSession?.phone || ''}), không có quyền truy cập trang ${role.toUpperCase()}. Vui lòng đăng nhập lại bằng tài khoản Manager (0903000333 / 12345678).`
+                  ? `Phiên hiện tại đang đăng nhập bằng vai trò ${sessionRole.toUpperCase()} (${store.authSession?.phone || ''}), không có quyền truy cập trang ${role.toUpperCase()}. Vui lòng đăng nhập lại bằng tài khoản phù hợp.`
                   : store.authError}
               </span>
               <Link to={`/?role=${role}`} className="btn outline" onClick={() => store.logout()}>
                 Đăng nhập lại ({role.toUpperCase()})
               </Link>
+            </div>
+          )}
+          {store.error && !store.authError && (
+            <div className="form-msg" role="alert" style={{ marginBottom: 16 }}>
+              Lỗi kết nối Backend: {store.error}
             </div>
           )}
           <Outlet />
@@ -210,7 +230,7 @@ export default function Layout({ role }) {
         <div className="overlay" onClick={() => store.setModal(null)}>
           <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
             <h3>{store.modal.title}</h3>
-            {store.modal.rows?.map(([k, v]) => <div className="kv" key={k}><span>{k}</span><b>{v}</b></div>)}
+            {store.modal.rows?.map(([k, v]) => <div className="kv" key={k}><span>{k}</span><b>{v || '—'}</b></div>)}
             {store.modal.content}
             <Button variant="outline" className="block" onClick={() => store.setModal(null)}>Đóng</Button>
           </div>

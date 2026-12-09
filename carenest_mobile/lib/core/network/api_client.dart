@@ -41,6 +41,9 @@ class ApiClient {
   /// Phiên bản dùng chung toàn app để giữ JWT token sau khi đăng nhập.
   static final ApiClient instance = ApiClient();
 
+  /// Alias trỏ về cùng singleton [instance] để dùng thống nhất giữa Watch & Companion.
+  static ApiClient get shared => instance;
+
   static const String _envBaseUrl =
       String.fromEnvironment('API_BASE_URL', defaultValue: '');
 
@@ -57,10 +60,14 @@ class ApiClient {
   final HttpClient _httpClient;
   String? _authToken;
   String? _currentPhone;
+  String? currentAccountType;
+  String? currentElderId;
+  String? currentElderName;
 
   String? get authToken => _authToken;
   String? get currentPhone => _currentPhone;
   bool get isAuthenticated => _authToken != null && _authToken!.isNotEmpty;
+  bool get hasToken => isAuthenticated;
 
   /// Cập nhật JWT token sau khi đăng nhập thành công.
   void setAuthToken(String? token, {String? phone}) {
@@ -74,6 +81,9 @@ class ApiClient {
   void clearSession() {
     _authToken = null;
     _currentPhone = null;
+    currentAccountType = null;
+    currentElderId = null;
+    currentElderName = null;
   }
 
   Future<Map<String, dynamic>> get(String path) async {
@@ -124,6 +134,44 @@ class ApiClient {
   }) =>
       _sendResult('POST', path, body: body, includeAuth: includeAuth);
 
+  Future<Map<String, dynamic>> postMultipart(
+    String path, {
+    Map<String, String> fields = const <String, String>{},
+  }) async {
+    final Uri uri = Uri.parse('$baseUrl$path');
+    final String boundary =
+        '----CareNestWatch${DateTime.now().millisecondsSinceEpoch}';
+    final HttpClientRequest request = await _httpClient.postUrl(uri);
+    request.headers.set(
+      HttpHeaders.contentTypeHeader,
+      'multipart/form-data; boundary=$boundary',
+    );
+    request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+    _applyAuthHeader(request);
+
+    final StringBuffer buffer = StringBuffer();
+    for (final MapEntry<String, String> entry in fields.entries) {
+      buffer
+        ..write('--$boundary\r\n')
+        ..write('Content-Disposition: form-data; name="${entry.key}"\r\n\r\n')
+        ..write('${entry.value}\r\n');
+    }
+    buffer.write('--$boundary--\r\n');
+    request.add(utf8.encode(buffer.toString()));
+
+    final ApiHttpResult result = await _decodeResponse(await request.close());
+    return _asMap(result.data);
+  }
+
+  void _applyAuthHeader(HttpClientRequest request) {
+    if (_authToken != null && _authToken!.isNotEmpty) {
+      request.headers.set(
+        HttpHeaders.authorizationHeader,
+        'Bearer $_authToken',
+      );
+    }
+  }
+
   Map<String, dynamic> _asMap(dynamic value) {
     if (value is Map<String, dynamic>) return value;
     return <String, dynamic>{'data': value};
@@ -140,18 +188,20 @@ class ApiClient {
     request.headers.contentType = ContentType.json;
     request.headers.set(HttpHeaders.acceptHeader, 'application/json');
 
-    if (includeAuth && _authToken != null && _authToken!.isNotEmpty) {
-      request.headers.set(
-        HttpHeaders.authorizationHeader,
-        'Bearer $_authToken',
-      );
+    if (includeAuth) {
+      _applyAuthHeader(request);
     }
 
     if (body != null) {
       request.write(jsonEncode(body));
     }
 
-    final HttpClientResponse response = await request.close();
+    return _decodeResponse(await request.close());
+  }
+
+  Future<ApiHttpResult> _decodeResponse(
+    HttpClientResponse response,
+  ) async {
     final String rawBody = await response.transform(utf8.decoder).join();
     final dynamic decoded = rawBody.isEmpty ? null : jsonDecode(rawBody);
     final Map<String, dynamic>? decodedMap =

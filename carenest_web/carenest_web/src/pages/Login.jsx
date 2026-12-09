@@ -21,7 +21,7 @@ export default function Login() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const initialRole = roles[searchParams.get('role')] ? searchParams.get('role') : 'manager';
-  const { refreshFromApi } = useStore();
+  const { refreshFromApi, setSession } = useStore();
   const [role, setRole] = useState(initialRole);
   const [phone, setPhone] = useState(DEFAULT_PHONES[initialRole]);
   const [password, setPassword] = useState('12345678');
@@ -29,14 +29,14 @@ export default function Login() {
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState('');
 
-  // Chuyển vai trò sẽ gợi ý sẵn SĐT mẫu tương ứng trong DB
+  // Chuyển vai trò sẽ gợi ý sẵn SĐT mẫu tương ứng trong DB (Phone-Only)
   const selectRole = (nextRole) => {
     setRole(nextRole);
     setPhone(DEFAULT_PHONES[nextRole] || '');
     setMessage('');
   };
 
-  // Đăng nhập bằng Số điện thoại + mật khẩu (gọi POST /api/v1/auth/login khi nối Backend)
+  // Đăng nhập bằng Số điện thoại + mật khẩu (POST /api/v1/auth/login)
   const submit = async (e) => {
     e.preventDefault();
     const cleanPhone = phone.replace(/\s+/g, '').trim();
@@ -57,6 +57,14 @@ export default function Login() {
         },
       });
       setAuthSession(auth.accessToken, role, cleanPhone);
+      setSession({
+        accessToken: auth.accessToken,
+        token: auth.accessToken,
+        role,
+        accountType: role.toUpperCase(),
+        phone: cleanPhone,
+        user: { phone: cleanPhone, fullName: roles[role] },
+      });
       await refreshFromApi(role);
       navigate(`/${role}`);
     } catch (err) {
@@ -79,7 +87,7 @@ export default function Login() {
             <span className="pill"><Icon name="shield_with_heart" size={15} />Nền tảng Web CareNest</span>
           </div>
           <h1>Nền tảng AI giám sát &<br />điều hành chăm sóc tại nhà</h1>
-          <p>Tự động nhắc nhở & tâm sự qua Đồng hồ AI, trực Camera AI phát hiện té ngã – đột quỵ và điều phối dịch vụ hỗ trợ tại nhà.</p>
+          <p>Kết nối trực tiếp Spring Boot Backend & MySQL elder_care_db: trực Camera AI, đồng bộ cảnh báo SOS Đồng hồ AI và điều hành hệ thống theo phân quyền.</p>
           <div className="features">
             {features.map(([icon, title, text]) => (
               <div className="feature" key={title}>
@@ -102,20 +110,40 @@ export default function Login() {
           <label className="label" htmlFor="uid">Số điện thoại</label>
           <div className="field">
             <Icon name="call" />
-            <input id="uid" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Nhập số điện thoại (VD: 0903000333)" />
+            <input
+              id="uid"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="Nhập số điện thoại (VD: 0903000333)"
+              autoComplete="tel"
+            />
           </div>
           <label className="label" htmlFor="pwd">Mật khẩu</label>
           <div className="field">
             <Icon name="lock" />
-            <input id="pwd" type={show ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} />
-            <button type="button" className="icon-btn" aria-label="Hiện mật khẩu" onClick={() => setShow(!show)}><Icon name={show ? 'visibility_off' : 'visibility'} /></button>
+            <input
+              id="pwd"
+              type={show ? 'text' : 'password'}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
+            />
+            <button type="button" className="icon-btn" aria-label="Hiện mật khẩu" onClick={() => setShow(!show)}>
+              <Icon name={show ? 'visibility_off' : 'visibility'} />
+            </button>
           </div>
           <div className="row between">
-            <label className="check"><input type="checkbox" defaultChecked />Ghi nhớ đăng nhập</label>
-            <button type="button" className="link" onClick={() => setMessage('Vui lòng liên hệ Admin để đặt lại mật khẩu.')}>Quên mật khẩu?</button>
+            <small className="muted">Demo: <b>{DEFAULT_PHONES[role]}</b> / <code>12345678</code></small>
+            <button
+              type="button"
+              className="link"
+              onClick={() => setMessage('Vui lòng liên hệ Admin để đặt lại mật khẩu tài khoản.')}
+            >
+              Quên mật khẩu?
+            </button>
           </div>
           {message && <div className="form-msg" role="alert">{message}</div>}
-          <button type="submit" className="btn primary block big" disabled={submitting}>
+          <button type="submit" disabled={submitting} className="btn primary block big">
             {submitting ? 'Đang xác thực...' : `Đăng nhập với vai trò ${roles[role]}`}
           </button>
         </form>

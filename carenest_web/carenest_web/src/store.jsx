@@ -1,58 +1,47 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { getStoredSession, saveStoredSession } from './data/api.js';
-import { clearAuthSession, getAuthSession, getAuthToken } from './services/apiClient.js';
+import { apiRequest, clearAuthSession, getAuthSession, getAuthToken } from './services/apiClient.js';
 import * as staffService from './services/staffService.js';
 import * as shiftService from './services/shiftService.js';
 import * as alertService from './services/alertService.js';
-
-const SEED_ELDERS = [
-  { id: 'e0000000-0000-0000-0000-000000000001', fullName: 'Nguyễn Văn An', gender: 'MALE', profileStatus: 'ACTIVE' },
-  { id: 'e0000000-0000-0000-0000-000000000002', fullName: 'Bác Nguyễn Thị Lan', gender: 'FEMALE', profileStatus: 'ACTIVE' },
-];
-
-const SEED_CAMERAS = [
-  { id: 'f0000000-0000-0000-0000-000000000001', elderId: 'e0000000-0000-0000-0000-000000000001', serialNumber: 'CAM-AI-HN-001', roomName: 'Phòng khách', sendToMobileEnabled: true, sendToWebEnabled: true, status: 'ONLINE', installedAt: '2026-12-07T08:00:00' },
-  { id: 'f0000000-0000-0000-0000-000000000002', elderId: 'e0000000-0000-0000-0000-000000000002', serialNumber: 'CAM-012', roomName: 'Phòng khách', sendToMobileEnabled: true, sendToWebEnabled: true, status: 'ONLINE', installedAt: '2026-12-07T08:30:00' },
-];
-
-const SEED_WATCHES = [
-  { id: '10000000-0000-0000-0000-000000000001', elderId: 'e0000000-0000-0000-0000-000000000001', serialNumber: 'WATCH-AI-HN-001', batteryPercent: 100, isConnected: true, minHeartRateSetup: 55, maxHeartRateSetup: 110, minSpo2Setup: 94, lastSyncAt: '2026-12-07T19:40:00' },
-  { id: '10000000-0000-0000-0000-000000000002', elderId: 'e0000000-0000-0000-0000-000000000002', serialNumber: 'WATCH-AI-HN-002', batteryPercent: 100, isConnected: true, minHeartRateSetup: 50, maxHeartRateSetup: 110, minSpo2Setup: 94, lastSyncAt: '2026-12-07T19:42:00' },
-];
-
-const SEED_VITALS = [
-  { id: 'v1', elderId: 'e0000000-0000-0000-0000-000000000001', heartRate: 76, spo2: 97, isViolated: false, measuredAt: '2026-12-07T19:40:00' },
-  { id: 'v2', elderId: 'e0000000-0000-0000-0000-000000000002', heartRate: 76, spo2: 98, isViolated: false, measuredAt: '2026-12-07T19:42:00' },
-];
 
 const Store = createContext(null);
 // eslint-disable-next-line react-refresh/only-export-components
 export const useStore = () => useContext(Store);
 
 export function StoreProvider({ children }) {
+  // Core domain state (100% live from MySQL via Spring Boot REST API)
   const [families, setFamilies] = useState([]);
+  const [elders, setElders] = useState([]);
   const [staffs, setStaffs] = useState([]);
   const [shifts, setShifts] = useState([]);
   const [alerts, setAlerts] = useState([]);
+  const [caregivers, setCaregivers] = useState([]);
+  const [serviceRequests, setServiceRequests] = useState([]);
+  const [feedbacks, setFeedbacks] = useState([]);
+  const [accounts, setAccounts] = useState([]);
+  const [maintenances, setMaintenances] = useState([]);
+
   const [currentStaffId, setCurrentStaffId] = useState('');
   const [liveConnected, setLiveConnected] = useState(false);
   const [lastAlertEvent, setLastAlertEvent] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [authSession, setAuthSessionState] = useState(() => getAuthSession());
   const [authError, setAuthError] = useState('');
+  const [lastSyncedAt, setLastSyncedAt] = useState(null);
 
-  // Các danh sách khác khởi tạo rỗng (không dùng mock data)
-  const [applications, setApplications] = useState([]);
-  const [careFb, setCareFb] = useState([]);
-  const [aiFb, setAiFb] = useState([]);
-  const [accounts, setAccounts] = useState([]);
-  const [elders, setElders] = useState(SEED_ELDERS);
-  const [selectedElderId, setSelectedElderId] = useState(SEED_ELDERS[0].id);
-  const [mockCameras, setMockCameras] = useState(SEED_CAMERAS);
-  const [mockWatches, setMockWatches] = useState(SEED_WATCHES);
-  const [mockVitals, setMockVitals] = useState(SEED_VITALS);
+  // Device/Thresholds state (Hiep UC-08/UC-13)
+  const [selectedElderId, setSelectedElderId] = useState('');
+  const [mockCameras, setMockCameras] = useState([]);
+  const [mockWatches, setMockWatches] = useState([]);
+  const [mockVitals, setMockVitals] = useState([]);
   const [mockVitalAlerts, setMockVitalAlerts] = useState([]);
   const [session, setSessionState] = useState(getStoredSession);
+
+  // Excel import preview history (Hung ImportData)
+  const [imported, setImported] = useState({ family: [], staff: [], manager: [], caregiver: [] });
+
   const [search, setSearch] = useState('');
   const [toast, setToast] = useState('');
   const [modal, setModal] = useState(null);
@@ -83,13 +72,27 @@ export function StoreProvider({ children }) {
     const activeRole = String(roleOverride || currentSession?.role || '').toLowerCase();
     setLoading(true);
     setAuthError('');
+    setError('');
 
     try {
       const tasks = [];
       if (activeRole === 'manager' || activeRole === 'admin' || !activeRole) {
         tasks.push(
           staffService.listStaffs().then((data) => ({ key: 'staffs', data })),
-          shiftService.listShifts().then((data) => ({ key: 'shifts', data }))
+          shiftService.listShifts().then((data) => ({ key: 'shifts', data })),
+          apiRequest('/feedbacks?page=0&size=50').then((page) => ({ key: 'feedbacks', data: page?.items || [] }))
+        );
+      }
+      if (activeRole === 'manager' || !activeRole) {
+        tasks.push(
+          apiRequest('/caregivers?page=0&size=50').then((page) => ({ key: 'caregivers', data: page?.items || [] })),
+          apiRequest('/service-requests?page=0&size=50').then((page) => ({ key: 'serviceRequests', data: page?.items || [] }))
+        );
+      }
+      if (activeRole === 'admin') {
+        tasks.push(
+          apiRequest('/admins/accounts?page=0&size=100').then((page) => ({ key: 'accounts', data: page?.items || [] })),
+          apiRequest('/server-maintenances?page=0&size=50').then((page) => ({ key: 'maintenances', data: page?.items || [] }))
         );
       }
       if (activeRole === 'staff' && currentSession?.userId) {
@@ -101,6 +104,7 @@ export function StoreProvider({ children }) {
       if (activeRole === 'manager' || activeRole === 'staff' || !activeRole) {
         tasks.push(
           shiftService.listElders().then((data) => ({ key: 'families', data })),
+          apiRequest('/elders?page=0&size=50').then((page) => ({ key: 'elders', data: page?.items || [] })),
           alertService.listAlerts().then((data) => ({ key: 'alerts', data }))
         );
       }
@@ -118,8 +122,22 @@ export function StoreProvider({ children }) {
             setShifts(data);
           } else if (key === 'families') {
             setFamilies(Array.isArray(data) ? data : []);
+          } else if (key === 'elders') {
+            const list = Array.isArray(data) ? data : [];
+            setElders(list);
+            setSelectedElderId((prev) => (list.some((e) => e.id === prev) ? prev : list[0]?.id || ''));
           } else if (key === 'alerts') {
             setAlerts(data);
+          } else if (key === 'caregivers') {
+            setCaregivers(data);
+          } else if (key === 'serviceRequests') {
+            setServiceRequests(data);
+          } else if (key === 'feedbacks') {
+            setFeedbacks(data);
+          } else if (key === 'accounts') {
+            setAccounts(data);
+          } else if (key === 'maintenances') {
+            setMaintenances(data);
           }
         } else if (item.reason?.status === 401) {
           unauthorized = true;
@@ -130,7 +148,11 @@ export function StoreProvider({ children }) {
         clearAuthSession();
         setAuthSessionState(null);
         setAuthError('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+      } else {
+        setLastSyncedAt(new Date());
       }
+    } catch (err) {
+      setError(err?.message || 'Không thể tải dữ liệu từ backend.');
     } finally {
       setLoading(false);
     }
@@ -144,16 +166,24 @@ export function StoreProvider({ children }) {
     return () => clearTimeout(timer);
   }, [refreshFromApi]);
 
-  const logout = () => {
+  const logout = useCallback(() => {
     clearAuthSession();
     setAuthSessionState(null);
+    setSession(null);
     setLiveConnected(false);
     setFamilies([]);
+    setElders([]);
     setStaffs([]);
     setShifts([]);
     setAlerts([]);
+    setCaregivers([]);
+    setServiceRequests([]);
+    setFeedbacks([]);
+    setAccounts([]);
+    setMaintenances([]);
     setCurrentStaffId('');
-  };
+    setError('');
+  }, [setSession]);
 
   const match = useCallback(
     (...fields) =>
@@ -288,7 +318,7 @@ export function StoreProvider({ children }) {
     return updated;
   };
 
-  const resolveAlert = async (id, nextStatus, note = '', options = {}) => {
+  const resolveAlert = async (id, nextStatus = 'RESOLVED', note = '', options = {}) => {
     const updated = await alertService.resolveAlert(id, nextStatus, note, options);
     setAlerts((prev) =>
       alertService.sortAlertsByPriority(prev.map((a) => (a.id === id ? updated : a)))
@@ -323,21 +353,95 @@ export function StoreProvider({ children }) {
     return result;
   };
 
+  // --- Quản trị Admin & Manager live-DB actions (Hung) ---
+  const decideCaregiver = useCallback(
+    async (caregiverId, status, label) => {
+      const updated = await apiRequest(`/caregivers/${caregiverId}/recruitment`, {
+        method: 'PATCH',
+        body: { status },
+      });
+      setCaregivers((prev) => prev.map((c) => (c.id === caregiverId ? updated : c)));
+      notify(`${status === 'APPROVED' ? 'Đã phê duyệt' : 'Đã từ chối'} hồ sơ ${label}.`);
+      return updated;
+    },
+    [notify]
+  );
+
+  const toggleAccountStatus = useCallback(
+    async (acc) => {
+      const nextStatus = acc.status === 'ACTIVE' ? 'LOCKED' : 'ACTIVE';
+      const updated = await apiRequest(`/admins/accounts/${acc.accountType}/${acc.id}/status`, {
+        method: 'PATCH',
+        body: { status: nextStatus },
+      });
+      setAccounts((prev) =>
+        prev.map((item) => (item.id === acc.id && item.accountType === acc.accountType ? updated : item))
+      );
+      notify(`${nextStatus === 'LOCKED' ? 'Đã tạm khóa' : 'Đã mở khóa'} tài khoản ${acc.identifier}.`);
+      return updated;
+    },
+    [notify]
+  );
+
+  const acknowledgeFb = useCallback(
+    async (feedbackId) => {
+      const updated = await apiRequest(`/feedbacks/${feedbackId}/acknowledge`, {
+        method: 'PATCH',
+      });
+      setFeedbacks((prev) => prev.map((item) => (item.id === feedbackId ? updated : item)));
+      notify('Đã ghi nhận phản hồi trên hệ thống.');
+      return updated;
+    },
+    [notify]
+  );
+
+  const runMaintenance = useCallback(
+    async ({ serverModule, actionTitle, status = 'COMPLETED', technicalLog }) => {
+      const created = await apiRequest('/server-maintenances', {
+        method: 'POST',
+        body: { serverModule, actionTitle, status, technicalLog },
+      });
+      setMaintenances((prev) => [created, ...prev]);
+      notify(`Đã ghi nhận: ${actionTitle}.`);
+      return created;
+    },
+    [notify]
+  );
+
+  const importRows = useCallback((typeKey, sheets) => {
+    const validRows = sheets.flatMap((s) => s.rows.filter((r) => !r.errors.length).map((r) => r.data));
+    setImported((prev) => ({
+      ...prev,
+      [typeKey]: [...(prev[typeKey] || []), ...validRows],
+    }));
+  }, []);
+
   const value = {
     families,
+    elders,
+    setElders,
     staffs,
     shifts,
     alerts,
     setAlerts,
+    caregivers,
+    serviceRequests,
+    feedbacks,
+    accounts,
+    setAccounts,
+    maintenances,
     currentStaffId,
     setCurrentStaffId,
     currentStaff,
     liveConnected: canStreamAlerts && liveConnected,
     lastAlertEvent,
     loading,
+    error,
+    lastSyncedAt,
     authSession,
     authError,
     refreshFromApi,
+    refreshDashboard: refreshFromApi,
     logout,
     createStaff,
     updateStaff,
@@ -350,16 +454,12 @@ export function StoreProvider({ children }) {
     acknowledgeAlert,
     resolveAlert,
     triggerEmergencyEvent,
-    applications,
-    setApplications,
-    careFb,
-    setCareFb,
-    aiFb,
-    setAiFb,
-    accounts,
-    setAccounts,
-    elders,
-    setElders,
+    decideCaregiver,
+    toggleAccountStatus,
+    acknowledgeFb,
+    runMaintenance,
+    imported,
+    importRows,
     selectedElderId,
     setSelectedElderId,
     mockCameras,
