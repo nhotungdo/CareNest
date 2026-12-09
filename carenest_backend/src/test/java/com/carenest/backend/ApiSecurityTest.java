@@ -62,7 +62,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         ElderServiceImpl.class, CameraServiceImpl.class, SmartwatchServiceImpl.class, VitalRecordServiceImpl.class,
         AlertStreamServiceImpl.class, EmergencyAlertServiceImpl.class, ProblemSolvingServiceImpl.class,
         VerificationTemplateServiceImpl.class, ShiftHandoverServiceImpl.class,
-        ReminderServiceImpl.class, CaregiverServiceImpl.class, CaregiverDocServiceImpl.class,
+        ReminderServiceImpl.class, CaregiverServiceImpl.class, CaregiverProfileServiceImpl.class,
+        CaregiverDocServiceImpl.class,
         ServiceRequestServiceImpl.class, ServerMaintenanceServiceImpl.class, FeedbackServiceImpl.class,
         CompanionServiceImpl.class, AdminAiConfigServiceImpl.class})
 class ApiSecurityTest {
@@ -90,6 +91,7 @@ class ApiSecurityTest {
     @MockitoBean ManagerRepository managers;
     @MockitoBean FamilyMemberRepository families;
     @MockitoBean CaregiverRepository caregivers;
+    @MockitoBean CaregiverDocRepository caregiverDocs;
     @MockitoBean ElderRepository elders;
     @MockitoBean CameraRepository cameras;
     @MockitoBean SmartwatchRepository smartwatches;
@@ -141,6 +143,9 @@ class ApiSecurityTest {
                 "/emergency-alerts/{id}/dispatch", "/emergency-alerts/{id}/resolve",
                 "/problem-solvings/{id}", "/reminders/{id}", "/reminders",
                 "/caregivers", "/caregivers/{id}", "/caregivers/{id}/recruitment",
+                "/caregiver-profiles/me", "/caregiver-profiles/{id}", "/caregiver-profiles/pending",
+                "/caregiver-profiles/me/documents/{type}", "/caregiver-profiles/{id}/documents/{type}",
+                "/caregiver-profiles/me/submit", "/caregiver-profiles/{id}/review",
                 "/caregiver-docs/{id}", "/service-requests",
                 "/server-maintenances", "/server-maintenances/{id}",
                 "/feedbacks", "/feedbacks/{id}/acknowledge", "/feedbacks/{id}",

@@ -5,10 +5,7 @@ import 'package:flutter/foundation.dart';
 
 /// Ngoại lệ chuẩn hóa khi gọi API thất bại.
 class ApiException implements Exception {
-  const ApiException({
-    required this.message,
-    this.statusCode,
-  });
+  const ApiException({required this.message, this.statusCode});
 
   final String message;
   final int? statusCode;
@@ -88,6 +85,9 @@ class ApiClient {
     currentElderName = null;
   }
 
+  /// Đóng kết nối HTTP khi hủy client riêng biệt.
+  void close() => _httpClient.close(force: true);
+
   Future<Map<String, dynamic>> get(String path) async {
     final ApiHttpResult res = await getResult(path);
     return _asMap(res.data);
@@ -124,6 +124,11 @@ class ApiClient {
 
   Future<Map<String, dynamic>> delete(String path) async {
     final ApiHttpResult res = await _sendResult('DELETE', path);
+    return _asMap(res.data);
+  }
+
+  Future<Map<String, dynamic>> uploadFile(String path, List<int> bytes) async {
+    final ApiHttpResult res = await _sendResult('PUT', path, file: bytes);
     return _asMap(res.data);
   }
 
@@ -184,6 +189,7 @@ class ApiClient {
     String path, {
     Map<String, dynamic>? body,
     bool includeAuth = true,
+    List<int>? file,
   }) async {
     try {
       return await _executeRequest(
@@ -192,6 +198,7 @@ class ApiClient {
         path,
         body: body,
         includeAuth: includeAuth,
+        file: file,
       );
     } on SocketException catch (e) {
       // Dự phòng cho máy thật Android cắm cáp chạy `adb reverse tcp:8080 tcp:8080`
@@ -203,6 +210,7 @@ class ApiClient {
             path,
             body: body,
             includeAuth: includeAuth,
+            file: file,
           );
         } catch (_) {
           // Fall through to report standard connection message
@@ -229,6 +237,7 @@ class ApiClient {
     String path, {
     Map<String, dynamic>? body,
     bool includeAuth = true,
+    List<int>? file,
   }) async {
     final Uri uri = Uri.parse('$targetBaseUrl$path');
     final HttpClientRequest request = await _httpClient.openUrl(method, uri);
@@ -242,6 +251,23 @@ class ApiClient {
     if (body != null) {
       request.write(jsonEncode(body));
     }
+    if (file != null) {
+      final boundary = 'carenest-${DateTime.now().microsecondsSinceEpoch}';
+      request.headers.contentType = ContentType(
+        'multipart',
+        'form-data',
+        parameters: {'boundary': boundary},
+      );
+      request.add(
+        ascii.encode(
+          '--$boundary\r\n'
+          'Content-Disposition: form-data; name="file"; filename="document"\r\n'
+          'Content-Type: application/octet-stream\r\n\r\n',
+        ),
+      );
+      request.add(file);
+      request.add(ascii.encode('\r\n--$boundary--\r\n'));
+    }
 
     return _decodeResponse(await request.close());
   }
@@ -250,9 +276,18 @@ class ApiClient {
     HttpClientResponse response,
   ) async {
     final String rawBody = await response.transform(utf8.decoder).join();
-    final dynamic decoded = rawBody.isEmpty ? null : jsonDecode(rawBody);
-    final Map<String, dynamic>? decodedMap =
-        decoded is Map<String, dynamic> ? decoded : null;
+    Map<String, dynamic>? decodedMap;
+    dynamic decoded;
+    if (rawBody.isNotEmpty) {
+      try {
+        decoded = jsonDecode(rawBody);
+        if (decoded is Map<String, dynamic>) {
+          decodedMap = decoded;
+        }
+      } on FormatException {
+        // Proxy or server may return a non-JSON payload on error.
+      }
+    }
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(
@@ -294,7 +329,7 @@ class ApiClient {
       return 'Không tìm thấy dữ liệu yêu cầu.';
     }
     if (status == 409) {
-      return 'Số điện thoại này đã được đăng ký.';
+      return serverMsg ?? 'Số điện thoại này đã được đăng ký.';
     }
     if (status == 400) {
       return serverMsg ?? 'Thông tin nhập không hợp lệ, vui lòng kiểm tra lại.';

@@ -1,0 +1,12 @@
+package com.carenest.backend.dto.request;
+
+import com.carenest.backend.enums.CaregiverDesiredJob;
+import jakarta.validation.constraints.*;
+import java.util.List;
+
+public record CaregiverProfileRequest(
+        @NotBlank @Size(max = 120) String fullName,
+        @Size(max = 4000) String personalBio,
+        @NotNull @Min(0) @Max(100) Integer experienceYears,
+        @NotEmpty @Size(max = 50) List<@NotBlank @Size(max = 120) String> skills,
+        @Size(max = 4) List<@NotNull CaregiverDesiredJob> desiredJobs) {}

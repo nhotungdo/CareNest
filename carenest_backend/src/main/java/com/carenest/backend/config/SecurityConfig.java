@@ -96,6 +96,15 @@ public class SecurityConfig {
                             .hasAnyRole("CAREGIVER", "MANAGER")
                             .requestMatchers(HttpMethod.PATCH, "/api/v1/caregivers/{id}/recruitment")
                             .hasRole("MANAGER")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/caregiver-profiles/pending").hasRole("MANAGER")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/caregiver-profiles/me").hasRole("CAREGIVER")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/caregiver-profiles/{id}",
+                                    "/api/v1/caregiver-profiles/{id}/documents/{type}")
+                            .hasAnyRole("CAREGIVER", "MANAGER")
+                            .requestMatchers(HttpMethod.PUT, "/api/v1/caregiver-profiles/me",
+                                    "/api/v1/caregiver-profiles/me/documents/{type}").hasRole("CAREGIVER")
+                            .requestMatchers(HttpMethod.POST, "/api/v1/caregiver-profiles/me/submit").hasRole("CAREGIVER")
+                            .requestMatchers(HttpMethod.POST, "/api/v1/caregiver-profiles/{id}/review").hasRole("MANAGER")
                             .requestMatchers(HttpMethod.GET,
                                     "/api/v1/elders", "/api/v1/elders/{id}", "/api/v1/vital-records",
                                     "/api/v1/cameras", "/api/v1/cameras/{id}",

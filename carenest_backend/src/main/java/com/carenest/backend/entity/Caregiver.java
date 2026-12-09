@@ -42,6 +42,18 @@ public class Caregiver {
     @Column(name = "personal_bio", columnDefinition = "TEXT")
     private String personalBio;
 
+    @Column(name = "experience_years")
+    private Integer experienceYears;
+
+    @Column(name = "submitted_at")
+    private LocalDateTime submittedAt;
+
+    @Column(name = "reviewed_at")
+    private LocalDateTime reviewedAt;
+
+    @Column(name = "rejection_reason", length = 1000)
+    private String rejectionReason;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "skills")
     private JsonNode skills;

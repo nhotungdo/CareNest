@@ -22,6 +22,35 @@ class AuthService {
 
   final ApiClient _apiClient;
 
+  /// Xác thực trực tiếp (UC-06 Caregiver Profile) và gắn Bearer token vào [_apiClient].
+  Future<void> authenticate({
+    required String identifier,
+    required String password,
+    required String accountType,
+  }) async {
+    _apiClient.setAuthToken(null);
+    final ApiHttpResult result = await _apiClient.postResult(
+      '/auth/login',
+      includeAuth: false,
+      body: <String, dynamic>{
+        'identifier': identifier,
+        'password': password,
+        'accountType': accountType,
+      },
+    );
+    final dynamic raw = result.data;
+    final Map<String, dynamic> data = raw is Map<String, dynamic>
+        ? (raw['data'] is Map<String, dynamic>
+            ? raw['data'] as Map<String, dynamic>
+            : raw)
+        : <String, dynamic>{};
+    final dynamic token = data['accessToken'];
+    if (token is! String || token.trim().isEmpty) {
+      throw const ApiException(message: 'Máy chủ chưa cấp phiên đăng nhập.');
+    }
+    _apiClient.setAuthToken(token, phone: identifier);
+  }
+
   /// Đăng nhập bằng SĐT + Mật khẩu vào Spring Boot (`POST /api/v1/auth/login`).
   Future<AuthSession> login({
     required String phone,
@@ -94,10 +123,7 @@ class AuthService {
   }) async {
     await _apiClient.post(
       '/auth/verify-pin',
-      body: <String, dynamic>{
-        'phone': phone,
-        'pin': pin,
-      },
+      body: <String, dynamic>{'phone': phone, 'pin': pin},
     );
   }
 

@@ -1,7 +1,109 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Badge, Button, Icon, PageHead, Table, Tabs } from '../components/ui.jsx';
 import { useStore } from '../store.jsx';
 import { Overview } from './shared.jsx';
+import { managerRequest } from '../managerApi.js';
+
+const APPROVALS_PAGE_SIZE = 10;
+
+const desiredJobLabels = {
+  BATHING: 'Tắm rửa người già',
+  HOUSE_CLEANING: 'Dọn dẹp nhà cửa',
+  MEAL_ASSISTANCE: 'Hỗ trợ ăn uống',
+  MEDICAL_ESCORT: 'Đưa đi khám bệnh',
+};
+
+const documentLabels = {
+  CERTIFICATE: 'Chứng chỉ chuyên môn',
+  CRIMINAL_RECORD: 'Lý lịch tư pháp',
+  CV: 'CV',
+  LABOR_CONTRACT: 'Hợp đồng lao động',
+};
+
+const documentPreviewTypes = {
+  pdf: 'application/pdf',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+};
+
+function DocumentPreview({ id, type, onBack }) {
+  const [file, setFile] = useState(null);
+  const [error, setError] = useState('');
+  const label = documentLabels[type];
+
+  useEffect(() => {
+    const request = new AbortController();
+    let url;
+    managerRequest(`/caregiver-profiles/${id}/documents/${type}`, { download: true, signal: request.signal })
+      .then(({ blob, disposition }) => {
+        if (request.signal.aborted) return;
+        const filename = disposition?.match(/filename="([^"]+)"/i)?.[1] ?? type;
+        const extension = filename.split('.').pop().toLowerCase();
+        const mimeType = Object.hasOwn(documentPreviewTypes, extension)
+          ? documentPreviewTypes[extension]
+          : '';
+        url = URL.createObjectURL(mimeType ? blob.slice(0, blob.size, mimeType) : blob);
+        setFile({ url, filename, mimeType });
+      })
+      .catch((failure) => {
+        if (!request.signal.aborted) setError(failure.message);
+      });
+    return () => {
+      request.abort();
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [id, type]);
+
+  return (
+    <>
+      {error && <p role="alert">{error}</p>}
+      {!error && !file && <p role="status">Đang tải giấy tờ…</p>}
+      {file?.mimeType === 'application/pdf' && (
+        <iframe className="caregiver-document-pdf" src={file.url} title={label} />
+      )}
+      {file?.mimeType.startsWith('image/') && (
+        <img className="caregiver-document-image" src={file.url} alt={label} />
+      )}
+      {file && !file.mimeType && <p>Định dạng này chỉ hỗ trợ tải xuống.</p>}
+      <div className="row wrap between">
+        <Button variant="outline" onClick={onBack}>Quay lại hồ sơ</Button>
+        {file && <a className="btn primary" href={file.url} download={file.filename}>Tải xuống</a>}
+      </div>
+    </>
+  );
+}
+
+async function pendingCaregivers(signal) {
+  const profiles = [];
+  for (let page = 0; ; page++) {
+    const result = await managerRequest(`/caregiver-profiles/pending?page=${page}&size=50&sort=id`, { signal });
+    profiles.push(...result.content);
+    if (result.last) return profiles;
+  }
+}
+
+function RejectionForm({ onSubmit }) {
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  return (
+    <form onSubmit={async (event) => {
+      event.preventDefault();
+      if (!reason.trim() || busy) return;
+      setBusy(true);
+      try {
+        await onSubmit(reason.trim());
+      } finally {
+        setBusy(false);
+      }
+    }}>
+      <label className="label" htmlFor="rejection-reason">Lý do từ chối</label>
+      <textarea className="field" id="rejection-reason" value={reason} required maxLength={1000}
+        onChange={(event) => setReason(event.target.value)} rows={4} />
+      <Button type="submit" variant="primary" disabled={busy || !reason.trim()}>Xác nhận từ chối</Button>
+    </form>
+  );
+}
 
 const recruitmentMeta = {
   PENDING: { label: 'Chờ duyệt', tone: 'orange' },
@@ -106,92 +208,253 @@ export function ManagerHome() {
 }
 
 export function Approvals() {
-  const { caregivers, decideCaregiver, loading, match, notify, setModal } = useStore();
-  const [tab, setTab] = useState('PENDING');
-  const [busyId, setBusyId] = useState(null);
+  const { caregivers: allCaregivers, decideCaregiver, refreshFromApi, loading: storeLoading, match, notify, setModal } = useStore();
+  const [tab, setTab] = useState('SUBMITTED');
+  const [page, setPage] = useState(1);
+  const [submittedProfiles, setSubmittedProfiles] = useState([]);
+  const [loadError, setLoadError] = useState('');
+  const [loadingPending, setLoadingPending] = useState(true);
+  const [reload, setReload] = useState(0);
+  const [reviewingId, setReviewingId] = useState(null);
 
-  const count = (status) => caregivers.filter((c) => c.recruitmentStatus === status).length;
-  const decide = async (c, status) => {
+  useEffect(() => {
+    const request = new AbortController();
+    pendingCaregivers(request.signal)
+      .then((profiles) => {
+        if (!request.signal.aborted) {
+          setSubmittedProfiles(profiles);
+          setLoadError('');
+        }
+      })
+      .catch((error) => {
+        if (!request.signal.aborted) setLoadError(error.message);
+      })
+      .finally(() => {
+        if (!request.signal.aborted) setLoadingPending(false);
+      });
+    return () => request.abort();
+  }, [reload]);
+
+  useEffect(() => {
+    const refreshOnFocus = () => setReload((value) => value + 1);
+    window.addEventListener('focus', refreshOnFocus);
+    return () => window.removeEventListener('focus', refreshOnFocus);
+  }, []);
+
+  const retry = () => {
+    setLoadingPending(true);
+    setLoadError('');
+    setReload((value) => value + 1);
+  };
+
+  const reviewSubmitted = async (profile, decision, reason) => {
+    setReviewingId(profile.id);
+    try {
+      await managerRequest(`/caregiver-profiles/${profile.id}/review`, {
+        body: { decision, reason, submittedAt: profile.submittedAt },
+      });
+      setSubmittedProfiles((current) => current.filter((item) => item.id !== profile.id));
+      setModal(null);
+      notify(`${decision === 'APPROVED' ? 'Đã duyệt' : 'Đã từ chối'} hồ sơ ${profile.fullName}.`);
+      refreshFromApi('manager');
+    } catch (error) {
+      if (error.status === 409) {
+        setModal(null);
+        retry();
+      }
+      notify(error.message);
+    } finally {
+      setReviewingId(null);
+    }
+  };
+
+  const decideLegacy = async (c, status) => {
     if (status === 'REJECTED' && !window.confirm(`Từ chối hồ sơ Caregiver của ${c.fullName}?`)) return;
-    setBusyId(c.id);
+    setReviewingId(c.id);
     try {
       await decideCaregiver(c.id, status, c.fullName);
     } catch (err) {
       notify(err.message || 'Không thể cập nhật trạng thái hồ sơ.');
     } finally {
-      setBusyId(null);
+      setReviewingId(null);
     }
   };
 
-  const list = caregivers.filter(
-    (c) => (tab === 'all' || c.recruitmentStatus === tab) && match(c.fullName, c.phone, c.recruitmentStatus),
+  const handleDecision = (item, decision) => {
+    if (item.submittedAt) {
+      if (decision === 'APPROVED') return reviewSubmitted(item, 'APPROVED');
+      setModal({
+        title: `Từ chối hồ sơ ${item.fullName}`,
+        content: <RejectionForm onSubmit={(reason) => reviewSubmitted(item, 'REJECTED', reason)} />,
+      });
+      return;
+    }
+    return decideLegacy(item, decision);
+  };
+
+  const showDetails = async (item) => {
+    try {
+      const profile = await managerRequest(`/caregiver-profiles/${item.id}`);
+      const desiredJobs = Array.isArray(profile.desiredJobs)
+        ? profile.desiredJobs.map((job) => desiredJobLabels[job]).filter(Boolean)
+        : [];
+      const docs = Array.isArray(profile.documents) ? profile.documents : [];
+      const details = {
+        title: profile.fullName,
+        className: 'caregiver-details-modal',
+        rows: [
+          ['SĐT', profile.phone || item.phone || '—'],
+          ['Giới thiệu', profile.personalBio || '—'],
+          ['Kinh nghiệm', profile.experienceYears != null ? `${profile.experienceYears} năm kinh nghiệm` : '—'],
+          ['Kỹ năng', Array.isArray(profile.skills) && profile.skills.length ? profile.skills.join(', ') : '—'],
+          [
+            'Công việc muốn nhận',
+            desiredJobs.length
+              ? desiredJobs.map((job) => <span className="caregiver-desired-job" key={job}>{job}</span>)
+              : 'Chưa chọn',
+          ],
+          ['Trạng thái tuyển dụng', (recruitmentMeta[profile.recruitmentStatus] || recruitmentMeta.PENDING).label],
+        ],
+        content: docs.length > 0 ? (
+          <div className="row tight wrap">
+            {docs.map((type) => (
+              <Button
+                key={type}
+                variant="outline"
+                onClick={() => setModal({
+                  title: documentLabels[type] || type,
+                  className: 'caregiver-document-modal',
+                  content: <DocumentPreview key={type} id={profile.id} type={type} onBack={() => setModal(details)} />,
+                })}
+              >
+                {documentLabels[type] || type}
+              </Button>
+            ))}
+          </div>
+        ) : (
+          <p className="muted">Ứng viên chưa tải lên giấy tờ xác minh.</p>
+        ),
+      };
+      setModal(details);
+    } catch {
+      const st = recruitmentMeta[item.recruitmentStatus] || recruitmentMeta.PENDING;
+      setModal({
+        title: item.fullName,
+        rows: [
+          ['SĐT', item.phone || '—'],
+          ['Tuyển dụng', st.label],
+          ['Trạng thái tài khoản', item.accountStatus || '—'],
+          ['Ngày tạo', formatDateTime(item.createdAt)],
+        ],
+      });
+    }
+  };
+
+  const countByStatus = (status) => allCaregivers.filter((c) => c.recruitmentStatus === status).length;
+  const submittedIds = new Set(submittedProfiles.map((p) => p.id));
+
+  const sourceList = tab === 'SUBMITTED'
+    ? submittedProfiles.map((profile) => ({
+        ...profile,
+        docsText: Array.isArray(profile.documents)
+          ? profile.documents.map((type) => documentLabels[type] || type).join(', ')
+          : '—',
+        infoText: `${profile.experienceYears ?? 0} năm kinh nghiệm${profile.phone ? ` · ${profile.phone}` : ''}`,
+      }))
+    : allCaregivers
+        .filter((c) => tab === 'all' || c.recruitmentStatus === tab)
+        .map((c) => {
+          const submittedMatch = submittedIds.has(c.id)
+            ? submittedProfiles.find((p) => p.id === c.id)
+            : null;
+          return {
+            ...c,
+            ...(submittedMatch || {}),
+            docsText: submittedMatch?.documents?.length
+              ? submittedMatch.documents.map((type) => documentLabels[type] || type).join(', ')
+              : `TK: ${c.accountStatus}`,
+            infoText: `SĐT: ${c.phone} · Tạo: ${formatDateTime(c.createdAt)}`,
+          };
+        });
+
+  const list = sourceList.filter((item) =>
+    match(item.fullName, item.phone, item.infoText, item.docsText, item.recruitmentStatus),
   );
+  const pageCount = Math.max(1, Math.ceil(list.length / APPROVALS_PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const firstIndex = (currentPage - 1) * APPROVALS_PAGE_SIZE;
+  const lastIndex = Math.min(firstIndex + APPROVALS_PAGE_SIZE, list.length);
+
+  const changeTab = (value) => {
+    setTab(value);
+    setPage(1);
+  };
 
   return (
     <>
       <PageHead
         title="Thao tác Phê duyệt hồ sơ Caregiver"
-        sub="Kiểm tra hồ sơ ứng viên Caregiver trong cơ sở dữ liệu và phê duyệt hoặc từ chối tuyển dụng"
+        sub="Kiểm tra hồ sơ ứng viên Caregiver, xem giấy tờ xác minh (PDF/Ảnh) và phê duyệt hoặc từ chối kèm lý do"
       >
-        <Badge tone={count('PENDING') > 0 ? 'orange' : 'green'}>{count('PENDING')} hồ sơ chờ duyệt</Badge>
+        <Badge tone={submittedProfiles.length > 0 ? 'orange' : 'green'}>
+          {submittedProfiles.length} hồ sơ đã nộp chờ duyệt
+        </Badge>
       </PageHead>
       <div className="card flush">
         <div className="card-head pad">
           <h2><Icon name="how_to_reg" size={20} />Hàng đợi xét duyệt Caregiver</h2>
           <Tabs
             value={tab}
-            onChange={setTab}
+            onChange={changeTab}
             items={[
-              ['PENDING', `Chờ duyệt (${count('PENDING')})`],
-              ['all', `Tất cả (${caregivers.length})`],
-              ['APPROVED', `Đã duyệt (${count('APPROVED')})`],
-              ['REJECTED', `Từ chối (${count('REJECTED')})`],
+              ['SUBMITTED', `Hồ sơ đã nộp (${submittedProfiles.length})`],
+              ['PENDING', `Chờ duyệt (${countByStatus('PENDING')})`],
+              ['APPROVED', `Đã duyệt (${countByStatus('APPROVED')})`],
+              ['REJECTED', `Từ chối (${countByStatus('REJECTED')})`],
+              ['all', `Tất cả (${allCaregivers.length})`],
             ]}
           />
         </div>
+        {tab === 'SUBMITTED' && loadingPending && (
+          <p className="pad" role="status">Đang tải hồ sơ Caregiver…</p>
+        )}
+        {tab === 'SUBMITTED' && loadError && (
+          <div className="pad" role="alert">
+            {loadError} <Button variant="outline" onClick={retry}>Thử lại</Button>
+          </div>
+        )}
         <Table
-          head={['Ứng viên Caregiver', 'Số điện thoại', 'Ngày tạo', 'Trạng thái', 'Thao tác']}
-          empty={loading ? 'Đang tải danh sách Caregiver...' : 'Không có hồ sơ Caregiver nào trong mục này.'}
+          head={['Ứng viên Caregiver', 'Giấy tờ / Thông tin', 'Trạng thái', 'Thao tác']}
+          empty={storeLoading || loadingPending ? 'Đang tải danh sách Caregiver...' : 'Không có hồ sơ Caregiver nào trong mục này.'}
         >
-          {list.map((c) => {
-            const st = recruitmentMeta[c.recruitmentStatus] || recruitmentMeta.PENDING;
+          {list.slice(firstIndex, lastIndex).map((item) => {
+            const st = recruitmentMeta[item.recruitmentStatus] || recruitmentMeta.PENDING;
             return (
-              <tr key={c.id}>
+              <tr key={item.id}>
                 <td className="col-name">
-                  <b>{c.fullName}</b>
-                  <small>{c.id}</small>
+                  <b>{item.fullName}</b>
+                  <small>{item.infoText}</small>
                 </td>
-                <td>
-                  <b>{c.phone}</b>
-                  <small>Trạng thái TK: {c.accountStatus}</small>
-                </td>
-                <td>{formatDateTime(c.createdAt)}</td>
+                <td className="col-docs">{item.docsText}</td>
                 <td><Badge tone={st.tone}>{st.label}</Badge></td>
                 <td>
                   <div className="row tight right">
-                    <Button
-                      variant="outline"
-                      onClick={() =>
-                        setModal({
-                          title: c.fullName,
-                          rows: [
-                            ['SĐT', c.phone],
-                            ['Tuyển dụng', st.label],
-                            ['Trạng thái tài khoản', c.accountStatus],
-                            ['Ngày tạo', formatDateTime(c.createdAt)],
-                          ],
-                        })
-                      }
-                    >
-                      Xem chi tiết
-                    </Button>
-                    {c.recruitmentStatus !== 'APPROVED' && (
-                      <Button variant="primary" disabled={busyId === c.id} onClick={() => decide(c, 'APPROVED')}>
-                        {busyId === c.id ? 'Đang lưu...' : 'Duyệt'}
+                    <Button variant="outline" onClick={() => showDetails(item)}>Xem chi tiết</Button>
+                    {item.recruitmentStatus !== 'APPROVED' && (
+                      <Button
+                        variant="primary"
+                        disabled={reviewingId === item.id}
+                        onClick={() => handleDecision(item, 'APPROVED')}
+                      >
+                        {reviewingId === item.id ? 'Đang lưu...' : 'Duyệt'}
                       </Button>
                     )}
-                    {c.recruitmentStatus !== 'REJECTED' && (
-                      <Button variant="ghost" disabled={busyId === c.id} onClick={() => decide(c, 'REJECTED')}>
+                    {item.recruitmentStatus !== 'REJECTED' && (
+                      <Button
+                        variant="ghost"
+                        disabled={reviewingId === item.id}
+                        onClick={() => handleDecision(item, 'REJECTED')}
+                      >
                         Từ chối
                       </Button>
                     )}
@@ -201,6 +464,16 @@ export function Approvals() {
             );
           })}
         </Table>
+        {list.length > APPROVALS_PAGE_SIZE && (
+          <nav className="approvals-pagination row between" aria-label="Phân trang hồ sơ">
+            <small role="status">Hiển thị {firstIndex + 1}–{lastIndex} trong {list.length} hồ sơ</small>
+            <div className="row tight">
+              <Button variant="outline" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Trước</Button>
+              <small>Trang {currentPage} / {pageCount}</small>
+              <Button variant="outline" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>Sau</Button>
+            </div>
+          </nav>
+        )}
       </div>
     </>
   );

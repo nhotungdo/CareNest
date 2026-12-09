@@ -104,7 +104,7 @@ export default function Login() {
           <span className="label">Vai trò truy cập Web</span>
           <div className="segment role">
             {Object.entries(roles).map(([k, v]) => (
-              <button type="button" key={k} className={role === k ? 'on' : ''} onClick={() => selectRole(k)}>{v}</button>
+              <button type="button" key={k} disabled={submitting} className={role === k ? 'on' : ''} onClick={() => selectRole(k)}>{v}</button>
             ))}
           </div>
           <label className="label" htmlFor="uid">Số điện thoại</label>
