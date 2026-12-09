@@ -6,7 +6,6 @@ import java.time.LocalDateTime;
 public record FamilyMemberResponse(
         String id,
         String phone,
-        String email,
         String fullName,
         AccountStatus accountStatus,
         LocalDateTime createdAt) {}

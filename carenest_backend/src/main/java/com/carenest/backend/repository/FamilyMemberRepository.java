@@ -7,6 +7,6 @@ import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface FamilyMemberRepository extends JpaRepository<FamilyMember, String> {
-    List<FamilyMember> findByPhoneOrEmail(String phone, String email);
+    List<FamilyMember> findByPhone(String phone);
     Optional<FamilyMember> findByIdAndAccountStatus(String id, AccountStatus status);
 }

@@ -9,4 +9,8 @@ public record ProblemSolvingResponse(
         String alertId,
         ProblemSolvingAction actionTaken,
         ProblemSolvingStatus solvingStatus,
-        LocalDateTime solvedAt) {}
+        LocalDateTime solvedAt,
+        String staffName,
+        String resolutionNote,
+        Boolean familyContacted,
+        Boolean emergencyDispatched) {}

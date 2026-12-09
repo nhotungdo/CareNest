@@ -30,7 +30,6 @@ public class FamilyMemberServiceImpl implements FamilyMemberService {
         return new FamilyMemberResponse(
                 entity.getId(),
                 entity.getPhone(),
-                entity.getEmail(),
                 entity.getFullName(),
                 entity.getAccountStatus(),
                 entity.getCreatedAt());

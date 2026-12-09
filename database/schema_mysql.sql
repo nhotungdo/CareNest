@@ -29,6 +29,8 @@ DROP TABLE IF EXISTS emergency_alerts;
 DROP TABLE IF EXISTS vital_records;
 DROP TABLE IF EXISTS smartwatches;
 DROP TABLE IF EXISTS cameras;
+DROP TABLE IF EXISTS monitoring_shift_elders;
+DROP TABLE IF EXISTS monitoring_shifts;
 DROP TABLE IF EXISTS elders;
 DROP TABLE IF EXISTS family_members;
 DROP TABLE IF EXISTS managers;
@@ -43,15 +45,14 @@ SET FOREIGN_KEY_CHECKS = 1;
 CREATE TABLE admins (
     id CHAR(36) NOT NULL DEFAULT (UUID()),
     username VARCHAR(50) NOT NULL,
-    email VARCHAR(120) NOT NULL,
     password_hash TEXT NOT NULL,
     full_name VARCHAR(120) NOT NULL,
-    phone VARCHAR(20) NULL,
+    phone VARCHAR(20) NOT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     UNIQUE KEY uk_admins_username (username),
-    UNIQUE KEY uk_admins_email (email),
+    UNIQUE KEY uk_admins_phone (phone),
     CONSTRAINT chk_admins_status CHECK (status IN ('ACTIVE', 'INACTIVE'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -60,17 +61,23 @@ CREATE TABLE admins (
 -- =============================================================================
 CREATE TABLE staffs (
     id CHAR(36) NOT NULL DEFAULT (UUID()),
+    staff_code VARCHAR(30) NULL,
     created_by_admin_id CHAR(36) NULL,
-    email VARCHAR(120) NOT NULL,
     password_hash TEXT NOT NULL,
     full_name VARCHAR(120) NOT NULL,
     phone VARCHAR(20) NOT NULL,
+    backup_phone VARCHAR(20) NULL,
     work_shift VARCHAR(20) NOT NULL DEFAULT 'MORNING',
+    monitoring_zone VARCHAR(120) NULL,
+    emergency_skills VARCHAR(255) NULL,
+    max_concurrent_elders INT NOT NULL DEFAULT 10,
+    dispatch_notes TEXT NULL,
     is_online_on_duty BOOLEAN NOT NULL DEFAULT FALSE,
     account_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
-    UNIQUE KEY uk_staffs_email (email),
+    UNIQUE KEY uk_staffs_phone (phone),
+    UNIQUE KEY uk_staffs_code (staff_code),
     CONSTRAINT fk_staffs_admin
         FOREIGN KEY (created_by_admin_id) REFERENCES admins(id) ON DELETE SET NULL,
     CONSTRAINT chk_staffs_shift CHECK (work_shift IN ('MORNING', 'AFTERNOON', 'NIGHT')),
@@ -83,14 +90,13 @@ CREATE TABLE staffs (
 CREATE TABLE managers (
     id CHAR(36) NOT NULL DEFAULT (UUID()),
     created_by_admin_id CHAR(36) NULL,
-    email VARCHAR(120) NOT NULL,
     password_hash TEXT NOT NULL,
     full_name VARCHAR(120) NOT NULL,
     phone VARCHAR(20) NOT NULL,
     account_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
-    UNIQUE KEY uk_managers_email (email),
+    UNIQUE KEY uk_managers_phone (phone),
     CONSTRAINT fk_managers_admin
         FOREIGN KEY (created_by_admin_id) REFERENCES admins(id) ON DELETE SET NULL,
     CONSTRAINT chk_managers_status CHECK (account_status IN ('ACTIVE', 'LOCKED'))
@@ -103,7 +109,6 @@ CREATE TABLE family_members (
     id CHAR(36) NOT NULL DEFAULT (UUID()),
     managed_by_admin_id CHAR(36) NULL,
     phone VARCHAR(20) NOT NULL,
-    email VARCHAR(120) NULL,
     password_hash TEXT NOT NULL,
     full_name VARCHAR(120) NOT NULL,
     mobile_push_token TEXT NULL,
@@ -111,7 +116,6 @@ CREATE TABLE family_members (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     UNIQUE KEY uk_family_members_phone (phone),
-    UNIQUE KEY uk_family_members_email (email),
     CONSTRAINT fk_family_members_admin
         FOREIGN KEY (managed_by_admin_id) REFERENCES admins(id) ON DELETE SET NULL,
     CONSTRAINT chk_family_members_status CHECK (account_status IN ('ACTIVE', 'LOCKED'))
@@ -146,6 +150,41 @@ CREATE TABLE elders (
         FOREIGN KEY (assigned_staff_id) REFERENCES staffs(id) ON DELETE SET NULL,
     CONSTRAINT chk_elders_gender CHECK (gender IN ('MALE', 'FEMALE', 'OTHER')),
     CONSTRAINT chk_elders_status CHECK (profile_status IN ('ACTIVE', 'INACTIVE', 'PENDING_VERIFY'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- =============================================================================
+-- 5B. BẢNG MONITORING_SHIFTS & MONITORING_SHIFT_ELDERS (UC-37: Lịch ca trực Staff)
+-- =============================================================================
+CREATE TABLE monitoring_shifts (
+    id CHAR(36) NOT NULL DEFAULT (UUID()),
+    staff_id CHAR(36) NOT NULL,
+    shift_date DATE NOT NULL,
+    work_shift VARCHAR(20) NOT NULL DEFAULT 'AFTERNOON',
+    shift_start TIME NOT NULL,
+    shift_end TIME NOT NULL,
+    shift_status VARCHAR(20) NOT NULL DEFAULT 'SCHEDULED',
+    note VARCHAR(255) NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_monitoring_shifts_staff_date (staff_id, shift_date),
+    KEY idx_monitoring_shifts_date_status (shift_date, shift_status),
+    CONSTRAINT fk_monitoring_shifts_staff
+        FOREIGN KEY (staff_id) REFERENCES staffs(id) ON DELETE CASCADE,
+    CONSTRAINT chk_monitoring_shifts_work CHECK (work_shift IN ('MORNING', 'AFTERNOON', 'NIGHT')),
+    CONSTRAINT chk_monitoring_shifts_status CHECK (shift_status IN ('SCHEDULED', 'ACTIVE', 'COMPLETED', 'CANCELLED'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE monitoring_shift_elders (
+    id CHAR(36) NOT NULL DEFAULT (UUID()),
+    shift_id CHAR(36) NOT NULL,
+    elder_id CHAR(36) NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_shift_elder (shift_id, elder_id),
+    KEY idx_shift_elders_elder (elder_id),
+    CONSTRAINT fk_shift_elders_shift
+        FOREIGN KEY (shift_id) REFERENCES monitoring_shifts(id) ON DELETE CASCADE,
+    CONSTRAINT fk_shift_elders_elder
+        FOREIGN KEY (elder_id) REFERENCES elders(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =============================================================================
@@ -222,22 +261,33 @@ CREATE TABLE emergency_alerts (
     elder_id CHAR(36) NOT NULL,
     camera_id CHAR(36) NULL,
     smartwatch_id CHAR(36) NULL,
+    assigned_staff_id CHAR(36) NULL,
     trigger_source VARCHAR(30) NOT NULL,
+    severity VARCHAR(20) NOT NULL DEFAULT 'CRITICAL',
     watch_voice_asked BOOLEAN NOT NULL DEFAULT FALSE,
     elder_responded_on_watch BOOLEAN NOT NULL DEFAULT FALSE,
     snapshot_clip_url TEXT NULL,
     alert_status VARCHAR(20) NOT NULL DEFAULT 'NEW',
+    occurrence_count INT NOT NULL DEFAULT 1,
+    last_triggered_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    is_simulated BOOLEAN NOT NULL DEFAULT FALSE,
+    description TEXT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     KEY idx_alerts_status_created (alert_status, created_at DESC),
     KEY idx_alerts_elder (elder_id),
+    KEY idx_alerts_staff (assigned_staff_id, alert_status),
+    KEY idx_alerts_dedup (elder_id, trigger_source, alert_status, last_triggered_at),
     CONSTRAINT fk_alerts_elder
         FOREIGN KEY (elder_id) REFERENCES elders(id) ON DELETE CASCADE,
     CONSTRAINT fk_alerts_camera
         FOREIGN KEY (camera_id) REFERENCES cameras(id) ON DELETE SET NULL,
     CONSTRAINT fk_alerts_watch
         FOREIGN KEY (smartwatch_id) REFERENCES smartwatches(id) ON DELETE SET NULL,
-    CONSTRAINT chk_alerts_source CHECK (trigger_source IN ('CAMERA_STROKE', 'WATCH_VITAL_VIOLATION', 'WATCH_SOS')),
+    CONSTRAINT fk_alerts_staff
+        FOREIGN KEY (assigned_staff_id) REFERENCES staffs(id) ON DELETE SET NULL,
+    CONSTRAINT chk_alerts_source CHECK (trigger_source IN ('CAMERA_STROKE', 'WATCH_VITAL_VIOLATION', 'WATCH_SOS', 'NO_RESPONSE')),
+    CONSTRAINT chk_alerts_severity CHECK (severity IN ('LOW', 'MEDIUM', 'HIGH', 'CRITICAL')),
     CONSTRAINT chk_alerts_status CHECK (alert_status IN ('NEW', 'PROCESSING', 'RESOLVED'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -300,7 +350,6 @@ CREATE TABLE caregivers (
     id CHAR(36) NOT NULL DEFAULT (UUID()),
     approved_by_manager_id CHAR(36) NULL,
     phone VARCHAR(20) NOT NULL,
-    email VARCHAR(120) NULL,
     password_hash TEXT NOT NULL,
     full_name VARCHAR(120) NOT NULL,
     personal_bio TEXT NULL,
@@ -311,7 +360,6 @@ CREATE TABLE caregivers (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     UNIQUE KEY uk_caregivers_phone (phone),
-    UNIQUE KEY uk_caregivers_email (email),
     CONSTRAINT fk_caregivers_manager
         FOREIGN KEY (approved_by_manager_id) REFERENCES managers(id) ON DELETE SET NULL,
     CONSTRAINT chk_caregivers_recruitment CHECK (recruitment_status IN ('PENDING', 'APPROVED', 'REJECTED')),
@@ -536,17 +584,17 @@ CREATE TABLE ai_conversation_turns (
 -- =============================================================================
 -- DỮ LIỆU MẪU PHỤC VỤ DEMO ĐỒ ÁN (SEED DATA CHO MYSQL)
 -- =============================================================================
-INSERT INTO admins (id, username, email, password_hash, full_name, phone)
-VALUES ('a0000000-0000-0000-0000-000000000001', 'sysadmin', 'admin@eldercare.vn', '$2b$10$demoHashAdmin', 'Nguyễn Quản Trị', '0901000111');
+INSERT INTO admins (id, username, password_hash, full_name, phone)
+VALUES ('a0000000-0000-0000-0000-000000000001', 'sysadmin', '$2b$10$demoHashAdmin', 'Nguyễn Quản Trị', '0901000111');
 
-INSERT INTO staffs (id, created_by_admin_id, email, password_hash, full_name, phone, work_shift, is_online_on_duty)
-VALUES ('b0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', 'staff.cam1@eldercare.vn', '$2b$10$demoHashStaff', 'Trần Minh Trực', '0902000222', 'MORNING', TRUE);
+INSERT INTO staffs (id, staff_code, created_by_admin_id, password_hash, full_name, phone, work_shift, monitoring_zone, emergency_skills, max_concurrent_elders, is_online_on_duty)
+VALUES ('b0000000-0000-0000-0000-000000000001', 'STF-B000', 'a0000000-0000-0000-0000-000000000001', '$2b$10$demoHashStaff', 'Trần Minh Trực', '0902000222', 'MORNING', 'Cụm Camera AI Trung tâm', 'Giám sát Camera AI, Xử lý SOS, Điều phối 115', 10, TRUE);
 
-INSERT INTO managers (id, created_by_admin_id, email, password_hash, full_name, phone)
-VALUES ('c0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', 'manager1@eldercare.vn', '$2b$10$demoHashMgr', 'Lê Thu Quản Lý', '0903000333');
+INSERT INTO managers (id, created_by_admin_id, password_hash, full_name, phone)
+VALUES ('c0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', '$2b$10$demoHashMgr', 'Lê Thu Quản Lý', '0903000333');
 
-INSERT INTO family_members (id, managed_by_admin_id, phone, email, password_hash, full_name)
-VALUES ('d0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', '0912345678', 'hung.nguyen@gmail.com', '$2b$10$demoHashFam', 'Nguyễn Quốc Hùng');
+INSERT INTO family_members (id, managed_by_admin_id, phone, password_hash, full_name)
+VALUES ('d0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', '0912345678', '$2b$10$demoHashFam', 'Nguyễn Quốc Hùng');
 
 INSERT INTO elders (id, family_member_id, managed_by_manager_id, assigned_staff_id, full_name, date_of_birth, gender, relationship_with_family, home_address, medical_history_notes, local_emergency_phone)
 VALUES ('e0000000-0000-0000-0000-000000000001', 'd0000000-0000-0000-0000-000000000001', 'c0000000-0000-0000-0000-000000000001', 'b0000000-0000-0000-0000-000000000001',

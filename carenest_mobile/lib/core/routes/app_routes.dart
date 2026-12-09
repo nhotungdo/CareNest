@@ -12,6 +12,7 @@ import 'package:carenest_mobile/features/home/home_screen.dart';
 import 'package:carenest_mobile/features/medication/medication_screen.dart';
 import 'package:carenest_mobile/features/profile/profile_screen.dart';
 import 'package:carenest_mobile/features/watch/companion_settings_screen.dart';
+import 'package:carenest_mobile/features/watch/watch_sos_screen.dart';
 
 /// Định nghĩa tên route và bộ điều hướng tập trung của CareNest.
 abstract final class AppRoutes {
@@ -25,6 +26,7 @@ abstract final class AppRoutes {
   static const String booking = '/booking';
   static const String medication = '/medication';
   static const String emergency = '/emergency';
+  static const String watchSos = '/watch-sos';
   static const String profile = '/profile';
   static const String companionSettings = '/companion-settings';
 
@@ -32,7 +34,12 @@ abstract final class AppRoutes {
     switch (settings.name) {
       case login:
         return MaterialPageRoute<void>(
-          builder: (_) => const LoginScreen(),
+          builder: (_) => const _AdaptiveEntryScreen(),
+          settings: settings,
+        );
+      case watchSos:
+        return MaterialPageRoute<void>(
+          builder: (_) => const WatchSosScreen(),
           settings: settings,
         );
       case forgotPassword:
@@ -95,9 +102,29 @@ abstract final class AppRoutes {
         );
       default:
         return MaterialPageRoute<void>(
-          builder: (_) => const LoginScreen(),
+          builder: (_) => const _AdaptiveEntryScreen(),
           settings: settings,
         );
     }
+  }
+}
+
+/// Tự động nhận diện kích thước màn hình:
+/// - Wear OS Small Round / Đồng hồ thông minh (màn gần vuông, cạnh ngắn <= 340dp) → mở WatchSosScreen.
+/// - Điện thoại bình thường → mở LoginScreen.
+class _AdaptiveEntryScreen extends StatelessWidget {
+  const _AdaptiveEntryScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    final Size size = MediaQuery.sizeOf(context);
+    final double shortest = size.shortestSide;
+    final double longest = size.longestSide;
+    final bool isWatch =
+        shortest > 0 && shortest <= 340 && (longest / shortest) <= 1.25;
+    if (isWatch) {
+      return const WatchSosScreen();
+    }
+    return const LoginScreen();
   }
 }

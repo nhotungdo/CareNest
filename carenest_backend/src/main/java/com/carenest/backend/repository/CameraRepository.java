@@ -7,4 +7,5 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface CameraRepository extends JpaRepository<Camera, String> {
     Page<Camera> findByElder_Id(String id, Pageable page);
+    java.util.Optional<Camera> findFirstByElder_Id(String id);
 }

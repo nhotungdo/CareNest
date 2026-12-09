@@ -178,7 +178,6 @@ public class AdminServiceImpl implements AdminService {
         return new AdminResponse(
                 entity.getId(),
                 entity.getUsername(),
-                entity.getEmail(),
                 entity.getFullName(),
                 entity.getPhone(),
                 entity.getStatus(),

@@ -1,63 +1,62 @@
 import { useEffect } from 'react';
-import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { Button, Icon } from './ui.jsx';
+import { SHIFT_TYPES } from '../data/mock.js';
+import { USE_MOCK } from '../services/apiClient.js';
+import { getAssignedElderlyForStaff } from '../services/shiftService.js';
 import { useStore } from '../store.jsx';
-
-const shiftLabel = {
-  MORNING: 'Ca sáng · 06:00 – 14:00',
-  AFTERNOON: 'Ca chiều · 14:00 – 22:00',
-  NIGHT: 'Ca đêm · 22:00 – 06:00',
-};
 
 const config = {
   staff: {
-    logo: 'videocam',
-    subtitle: 'Trạm trực Camera Staff',
-    section: 'TRỰC CA & CẢNH BÁO',
-    roleLabel: 'Staff · Trực Camera AI',
+    logo: 'videocam', subtitle: 'Trạm trực Camera Staff', section: 'TRỰC CA & CẢNH BÁO',
+    user: ['S', 'Nguyễn Minh Tuấn', 'Staff · Trực Camera AI'],
     nav: (s) => [
-      ['/staff', 'notifications_active', 'Thông báo AI', s.alerts.filter((a) => a.alertStatus !== 'RESOLVED').length, 'red'],
-      ['/staff/families', 'family_restroom', 'Hồ sơ gia đình', s.elders.length, 'teal'],
+      ['/staff', 'notifications_active', 'Cảnh báo AI & SOS', s.alerts.filter((a) => a.status === 'NEW' || a.status === 'ACKNOWLEDGED').length, 'red', true],
+      ['/staff/families', 'family_restroom', 'Hộ được phân công', getAssignedElderlyForStaff(s.currentStaff?.id, s.shifts, s.families).length, 'teal', true],
     ],
-    search: { '': 'Tìm tên người cao tuổi, mã Camera, SĐT người thân...' },
+    search: {
+      '': 'Tìm mã cảnh báo, người cao tuổi, nguồn AI, SĐT người thân...',
+      alerts: 'Tìm trong chi tiết cảnh báo...',
+      families: 'Tìm tên người cao tuổi, mã Camera, địa chỉ, SĐT...',
+    },
   },
   manager: {
-    logo: 'shield_with_heart',
-    subtitle: 'Cổng điều phối Manager',
-    section: 'QUẢN LÝ & ĐIỀU PHỐI',
-    roleLabel: 'Manager · Duyệt & Phân công',
+    logo: 'shield_with_heart', subtitle: 'Cổng điều phối Manager', section: 'QUẢN LÝ & ĐIỀU PHỐI',
+    user: ['M', 'Lê Thị Hương', 'Manager · Duyệt & Phân công'],
     nav: (s) => [
-      ['/manager', 'dashboard', 'Trang chính Manager'],
-      ['/manager/approvals', 'how_to_reg', 'Phê duyệt hồ sơ', s.caregivers.filter((c) => c.recruitmentStatus === 'PENDING').length, 'orange'],
-      ['/manager/assignments', 'assignment_ind', 'Phân công công việc', s.serviceRequests.length, 'teal'],
-      ['/manager/profiles', 'folder_shared', 'Hồ sơ chung', s.elders.length + s.staffs.length + s.caregivers.length, 'teal'],
-      ['/manager/feedback', 'reviews', 'Feedback Caregiver', s.feedbacks.filter((f) => f.status === 'NEW').length, 'orange'],
+      ['/manager', 'dashboard', 'Trang chính Manager', 0, '', true],
+      ['/manager/staffs', 'badge', 'Quản lý Staff', s.staffs.length, 'teal', false],
+      ['/manager/shifts', 'calendar_month', 'Lịch ca trực', s.shifts.length, 'teal', true],
+      ['/manager/approvals', 'how_to_reg', 'Phê duyệt hồ sơ', s.applications.length, 'orange', true],
+      ['/manager/assignments', 'assignment_ind', 'Phân công công việc', 0, '', true],
+      ['/manager/profiles', 'folder_shared', 'Hồ sơ chung', USE_MOCK ? 146 : s.staffs.length + s.families.length, 'teal', true],
+      ['/manager/feedback', 'reviews', 'Feedback Caregiver', s.careFb.filter((f) => !f.done).length, 'orange', true],
     ],
     search: {
       '': 'Tìm thống kê hồ sơ, ca trực, phản hồi...',
-      approvals: 'Tìm ứng viên Caregiver theo tên, SĐT hoặc email...',
-      assignments: 'Tìm Staff trực camera hoặc dịch vụ Caregiver...',
+      staffs: 'Tìm tên Staff, mã STF, SĐT, cụm Camera...',
+      shifts: 'Tìm nhân viên, người cao tuổi, khung giờ ca trực...',
+      approvals: 'Tìm ứng viên Staff, Caregiver hoặc Gia đình...',
+      assignments: 'Tìm ca trực Camera, Staff, Caregiver...',
       profiles: 'Tìm hồ sơ Gia đình, Staff hoặc Caregiver...',
-      feedback: 'Tìm phản hồi dịch vụ Caregiver...',
+      feedback: 'Tìm phản hồi theo tên Caregiver hoặc Family...',
     },
   },
   admin: {
-    logo: 'shield_with_heart',
-    subtitle: 'Quản trị hệ thống Admin',
-    section: 'HỆ THỐNG & BẢO TRÌ',
-    roleLabel: 'Admin · Quản trị Web & Server',
+    logo: 'shield_with_heart', subtitle: 'Quản trị hệ thống Admin', section: 'HỆ THỐNG & BẢO TRÌ',
+    user: ['A', 'Trần Quốc Việt', 'Admin · Quản trị Web & Server'],
     nav: (s) => [
-      ['/admin', 'admin_panel_settings', 'Trang chính Admin'],
-      ['/admin/accounts', 'manage_accounts', 'Quản lý tài khoản', s.accounts.length, 'teal'],
-      ['/admin/maintenance', 'dns', 'Bảo trì Server & API', s.maintenances.length, 'green'],
-      ['/admin/feedback', 'reviews', 'Feedback về AI', s.feedbacks.filter((f) => f.status === 'NEW').length, 'orange'],
-      ['/admin/settings', 'settings', 'Cài đặt Web'],
+      ['/admin', 'admin_panel_settings', 'Trang chính Admin', 0, '', true],
+      ['/admin/accounts', 'manage_accounts', 'Quản lý tài khoản', 213 + s.accounts.length, 'teal', true],
+      ['/admin/maintenance', 'dns', 'Bảo trì Server & API', 0, '', true],
+      ['/admin/feedback', 'reviews', 'Feedback về AI', 10 + s.aiFb.filter((f) => !f.done).length, 'orange', true],
+      ['/admin/settings', 'settings', 'Cài đặt Web', 0, '', true],
     ],
     search: {
       '': 'Tìm thống kê tài khoản, API, phản hồi AI...',
-      accounts: 'Tìm email, username hoặc vai trò phân quyền...',
-      maintenance: 'Tìm dịch vụ Server, module AI, nhật ký bảo trì...',
-      feedback: 'Tìm phản hồi về AI, hệ thống...',
+      accounts: 'Tìm SĐT tài khoản, vai trò phân quyền...',
+      maintenance: 'Tìm dịch vụ Server, endpoint AI, nhật ký...',
+      feedback: 'Tìm phản hồi về Đồng hồ AI, Camera AI...',
       settings: 'Tìm cài đặt Web, ngưỡng AI, bảo mật...',
     },
   },
@@ -65,32 +64,37 @@ const config = {
 
 export default function Layout({ role }) {
   const store = useStore();
-  const navigate = useNavigate();
   const { pathname } = useLocation();
   const c = config[role];
   const page = pathname.split('/')[2] || '';
 
+  const { setSearch, setModal } = store;
+
   useEffect(() => {
-    store.setSearch('');
-    store.setModal(null);
-  }, [pathname]);
+    setSearch('');
+    setModal(null);
+  }, [pathname, setSearch, setModal]);
 
-  if (!store.session) {
-    return <Navigate to="/" replace />;
-  }
-  if (store.session.role !== role) {
-    return <Navigate to={`/${store.session.role}`} replace />;
-  }
+  const activeStaff = role === 'staff' ? store.currentStaff : null;
+  const activeShift = activeStaff
+    ? store.shifts.find((sh) => sh.staffId === activeStaff.id && (sh.status === 'ACTIVE' || sh.status === 'SCHEDULED'))
+    : null;
+  const shiftMeta = activeShift ? SHIFT_TYPES[activeShift.shiftType] : null;
 
-  const user = store.session.user || {};
-  const displayName = user.fullName || user.username || user.email || 'Tài khoản CareNest';
-  const avatarLetter = displayName.trim().charAt(0).toUpperCase() || role.charAt(0).toUpperCase();
-  const subtitle = `${c.roleLabel}${user.email ? ` · ${user.email}` : ''}`;
+  const userLetter = activeStaff ? activeStaff.letter : c.user[0];
+  const userName = activeStaff
+    ? activeStaff.fullName
+    : (!USE_MOCK && store.authSession?.phone ? `${c.user[1]} (${store.authSession.phone})` : c.user[1]);
+  const userRoleLabel = activeStaff
+    ? `${activeStaff.staffCode} · ${activeStaff.dutyStatus === 'ONLINE' ? 'Đang trực' : 'Nghỉ ca'}`
+    : c.user[2];
 
-  const handleLogout = () => {
-    store.logout();
-    navigate('/', { replace: true });
-  };
+  const sessionRole = String(store.authSession?.role || '').toLowerCase();
+  const roleMismatch =
+    !USE_MOCK &&
+    Boolean(store.authSession) &&
+    ((role === 'manager' && sessionRole !== 'manager' && sessionRole !== 'admin') ||
+      (role === 'admin' && sessionRole !== 'admin'));
 
   return (
     <div className="shell">
@@ -101,8 +105,8 @@ export default function Layout({ role }) {
         </div>
         <div className="section">{c.section}</div>
         <nav>
-          {c.nav(store).map(([to, icon, label, count, tone]) => (
-            <NavLink key={to} to={to} end className="nav-item">
+          {c.nav(store).map(([to, icon, label, count, tone, exact]) => (
+            <NavLink key={to} to={to} end={exact} className="nav-item">
               <Icon name={icon} size={19} />
               <span className="nav-label">{label}</span>
               {count > 0 && <span className={`count ${tone}`}>{count}</span>}
@@ -110,15 +114,32 @@ export default function Layout({ role }) {
           ))}
         </nav>
         <div className="side-foot">
-          {role === 'staff' && (
+          {role === 'staff' && activeStaff && (
             <div className="shift">
-              <b>{shiftLabel[user.workShift] || 'Ca trực theo phân công'}</b>
-              <span>{store.elders.length} hộ gia đình được gán</span>
+              <b>
+                {activeShift
+                  ? `${shiftMeta?.label || activeShift.shiftType} · ${activeShift.shiftStart} – ${activeShift.shiftEnd}`
+                  : 'Chưa có ca đang mở'}
+              </b>
+              <span>{activeStaff.clusterName}</span>
             </div>
           )}
-          <button type="button" className="nav-item" onClick={handleLogout} style={{ background: 'none', border: 'none', width: '100%', cursor: 'pointer', textAlign: 'left' }}>
-            <Icon name="logout" size={19} />Đăng xuất
-          </button>
+          {role === 'staff' && (
+            USE_MOCK ? (
+              <Link to="/manager/staffs" className="nav-item"><Icon name="swap_horiz" size={19} />Chuyển sang Manager</Link>
+            ) : (
+              <Link to="/?role=manager" className="nav-item" onClick={() => store.logout()}>
+                <Icon name="swap_horiz" size={19} />Đổi sang tài khoản Manager
+              </Link>
+            )
+          )}
+          {role === 'manager' && (
+            <Link to="/staff" className="nav-item"><Icon name="videocam" size={19} />Mở Trạm trực Staff</Link>
+          )}
+          {role === 'admin' && page === 'feedback' && (
+            <Link to="/staff" className="nav-item"><Icon name="videocam" size={19} />Trạm trực Staff</Link>
+          )}
+          <Link to="/" className="nav-item" onClick={() => store.logout()}><Icon name="logout" size={19} />Đăng xuất</Link>
         </div>
       </aside>
 
@@ -126,23 +147,57 @@ export default function Layout({ role }) {
         <header className="topbar">
           <label className="search">
             <Icon name="search" />
-            <input value={store.search} onChange={(e) => store.setSearch(e.target.value)} placeholder={c.search[page] || c.search['']} />
+            <input
+              value={store.search}
+              onChange={(e) => store.setSearch(e.target.value)}
+              placeholder={c.search[page] || c.search['']}
+            />
           </label>
           <div className="top-right">
-            {role === 'staff' && <span className="live"><Icon name="sensors" size={15} />Đồng bộ trực tiếp CSDL</span>}
-            <Button variant="outline" icon="refresh" onClick={() => store.refreshDashboard()} disabled={store.loading}>
-              {store.loading ? 'Đang tải...' : 'Làm mới'}
-            </Button>
+            {role === 'staff' && (
+              <>
+                <span className="live">
+                  <span className="pulse-dot" />
+                  <Icon name="sensors" size={15} />
+                  {store.liveConnected ? 'Live Stream đang trực' : 'Mất kết nối'}
+                </span>
+                <select
+                  className="staff-switcher"
+                  value={store.currentStaffId}
+                  onChange={(e) => {
+                    store.setCurrentStaffId(e.target.value);
+                    const next = store.staffs.find((s) => s.id === e.target.value);
+                    if (next) store.notify(`Đang xem dưới tư cách ${next.fullName} (${next.staffCode}).`);
+                  }}
+                  aria-label="Chuyển nhân viên đang đăng nhập để kiểm thử"
+                  title="Đổi nhân viên trực để kiểm thử phân quyền ca & khóa Acknowledge"
+                >
+                  {store.staffs.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.staffCode} · {s.fullName}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
             <div className="user">
-              <span className="avatar teal">{avatarLetter}</span>
-              <div><b>{displayName}</b><small>{subtitle}</small></div>
+              <span className={`avatar ${activeStaff?.tone || 'teal'}`}>{userLetter}</span>
+              <div><b>{userName}</b><small>{userRoleLabel}</small></div>
             </div>
           </div>
         </header>
         <main className="content">
-          {store.error && (
-            <div className="form-msg" role="alert" style={{ marginBottom: 16 }}>
-              Lỗi kết nối Backend: {store.error}
+          {!USE_MOCK && (store.authError || roleMismatch) && (
+            <div className="alert-banner danger" style={{ marginBottom: 16, justifyContent: 'space-between' }}>
+              <span className="row tight">
+                <Icon name="lock" size={18} />
+                {roleMismatch
+                  ? `Phiên hiện tại đang đăng nhập bằng vai trò ${sessionRole.toUpperCase()} (${store.authSession?.phone || ''}), không có quyền truy cập trang ${role.toUpperCase()}. Vui lòng đăng nhập lại bằng tài khoản Manager (0903000333 / 12345678).`
+                  : store.authError}
+              </span>
+              <Link to={`/?role=${role}`} className="btn outline" onClick={() => store.logout()}>
+                Đăng nhập lại ({role.toUpperCase()})
+              </Link>
             </div>
           )}
           <Outlet />
@@ -153,7 +208,7 @@ export default function Layout({ role }) {
         <div className="overlay" onClick={() => store.setModal(null)}>
           <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
             <h3>{store.modal.title}</h3>
-            {store.modal.rows?.map(([k, v]) => <div className="kv" key={k}><span>{k}</span><b>{v || '—'}</b></div>)}
+            {store.modal.rows?.map(([k, v]) => <div className="kv" key={k}><span>{k}</span><b>{v}</b></div>)}
             {store.modal.content}
             <Button variant="outline" className="block" onClick={() => store.setModal(null)}>Đóng</Button>
           </div>

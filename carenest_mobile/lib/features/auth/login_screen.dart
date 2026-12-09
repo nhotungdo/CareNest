@@ -36,6 +36,8 @@ class _LoginScreenState extends State<LoginScreen> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
+  final AuthService _authService = AuthService();
+  bool _submitting = false;
 
   @override
   void dispose() {
@@ -58,12 +60,10 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
-    final String normalizedPhone = phone.replaceAll(' ', '');
+    if (_submitting) return;
+    setState(() => _submitting = true);
     try {
-      await AuthService().login(
-        identifier: normalizedPhone,
-        password: password,
-      );
+      await _authService.login(phone: phone, password: password);
       if (!mounted) return;
       Navigator.of(context).pushReplacementNamed(AppRoutes.home);
     } on ApiException catch (e) {
@@ -72,7 +72,8 @@ class _LoginScreenState extends State<LoginScreen> {
         ..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
-            content: Text('Đăng nhập thất bại: ${e.message}'),
+            content: Text(e.message),
+            backgroundColor: AppColors.danger,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -82,16 +83,15 @@ class _LoginScreenState extends State<LoginScreen> {
         ..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
-            content: const Text('Không kết nối được BE (cổng 8080).'),
-            behavior: SnackBarBehavior.floating,
-            action: SnackBarAction(
-              label: 'Vào Demo',
-              onPressed: () {
-                Navigator.of(context).pushReplacementNamed(AppRoutes.home);
-              },
+            content: Text(
+              'Không kết nối được máy chủ (${ApiClient.instance.baseUrl}).',
             ),
+            backgroundColor: AppColors.danger,
+            behavior: SnackBarBehavior.floating,
           ),
         );
+    } finally {
+      if (mounted) setState(() => _submitting = false);
     }
   }
 
@@ -201,22 +201,16 @@ class _LoginScreenState extends State<LoginScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                const Flexible(
-                  child: AuthFieldLabel('Mật khẩu'),
-                ),
+                const Flexible(child: AuthFieldLabel('Mật khẩu')),
                 const SizedBox(width: 8),
-                Flexible(
-                  fit: FlexFit.loose,
-                  child: GestureDetector(
-                    onTap: _handleForgotPassword,
-                    behavior: HitTestBehavior.opaque,
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 2),
-                      child: Text(
-                        'Quên mật khẩu?',
-                        style: AppTextStyles.link,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                GestureDetector(
+                  onTap: _handleForgotPassword,
+                  behavior: HitTestBehavior.opaque,
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 2),
+                    child: Text(
+                      'Quên mật khẩu?',
+                      style: AppTextStyles.link,
                     ),
                   ),
                 ),

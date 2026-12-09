@@ -15,58 +15,124 @@ class ApiException implements Exception {
   String toString() => 'ApiException($statusCode): $message';
 }
 
-/// Client HTTP nhẹ dùng [HttpClient] mặc định của Dart để giao tiếp backend Spring Boot.
+/// Kết quả trả về kèm mã HTTP để phân biệt 201 (tạo mới) và 200 (gộp trùng 120s).
+class ApiHttpResult {
+  const ApiHttpResult({
+    required this.statusCode,
+    required this.data,
+    this.message,
+  });
+
+  final int statusCode;
+  final dynamic data;
+  final String? message;
+}
+
+/// Client HTTP dùng chung (Singleton) kết nối trực tiếp Spring Boot (:8080/api/v1).
 class ApiClient {
   ApiClient({
-    this.baseUrl = 'http://10.0.2.2:8080/api/v1',
+    String? baseUrl,
     HttpClient? httpClient,
-  }) : _httpClient = httpClient ?? HttpClient();
+  })  : baseUrl = baseUrl ?? _resolveDefaultBaseUrl(),
+        _httpClient = httpClient ?? HttpClient() {
+    _httpClient.connectionTimeout = const Duration(seconds: 8);
+  }
 
-  /// Phiên dùng chung giữa các màn hình sau khi đăng nhập.
-  static final ApiClient shared = ApiClient();
+  /// Phiên bản dùng chung toàn app để giữ JWT token sau khi đăng nhập.
+  static final ApiClient instance = ApiClient();
+
+  static const String _envBaseUrl =
+      String.fromEnvironment('API_BASE_URL', defaultValue: '');
+
+  static String _resolveDefaultBaseUrl() {
+    if (_envBaseUrl.isNotEmpty) return _envBaseUrl;
+    if (Platform.isAndroid) {
+      // 10.0.2.2 trỏ thẳng về localhost:8080 trên máy tính chạy Android / Wear OS Emulator.
+      return 'http://10.0.2.2:8080/api/v1';
+    }
+    return 'http://localhost:8080/api/v1';
+  }
+
+  /// Phiên dùng chung giữa các màn hình sau khi đăng nhập (alias của [instance]).
+  static ApiClient get shared => instance;
 
   final String baseUrl;
   final HttpClient _httpClient;
   String? _authToken;
+  String? _currentPhone;
   String? currentAccountType;
   String? currentElderId;
   String? currentElderName;
 
-  bool get hasToken => _authToken != null && _authToken!.isNotEmpty;
+  String? get authToken => _authToken;
+  String? get currentPhone => _currentPhone;
+  bool get isAuthenticated => _authToken != null && _authToken!.isNotEmpty;
+  bool get hasToken => isAuthenticated;
 
   /// Cập nhật JWT token sau khi đăng nhập thành công.
-  void setAuthToken(String? token) {
+  void setAuthToken(String? token, {String? phone}) {
     _authToken = token;
+    if (phone != null) {
+      _currentPhone = phone;
+    }
   }
 
+  /// Xóa phiên đăng nhập hiện tại.
   void clearSession() {
     _authToken = null;
+    _currentPhone = null;
     currentAccountType = null;
     currentElderId = null;
     currentElderName = null;
   }
 
-  Future<Map<String, dynamic>> get(String path) => _send('GET', path);
+  Future<Map<String, dynamic>> get(String path) async {
+    final ApiHttpResult res = await getResult(path);
+    return _asMap(res.data);
+  }
 
   Future<Map<String, dynamic>> post(
     String path, {
     Map<String, dynamic>? body,
-  }) =>
-      _send('POST', path, body: body);
+    bool includeAuth = true,
+  }) async {
+    final ApiHttpResult res = await postResult(
+      path,
+      body: body,
+      includeAuth: includeAuth,
+    );
+    return _asMap(res.data);
+  }
 
   Future<Map<String, dynamic>> put(
     String path, {
     Map<String, dynamic>? body,
-  }) =>
-      _send('PUT', path, body: body);
+  }) async {
+    final ApiHttpResult res = await _sendResult('PUT', path, body: body);
+    return _asMap(res.data);
+  }
 
   Future<Map<String, dynamic>> patch(
     String path, {
     Map<String, dynamic>? body,
-  }) =>
-      _send('PATCH', path, body: body);
+  }) async {
+    final ApiHttpResult res = await _sendResult('PATCH', path, body: body);
+    return _asMap(res.data);
+  }
 
-  Future<Map<String, dynamic>> delete(String path) => _send('DELETE', path);
+  Future<Map<String, dynamic>> delete(String path) async {
+    final ApiHttpResult res = await _sendResult('DELETE', path);
+    return _asMap(res.data);
+  }
+
+  Future<ApiHttpResult> getResult(String path) => _sendResult('GET', path);
+
+  Future<ApiHttpResult> postResult(
+    String path, {
+    Map<String, dynamic>? body,
+    bool includeAuth = true,
+  }) =>
+      _sendResult('POST', path, body: body, includeAuth: includeAuth);
 
   Future<Map<String, dynamic>> postMultipart(
     String path, {
@@ -93,7 +159,8 @@ class ApiClient {
     buffer.write('--$boundary--\r\n');
     request.add(utf8.encode(buffer.toString()));
 
-    return _decodeResponse(await request.close());
+    final ApiHttpResult res = await _decodeResponse(await request.close());
+    return _asMap(res.data);
   }
 
   void _applyAuthHeader(HttpClientRequest request) {
@@ -105,16 +172,25 @@ class ApiClient {
     }
   }
 
-  Future<Map<String, dynamic>> _send(
+  Map<String, dynamic> _asMap(dynamic value) {
+    if (value is Map<String, dynamic>) return value;
+    return <String, dynamic>{'data': value};
+  }
+
+  Future<ApiHttpResult> _sendResult(
     String method,
     String path, {
     Map<String, dynamic>? body,
+    bool includeAuth = true,
   }) async {
     final Uri uri = Uri.parse('$baseUrl$path');
     final HttpClientRequest request = await _httpClient.openUrl(method, uri);
     request.headers.contentType = ContentType.json;
     request.headers.set(HttpHeaders.acceptHeader, 'application/json');
-    _applyAuthHeader(request);
+
+    if (includeAuth) {
+      _applyAuthHeader(request);
+    }
 
     if (body != null) {
       request.write(jsonEncode(body));
@@ -123,21 +199,42 @@ class ApiClient {
     return _decodeResponse(await request.close());
   }
 
-  Future<Map<String, dynamic>> _decodeResponse(
+  Future<ApiHttpResult> _decodeResponse(
     HttpClientResponse response,
   ) async {
     final String rawBody = await response.transform(utf8.decoder).join();
-    final Map<String, dynamic> decoded = rawBody.isEmpty
-        ? <String, dynamic>{}
-        : (jsonDecode(rawBody) as Map<String, dynamic>);
+    final dynamic decoded = rawBody.isEmpty ? null : jsonDecode(rawBody);
+    final Map<String, dynamic>? decodedMap =
+        decoded is Map<String, dynamic> ? decoded : null;
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
+      final String errorMessage =
+          (decodedMap?['message'] as String?) ??
+          (response.statusCode == 401
+              ? 'Sai số điện thoại/mật khẩu hoặc phiên đã hết hạn.'
+              : response.statusCode == 403
+                  ? 'Tài khoản không có quyền thực hiện thao tác này.'
+                  : 'Lỗi máy chủ (${response.statusCode}).');
       throw ApiException(
         statusCode: response.statusCode,
-        message: (decoded['message'] as String?) ?? 'Lỗi kết nối máy chủ',
+        message: errorMessage,
       );
     }
 
-    return decoded;
+    // Tự động mở gói ApiResponse { success, message, data, timestamp } từ Spring Boot.
+    if (decodedMap != null &&
+        decodedMap.containsKey('success') &&
+        decodedMap.containsKey('data')) {
+      return ApiHttpResult(
+        statusCode: response.statusCode,
+        data: decodedMap['data'],
+        message: decodedMap['message'] as String?,
+      );
+    }
+
+    return ApiHttpResult(
+      statusCode: response.statusCode,
+      data: decoded,
+    );
   }
 }

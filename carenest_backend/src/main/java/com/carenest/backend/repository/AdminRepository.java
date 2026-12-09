@@ -7,6 +7,6 @@ import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface AdminRepository extends JpaRepository<Admin, String> {
-    List<Admin> findByUsernameOrEmail(String username, String email);
+    List<Admin> findByPhone(String phone);
     Optional<Admin> findByIdAndStatus(String id, AdminStatus status);
 }
