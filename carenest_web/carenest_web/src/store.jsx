@@ -1,8 +1,29 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { getStoredSession, saveStoredSession } from './data/api.js';
 import { clearAuthSession, getAuthSession, getAuthToken } from './services/apiClient.js';
 import * as staffService from './services/staffService.js';
 import * as shiftService from './services/shiftService.js';
 import * as alertService from './services/alertService.js';
+
+const SEED_ELDERS = [
+  { id: 'e0000000-0000-0000-0000-000000000001', fullName: 'Nguyễn Văn An', gender: 'MALE', profileStatus: 'ACTIVE' },
+  { id: 'e0000000-0000-0000-0000-000000000002', fullName: 'Bác Nguyễn Thị Lan', gender: 'FEMALE', profileStatus: 'ACTIVE' },
+];
+
+const SEED_CAMERAS = [
+  { id: 'f0000000-0000-0000-0000-000000000001', elderId: 'e0000000-0000-0000-0000-000000000001', serialNumber: 'CAM-AI-HN-001', roomName: 'Phòng khách', sendToMobileEnabled: true, sendToWebEnabled: true, status: 'ONLINE', installedAt: '2026-12-07T08:00:00' },
+  { id: 'f0000000-0000-0000-0000-000000000002', elderId: 'e0000000-0000-0000-0000-000000000002', serialNumber: 'CAM-012', roomName: 'Phòng khách', sendToMobileEnabled: true, sendToWebEnabled: true, status: 'ONLINE', installedAt: '2026-12-07T08:30:00' },
+];
+
+const SEED_WATCHES = [
+  { id: '10000000-0000-0000-0000-000000000001', elderId: 'e0000000-0000-0000-0000-000000000001', serialNumber: 'WATCH-AI-HN-001', batteryPercent: 100, isConnected: true, minHeartRateSetup: 55, maxHeartRateSetup: 110, minSpo2Setup: 94, lastSyncAt: '2026-12-07T19:40:00' },
+  { id: '10000000-0000-0000-0000-000000000002', elderId: 'e0000000-0000-0000-0000-000000000002', serialNumber: 'WATCH-AI-HN-002', batteryPercent: 100, isConnected: true, minHeartRateSetup: 50, maxHeartRateSetup: 110, minSpo2Setup: 94, lastSyncAt: '2026-12-07T19:42:00' },
+];
+
+const SEED_VITALS = [
+  { id: 'v1', elderId: 'e0000000-0000-0000-0000-000000000001', heartRate: 76, spo2: 97, isViolated: false, measuredAt: '2026-12-07T19:40:00' },
+  { id: 'v2', elderId: 'e0000000-0000-0000-0000-000000000002', heartRate: 76, spo2: 98, isViolated: false, measuredAt: '2026-12-07T19:42:00' },
+];
 
 const Store = createContext(null);
 // eslint-disable-next-line react-refresh/only-export-components
@@ -25,9 +46,21 @@ export function StoreProvider({ children }) {
   const [careFb, setCareFb] = useState([]);
   const [aiFb, setAiFb] = useState([]);
   const [accounts, setAccounts] = useState([]);
+  const [elders, setElders] = useState(SEED_ELDERS);
+  const [selectedElderId, setSelectedElderId] = useState(SEED_ELDERS[0].id);
+  const [mockCameras, setMockCameras] = useState(SEED_CAMERAS);
+  const [mockWatches, setMockWatches] = useState(SEED_WATCHES);
+  const [mockVitals, setMockVitals] = useState(SEED_VITALS);
+  const [mockVitalAlerts, setMockVitalAlerts] = useState([]);
+  const [session, setSessionState] = useState(getStoredSession);
   const [search, setSearch] = useState('');
   const [toast, setToast] = useState('');
   const [modal, setModal] = useState(null);
+
+  const setSession = useCallback((next) => {
+    setSessionState(next);
+    saveStoredSession(next);
+  }, []);
 
   const notify = useCallback((msg) => {
     setToast(msg);
@@ -38,8 +71,8 @@ export function StoreProvider({ children }) {
   // Đồng bộ toàn bộ dữ liệu thật từ Spring Boot + MySQL (khi khởi động, nhấn F5 và sau khi đăng nhập)
   const refreshFromApi = useCallback(async (roleOverride = null) => {
     const token = getAuthToken();
-    const session = getAuthSession();
-    setAuthSessionState(session);
+    const currentSession = getAuthSession();
+    setAuthSessionState(currentSession);
 
     if (!token) {
       setLoading(false);
@@ -47,7 +80,7 @@ export function StoreProvider({ children }) {
       return;
     }
 
-    const activeRole = String(roleOverride || session?.role || '').toLowerCase();
+    const activeRole = String(roleOverride || currentSession?.role || '').toLowerCase();
     setLoading(true);
     setAuthError('');
 
@@ -59,10 +92,10 @@ export function StoreProvider({ children }) {
           shiftService.listShifts().then((data) => ({ key: 'shifts', data }))
         );
       }
-      if (activeRole === 'staff' && session?.userId) {
+      if (activeRole === 'staff' && currentSession?.userId) {
         tasks.push(
-          staffService.getStaffById(session.userId).then((me) => ({ key: 'staffs', data: [me] })),
-          shiftService.listMyAssignedShifts(session.userId).then((data) => ({ key: 'shifts', data }))
+          staffService.getStaffById(currentSession.userId).then((me) => ({ key: 'staffs', data: [me] })),
+          shiftService.listMyAssignedShifts(currentSession.userId).then((data) => ({ key: 'shifts', data }))
         );
       }
       if (activeRole === 'manager' || activeRole === 'staff' || !activeRole) {
@@ -325,6 +358,20 @@ export function StoreProvider({ children }) {
     setAiFb,
     accounts,
     setAccounts,
+    elders,
+    setElders,
+    selectedElderId,
+    setSelectedElderId,
+    mockCameras,
+    setMockCameras,
+    mockWatches,
+    setMockWatches,
+    mockVitals,
+    setMockVitals,
+    mockVitalAlerts,
+    setMockVitalAlerts,
+    session,
+    setSession,
     search,
     setSearch,
     match,

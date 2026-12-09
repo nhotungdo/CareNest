@@ -63,8 +63,10 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     @ExceptionHandler(ResourceNotFoundException.class)
-    public ResponseEntity<ApiResponse<Void>> notFound() {
-        return error(HttpStatus.NOT_FOUND, "Resource not found");
+    public ResponseEntity<ApiResponse<Void>> notFound(ResourceNotFoundException ex) {
+        String message = ex.getMessage() == null || ex.getMessage().isBlank()
+                ? "Resource not found" : ex.getMessage();
+        return error(HttpStatus.NOT_FOUND, message);
     }
 
     @ExceptionHandler(ConflictException.class)

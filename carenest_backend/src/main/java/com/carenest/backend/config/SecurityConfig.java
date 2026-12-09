@@ -66,7 +66,18 @@ public class SecurityConfig {
                             .requestMatchers(HttpMethod.GET, "/api/v1/managers/{id}").hasRole("MANAGER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/family-members/{id}").hasRole("FAMILY_MEMBER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/caregivers/{id}").hasRole("CAREGIVER")
-                            .requestMatchers(HttpMethod.GET, "/api/v1/elders", "/api/v1/vital-records")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/elders", "/api/v1/vital-records",
+                                    "/api/v1/cameras", "/api/v1/cameras/{id}",
+                                    "/api/v1/smartwatches", "/api/v1/smartwatches/{id}")
+                            .hasAnyRole("FAMILY_MEMBER", "STAFF", "MANAGER")
+                            .requestMatchers(HttpMethod.POST, "/api/v1/cameras", "/api/v1/smartwatches")
+                            .hasRole("MANAGER")
+                            .requestMatchers(HttpMethod.PATCH, "/api/v1/cameras/{id}/status",
+                                    "/api/v1/smartwatches/{id}/status", "/api/v1/smartwatches/{id}/thresholds")
+                            .hasRole("MANAGER")
+                            .requestMatchers(HttpMethod.DELETE, "/api/v1/cameras/{id}", "/api/v1/smartwatches/{id}")
+                            .hasRole("MANAGER")
+                            .requestMatchers(HttpMethod.POST, "/api/v1/vital-records/sync")
                             .hasAnyRole("FAMILY_MEMBER", "STAFF", "MANAGER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/emergency-alerts/stream")
                             .hasAnyRole("STAFF", "MANAGER")

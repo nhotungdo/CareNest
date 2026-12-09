@@ -1,17 +1,103 @@
 package com.carenest.backend.service.impl;
 
+import com.carenest.backend.dto.request.CameraLinkRequest;
+import com.carenest.backend.dto.request.CameraStatusUpdateRequest;
 import com.carenest.backend.dto.response.CameraResponse;
-import com.carenest.backend.exception.NotImplementedException;
+import com.carenest.backend.dto.response.PageResponse;
+import com.carenest.backend.entity.Camera;
+import com.carenest.backend.enums.CameraStatus;
+import com.carenest.backend.exception.ConflictException;
+import com.carenest.backend.exception.ResourceNotFoundException;
+import com.carenest.backend.repository.CameraRepository;
+import com.carenest.backend.repository.ElderRepository;
 import com.carenest.backend.security.CustomUserDetails;
+import com.carenest.backend.security.UserDataAccess;
 import com.carenest.backend.service.CameraService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
+@Transactional(readOnly = true)
 public class CameraServiceImpl implements CameraService {
+    private final CameraRepository repository;
+    private final ElderRepository elders;
+    private final UserDataAccess access;
+
+    @Override
+    public PageResponse<CameraResponse> list(CustomUserDetails actor, String elderId, int page, int size) {
+        access.requireElderAccess(actor, elderId);
+        var cameras = repository.findByElder_Id(elderId, ApiPage.of(page, size));
+        return PageResponse.from(cameras.map(this::toResponse));
+    }
+
     @Override
     public CameraResponse get(CustomUserDetails actor, String id) {
-        throw new NotImplementedException();
+        Camera camera = findCamera(id);
+        access.requireElderAccess(actor, camera.getElder().getId());
+        return toResponse(camera);
+    }
+
+    @Override
+    @Transactional
+    public CameraResponse link(CustomUserDetails actor, CameraLinkRequest request) {
+        access.requireElderAccess(actor, request.elderId());
+        var elder = elders.findById(request.elderId())
+                .orElseThrow(() -> new ResourceNotFoundException("Elder not found"));
+        String serial = request.serialNumber().trim();
+        if (repository.existsBySerialNumber(serial)) {
+            throw new ConflictException("Camera serial number already exists");
+        }
+
+        var camera = new Camera();
+        camera.setElder(elder);
+        camera.setSerialNumber(serial);
+        camera.setRoomName(request.roomName().trim());
+        camera.setStreamRtspOrWebrtcUrl(request.streamRtspOrWebrtcUrl().trim());
+        camera.setSendToMobileEnabled(request.sendToMobileEnabled() == null || request.sendToMobileEnabled());
+        camera.setSendToWebEnabled(request.sendToWebEnabled() == null || request.sendToWebEnabled());
+        camera.setStatus(CameraStatus.ONLINE);
+        return toResponse(repository.save(camera));
+    }
+
+    @Override
+    @Transactional
+    public CameraResponse updateStatus(CustomUserDetails actor, String id, CameraStatusUpdateRequest request) {
+        Camera camera = findCamera(id);
+        access.requireElderAccess(actor, camera.getElder().getId());
+        camera.setStatus(request.status());
+        if (request.sendToMobileEnabled() != null) {
+            camera.setSendToMobileEnabled(request.sendToMobileEnabled());
+        }
+        if (request.sendToWebEnabled() != null) {
+            camera.setSendToWebEnabled(request.sendToWebEnabled());
+        }
+        return toResponse(repository.save(camera));
+    }
+
+    @Override
+    @Transactional
+    public void unlink(CustomUserDetails actor, String id) {
+        Camera camera = findCamera(id);
+        access.requireElderAccess(actor, camera.getElder().getId());
+        repository.delete(camera);
+    }
+
+    private Camera findCamera(String id) {
+        return repository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Camera not found"));
+    }
+
+    private CameraResponse toResponse(Camera entity) {
+        return new CameraResponse(
+                entity.getId(),
+                entity.getElder().getId(),
+                entity.getSerialNumber(),
+                entity.getRoomName(),
+                entity.getSendToMobileEnabled(),
+                entity.getSendToWebEnabled(),
+                entity.getStatus(),
+                entity.getInstalledAt());
     }
 }

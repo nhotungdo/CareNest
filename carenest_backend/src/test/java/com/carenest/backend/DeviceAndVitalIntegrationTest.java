@@ -1,0 +1,262 @@
+package com.carenest.backend;
+
+import com.carenest.backend.config.SecurityConfig;
+import com.carenest.backend.entity.Camera;
+import com.carenest.backend.entity.Elder;
+import com.carenest.backend.entity.EmergencyAlert;
+import com.carenest.backend.entity.Manager;
+import com.carenest.backend.entity.Smartwatch;
+import com.carenest.backend.entity.VitalRecord;
+import com.carenest.backend.enums.AccountStatus;
+import com.carenest.backend.enums.CameraStatus;
+import com.carenest.backend.enums.UserRole;
+import com.carenest.backend.repository.*;
+import com.carenest.backend.security.*;
+import com.carenest.backend.service.impl.*;
+import java.time.LocalDateTime;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@WebMvcTest(properties = {
+        "carenest.jwt.secret=dGVzdC1vbmx5LWtleS10ZXN0LW9ubHkta2V5LXRlc3Q=",
+        "carenest.jwt.expiration-ms=900000"
+})
+@Import({SecurityConfig.class, JwtTokenProvider.class, ApiAuthenticationEntryPoint.class, ApiAccessDeniedHandler.class,
+        CustomUserDetailsService.class, UserDataAccess.class, AuthServiceImpl.class, AdminServiceImpl.class,
+        StaffServiceImpl.class, MonitoringShiftServiceImpl.class, ManagerServiceImpl.class, FamilyMemberServiceImpl.class,
+        ElderServiceImpl.class, CameraServiceImpl.class, SmartwatchServiceImpl.class, VitalRecordServiceImpl.class,
+        AlertStreamServiceImpl.class, EmergencyAlertServiceImpl.class, ProblemSolvingServiceImpl.class,
+        VerificationTemplateServiceImpl.class, ShiftHandoverServiceImpl.class,
+        ReminderServiceImpl.class, CaregiverServiceImpl.class, CaregiverDocServiceImpl.class,
+        ServiceRequestServiceImpl.class, ServerMaintenanceServiceImpl.class, FeedbackServiceImpl.class})
+class DeviceAndVitalIntegrationTest {
+    private static final String MANAGER_ID = "c0000000-0000-0000-0000-000000000001";
+    private static final String FAMILY_ID = "d0000000-0000-0000-0000-000000000001";
+    private static final String ELDER_ID = "e0000000-0000-0000-0000-000000000001";
+    private static final String CAMERA_ID = "f0000000-0000-0000-0000-000000000001";
+    private static final String WATCH_ID = "10000000-0000-0000-0000-000000000001";
+
+    @Autowired MockMvc mvc;
+    @Autowired JwtTokenProvider tokens;
+    @MockitoBean AdminRepository admins;
+    @MockitoBean StaffRepository staff;
+    @MockitoBean MonitoringShiftRepository monitoringShifts;
+    @MockitoBean ShiftHandoverRepository shiftHandovers;
+    @MockitoBean ManagerRepository managers;
+    @MockitoBean FamilyMemberRepository families;
+    @MockitoBean CaregiverRepository caregivers;
+    @MockitoBean ElderRepository elders;
+    @MockitoBean CameraRepository cameras;
+    @MockitoBean SmartwatchRepository smartwatches;
+    @MockitoBean VitalRecordRepository vitalRecords;
+    @MockitoBean EmergencyAlertRepository alerts;
+    @MockitoBean ProblemSolvingRepository problemSolvings;
+    @MockitoBean VerificationQuestionTemplateRepository verificationTemplates;
+    @MockitoBean EmergencyDispatchLogRepository dispatchLogs;
+    @MockitoBean ServiceRequestRepository serviceRequests;
+
+    @Test
+    void managerLinksCameraWithoutLeakingStreamUrlAndRejectsDuplicateSerial() throws Exception {
+        activeManager();
+        var elder = elder();
+        when(elders.existsByIdAndManagedByManager_Id(ELDER_ID, MANAGER_ID)).thenReturn(true);
+        when(elders.findById(ELDER_ID)).thenReturn(Optional.of(elder));
+        when(cameras.existsBySerialNumber("CAM-AI-HN-002")).thenReturn(false);
+        when(cameras.save(any())).thenAnswer(inv -> {
+            Camera cam = inv.getArgument(0);
+            cam.setId(CAMERA_ID);
+            return cam;
+        });
+
+        mvc.perform(post("/api/v1/cameras")
+                        .header("Authorization", bearer(MANAGER_ID, UserRole.MANAGER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"elderId":"%s","serialNumber":"CAM-AI-HN-002","roomName":"Phòng ngủ","streamRtspOrWebrtcUrl":"webrtc://secret/cam-002"}
+                                """.formatted(ELDER_ID)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(CAMERA_ID))
+                .andExpect(jsonPath("$.data.serialNumber").value("CAM-AI-HN-002"))
+                .andExpect(jsonPath("$.data.status").value("ONLINE"))
+                .andExpect(jsonPath("$.data.streamRtspOrWebrtcUrl").doesNotExist());
+
+        when(cameras.existsBySerialNumber("CAM-AI-HN-001")).thenReturn(true);
+        mvc.perform(post("/api/v1/cameras")
+                        .header("Authorization", bearer(MANAGER_ID, UserRole.MANAGER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"elderId":"%s","serialNumber":"CAM-AI-HN-001","roomName":"Phòng khách","streamRtspOrWebrtcUrl":"webrtc://secret/cam-001"}
+                                """.formatted(ELDER_ID)))
+                .andExpect(status().isConflict());
+
+        var existingCam = new Camera();
+        existingCam.setId(CAMERA_ID);
+        existingCam.setElder(elder);
+        existingCam.setSerialNumber("CAM-AI-HN-002");
+        existingCam.setRoomName("Phòng ngủ");
+        existingCam.setStatus(CameraStatus.ONLINE);
+        when(cameras.findById(CAMERA_ID)).thenReturn(Optional.of(existingCam));
+        mvc.perform(patch("/api/v1/cameras/{id}/status", CAMERA_ID)
+                        .header("Authorization", bearer(MANAGER_ID, UserRole.MANAGER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"status":"MAINTENANCE"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("MAINTENANCE"));
+    }
+
+    @Test
+    void managerUpdatesThresholdsAndValidatesBounds() throws Exception {
+        activeManager();
+        var watch = watch(true);
+        when(elders.existsByIdAndManagedByManager_Id(ELDER_ID, MANAGER_ID)).thenReturn(true);
+        when(smartwatches.findById(WATCH_ID)).thenReturn(Optional.of(watch));
+        when(smartwatches.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        mvc.perform(patch("/api/v1/smartwatches/{id}/thresholds", WATCH_ID)
+                        .header("Authorization", bearer(MANAGER_ID, UserRole.MANAGER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"minHeartRateSetup":120,"maxHeartRateSetup":90,"minSpo2Setup":94}
+                                """))
+                .andExpect(status().isBadRequest());
+
+        mvc.perform(patch("/api/v1/smartwatches/{id}/thresholds", WATCH_ID)
+                        .header("Authorization", bearer(MANAGER_ID, UserRole.MANAGER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"minHeartRateSetup":58,"maxHeartRateSetup":105,"minSpo2Setup":95}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.minHeartRateSetup").value(58))
+                .andExpect(jsonPath("$.data.maxHeartRateSetup").value(105))
+                .andExpect(jsonPath("$.data.minSpo2Setup").value(95));
+    }
+
+    @Test
+    void vitalSyncRejectsDisconnectedWatchInvalidPayloadAndCreatesAlertOnViolation() throws Exception {
+        activeManager();
+        when(elders.existsByIdAndManagedByManager_Id(ELDER_ID, MANAGER_ID)).thenReturn(true);
+
+        var disconnected = watch(false);
+        when(smartwatches.findById(WATCH_ID)).thenReturn(Optional.of(disconnected));
+        mvc.perform(post("/api/v1/vital-records/sync")
+                        .header("Authorization", bearer(MANAGER_ID, UserRole.MANAGER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"smartwatchId":"%s","heartRate":76,"spo2":98,"batteryPercent":85}
+                                """.formatted(WATCH_ID)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Smartwatch is disconnected; cannot sync vital signs"));
+
+        mvc.perform(post("/api/v1/vital-records/sync")
+                        .header("Authorization", bearer(MANAGER_ID, UserRole.MANAGER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"smartwatchId":"%s","heartRate":400,"spo2":105}
+                                """.formatted(WATCH_ID)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.data.fieldErrors.heartRate").exists())
+                .andExpect(jsonPath("$.data.fieldErrors.spo2").exists());
+
+        var connected = watch(true);
+        when(smartwatches.findById(WATCH_ID)).thenReturn(Optional.of(connected));
+        when(smartwatches.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(vitalRecords.save(any())).thenAnswer(inv -> {
+            VitalRecord r = inv.getArgument(0);
+            r.setId("20000000-0000-0000-0000-000000000002");
+            return r;
+        });
+        when(alerts.save(any())).thenAnswer(inv -> {
+            EmergencyAlert a = inv.getArgument(0);
+            a.setId("30000000-0000-0000-0000-000000000002");
+            return a;
+        });
+
+        mvc.perform(post("/api/v1/vital-records/sync")
+                        .header("Authorization", bearer(MANAGER_ID, UserRole.MANAGER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"smartwatchId":"%s","heartRate":78,"spo2":98,"batteryPercent":84}
+                                """.formatted(WATCH_ID)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.isViolated").value(false))
+                .andExpect(jsonPath("$.data.alertTriggered").value(false));
+        verifyNoInteractions(alerts);
+
+        mvc.perform(post("/api/v1/vital-records/sync")
+                        .header("Authorization", bearer(MANAGER_ID, UserRole.MANAGER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"smartwatchId":"%s","heartRate":132,"spo2":91,"batteryPercent":80}
+                                """.formatted(WATCH_ID)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.isViolated").value(true))
+                .andExpect(jsonPath("$.data.alertTriggered").value(true))
+                .andExpect(jsonPath("$.data.emergencyAlertId").value("30000000-0000-0000-0000-000000000002"));
+    }
+
+    @Test
+    void nonManagerRolesCannotMutateDevicesOrThresholds() throws Exception {
+        var family = new com.carenest.backend.entity.FamilyMember();
+        family.setId(FAMILY_ID);
+        family.setPhone("0912345678");
+        family.setAccountStatus(AccountStatus.ACTIVE);
+        when(families.findByIdAndAccountStatus(FAMILY_ID, AccountStatus.ACTIVE)).thenReturn(Optional.of(family));
+
+        mvc.perform(patch("/api/v1/smartwatches/{id}/thresholds", WATCH_ID)
+                        .header("Authorization", bearer(FAMILY_ID, UserRole.FAMILY_MEMBER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"minHeartRateSetup":55,"maxHeartRateSetup":110,"minSpo2Setup":94}
+                                """))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(smartwatches);
+    }
+
+    private void activeManager() {
+        var manager = new Manager();
+        manager.setId(MANAGER_ID);
+        manager.setPhone("0903000333");
+        manager.setAccountStatus(AccountStatus.ACTIVE);
+        when(managers.findByIdAndAccountStatus(MANAGER_ID, AccountStatus.ACTIVE)).thenReturn(Optional.of(manager));
+    }
+
+    private Elder elder() {
+        var elder = new Elder();
+        elder.setId(ELDER_ID);
+        elder.setFullName("Nguyễn Văn An");
+        return elder;
+    }
+
+    private Smartwatch watch(boolean connected) {
+        var watch = new Smartwatch();
+        watch.setId(WATCH_ID);
+        watch.setElder(elder());
+        watch.setSerialNumber("WATCH-AI-HN-001");
+        watch.setBatteryPercent(88);
+        watch.setIsConnected(connected);
+        watch.setMinHeartRateSetup(55);
+        watch.setMaxHeartRateSetup(110);
+        watch.setMinSpo2Setup(94);
+        watch.setLastSyncAt(LocalDateTime.now());
+        return watch;
+    }
+
+    private String bearer(String id, UserRole role) {
+        return "Bearer " + tokens.issue(new CustomUserDetails(id, "user", role, true, false, null));
+    }
+}

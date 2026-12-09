@@ -1,18 +1,23 @@
 package com.carenest.backend.controller;
 
+import com.carenest.backend.dto.request.VitalSyncRequest;
 import com.carenest.backend.dto.response.ApiResponse;
 import com.carenest.backend.dto.response.PageResponse;
 import com.carenest.backend.dto.response.VitalRecordResponse;
+import com.carenest.backend.dto.response.VitalSyncResponse;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.VitalRecordService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -33,5 +38,13 @@ public class VitalRecordController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         return ApiResponse.ok(service.list(actor, elderId, page, size));
+    }
+
+    @PostMapping("/sync")
+    @Operation(summary = "Sync vital signs from a connected smartwatch and detect threshold violations (UC-12)")
+    public ApiResponse<VitalSyncResponse> sync(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
+            @Valid @RequestBody VitalSyncRequest request) {
+        return ApiResponse.ok(service.sync(actor, request));
     }
 }

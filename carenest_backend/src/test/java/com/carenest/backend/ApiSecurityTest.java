@@ -1,6 +1,8 @@
 package com.carenest.backend;
 
 import com.carenest.backend.config.SecurityConfig;
+import com.carenest.backend.entity.Camera;
+import com.carenest.backend.entity.Elder;
 import com.carenest.backend.entity.FamilyMember;
 import com.carenest.backend.enums.AccountStatus;
 import com.carenest.backend.enums.UserRole;
@@ -82,8 +84,11 @@ class ApiSecurityTest {
                 "/shift-handovers", "/shift-handovers/briefing", "/shift-handovers/{id}/acknowledge",
                 "/verification-templates", "/verification-templates/{id}",
                 "/verification-templates/{id}/reorder", "/verification-templates/{id}/toggle",
-                "/managers/{id}", "/family-members/{id}", "/elders", "/cameras/{id}", "/smartwatches/{id}",
-                "/vital-records", "/emergency-alerts", "/emergency-alerts/stream",
+                "/managers/{id}", "/family-members/{id}", "/elders",
+                "/cameras", "/cameras/{id}", "/cameras/{id}/status",
+                "/smartwatches", "/smartwatches/{id}", "/smartwatches/{id}/status", "/smartwatches/{id}/thresholds",
+                "/vital-records", "/vital-records/sync",
+                "/emergency-alerts", "/emergency-alerts/stream",
                 "/emergency-alerts/watch/pending-verification", "/emergency-alerts/{id}",
                 "/emergency-alerts/sos", "/emergency-alerts/{id}/acknowledge",
                 "/emergency-alerts/{id}/verify-voice", "/emergency-alerts/{id}/verify-reply",
@@ -164,6 +169,13 @@ class ApiSecurityTest {
 
         mvc.perform(get("/api/v1/family-members/{id}", ELDER_ID).header("Authorization", bearer()))
                 .andExpect(status().isForbidden());
+
+        var otherElder = new Elder();
+        otherElder.setId(ELDER_ID);
+        var otherCamera = new Camera();
+        otherCamera.setId(ELDER_ID);
+        otherCamera.setElder(otherElder);
+        when(cameras.findById(ELDER_ID)).thenReturn(Optional.of(otherCamera));
         mvc.perform(get("/api/v1/cameras/{id}", ELDER_ID).header("Authorization", bearer()))
                 .andExpect(status().isForbidden());
     }
