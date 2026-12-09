@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { ConnectionStatusAction, ElderSelectorBar } from '../components/DeviceShared.jsx';
+import { ElderSelectorBar } from '../components/DeviceShared.jsx';
 import { Badge, Button, Icon, PageHead, Table } from '../components/ui.jsx';
-import { CAM_NEXT_STATUS, fmtTime, useDeviceScope } from '../data/useDeviceScope.js';
+import { CAM_ACTION_LABEL, CAM_STATUS_LABEL, fmtTime, useDeviceScope } from '../data/useDeviceScope.js';
 import { useStore } from '../store.jsx';
 
 const CAM_STATUS_TONE = { ONLINE: 'green', OFFLINE: 'red', MAINTENANCE: 'orange' };
@@ -50,7 +50,7 @@ function LinkDeviceModal({ elderId, elderName, hasWatch, onLinkCamera, onLinkWat
     <form className="form" onSubmit={submit}>
       <small>Hồ sơ người cao tuổi: <b>{elderName}</b></small>
       <div className="segment method">
-        <button type="button" className={kind === 'camera' ? 'on' : ''} onClick={() => { setKind('camera'); setError(''); }}>Camera AI</button>
+        <button type="button" className={kind === 'camera' ? 'on' : ''} onClick={() => { setKind('camera'); setError(''); }}>Camera</button>
         <button type="button" className={kind === 'smartwatch' ? 'on' : ''} onClick={() => { setKind('smartwatch'); setError(''); }}>Smartwatch</button>
       </div>
       <label>Mã Serial thiết bị
@@ -68,7 +68,7 @@ function LinkDeviceModal({ elderId, elderName, hasWatch, onLinkCamera, onLinkWat
       )}
       {error && <div className="form-msg">{error}</div>}
       <button type="submit" className="btn primary block big" disabled={busy}>
-        {busy ? 'Đang lưu...' : `Gắn ${kind === 'camera' ? 'Camera AI' : 'Smartwatch'}`}
+        {busy ? 'Đang lưu...' : `Gắn ${kind === 'camera' ? 'Camera' : 'Smartwatch'}`}
       </button>
     </form>
   );
@@ -82,7 +82,7 @@ export default function Devices() {
     toggleCameraStatus, unlinkCamera, toggleWatchConnection, unlinkSmartwatch,
   } = useDeviceScope();
 
-  const filteredCams = cameras.filter((c) => match(c.serialNumber, c.roomName, c.status));
+  const filteredCams = cameras.filter((c) => match(c.serialNumber, c.roomName, c.status, CAM_STATUS_LABEL[c.status]));
 
   const handleLinkCamera = async (payload) => {
     await linkCamera(payload);
@@ -98,30 +98,27 @@ export default function Devices() {
     <>
       <PageHead
         title="Quản lý & Liên kết Thiết bị"
-        sub="Theo dõi danh sách Camera AI, Smartwatch theo hồ sơ người cao tuổi, trạng thái kết nối và mức pin"
+        sub="Theo dõi danh sách Camera, Smartwatch theo hồ sơ người cao tuổi, trạng thái kết nối và mức pin"
       >
-        <div className="row tight">
-          <ConnectionStatusAction isLive={isLive} onConnected={() => refreshLive(selectedElderId)} />
-          <Button
-            variant="primary"
-            icon="add_link"
-            className="lg"
-            onClick={() => setModal({
-              title: 'Gắn Thiết bị mới',
-              content: (
-                <LinkDeviceModal
-                  elderId={selectedElderId}
-                  elderName={activeElder?.fullName || selectedElderId}
-                  hasWatch={Boolean(activeWatch)}
-                  onLinkCamera={handleLinkCamera}
-                  onLinkWatch={handleLinkWatch}
-                />
-              ),
-            })}
-          >
-            Gắn thiết bị mới
-          </Button>
-        </div>
+        <Button
+          variant="primary"
+          icon="add_link"
+          className="lg"
+          onClick={() => setModal({
+            title: 'Gắn Thiết bị mới',
+            content: (
+              <LinkDeviceModal
+                elderId={selectedElderId}
+                elderName={activeElder?.fullName || selectedElderId}
+                hasWatch={Boolean(activeWatch)}
+                onLinkCamera={handleLinkCamera}
+                onLinkWatch={handleLinkWatch}
+              />
+            ),
+          })}
+        >
+          Gắn thiết bị mới
+        </Button>
       </PageHead>
 
       <ElderSelectorBar
@@ -131,13 +128,13 @@ export default function Devices() {
         isLive={isLive}
         loading={loading}
         onRefresh={() => refreshLive(selectedElderId)}
-        subtitle="Chọn hồ sơ người cao tuổi để quản lý danh sách Camera AI và đồng hồ liên kết"
+        subtitle="Chọn hồ sơ người cao tuổi để quản lý danh sách Camera và đồng hồ liên kết"
       />
 
       <div className="grid-3">
         <section className="card stat">
           <div>
-            <small>Camera AI đã gắn</small>
+            <small>Camera đã gắn</small>
             <strong>{cameras.length}</strong>
             <small className="ok-text">{cameras.filter((c) => c.status === 'ONLINE').length} thiết bị đang Online</small>
           </div>
@@ -166,23 +163,25 @@ export default function Devices() {
       <div className="grid-2 start">
         <section className="card flush">
           <div className="card-head pad">
-            <h2><Icon name="videocam" size={20} />Danh sách & Trạng thái Camera AI</h2>
+            <h2><Icon name="videocam" size={20} />Danh sách & Trạng thái Camera</h2>
             <Badge tone="teal">{filteredCams.length} Camera</Badge>
           </div>
-          <Table head={['Mã Serial & Phòng', 'Phân luồng', 'Trạng thái', 'Thao tác']} empty="Hồ sơ này chưa gắn Camera AI.">
+          <Table head={['Mã Serial & Phòng', 'Phân luồng', 'Trạng thái', 'Thao tác']} empty="Hồ sơ này chưa gắn Camera.">
             {filteredCams.map((cam) => (
-              <tr key={cam.id}>
-                <td><b>{cam.serialNumber}</b><small>{cam.roomName} · Lắp đặt: {fmtTime(cam.installedAt)}</small></td>
-                <td><small>App: {cam.sendToMobileEnabled ? 'Bật' : 'Tắt'} · Web: {cam.sendToWebEnabled ? 'Bật' : 'Tắt'}</small></td>
-                <td><Badge tone={CAM_STATUS_TONE[cam.status] || 'teal'}>{cam.status}</Badge></td>
-                <td>
-                  <div className="row tight right">
-                    <Button variant="outline" onClick={() => toggleCameraStatus(cam)}>Đổi sang {CAM_NEXT_STATUS[cam.status]}</Button>
-                    <Button variant="danger-soft" onClick={() => unlinkCamera(cam)}>Gỡ</Button>
-                  </div>
-                </td>
-              </tr>
-            ))}
+                <tr key={cam.id}>
+                  <td><b>{cam.serialNumber}</b><small>{cam.roomName} · Lắp đặt: {fmtTime(cam.installedAt)}</small></td>
+                  <td><small>App: {cam.sendToMobileEnabled ? 'Bật' : 'Tắt'} · Web: {cam.sendToWebEnabled ? 'Bật' : 'Tắt'}</small></td>
+                  <td><Badge tone={CAM_STATUS_TONE[cam.status] || 'teal'}>{CAM_STATUS_LABEL[cam.status] || cam.status}</Badge></td>
+                  <td>
+                    <div className="row tight right">
+                      <Button variant="outline" onClick={() => toggleCameraStatus(cam)}>
+                        {CAM_ACTION_LABEL[cam.status] || 'Chuyển bảo trì'}
+                      </Button>
+                      <Button variant="danger-soft" onClick={() => unlinkCamera(cam)}>Gỡ</Button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
           </Table>
         </section>
 
@@ -201,7 +200,7 @@ export default function Devices() {
               <div className="kv"><span>Lần đồng bộ gần nhất</span><b>{fmtTime(activeWatch.lastSyncAt)}</b></div>
               <div className="row between wrap">
                 <Button variant={activeWatch.isConnected ? 'warn' : 'primary'} className="lg" onClick={() => toggleWatchConnection(activeWatch)}>
-                  {activeWatch.isConnected ? 'Giả lập mất kết nối' : 'Kết nối lại thiết bị'}
+                  {activeWatch.isConnected ? 'Ngắt kết nối' : 'Kết nối lại thiết bị'}
                 </Button>
                 <Button variant="danger-soft" className="lg" onClick={() => unlinkSmartwatch(activeWatch)}>Gỡ liên kết Smartwatch</Button>
               </div>

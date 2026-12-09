@@ -7,6 +7,8 @@ import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/network/api_client.dart';
 import 'package:carenest_mobile/features/auth/auth_service.dart';
 import 'package:carenest_mobile/features/emergency/emergency_service.dart';
+import 'package:carenest_mobile/features/watch/watch_vital_service.dart';
+import 'package:carenest_mobile/features/watch/watch_vitals_face.dart';
 
 /// Giao diện Đồng hồ CareNest responsive chuẩn hình vuông nội tiếp cho Wear OS Small Round.
 /// Tính toán vùng an toàn hình tròn động theo LayoutBuilder để nội dung hiển thị đầy đủ,
@@ -46,6 +48,12 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
   ElderSummary? _selectedElder;
   EmergencyAlertResult? _lastAlert;
 
+  late final WatchVitalController _vitalController = WatchVitalController(
+    onViolationAlertCreated: () => unawaited(_refreshStatus()),
+  );
+  final PageController _pageController = PageController(initialPage: 0);
+  int _pageIndex = 0;
+
   Timer? _checkTimer;
   int? _checkSecondsLeft;
 
@@ -60,6 +68,8 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
   @override
   void dispose() {
     _checkTimer?.cancel();
+    _pageController.dispose();
+    _vitalController.dispose();
     _phoneCtrl.dispose();
     _passwordCtrl.dispose();
     super.dispose();
@@ -119,6 +129,7 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
       _lastAlert = latest;
       _errorText = null;
     });
+    unawaited(_vitalController.loadForElder(chosen.id));
   }
 
   Future<void> _sendSos({
@@ -221,6 +232,7 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
 
   void _logout() {
     _checkTimer?.cancel();
+    _vitalController.reset();
     _authService.logout();
     setState(() {
       _elders = <ElderSummary>[];
@@ -229,7 +241,23 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
       _checkSecondsLeft = null;
       _infoText = null;
       _errorText = null;
+      _pageIndex = 0;
     });
+  }
+
+  void _goToPage(int index) {
+    if (_pageController.hasClients) {
+      _pageController.animateToPage(
+        index,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+      );
+    }
+  }
+
+  Future<void> _triggerDistressFromVitals() async {
+    _goToPage(2);
+    await _sendSos();
   }
 
   @override
@@ -252,23 +280,96 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
               final double safeSide = math.max(110.0, diameter - safeInset * 2);
               final bool compact = diameter <= 215;
 
-              return SingleChildScrollView(
-                physics: const BouncingScrollPhysics(),
-                padding: EdgeInsets.symmetric(
-                  horizontal: safeInset,
-                  vertical: safeInset,
-                ),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    minWidth: safeSide,
-                    minHeight: safeSide,
+              if (!connected) {
+                return SingleChildScrollView(
+                  physics: const BouncingScrollPhysics(),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: safeInset,
+                    vertical: safeInset,
                   ),
-                  child: Center(
-                    child: connected
-                        ? _buildWatchSosFace(safeSide, compact)
-                        : _buildWatchLoginFace(safeSide, compact),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minWidth: safeSide,
+                      minHeight: safeSide,
+                    ),
+                    child: Center(
+                      child: _buildWatchLoginFace(safeSide, compact),
+                    ),
                   ),
-                ),
+                );
+              }
+
+              return Stack(
+                children: <Widget>[
+                  Positioned.fill(
+                    child: PageView(
+                      controller: _pageController,
+                      onPageChanged: (int idx) {
+                        setState(() => _pageIndex = idx);
+                      },
+                      children: <Widget>[
+                        WatchVitalsFace(
+                          controller: _vitalController,
+                          diameter: diameter,
+                          onOpenSyncControls: () => _goToPage(1),
+                          onTriggerSos: () =>
+                              unawaited(_triggerDistressFromVitals()),
+                        ),
+                        WatchVitalSyncFace(
+                          controller: _vitalController,
+                          diameter: diameter,
+                          onRefreshWatch: () {
+                            final ElderSummary? elder = _selectedElder;
+                            if (elder != null) {
+                              unawaited(_vitalController.loadForElder(elder.id));
+                            }
+                          },
+                        ),
+                        SingleChildScrollView(
+                          physics: const BouncingScrollPhysics(),
+                          padding: EdgeInsets.symmetric(
+                            horizontal: safeInset,
+                            vertical: safeInset,
+                          ),
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minWidth: safeSide,
+                              minHeight: safeSide,
+                            ),
+                            child: Center(
+                              child: _buildWatchSosFace(safeSide, compact),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Positioned(
+                    top: 6,
+                    left: 0,
+                    right: 0,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: List<Widget>.generate(3, (int idx) {
+                        final bool active = idx == _pageIndex;
+                        return GestureDetector(
+                          onTap: () => _goToPage(idx),
+                          child: Container(
+                            margin: const EdgeInsets.symmetric(horizontal: 3),
+                            width: active ? 10 : 5,
+                            height: 4.5,
+                            decoration: BoxDecoration(
+                              color: active
+                                  ? const Color(0xFF7AE5D3)
+                                  : Colors.white24,
+                              borderRadius: BorderRadius.circular(99),
+                            ),
+                          ),
+                        );
+                      }),
+                    ),
+                  ),
+                ],
               );
             },
           ),
@@ -646,6 +747,7 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
                 _lastAlert = null;
               });
               _refreshStatus();
+              unawaited(_vitalController.loadForElder(next.id));
             },
             style: TextButton.styleFrom(
               minimumSize: const Size(0, 24),

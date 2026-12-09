@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ConnectionStatusAction, ElderSelectorBar } from '../components/DeviceShared.jsx';
+import { ElderSelectorBar } from '../components/DeviceShared.jsx';
 import { Badge, Button, Icon, PageHead, Table } from '../components/ui.jsx';
 import { useDeviceScope } from '../data/useDeviceScope.js';
 
@@ -57,9 +57,7 @@ export default function Thresholds() {
       <PageHead
         title="Cấu hình Ngưỡng Cảnh báo Sức khỏe"
         sub="Thiết lập giới hạn nhịp tim và nồng độ oxy máu (SpO2) an toàn theo từng hồ sơ người cao tuổi"
-      >
-        <ConnectionStatusAction isLive={isLive} onConnected={() => refreshLive(selectedElderId)} />
-      </PageHead>
+      />
 
       <ElderSelectorBar
         elders={elders}

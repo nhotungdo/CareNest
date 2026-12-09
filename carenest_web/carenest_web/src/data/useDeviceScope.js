@@ -3,7 +3,13 @@ import { carenestApi } from './api.js';
 import { USE_MOCK, getAuthToken } from '../services/apiClient.js';
 import { useStore } from '../store.jsx';
 
-export const CAM_NEXT_STATUS = { ONLINE: 'MAINTENANCE', MAINTENANCE: 'OFFLINE', OFFLINE: 'ONLINE' };
+export const CAM_NEXT_STATUS = { ONLINE: 'MAINTENANCE', MAINTENANCE: 'ONLINE', OFFLINE: 'ONLINE' };
+export const CAM_STATUS_LABEL = { ONLINE: 'ONLINE', OFFLINE: 'OFFLINE', MAINTENANCE: 'Bảo trì' };
+export const CAM_ACTION_LABEL = {
+  ONLINE: 'Chuyển bảo trì',
+  MAINTENANCE: 'Kết thúc bảo trì',
+  OFFLINE: 'Đặt lại ONLINE',
+};
 
 export function fmtTime(iso) {
   if (!iso) return 'Chưa đồng bộ';
@@ -119,7 +125,7 @@ export function useDeviceScope() {
     } else {
       setMockCameras((prev) => prev.map((c) => (c.id === cam.id ? { ...c, status: nextStatus } : c)));
     }
-    notify(`Camera ${cam.serialNumber} → ${nextStatus}`);
+    notify(`Camera ${cam.serialNumber} → ${CAM_STATUS_LABEL[nextStatus] || nextStatus}`);
   };
 
   const unlinkCamera = async (cam) => {
