@@ -32,8 +32,8 @@ public class ServiceRequest {
     @JoinColumn(name = "smartwatch_id", columnDefinition = "CHAR(36)", foreignKey = @ForeignKey(name = "fk_service_requests_watch"))
     private Smartwatch smartwatch;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "family_member_id", nullable = false, columnDefinition = "CHAR(36)", foreignKey = @ForeignKey(name = "fk_service_requests_family"))
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "family_member_id", columnDefinition = "CHAR(36)", foreignKey = @ForeignKey(name = "fk_service_requests_family"))
     private FamilyMember familyMember;
 
     @ManyToOne(fetch = FetchType.LAZY)

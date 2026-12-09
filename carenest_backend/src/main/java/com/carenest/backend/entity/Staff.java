@@ -13,7 +13,8 @@ import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "staffs", uniqueConstraints = {
-        @UniqueConstraint(name = "uk_staffs_email", columnNames = {"email"})
+        @UniqueConstraint(name = "uk_staffs_email", columnNames = {"email"}),
+        @UniqueConstraint(name = "uk_staffs_phone", columnNames = {"phone"})
 })
 @Getter
 @Setter
@@ -38,7 +39,7 @@ public class Staff {
     @Column(name = "full_name", nullable = false, length = 120)
     private String fullName;
 
-    @Column(name = "phone", nullable = false, length = 20)
+    @Column(name = "phone", nullable = false, length = 10)
     private String phone;
 
     @Enumerated(EnumType.STRING)

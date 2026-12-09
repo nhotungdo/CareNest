@@ -1,5 +1,6 @@
 package com.carenest.backend.entity;
 
+import com.carenest.backend.enums.AccountStatus;
 import com.carenest.backend.enums.ElderProfileStatus;
 import com.carenest.backend.enums.Gender;
 import jakarta.persistence.*;
@@ -13,7 +14,9 @@ import org.hibernate.annotations.UuidGenerator;
 import org.hibernate.type.SqlTypes;
 
 @Entity
-@Table(name = "elders", indexes = {
+@Table(name = "elders", uniqueConstraints = {
+        @UniqueConstraint(name = "uk_elders_phone", columnNames = {"phone"})
+}, indexes = {
         @Index(name = "idx_elders_family", columnList = "family_member_id"),
         @Index(name = "idx_elders_manager", columnList = "managed_by_manager_id"),
         @Index(name = "idx_elders_staff", columnList = "assigned_staff_id")
@@ -28,8 +31,8 @@ public class Elder {
     @Column(name = "id", nullable = false, length = 36)
     private String id;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "family_member_id", nullable = false, columnDefinition = "CHAR(36)", foreignKey = @ForeignKey(name = "fk_elders_family"))
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "family_member_id", columnDefinition = "CHAR(36)", foreignKey = @ForeignKey(name = "fk_elders_family"))
     private FamilyMember familyMember;
 
     @ManyToOne(fetch = FetchType.LAZY)
@@ -39,6 +42,17 @@ public class Elder {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "assigned_staff_id", columnDefinition = "CHAR(36)", foreignKey = @ForeignKey(name = "fk_elders_staff"))
     private Staff assignedStaff;
+
+    @Column(name = "phone", length = 10)
+    private String phone;
+
+    @Column(name = "password_hash", columnDefinition = "TEXT")
+    private String passwordHash;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "account_status", nullable = false, length = 20)
+    private AccountStatus accountStatus = AccountStatus.ACTIVE;
 
     @Column(name = "full_name", nullable = false, length = 120)
     private String fullName;
@@ -51,7 +65,7 @@ public class Elder {
     @Column(name = "gender", nullable = false, length = 10)
     private Gender gender;
 
-    @Column(name = "relationship_with_family", nullable = false, length = 50)
+    @Column(name = "relationship_with_family", length = 50)
     private String relationshipWithFamily;
 
     @Column(name = "home_address", nullable = false, columnDefinition = "TEXT")

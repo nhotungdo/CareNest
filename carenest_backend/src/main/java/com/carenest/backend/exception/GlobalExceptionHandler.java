@@ -66,6 +66,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return error(HttpStatus.CONFLICT, "Request conflicts with existing data");
     }
 
+    @ExceptionHandler(TooManyRequestsException.class)
+    public ResponseEntity<ApiResponse<Void>> tooManyRequests() {
+        return error(HttpStatus.TOO_MANY_REQUESTS,
+                "Too many failed authentication attempts. Please try again later.");
+    }
+
     @ExceptionHandler(NotImplementedException.class)
     public ResponseEntity<ApiResponse<Void>> notImplemented() {
         return error(HttpStatus.NOT_IMPLEMENTED, "This operation is not implemented");

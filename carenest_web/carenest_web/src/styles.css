@@ -265,3 +265,22 @@ form.form { display: flex; flex-direction: column; gap: 12px; }
 .line-item b { font-size: 11.5px; }
 .api .row b { font-size: 13px; }
 .api .badge { padding: 1px 6px; font-size: 11px; }
+
+/* Account Menu & Iteration 1 Extensions */
+.user-wrap { position: relative; }
+.user-btn { display: flex; align-items: center; gap: 10px; border: 0; border-left: 1px solid var(--line); background: none; padding: 4px 8px 4px 12px; border-radius: 0 10px 10px 0; text-align: left; white-space: nowrap; line-height: 1.3; }
+.user-btn:hover { background: var(--soft); }
+.user-btn b { display: block; font-size: 13px; }
+.user-btn small { font-size: 12px; }
+.account-menu { position: absolute; right: 0; top: calc(100% + 8px); width: 270px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 28px rgba(0, 0, 0, .12); padding: 12px; z-index: 25; display: flex; flex-direction: column; gap: 8px; }
+.account-menu-head { border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+.account-menu-head b { display: block; font-size: 14px; }
+.account-menu-item { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: none; padding: 8px 10px; border-radius: 9px; font-size: 13px; font-weight: 600; color: var(--text); text-align: left; }
+.account-menu-item:hover { background: var(--soft); }
+.account-menu-item.danger { color: var(--danger); }
+.account-menu-item.danger:hover { background: #ffdad6; }
+.perm-list { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--text); }
+.perm-list.restricted { color: var(--muted); }
+.notice-banner { display: flex; align-items: center; gap: 10px; background: #f0fdfa; border: 1px solid #99f6e4; color: var(--primary); padding: 11px 14px; border-radius: 12px; font-size: 13px; font-weight: 500; }
+.modal.wide { width: 540px; }
+.form textarea { border: 1px solid #c3c9c8; border-radius: 10px; background: var(--surface); padding: 8px 10px; min-height: 76px; font: inherit; resize: vertical; width: 100%; }

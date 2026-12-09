@@ -24,6 +24,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
@@ -36,6 +37,12 @@ public class SecurityConfig {
         return http
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(Customizer.withDefaults())
+                .headers(headers -> headers
+                        .contentTypeOptions(Customizer.withDefaults())
+                        .frameOptions(frame -> frame.deny())
+                        .cacheControl(Customizer.withDefaults())
+                        .referrerPolicy(referrer -> referrer.policy(
+                                ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER)))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(errors -> errors.authenticationEntryPoint(entryPoint)
                         .accessDeniedHandler(deniedHandler))
@@ -44,18 +51,48 @@ public class SecurityConfig {
                         routes.requestMatchers("/v3/api-docs", "/v3/api-docs/**",
                                 "/swagger-ui.html", "/swagger-ui/**").permitAll();
                     }
-                    routes.requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/register")
+                    routes.requestMatchers(HttpMethod.POST,
+                                    "/api/v1/auth/login",
+                                    "/api/v1/auth/auto-login",
+                                    "/api/v1/auth/login/send-otp",
+                                    "/api/v1/auth/login/verify-otp",
+                                    "/api/v1/auth/send-otp",
+                                    "/api/v1/auth/verify-otp",
+                                    "/api/v1/auth/register")
                             .permitAll()
-                            .requestMatchers(HttpMethod.GET, "/api/v1/admins/{id}").hasRole("ADMIN")
-                            .requestMatchers(HttpMethod.GET, "/api/v1/staffs/{id}").hasRole("STAFF")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/auth/me")
+                            .hasAnyRole("ADMIN", "MANAGER", "STAFF", "FAMILY_MEMBER", "ELDER", "CAREGIVER")
+                            .requestMatchers(HttpMethod.POST, "/api/v1/auth/logout")
+                            .hasAnyRole("ADMIN", "MANAGER", "STAFF", "FAMILY_MEMBER", "ELDER", "CAREGIVER")
+                            .requestMatchers(HttpMethod.GET,
+                                    "/api/v1/admins/accounts",
+                                    "/api/v1/admins/roles-permissions",
+                                    "/api/v1/admins/{id}")
+                            .hasRole("ADMIN")
+                            .requestMatchers(HttpMethod.POST, "/api/v1/admins/accounts").hasRole("ADMIN")
+                            .requestMatchers(HttpMethod.PUT, "/api/v1/admins/accounts/{role}/{id}").hasRole("ADMIN")
+                            .requestMatchers(HttpMethod.PATCH, "/api/v1/admins/accounts/{role}/{id}/status")
+                            .hasRole("ADMIN")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/staffs").hasRole("MANAGER")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/staffs/{id}").hasAnyRole("STAFF", "MANAGER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/managers/{id}").hasRole("MANAGER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/family-members/{id}").hasRole("FAMILY_MEMBER")
-                            .requestMatchers(HttpMethod.GET, "/api/v1/caregivers/{id}").hasRole("CAREGIVER")
-                            .requestMatchers(HttpMethod.GET, "/api/v1/elders", "/api/v1/emergency-alerts",
+                            .requestMatchers(HttpMethod.GET, "/api/v1/caregivers").hasRole("MANAGER")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/caregivers/{id}")
+                            .hasAnyRole("CAREGIVER", "MANAGER")
+                            .requestMatchers(HttpMethod.PATCH, "/api/v1/caregivers/{id}/recruitment")
+                            .hasRole("MANAGER")
+                            .requestMatchers(HttpMethod.GET,
+                                    "/api/v1/elders",
+                                    "/api/v1/elders/{id}",
+                                    "/api/v1/emergency-alerts",
                                     "/api/v1/vital-records")
-                            .hasAnyRole("FAMILY_MEMBER", "STAFF", "MANAGER")
+                            .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER")
+                            .requestMatchers(HttpMethod.POST, "/api/v1/elders").hasRole("FAMILY_MEMBER")
+                            .requestMatchers(HttpMethod.PUT, "/api/v1/elders/{id}").hasAnyRole("FAMILY_MEMBER", "ELDER")
+                            .requestMatchers(HttpMethod.PATCH, "/api/v1/elders/{id}/management").hasRole("MANAGER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/service-requests")
-                            .hasAnyRole("FAMILY_MEMBER", "MANAGER", "CAREGIVER")
+                            .hasAnyRole("FAMILY_MEMBER", "ELDER", "MANAGER", "CAREGIVER")
                             .anyRequest().denyAll();
                 })
                 .addFilterBefore(new JwtAuthenticationFilter(tokens, users, entryPoint),
@@ -77,10 +114,15 @@ public class SecurityConfig {
 
     @Bean
     UrlBasedCorsConfigurationSource corsConfigurationSource(
-            @Value("${carenest.cors.allowed-origins}") String origins) {
+            @Value("${carenest.cors.allowed-origins}") String origins,
+            Environment environment) {
         var config = new CorsConfiguration();
-        config.setAllowedOrigins(Arrays.stream(origins.split(",")).map(String::trim)
-                .filter(origin -> !origin.isEmpty()).toList());
+        List<String> allowed = Arrays.stream(origins.split(",")).map(String::trim)
+                .filter(origin -> !origin.isEmpty()).toList();
+        if (allowed.isEmpty() && !environment.acceptsProfiles(Profiles.of("prod"))) {
+            allowed = List.of("http://localhost:5173", "http://127.0.0.1:5173");
+        }
+        config.setAllowedOrigins(allowed);
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("Authorization", "Content-Type"));
         var source = new UrlBasedCorsConfigurationSource();

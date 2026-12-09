@@ -1,42 +1,682 @@
 package com.carenest.backend.service.impl;
 
+import com.carenest.backend.dto.request.AutoLoginRequest;
+import com.carenest.backend.dto.request.LoginOtpSendRequest;
+import com.carenest.backend.dto.request.LoginOtpVerifyRequest;
 import com.carenest.backend.dto.request.LoginRequest;
+import com.carenest.backend.dto.request.OtpSendRequest;
+import com.carenest.backend.dto.request.OtpVerifyRequest;
 import com.carenest.backend.dto.request.RegisterRequest;
 import com.carenest.backend.dto.response.AuthResponse;
+import com.carenest.backend.dto.response.CurrentAccountResponse;
+import com.carenest.backend.dto.response.OtpSendResponse;
+import com.carenest.backend.entity.Admin;
+import com.carenest.backend.entity.Caregiver;
+import com.carenest.backend.entity.Elder;
+import com.carenest.backend.entity.FamilyMember;
+import com.carenest.backend.entity.Manager;
+import com.carenest.backend.entity.Staff;
+import com.carenest.backend.enums.AccountStatus;
+import com.carenest.backend.enums.ElderProfileStatus;
+import com.carenest.backend.enums.Gender;
+import com.carenest.backend.enums.LoginMethod;
+import com.carenest.backend.enums.RecruitmentStatus;
 import com.carenest.backend.enums.UserRole;
+import com.carenest.backend.exception.BadRequestException;
+import com.carenest.backend.exception.ConflictException;
 import com.carenest.backend.exception.ForbiddenException;
-import com.carenest.backend.exception.NotImplementedException;
+import com.carenest.backend.exception.ResourceNotFoundException;
+import com.carenest.backend.exception.TooManyRequestsException;
 import com.carenest.backend.exception.UnauthorizedException;
-import com.carenest.backend.security.JwtTokenProvider;
+import com.carenest.backend.repository.AdminRepository;
+import com.carenest.backend.repository.CaregiverRepository;
+import com.carenest.backend.repository.ElderRepository;
+import com.carenest.backend.repository.FamilyMemberRepository;
+import com.carenest.backend.repository.ManagerRepository;
+import com.carenest.backend.repository.StaffRepository;
 import com.carenest.backend.security.CustomUserDetails;
+import com.carenest.backend.security.CustomUserDetailsService;
+import com.carenest.backend.security.JwtTokenProvider;
 import com.carenest.backend.service.AuthService;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AuthServiceImpl implements AuthService {
+    private static final int OTP_TTL_SECONDS = 300;
+    private static final int MAX_FAILED_LOGIN_ATTEMPTS = 5;
+    private static final Duration LOGIN_LOCKOUT_DURATION = Duration.ofMinutes(15);
+    private static final long PERSISTENT_SESSION_EXPIRATION_MS = Duration.ofDays(30).toMillis();
+    private static final SecureRandom OTP_RANDOM = new SecureRandom();
+    private static final Pattern PHONE_PATTERN = Pattern.compile("^0\\d{9}$");
+    private static final Pattern EMAIL_PATTERN =
+            Pattern.compile("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$");
+
+    private final Map<String, OtpRecord> otpStore = new ConcurrentHashMap<>();
+    private final Map<String, LoginOtpRecord> loginOtpStore = new ConcurrentHashMap<>();
+    private final Map<String, FailedLoginAttempt> failedLogins = new ConcurrentHashMap<>();
+    private volatile String dummyPasswordHash;
+
     private final AuthenticationManager authentication;
     private final JwtTokenProvider tokens;
+    private final CustomUserDetailsService userDetailsService;
+    private final PasswordEncoder passwordEncoder;
+    private final ObjectMapper objectMapper;
+    private final AdminRepository admins;
+    private final StaffRepository staffs;
+    private final ManagerRepository managers;
+    private final FamilyMemberRepository familyMembers;
+    private final CaregiverRepository caregivers;
+    private final ElderRepository elders;
+
+    private record ResolvedIdentifier(LoginMethod method, String value) {}
+
+    private record OtpRecord(String code, UserRole accountType, Instant expiresAt, boolean verified) {}
+
+    private record LoginOtpRecord(
+            String code,
+            String accountId,
+            UserRole role,
+            LoginMethod method,
+            String identifier,
+            Instant expiresAt) {}
+
+    private record FailedLoginAttempt(int failures, Instant windowEndsAt) {}
 
     @Override
     public AuthResponse login(LoginRequest request) {
-        if (request.password().getBytes(StandardCharsets.UTF_8).length > 72) {
-            throw new UnauthorizedException();
-        }
-        var credentials = UsernamePasswordAuthenticationToken.unauthenticated(request.accountType().name() + ":" + request.identifier(), request.password());
-        var principal = (CustomUserDetails) authentication.authenticate(credentials).getPrincipal();
-        return new AuthResponse(tokens.issue(principal), "Bearer", tokens.expirationMs());
+        ResolvedIdentifier resolved = resolveAndValidateIdentifier(request.identifier(), request.loginMethod());
+        String attemptKey = attemptKey(request.accountType().name(), resolved.value());
+        assertNotRateLimited(attemptKey);
+
+        CustomUserDetails principal = authenticateForRole(
+                request.accountType(), resolved, request.password(), attemptKey);
+        long ttl = Boolean.TRUE.equals(request.rememberMe())
+                ? PERSISTENT_SESSION_EXPIRATION_MS
+                : tokens.expirationMs();
+        return issueAuthResponse(principal, ttl);
     }
 
     @Override
-    public void register(RegisterRequest request) {
-        if (request.accountType() != UserRole.FAMILY_MEMBER && request.accountType() != UserRole.CAREGIVER) {
+    @Transactional(readOnly = true)
+    public AuthResponse autoLogin(AutoLoginRequest request) {
+        ResolvedIdentifier resolved = resolveAndValidateIdentifier(request.identifier(), request.loginMethod());
+        String scope = normalizeScope(request.channel());
+        String attemptKey = attemptKey(scope, resolved.value());
+        assertNotRateLimited(attemptKey);
+
+        try {
+            CustomUserDetails principal = authenticateAcrossCandidates(
+                    resolved, request.password(), request.channel());
+            failedLogins.remove(attemptKey);
+            long ttl = shouldIssuePersistentToken(request.rememberMe(), request.channel())
+                    ? PERSISTENT_SESSION_EXPIRATION_MS
+                    : tokens.expirationMs();
+            return issueAuthResponse(principal, ttl);
+        } catch (UnauthorizedException ex) {
+            recordFailedLogin(attemptKey);
+            throw ex;
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public OtpSendResponse sendLoginOtp(LoginOtpSendRequest request) {
+        ResolvedIdentifier resolved = resolveAndValidateIdentifier(request.identifier(), request.loginMethod());
+        String scope = request.accountType() != null
+                ? request.accountType().name()
+                : normalizeScope(request.channel());
+        String attemptKey = attemptKey(scope, resolved.value());
+        assertNotRateLimited(attemptKey);
+
+        CustomUserDetails principal;
+        if (request.accountType() != null) {
+            principal = authenticateForRole(request.accountType(), resolved, request.password(), attemptKey);
+        } else {
+            try {
+                principal = authenticateAcrossCandidates(resolved, request.password(), request.channel());
+                failedLogins.remove(attemptKey);
+            } catch (UnauthorizedException ex) {
+                recordFailedLogin(attemptKey);
+                throw ex;
+            }
+        }
+
+        pruneExpiredState();
+        String otpCode = generateSixDigitOtp();
+        String otpKey = loginOtpKey(scope, resolved.method(), resolved.value());
+        loginOtpStore.put(otpKey, new LoginOtpRecord(
+                otpCode,
+                principal.id(),
+                principal.role(),
+                resolved.method(),
+                resolved.value(),
+                Instant.now().plusSeconds(OTP_TTL_SECONDS)));
+
+        String channelLabel = request.channel() != null && !request.channel().isBlank()
+                ? request.channel().trim().toUpperCase(Locale.ROOT)
+                : "SYSTEM";
+        logOtpToVsCodeTerminal(
+                "XAC THUC DANG NHAP (" + channelLabel + ")",
+                resolved.value(),
+                roleDisplayName(principal.role()),
+                otpCode);
+
+        return new OtpSendResponse(
+                resolved.value(),
+                OTP_TTL_SECONDS,
+                "Mã OTP đăng nhập 6 số ngẫu nhiên đã được gửi về Terminal Visual Studio Code.");
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AuthResponse verifyLoginOtp(LoginOtpVerifyRequest request) {
+        ResolvedIdentifier resolved = resolveAndValidateIdentifier(request.identifier(), request.loginMethod());
+        String scope = request.accountType() != null
+                ? request.accountType().name()
+                : normalizeScope(request.channel());
+        String otpAttemptKey = attemptKey("OTP:" + scope, resolved.value());
+        assertNotRateLimited(otpAttemptKey);
+
+        String otpKey = loginOtpKey(scope, resolved.method(), resolved.value());
+        LoginOtpRecord record = loginOtpStore.get(otpKey);
+        String submitted = request.otpCode().trim();
+        if (record == null
+                || Instant.now().isAfter(record.expiresAt())
+                || (request.accountType() != null && record.role() != request.accountType())
+                || !record.code().equals(submitted)) {
+            recordFailedLogin(otpAttemptKey);
+            throw new BadRequestException();
+        }
+
+        loginOtpStore.remove(otpKey);
+        failedLogins.remove(otpAttemptKey);
+
+        CustomUserDetails principal = userDetailsService.findActiveUser(record.accountId(), record.role())
+                .orElseThrow(UnauthorizedException::new);
+
+        long ttl = shouldIssuePersistentToken(request.rememberMe(), request.channel())
+                ? PERSISTENT_SESSION_EXPIRATION_MS
+                : tokens.expirationMs();
+        return issueAuthResponse(principal, ttl);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public OtpSendResponse sendOtp(OtpSendRequest request) {
+        if (!isUserAccountRole(request.accountType()) && request.accountType() != UserRole.CAREGIVER) {
             throw new ForbiddenException();
         }
-        throw new NotImplementedException();
+        String phone = validateStrictPhone(request.phone());
+        boolean exists = isUserAccountRole(request.accountType())
+                ? (familyMembers.existsByPhone(phone) || elders.existsByPhone(phone))
+                : caregivers.existsByPhone(phone);
+        if (exists) {
+            throw new ConflictException();
+        }
+
+        pruneExpiredState();
+        String otpCode = generateSixDigitOtp();
+        otpStore.put(phone, new OtpRecord(
+                otpCode,
+                request.accountType(),
+                Instant.now().plusSeconds(OTP_TTL_SECONDS),
+                false));
+
+        logOtpToVsCodeTerminal(
+                "XAC THUC DANG KY TAI KHOAN (MOBILE)",
+                phone,
+                roleDisplayName(request.accountType()),
+                otpCode);
+
+        return new OtpSendResponse(
+                phone,
+                OTP_TTL_SECONDS,
+                "Mã xác minh OTP đăng ký 6 số đã được gửi về Terminal Visual Studio Code.");
+    }
+
+    @Override
+    public boolean verifyOtp(OtpVerifyRequest request) {
+        String phone = validateStrictPhone(request.phone());
+        String submitted = request.otpCode().trim();
+        OtpRecord record = otpStore.get(phone);
+        if (record == null || Instant.now().isAfter(record.expiresAt()) || !record.code().equals(submitted)) {
+            throw new BadRequestException();
+        }
+        otpStore.put(phone, new OtpRecord(record.code(), record.accountType(), record.expiresAt(), true));
+        return true;
+    }
+
+    @Override
+    @Transactional
+    public AuthResponse register(RegisterRequest request) {
+        if (!isUserAccountRole(request.accountType()) && request.accountType() != UserRole.CAREGIVER) {
+            throw new ForbiddenException();
+        }
+        if (request.password().getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new BadRequestException();
+        }
+
+        String phone = validateStrictPhone(request.phone());
+
+        // Mandatory random OTP validation & single-use consumption
+        if (request.otpCode() == null || request.otpCode().isBlank()) {
+            throw new BadRequestException();
+        }
+        OtpRecord record = otpStore.get(phone);
+        if (record == null
+                || Instant.now().isAfter(record.expiresAt())
+                || !isCompatibleOtpRole(record.accountType(), request.accountType())
+                || !record.code().equals(request.otpCode().trim())) {
+            throw new BadRequestException();
+        }
+        otpStore.remove(phone);
+
+        String primaryFullName = request.fullName().trim();
+
+        if (isUserAccountRole(request.accountType())) {
+            if (familyMembers.existsByPhone(phone) || elders.existsByPhone(phone)) {
+                throw new ConflictException();
+            }
+
+            boolean withFamilyMember = request.accountType() != UserRole.ELDER
+                    && Boolean.TRUE.equals(request.hasFamilyMember())
+                    && request.familyMemberName() != null
+                    && !request.familyMemberName().isBlank();
+
+            Gender elderGender = request.elderGender() != null ? request.elderGender() : Gender.FEMALE;
+            String rawElderName = nonBlankOrDefault(request.elderFullName(), primaryFullName);
+            String formattedElderName = ElderServiceImpl.formatElderHonorificName(rawElderName, elderGender);
+
+            LocalDate dob;
+            if (request.elderDateOfBirth() != null) {
+                dob = request.elderDateOfBirth();
+            } else if (request.elderAge() != null) {
+                dob = LocalDate.now().minusYears(request.elderAge());
+            } else {
+                dob = LocalDate.of(1950, 1, 1);
+            }
+
+            // Trường hợp 1: Có thành viên gia đình đăng ký cùng -> Lưu SĐT vào family_members, ẩn SĐT của người già
+            if (withFamilyMember) {
+                String familyPhone = request.familyMemberPhone() != null && !request.familyMemberPhone().isBlank()
+                        ? validateStrictPhone(request.familyMemberPhone())
+                        : phone;
+                if (!familyPhone.equals(phone)
+                        && (familyMembers.existsByPhone(familyPhone) || elders.existsByPhone(familyPhone))) {
+                    throw new ConflictException();
+                }
+
+                FamilyMember account = new FamilyMember();
+                account.setFullName(request.familyMemberName().trim());
+                account.setPhone(familyPhone);
+                account.setPasswordHash(passwordEncoder.encode(request.password()));
+                account.setAccountStatus(AccountStatus.ACTIVE);
+                FamilyMember savedFamily = familyMembers.save(account);
+
+                Elder elder = new Elder();
+                elder.setFamilyMember(savedFamily);
+                elder.setPhone(null);
+                elder.setPasswordHash(null);
+                elder.setAccountStatus(AccountStatus.ACTIVE);
+                elder.setFullName(formattedElderName);
+                elder.setDateOfBirth(dob);
+                elder.setGender(elderGender);
+                elder.setRelationshipWithFamily(nonBlankOrDefault(request.relationshipWithFamily(), "Người thân"));
+                elder.setHomeAddress(nonBlankOrDefault(request.elderHomeAddress(), "Chưa cập nhật địa chỉ"));
+                String emergencyPhone = request.localEmergencyPhone() != null && !request.localEmergencyPhone().isBlank()
+                        ? request.localEmergencyPhone().trim()
+                        : familyPhone;
+                elder.setLocalEmergencyPhone(emergencyPhone);
+                elder.setProfileStatus(ElderProfileStatus.ACTIVE);
+                elders.save(elder);
+
+                CustomUserDetails principal = new CustomUserDetails(
+                        savedFamily.getId(), savedFamily.getPhone(), UserRole.FAMILY_MEMBER,
+                        true, false, null, savedFamily.getFullName());
+                return issueAuthResponse(principal, PERSISTENT_SESSION_EXPIRATION_MS);
+            }
+
+            // Trường hợp 2: Người già cô đơn (không có family member) -> Lưu trực tiếp SĐT & mật khẩu vào bảng elders,
+            // family_member_id = NULL, relationship_with_family = NULL, cấp quyền ELDER riêng biệt
+            Elder soloElder = new Elder();
+            soloElder.setFamilyMember(null);
+            soloElder.setPhone(phone);
+            soloElder.setPasswordHash(passwordEncoder.encode(request.password()));
+            soloElder.setAccountStatus(AccountStatus.ACTIVE);
+            soloElder.setFullName(formattedElderName);
+            soloElder.setDateOfBirth(dob);
+            soloElder.setGender(elderGender);
+            soloElder.setRelationshipWithFamily(null);
+            soloElder.setHomeAddress(nonBlankOrDefault(request.elderHomeAddress(), "Chưa cập nhật địa chỉ"));
+            String emergencyPhone = request.localEmergencyPhone() != null && !request.localEmergencyPhone().isBlank()
+                    ? request.localEmergencyPhone().trim()
+                    : phone;
+            soloElder.setLocalEmergencyPhone(emergencyPhone);
+            soloElder.setProfileStatus(ElderProfileStatus.ACTIVE);
+            Elder savedElder = elders.save(soloElder);
+
+            CustomUserDetails principal = new CustomUserDetails(
+                    savedElder.getId(), savedElder.getPhone(), UserRole.ELDER,
+                    true, false, null, savedElder.getFullName());
+            return issueAuthResponse(principal, PERSISTENT_SESSION_EXPIRATION_MS);
+        }
+
+        // UC-01 Người chăm sóc Step 1: Account registration only
+        String email = normalizeEmail(request.email());
+        if (caregivers.existsByPhone(phone) || (email != null && caregivers.existsByEmail(email))) {
+            throw new ConflictException();
+        }
+        Caregiver caregiver = new Caregiver();
+        caregiver.setFullName(primaryFullName);
+        caregiver.setPhone(phone);
+        caregiver.setEmail(email);
+        caregiver.setPasswordHash(passwordEncoder.encode(request.password()));
+        if (request.personalBio() != null && !request.personalBio().isBlank()) {
+            caregiver.setPersonalBio(request.personalBio().trim());
+        }
+        if (request.skills() != null) {
+            caregiver.setSkills(objectMapper.valueToTree(request.skills()));
+        }
+        if (request.desiredJobs() != null) {
+            caregiver.setDesiredJobs(objectMapper.valueToTree(request.desiredJobs()));
+        }
+        caregiver.setRecruitmentStatus(RecruitmentStatus.PENDING);
+        caregiver.setAccountStatus(AccountStatus.ACTIVE);
+        Caregiver saved = caregivers.save(caregiver);
+
+        CustomUserDetails principal = new CustomUserDetails(
+                saved.getId(), saved.getPhone(), UserRole.CAREGIVER, true, false, null, saved.getFullName());
+        return issueAuthResponse(principal, PERSISTENT_SESSION_EXPIRATION_MS);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CurrentAccountResponse me(CustomUserDetails actor) {
+        if (actor == null) {
+            throw new UnauthorizedException();
+        }
+        return switch (actor.role()) {
+            case ADMIN -> {
+                Admin a = admins.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
+                yield new CurrentAccountResponse(a.getId(), UserRole.ADMIN, a.getEmail(),
+                        a.getPhone(), a.getFullName(), a.getStatus().name(), null, null);
+            }
+            case MANAGER -> {
+                Manager m = managers.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
+                yield new CurrentAccountResponse(m.getId(), UserRole.MANAGER, m.getEmail(),
+                        m.getPhone(), m.getFullName(), m.getAccountStatus().name(), null, null);
+            }
+            case STAFF -> {
+                Staff s = staffs.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
+                yield new CurrentAccountResponse(s.getId(), UserRole.STAFF, s.getEmail(),
+                        s.getPhone(), s.getFullName(), s.getAccountStatus().name(), s.getWorkShift(), null);
+            }
+            case FAMILY_MEMBER -> {
+                FamilyMember f = familyMembers.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
+                yield new CurrentAccountResponse(f.getId(), UserRole.FAMILY_MEMBER, null,
+                        f.getPhone(), f.getFullName(), f.getAccountStatus().name(), null, null);
+            }
+            case ELDER -> {
+                Elder e = elders.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
+                yield new CurrentAccountResponse(e.getId(), UserRole.ELDER, null,
+                        e.getPhone(), e.getFullName(), e.getAccountStatus().name(), null, null);
+            }
+            case CAREGIVER -> {
+                Caregiver c = caregivers.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
+                yield new CurrentAccountResponse(c.getId(), UserRole.CAREGIVER, c.getEmail(),
+                        c.getPhone(), c.getFullName(), c.getAccountStatus().name(), null, c.getRecruitmentStatus());
+            }
+        };
+    }
+
+    @Override
+    public void logout(CustomUserDetails actor) {
+        if (actor == null) {
+            throw new UnauthorizedException();
+        }
+    }
+
+    private boolean isUserAccountRole(UserRole role) {
+        return role == UserRole.FAMILY_MEMBER || role == UserRole.ELDER;
+    }
+
+    private boolean isCompatibleOtpRole(UserRole issuedFor, UserRole requested) {
+        if (issuedFor == requested) {
+            return true;
+        }
+        return isUserAccountRole(issuedFor) && isUserAccountRole(requested);
+    }
+
+    private CustomUserDetails authenticateForRole(
+            UserRole role, ResolvedIdentifier resolved, String password, String attemptKey) {
+        if (password.getBytes(StandardCharsets.UTF_8).length > 72) {
+            recordFailedLogin(attemptKey);
+            throw new UnauthorizedException();
+        }
+        var credentials = UsernamePasswordAuthenticationToken.unauthenticated(
+                role.name() + ":" + resolved.method().name() + ":" + resolved.value(), password);
+        try {
+            var principal = (CustomUserDetails) authentication.authenticate(credentials).getPrincipal();
+            failedLogins.remove(attemptKey);
+            return principal;
+        } catch (AuthenticationException ex) {
+            recordFailedLogin(attemptKey);
+            throw ex;
+        }
+    }
+
+    private CustomUserDetails authenticateAcrossCandidates(
+            ResolvedIdentifier resolved, String password, String channel) {
+        if (password.getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new UnauthorizedException();
+        }
+        List<UserRole> candidates = resolveChannelRoles(channel);
+        List<CustomUserDetails> matched = new ArrayList<>();
+        boolean checkedPassword = false;
+
+        for (UserRole role : candidates) {
+            try {
+                CustomUserDetails user = userDetailsService.loadUserByUsername(
+                        role.name() + ":" + resolved.method().name() + ":" + resolved.value());
+                checkedPassword = true;
+                if (user.isEnabled() && user.isAccountNonLocked()
+                        && passwordEncoder.matches(password, user.getPassword())) {
+                    user.eraseCredentials();
+                    matched.add(user);
+                }
+            } catch (UsernameNotFoundException ignored) {
+                // Continue checking remaining candidate role tables
+            }
+        }
+        if (!checkedPassword) {
+            passwordEncoder.matches(password, dummyHash());
+        }
+        if (matched.size() != 1) {
+            throw new UnauthorizedException();
+        }
+        return matched.getFirst();
+    }
+
+    private ResolvedIdentifier resolveAndValidateIdentifier(String rawIdentifier, LoginMethod requestedMethod) {
+        if (rawIdentifier == null || rawIdentifier.isBlank()) {
+            throw new BadRequestException();
+        }
+        String trimmed = rawIdentifier.trim();
+        if (requestedMethod == LoginMethod.PHONE) {
+            if (!PHONE_PATTERN.matcher(trimmed).matches()) {
+                throw new BadRequestException();
+            }
+            return new ResolvedIdentifier(LoginMethod.PHONE, trimmed);
+        }
+        if (requestedMethod == LoginMethod.EMAIL) {
+            String lower = trimmed.toLowerCase(Locale.ROOT);
+            if (!EMAIL_PATTERN.matcher(lower).matches()) {
+                throw new BadRequestException();
+            }
+            return new ResolvedIdentifier(LoginMethod.EMAIL, lower);
+        }
+        if (PHONE_PATTERN.matcher(trimmed).matches()) {
+            return new ResolvedIdentifier(LoginMethod.PHONE, trimmed);
+        }
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+        if (EMAIL_PATTERN.matcher(lower).matches()) {
+            return new ResolvedIdentifier(LoginMethod.EMAIL, lower);
+        }
+        throw new BadRequestException();
+    }
+
+    private String validateStrictPhone(String rawPhone) {
+        if (rawPhone == null) {
+            throw new BadRequestException();
+        }
+        String trimmed = rawPhone.trim();
+        if (!PHONE_PATTERN.matcher(trimmed).matches()) {
+            throw new BadRequestException();
+        }
+        return trimmed;
+    }
+
+    private String generateSixDigitOtp() {
+        return String.format("%06d", OTP_RANDOM.nextInt(1_000_000));
+    }
+
+    private void logOtpToVsCodeTerminal(String flowTitle, String target, String roleLabel, String otpCode) {
+        log.info("""
+
+                ============================================================
+                [CareNest OTP - {}]
+                Tai khoan (SDT / Gmail) : {}
+                Vai tro                 : {}
+                MA OTP NGAU NHIEN (6 SO): {}
+                Hieu luc                : {} giay (5 phut)
+                ============================================================""",
+                flowTitle, target, roleLabel, otpCode, OTP_TTL_SECONDS);
+    }
+
+    private String roleDisplayName(UserRole role) {
+        return switch (role) {
+            case ADMIN -> "ADMIN (Quan tri he thong)";
+            case MANAGER -> "MANAGER (Quan ly dieu phoi)";
+            case STAFF -> "STAFF (Nhan vien truc Camera)";
+            case FAMILY_MEMBER, ELDER -> "User";
+            case CAREGIVER -> "CAREGIVER (Nguoi cham soc)";
+        };
+    }
+
+    private boolean shouldIssuePersistentToken(Boolean rememberMe, String channel) {
+        if (Boolean.TRUE.equals(rememberMe)) {
+            return true;
+        }
+        return channel != null && "MOBILE".equalsIgnoreCase(channel.trim());
+    }
+
+    private String normalizeScope(String channel) {
+        return channel == null || channel.isBlank()
+                ? "ALL"
+                : channel.trim().toUpperCase(Locale.ROOT);
+    }
+
+    private String loginOtpKey(String scope, LoginMethod method, String identifier) {
+        return scope + ":" + method.name() + ":" + identifier.toLowerCase(Locale.ROOT);
+    }
+
+    private String dummyHash() {
+        String cached = dummyPasswordHash;
+        if (cached == null) {
+            cached = passwordEncoder.encode("carenest-timing-protection-dummy-secret");
+            dummyPasswordHash = cached;
+        }
+        return cached;
+    }
+
+    private String attemptKey(String scope, String normalizedIdentifier) {
+        return scope + ":" + normalizedIdentifier.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private void assertNotRateLimited(String key) {
+        FailedLoginAttempt attempt = failedLogins.get(key);
+        if (attempt == null) {
+            return;
+        }
+        if (Instant.now().isAfter(attempt.windowEndsAt())) {
+            failedLogins.remove(key);
+            return;
+        }
+        if (attempt.failures() >= MAX_FAILED_LOGIN_ATTEMPTS) {
+            throw new TooManyRequestsException();
+        }
+    }
+
+    private void recordFailedLogin(String key) {
+        Instant now = Instant.now();
+        failedLogins.compute(key, (k, existing) -> {
+            if (existing == null || now.isAfter(existing.windowEndsAt())) {
+                return new FailedLoginAttempt(1, now.plus(LOGIN_LOCKOUT_DURATION));
+            }
+            return new FailedLoginAttempt(existing.failures() + 1, existing.windowEndsAt());
+        });
+    }
+
+    private void pruneExpiredState() {
+        Instant now = Instant.now();
+        otpStore.entrySet().removeIf(entry -> now.isAfter(entry.getValue().expiresAt()));
+        loginOtpStore.entrySet().removeIf(entry -> now.isAfter(entry.getValue().expiresAt()));
+        failedLogins.entrySet().removeIf(entry -> now.isAfter(entry.getValue().windowEndsAt()));
+    }
+
+    private AuthResponse issueAuthResponse(CustomUserDetails principal, long expirationMs) {
+        return new AuthResponse(
+                tokens.issue(principal, expirationMs),
+                "Bearer",
+                expirationMs,
+                principal.id(),
+                principal.role(),
+                principal.fullName(),
+                principal.getUsername());
+    }
+
+    private List<UserRole> resolveChannelRoles(String channel) {
+        if (channel == null || channel.isBlank()) {
+            return List.of(UserRole.ADMIN, UserRole.MANAGER, UserRole.STAFF,
+                    UserRole.FAMILY_MEMBER, UserRole.ELDER, UserRole.CAREGIVER);
+        }
+        return switch (channel.trim().toUpperCase(Locale.ROOT)) {
+            case "WEB" -> List.of(UserRole.ADMIN, UserRole.MANAGER, UserRole.STAFF);
+            case "MOBILE" -> List.of(UserRole.FAMILY_MEMBER, UserRole.ELDER, UserRole.CAREGIVER);
+            default -> throw new BadRequestException();
+        };
+    }
+
+    private String normalizeEmail(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        return raw.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private String nonBlankOrDefault(String value, String fallback) {
+        return value != null && !value.isBlank() ? value.trim() : fallback;
     }
 }

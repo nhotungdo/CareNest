@@ -31,7 +31,7 @@ public class Caregiver {
     @JoinColumn(name = "approved_by_manager_id", columnDefinition = "CHAR(36)", foreignKey = @ForeignKey(name = "fk_caregivers_manager"))
     private Manager approvedByManager;
 
-    @Column(name = "phone", nullable = false, length = 20)
+    @Column(name = "phone", nullable = false, length = 10)
     private String phone;
 
     @Column(name = "email", length = 120)

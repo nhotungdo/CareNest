@@ -2,10 +2,15 @@ import 'package:flutter/material.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/constants/app_text_styles.dart';
+import 'package:carenest_mobile/core/network/api_client.dart';
+import 'package:carenest_mobile/core/network/carenest_session.dart';
+import 'package:carenest_mobile/core/routes/app_routes.dart';
 import 'package:carenest_mobile/features/auth/forgot_password_screen.dart';
+import 'package:carenest_mobile/features/auth/register_role_screen.dart';
+import 'package:carenest_mobile/features/auth/security_pin_screen.dart';
 import 'package:carenest_mobile/shared/widgets/auth_ui.dart';
 
-/// Màn hình đăng nhập bằng số điện thoại và mật khẩu.
+/// Màn hình đăng nhập bằng số điện thoại 10 số + mật khẩu + OTP ngẫu nhiên về Terminal VS Code (UC-02 · Figma 46:121).
 class LoginScreen extends StatefulWidget {
   const LoginScreen({
     super.key,
@@ -33,6 +38,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
+  bool _isLoading = false;
 
   @override
   void dispose() {
@@ -41,7 +47,7 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _handleSubmit() {
+  Future<void> _handleSubmit() async {
     FocusScope.of(context).unfocus();
     if (!(_formKey.currentState?.validate() ?? false)) {
       return;
@@ -55,14 +61,71 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(
-          content: Text('Đang xử lý đăng nhập...'),
-          behavior: SnackBarBehavior.floating,
+    setState(() => _isLoading = true);
+    try {
+      await CareNestSession.instance.requestMobileLoginOtp(
+        phone: phone,
+        password: password,
+      );
+      if (!mounted) return;
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (BuildContext pinContext) => SecurityPinScreen(
+            phoneNumber: phone,
+            helperHint:
+                'Mã OTP 6 số ngẫu nhiên đã được gửi về Terminal trên Visual Studio Code.',
+            onVerify: (String pin) async {
+              await CareNestSession.instance.verifyMobileLoginOtp(
+                phone: phone,
+                otpCode: pin,
+              );
+              if (!pinContext.mounted) return;
+              final CareNestSession s = CareNestSession.instance;
+              final String targetRoute = s.isCaregiver
+                  ? AppRoutes.caregiverSubmitProfile
+                  : s.isSoloElder
+                      ? AppRoutes.soloElderHome
+                      : AppRoutes.home;
+              Navigator.of(pinContext).pushNamedAndRemoveUntil(
+                targetRoute,
+                (_) => false,
+              );
+            },
+            onResend: () async {
+              await CareNestSession.instance.requestMobileLoginOtp(
+                phone: phone,
+                password: password,
+              );
+              if (!pinContext.mounted) return;
+              ScaffoldMessenger.of(pinContext)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'Đã gửi mã OTP 6 số mới về Terminal Visual Studio Code.',
+                    ),
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+            },
+          ),
         ),
       );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(e.message),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
   }
 
   void _handleForgotPassword() {
@@ -87,14 +150,11 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(
-          content: Text('Chuyển đến màn hình đăng ký bằng SĐT.'),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const RegisterRoleScreen(),
+      ),
+    );
   }
 
   Widget _buildBrandLogoCard() {
@@ -192,8 +252,8 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
             const SizedBox(height: 18),
             AuthPrimaryButton(
-              label: 'Đăng nhập',
-              onPressed: _handleSubmit,
+              label: _isLoading ? 'Đang gửi mã OTP...' : 'Đăng nhập',
+              onPressed: _isLoading ? () {} : _handleSubmit,
             ),
           ],
         ),
