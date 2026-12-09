@@ -11,20 +11,25 @@ All paths are relative to `/api/v1`. Requests to protected or unopened routes re
 
 | Account type | Login identifiers | Account status |
 | --- | --- | --- |
-| `ADMIN` | Username or email | ACTIVE or INACTIVE |
-| `STAFF` | Email | ACTIVE or LOCKED |
-| `MANAGER` | Email | ACTIVE or LOCKED |
-| `FAMILY_MEMBER` | Phone or email | ACTIVE or LOCKED |
-| `CAREGIVER` | Phone or email | ACTIVE or LOCKED. Recruitment status is separate. |
+| `ADMIN` | Phone | ACTIVE or INACTIVE |
+| `STAFF` | Phone | ACTIVE or LOCKED |
+| `MANAGER` | Phone | ACTIVE or LOCKED |
+| `FAMILY_MEMBER` | Phone | ACTIVE or LOCKED |
+| `CAREGIVER` | Phone | ACTIVE or LOCKED. Recruitment status is separate. |
 
 Only ACTIVE accounts authenticate. An identifier matching two different accounts within the selected table is rejected. The signed JWT contains the account UUID and account type. The server reloads the account from its corresponding table for each authenticated request.
 
-## Implemented reads
+## Implemented endpoints
 
 | Route | Required role and data scope |
 | --- | --- |
 | `GET /admins/{id}` | `ADMIN` reads their own account UUID. |
-| `GET /staffs/{id}` | `STAFF` reads their own account UUID. |
+| `GET /staffs` | `MANAGER` or `ADMIN` lists monitoring staff profiles (filterable by `workShift`, `onlineOnly`). |
+| `GET /staffs/{id}` | `STAFF` reads own UUID; `MANAGER` or `ADMIN` reads any staff profile. |
+| `POST /staffs`, `PUT /staffs/{id}` | `MANAGER` or `ADMIN` creates/updates monitoring staff (BCrypt password, unique phone). |
+| `PATCH /staffs/{id}/duty-status`, `PATCH /staffs/{id}/account-status` | `MANAGER` or `ADMIN` updates online duty status (409 if account locked) or toggles ACTIVE/LOCKED. |
+| `GET /staffs/me/elders` | `STAFF` lists elders assigned via active/scheduled monitoring shifts. |
+| `GET /shifts`, `POST /shifts`, `PUT /shifts/{id}`, `DELETE /shifts/{id}` | `MANAGER` or `ADMIN` manages monitoring shift plans with staff & elder overlap conflict validation (409, including overnight shifts). |
 | `GET /managers/{id}` | `MANAGER` reads their own account UUID. |
 | `GET /family-members/{id}` | `FAMILY_MEMBER` reads their own account UUID. |
 | `GET /caregivers/{id}` | `CAREGIVER` reads their own account UUID. |
@@ -34,7 +39,12 @@ Only ACTIVE accounts authenticate. An identifier matching two different accounts
 | `GET /smartwatches?elderId=…` | Same elder relationship scope. Includes linkage, battery/connection status, and threshold settings. |
 | `GET /smartwatches/{id}` | Same elder relationship scope as `GET /smartwatches`. |
 | `GET /vital-records?elderId=…` | Same relationship scope as elders. The smartwatch must belong to the same elder as the record. |
-| `GET /emergency-alerts?elderId=…` | Same relationship scope as elders. Optional `status` filters by `NEW`, `PROCESSING` or `RESOLVED`. Snapshots and clips are excluded. |
+| `GET /emergency-alerts` | `FAMILY_MEMBER` requires `elderId` (own elder); `STAFF` and `MANAGER` can filter by `elderId`, `status`, `triggerSource` or list operations queue. Snapshots and clips are excluded. |
+| `GET /emergency-alerts/{id}` | Alert detail with elder profile, camera metadata (no RTSP secret), latest vitals, and `ProblemSolving` timeline. |
+| `GET /emergency-alerts/stream` | `STAFF` or `MANAGER` subscribes to live Server-Sent Events (`alert.created`, `alert.deduplicated`, `alert.acknowledged`, `alert.resolved`). |
+| `POST /emergency-alerts/sos` | `FAMILY_MEMBER` (own elder), `STAFF`, or `MANAGER` triggers SOS/No-Response/simulated alert with 120s deduplication and staff auto-assignment (`201 Created` for new alert, `200 OK` when deduplicated). |
+| `PATCH /emergency-alerts/{id}/acknowledge` | `STAFF` acquires handling lock (`NEW -> PROCESSING` + `ProblemSolving` row). Returns 409 if another staff already acknowledged. |
+| `PATCH /emergency-alerts/{id}/resolve` | `STAFF` (lock owner) or `MANAGER` resolves alert (`RESOLVED`) with action taken and note. |
 | `GET /service-requests` | `FAMILY_MEMBER` sees requests under their elder ownership, `MANAGER` sees their assigned requests for managed elders, and `CAREGIVER` sees their assigned or completed requests. |
 
 ## Implemented device & vital writes (UC-08, UC-12, UC-13)
@@ -62,5 +72,3 @@ IDs supplied by clients use lowercase canonical UUID strings. List endpoints acc
 - `POST /reminders`
 
 These paths remain behind the deny-by-default rule. Their service placeholders return 501 if reached. The reminder request uses `HH:mm`. Swagger is public only in the `dev` profile with `prod` inactive.
-
-The team should confirm whether admins need explicit cross-account or elder access, whether managers may see unassigned requests, whether caregivers should retain access after completion, and which roles may receive camera metadata, documents, technical logs, and snapshots. These reads do not grant blanket administrator access.

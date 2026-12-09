@@ -7,6 +7,7 @@ import 'package:carenest_mobile/features/auth/login_screen.dart';
 import 'package:carenest_mobile/features/auth/new_password_screen.dart';
 import 'package:carenest_mobile/features/auth/security_pin_screen.dart';
 import 'package:carenest_mobile/features/home/home_screen.dart';
+import 'package:carenest_mobile/features/watch/watch_sos_screen.dart';
 
 void main() {
   testWidgets('LoginScreen renders all UI sections matching design', (
@@ -260,5 +261,39 @@ void main() {
     await tester.tap(find.text('Cá nhân'));
     await tester.pump();
     expect(find.text('Hồ sơ cá nhân'), findsOneWidget);
+  });
+
+  testWidgets('Wear OS Small Round (192x192) opens WatchSosScreen without overflow', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(384, 384);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const CareNestApp());
+    await tester.pumpAndSettle();
+
+    expect(find.byType(WatchSosScreen), findsOneWidget);
+    expect(find.text('CareNest Watch'), findsOneWidget);
+    expect(find.text('Kết nối Đồng hồ'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Compact mobile phone (320x568) renders LoginScreen & HomeScreen without overflow', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const CareNestApp());
+    await tester.pumpAndSettle();
+    expect(find.byType(LoginScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
+    await tester.pumpAndSettle();
+    expect(find.text('Tổng quan chăm sóc'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

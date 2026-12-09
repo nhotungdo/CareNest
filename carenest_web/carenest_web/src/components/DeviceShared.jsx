@@ -5,7 +5,7 @@ import { useStore } from '../store.jsx';
 
 export function ApiConnectModal({ onConnected }) {
   const { setSession, setModal, notify } = useStore();
-  const [identifier, setIdentifier] = useState('manager1@eldercare.vn');
+  const [identifier, setIdentifier] = useState('0903000333');
   const [password, setPassword] = useState('12345678');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -15,8 +15,9 @@ export function ApiConnectModal({ onConnected }) {
     setError('');
     setBusy(true);
     try {
-      const auth = await carenestApi.login(identifier.trim(), password, 'MANAGER');
-      setSession({ mode: 'api', token: auth.accessToken, accountType: 'MANAGER', identifier: identifier.trim() });
+      const cleanId = identifier.replace(/\s+/g, '').trim();
+      const auth = await carenestApi.login(cleanId, password, 'MANAGER');
+      setSession({ mode: 'api', token: auth.accessToken, accountType: 'MANAGER', identifier: cleanId });
       setModal(null);
       notify('Đã kết nối Backend Spring Boot & MySQL.');
       onConnected();
@@ -30,7 +31,7 @@ export function ApiConnectModal({ onConnected }) {
   return (
     <form className="form" onSubmit={submit}>
       <small>Đăng nhập tài khoản Manager trong MySQL `elder_care_db` (Spring Boot cổng 8080).</small>
-      <label>Email Manager<input type="email" required value={identifier} onChange={(e) => setIdentifier(e.target.value)} /></label>
+      <label>Số điện thoại Manager<input type="tel" required value={identifier} onChange={(e) => setIdentifier(e.target.value)} /></label>
       <label>Mật khẩu<input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>
       {error && <div className="form-msg">{error}</div>}
       <button type="submit" className="btn primary block big" disabled={busy}>

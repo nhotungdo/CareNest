@@ -37,11 +37,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @Import({SecurityConfig.class, JwtTokenProvider.class, ApiAuthenticationEntryPoint.class, ApiAccessDeniedHandler.class,
         CustomUserDetailsService.class, UserDataAccess.class, AuthServiceImpl.class, AdminServiceImpl.class,
-        StaffServiceImpl.class, ManagerServiceImpl.class, FamilyMemberServiceImpl.class, ElderServiceImpl.class,
-        CameraServiceImpl.class, SmartwatchServiceImpl.class, VitalRecordServiceImpl.class,
-        EmergencyAlertServiceImpl.class, ProblemSolvingServiceImpl.class, ReminderServiceImpl.class,
-        CaregiverServiceImpl.class, CaregiverDocServiceImpl.class, ServiceRequestServiceImpl.class,
-        ServerMaintenanceServiceImpl.class, FeedbackServiceImpl.class})
+        StaffServiceImpl.class, MonitoringShiftServiceImpl.class, ManagerServiceImpl.class, FamilyMemberServiceImpl.class,
+        ElderServiceImpl.class, CameraServiceImpl.class, SmartwatchServiceImpl.class, VitalRecordServiceImpl.class,
+        AlertStreamServiceImpl.class, EmergencyAlertServiceImpl.class, ProblemSolvingServiceImpl.class,
+        ReminderServiceImpl.class, CaregiverServiceImpl.class, CaregiverDocServiceImpl.class,
+        ServiceRequestServiceImpl.class, ServerMaintenanceServiceImpl.class, FeedbackServiceImpl.class})
 class ApiSecurityTest {
     private static final String ACCOUNT_ID = "96c79a18-9ced-4a6f-8826-d45a923dcfac";
     private static final String ELDER_ID = "ff1ebae2-935a-46ae-89eb-1918ac0868a4";
@@ -53,6 +53,7 @@ class ApiSecurityTest {
     @Autowired @Qualifier("requestMappingHandlerMapping") RequestMappingHandlerMapping mappings;
     @MockitoBean AdminRepository admins;
     @MockitoBean StaffRepository staff;
+    @MockitoBean MonitoringShiftRepository monitoringShifts;
     @MockitoBean ManagerRepository managers;
     @MockitoBean FamilyMemberRepository families;
     @MockitoBean CaregiverRepository caregivers;
@@ -61,6 +62,7 @@ class ApiSecurityTest {
     @MockitoBean SmartwatchRepository smartwatches;
     @MockitoBean VitalRecordRepository vitalRecords;
     @MockitoBean EmergencyAlertRepository alerts;
+    @MockitoBean ProblemSolvingRepository problemSolvings;
     @MockitoBean ServiceRequestRepository serviceRequests;
 
     @Test
@@ -72,11 +74,16 @@ class ApiSecurityTest {
                 .distinct()
                 .toList();
         assertThat(paths).containsExactlyInAnyOrder(
-                "/auth/login", "/auth/register", "/admins/{id}", "/staffs/{id}", "/managers/{id}",
-                "/family-members/{id}", "/elders", "/cameras", "/cameras/{id}", "/cameras/{id}/status",
+                "/auth/login", "/auth/register", "/admins/{id}",
+                "/staffs", "/staffs/me/elders", "/staffs/{id}", "/staffs/{id}/duty-status", "/staffs/{id}/account-status",
+                "/shifts", "/shifts/{id}",
+                "/managers/{id}", "/family-members/{id}", "/elders",
+                "/cameras", "/cameras/{id}", "/cameras/{id}/status",
                 "/smartwatches", "/smartwatches/{id}", "/smartwatches/{id}/status", "/smartwatches/{id}/thresholds",
                 "/vital-records", "/vital-records/sync",
-                "/emergency-alerts", "/problem-solvings/{id}", "/reminders/{id}", "/reminders",
+                "/emergency-alerts", "/emergency-alerts/stream", "/emergency-alerts/{id}",
+                "/emergency-alerts/sos", "/emergency-alerts/{id}/acknowledge", "/emergency-alerts/{id}/resolve",
+                "/problem-solvings/{id}", "/reminders/{id}", "/reminders",
                 "/caregivers/{id}", "/caregiver-docs/{id}", "/service-requests",
                 "/server-maintenances/{id}", "/feedbacks/{id}");
     }
@@ -84,7 +91,7 @@ class ApiSecurityTest {
     @Test
     void loginUsesTheSelectedAccountTableAndIssuesTypedUuidToken() throws Exception {
         FamilyMember family = family();
-        when(families.findByPhoneOrEmail(PHONE, PHONE)).thenReturn(List.of(family));
+        when(families.findByPhone(PHONE)).thenReturn(List.of(family));
         String body = mvc.perform(login(PHONE, "test-password", "FAMILY_MEMBER"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.tokenType").value("Bearer"))
@@ -100,11 +107,11 @@ class ApiSecurityTest {
     void lockedAccountsAndAmbiguousIdentifiersAreRejected() throws Exception {
         FamilyMember family = family();
         family.setAccountStatus(AccountStatus.LOCKED);
-        when(families.findByPhoneOrEmail(PHONE, PHONE)).thenReturn(List.of(family));
+        when(families.findByPhone(PHONE)).thenReturn(List.of(family));
         mvc.perform(login(PHONE, "test-password", "FAMILY_MEMBER")).andExpect(status().isUnauthorized());
 
         family.setAccountStatus(AccountStatus.ACTIVE);
-        when(families.findByPhoneOrEmail(PHONE, PHONE)).thenReturn(List.of(family, new FamilyMember()));
+        when(families.findByPhone(PHONE)).thenReturn(List.of(family, new FamilyMember()));
         mvc.perform(login(PHONE, "test-password", "FAMILY_MEMBER")).andExpect(status().isUnauthorized());
     }
 

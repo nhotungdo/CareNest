@@ -5,7 +5,6 @@ import java.time.LocalDateTime;
 
 public record ManagerResponse(
         String id,
-        String email,
         String fullName,
         String phone,
         AccountStatus accountStatus,

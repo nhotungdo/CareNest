@@ -31,13 +31,23 @@ class ProfileScreen extends StatelessWidget {
                   child: Icon(Icons.person_outline_rounded, color: AppColors.primary),
                 ),
                 SizedBox(width: 14),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Tài khoản CareNest', style: AppTextStyles.fieldLabel),
-                    SizedBox(height: 4),
-                    Text('0912 345 678', style: AppTextStyles.caption),
-                  ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Tài khoản CareNest',
+                        style: AppTextStyles.fieldLabel,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      SizedBox(height: 4),
+                      Text(
+                        '0912 345 678',
+                        style: AppTextStyles.caption,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),

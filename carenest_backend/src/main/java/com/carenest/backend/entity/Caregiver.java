@@ -14,8 +14,7 @@ import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "caregivers", uniqueConstraints = {
-        @UniqueConstraint(name = "uk_caregivers_phone", columnNames = {"phone"}),
-        @UniqueConstraint(name = "uk_caregivers_email", columnNames = {"email"})
+        @UniqueConstraint(name = "uk_caregivers_phone", columnNames = {"phone"})
 })
 @Getter
 @Setter
@@ -33,9 +32,6 @@ public class Caregiver {
 
     @Column(name = "phone", nullable = false, length = 20)
     private String phone;
-
-    @Column(name = "email", length = 120)
-    private String email;
 
     @Column(name = "password_hash", nullable = false, columnDefinition = "TEXT")
     private String passwordHash;

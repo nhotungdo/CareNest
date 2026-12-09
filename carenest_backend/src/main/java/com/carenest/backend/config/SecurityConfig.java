@@ -47,12 +47,19 @@ public class SecurityConfig {
                     routes.requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/register")
                             .permitAll()
                             .requestMatchers(HttpMethod.GET, "/api/v1/admins/{id}").hasRole("ADMIN")
-                            .requestMatchers(HttpMethod.GET, "/api/v1/staffs/{id}").hasRole("STAFF")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/staffs/me/elders").hasRole("STAFF")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/staffs").hasAnyRole("MANAGER", "ADMIN")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/staffs/{id}").hasAnyRole("STAFF", "MANAGER", "ADMIN")
+                            .requestMatchers(HttpMethod.POST, "/api/v1/staffs").hasAnyRole("MANAGER", "ADMIN")
+                            .requestMatchers(HttpMethod.PUT, "/api/v1/staffs/{id}").hasAnyRole("MANAGER", "ADMIN")
+                            .requestMatchers(HttpMethod.PATCH, "/api/v1/staffs/{id}/duty-status",
+                                    "/api/v1/staffs/{id}/account-status").hasAnyRole("MANAGER", "ADMIN")
+                            .requestMatchers("/api/v1/shifts", "/api/v1/shifts/**").hasAnyRole("MANAGER", "ADMIN")
                             .requestMatchers(HttpMethod.GET, "/api/v1/managers/{id}").hasRole("MANAGER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/family-members/{id}").hasRole("FAMILY_MEMBER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/caregivers/{id}").hasRole("CAREGIVER")
-                            .requestMatchers(HttpMethod.GET, "/api/v1/elders", "/api/v1/emergency-alerts",
-                                    "/api/v1/vital-records", "/api/v1/cameras", "/api/v1/cameras/{id}",
+                            .requestMatchers(HttpMethod.GET, "/api/v1/elders", "/api/v1/vital-records",
+                                    "/api/v1/cameras", "/api/v1/cameras/{id}",
                                     "/api/v1/smartwatches", "/api/v1/smartwatches/{id}")
                             .hasAnyRole("FAMILY_MEMBER", "STAFF", "MANAGER")
                             .requestMatchers(HttpMethod.POST, "/api/v1/cameras", "/api/v1/smartwatches")
@@ -64,6 +71,16 @@ public class SecurityConfig {
                             .hasRole("MANAGER")
                             .requestMatchers(HttpMethod.POST, "/api/v1/vital-records/sync")
                             .hasAnyRole("FAMILY_MEMBER", "STAFF", "MANAGER")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/emergency-alerts/stream")
+                            .hasAnyRole("STAFF", "MANAGER")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/emergency-alerts", "/api/v1/emergency-alerts/{id}")
+                            .hasAnyRole("FAMILY_MEMBER", "STAFF", "MANAGER")
+                            .requestMatchers(HttpMethod.POST, "/api/v1/emergency-alerts/sos")
+                            .hasAnyRole("FAMILY_MEMBER", "STAFF", "MANAGER")
+                            .requestMatchers(HttpMethod.PATCH, "/api/v1/emergency-alerts/{id}/acknowledge")
+                            .hasRole("STAFF")
+                            .requestMatchers(HttpMethod.PATCH, "/api/v1/emergency-alerts/{id}/resolve")
+                            .hasAnyRole("STAFF", "MANAGER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/service-requests")
                             .hasAnyRole("FAMILY_MEMBER", "MANAGER", "CAREGIVER")
                             .anyRequest().denyAll();
@@ -92,7 +109,7 @@ public class SecurityConfig {
         config.setAllowedOrigins(Arrays.stream(origins.split(",")).map(String::trim)
                 .filter(origin -> !origin.isEmpty()).toList());
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        config.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "Cache-Control"));
         var source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/v1/**", config);
         return source;

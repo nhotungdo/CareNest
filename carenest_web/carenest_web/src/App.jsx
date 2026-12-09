@@ -2,9 +2,12 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import Layout from './components/Layout.jsx';
 import Login from './pages/Login.jsx';
 import { StaffAlerts, StaffFamilies } from './pages/Staff.jsx';
+import { AlertDetail } from './pages/AlertDetail.jsx';
 import { ManagerHome, Approvals, Assignments, Profiles, CaregiverFeedback } from './pages/Manager.jsx';
 import Devices from './pages/Devices.jsx';
 import Thresholds from './pages/Thresholds.jsx';
+import { StaffList, StaffProfile } from './pages/StaffManagement.jsx';
+import { ShiftPlanner } from './pages/ShiftPlanner.jsx';
 import { AdminHome, Accounts, Maintenance, AiFeedback, Settings } from './pages/Admin.jsx';
 
 export default function App() {
@@ -13,10 +16,14 @@ export default function App() {
       <Route path="/" element={<Login />} />
       <Route path="/staff" element={<Layout role="staff" />}>
         <Route index element={<StaffAlerts />} />
+        <Route path="alerts/:id" element={<AlertDetail />} />
         <Route path="families" element={<StaffFamilies />} />
       </Route>
       <Route path="/manager" element={<Layout role="manager" />}>
         <Route index element={<ManagerHome />} />
+        <Route path="staffs" element={<StaffList />} />
+        <Route path="staffs/:id" element={<StaffProfile />} />
+        <Route path="shifts" element={<ShiftPlanner />} />
         <Route path="approvals" element={<Approvals />} />
         <Route path="assignments" element={<Assignments />} />
         <Route path="devices" element={<Devices />} />

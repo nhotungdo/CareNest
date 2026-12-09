@@ -1,3 +1,5 @@
+import { getAuthToken } from '../services/apiClient.js';
+
 const TOKEN_KEY = 'carenest.jwt';
 const SESSION_KEY = 'carenest.session';
 
@@ -36,7 +38,7 @@ async function request(path, { method = 'GET', body, token } = {}) {
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
   }
-  const authToken = token || getStoredSession().token;
+  const authToken = token || getStoredSession().token || getAuthToken();
   if (authToken) {
     headers.Authorization = `Bearer ${authToken}`;
   }

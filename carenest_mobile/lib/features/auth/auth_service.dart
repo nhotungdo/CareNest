@@ -1,33 +1,67 @@
 import 'package:carenest_mobile/core/network/api_client.dart';
-import 'package:carenest_mobile/features/auth/user_model.dart';
 
-/// Dịch vụ gọi API xác thực người dùng.
+/// Kết quả đăng nhập thành công từ `POST /api/v1/auth/login` (Spring Boot).
+class AuthSession {
+  const AuthSession({
+    required this.accessToken,
+    required this.phone,
+    required this.accountType,
+    this.expiresInMs = 0,
+  });
+
+  final String accessToken;
+  final String phone;
+  final String accountType;
+  final int expiresInMs;
+}
+
+/// Dịch vụ gọi API xác thực người dùng (Phone-Only + JWT).
 class AuthService {
-  AuthService({ApiClient? apiClient}) : _apiClient = apiClient ?? ApiClient();
+  AuthService({ApiClient? apiClient})
+      : _apiClient = apiClient ?? ApiClient.instance;
 
   final ApiClient _apiClient;
 
-  Future<({String token, UserModel user})> login({
+  /// Đăng nhập bằng SĐT + Mật khẩu vào Spring Boot (`POST /api/v1/auth/login`).
+  Future<AuthSession> login({
     required String phone,
     required String password,
+    String accountType = 'FAMILY_MEMBER',
   }) async {
-    final Map<String, dynamic> response = await _apiClient.post(
+    final String normalizedPhone = phone.replaceAll(RegExp(r'\s+'), '').trim();
+    final ApiHttpResult result = await _apiClient.postResult(
       '/auth/login',
+      includeAuth: false,
       body: <String, dynamic>{
-        'phone': phone,
+        'identifier': normalizedPhone,
         'password': password,
+        'accountType': accountType,
       },
     );
 
     final Map<String, dynamic> data =
-        (response['data'] as Map<String, dynamic>?) ?? response;
-    final String token = (data['token'] as String?) ?? '';
-    _apiClient.setAuthToken(token);
+        (result.data as Map<String, dynamic>?) ?? <String, dynamic>{};
+    final String token = (data['accessToken'] as String?) ??
+        (data['token'] as String?) ??
+        '';
+    if (token.isEmpty) {
+      throw const ApiException(
+        message: 'Máy chủ không trả về mã xác thực (accessToken).',
+      );
+    }
 
-    return (
-      token: token,
-      user: UserModel.fromJson(data['user'] as Map<String, dynamic>),
+    _apiClient.setAuthToken(token, phone: normalizedPhone);
+
+    return AuthSession(
+      accessToken: token,
+      phone: normalizedPhone,
+      accountType: accountType,
+      expiresInMs: (data['expiresInMs'] as num?)?.toInt() ?? 0,
     );
+  }
+
+  void logout() {
+    _apiClient.clearSession();
   }
 
   Future<void> requestPasswordReset({required String phone}) async {

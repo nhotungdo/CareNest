@@ -35,11 +35,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @Import({SecurityConfig.class, JwtTokenProvider.class, ApiAuthenticationEntryPoint.class, ApiAccessDeniedHandler.class,
         CustomUserDetailsService.class, UserDataAccess.class, AuthServiceImpl.class, AdminServiceImpl.class,
-        StaffServiceImpl.class, ManagerServiceImpl.class, FamilyMemberServiceImpl.class, ElderServiceImpl.class,
-        CameraServiceImpl.class, SmartwatchServiceImpl.class, VitalRecordServiceImpl.class,
-        EmergencyAlertServiceImpl.class, ProblemSolvingServiceImpl.class, ReminderServiceImpl.class,
-        CaregiverServiceImpl.class, CaregiverDocServiceImpl.class, ServiceRequestServiceImpl.class,
-        ServerMaintenanceServiceImpl.class, FeedbackServiceImpl.class})
+        StaffServiceImpl.class, MonitoringShiftServiceImpl.class, ManagerServiceImpl.class, FamilyMemberServiceImpl.class,
+        ElderServiceImpl.class, CameraServiceImpl.class, SmartwatchServiceImpl.class, VitalRecordServiceImpl.class,
+        AlertStreamServiceImpl.class, EmergencyAlertServiceImpl.class, ProblemSolvingServiceImpl.class,
+        ReminderServiceImpl.class, CaregiverServiceImpl.class, CaregiverDocServiceImpl.class,
+        ServiceRequestServiceImpl.class, ServerMaintenanceServiceImpl.class, FeedbackServiceImpl.class})
 class DeviceAndVitalIntegrationTest {
     private static final String MANAGER_ID = "c0000000-0000-0000-0000-000000000001";
     private static final String FAMILY_ID = "d0000000-0000-0000-0000-000000000001";
@@ -51,6 +51,7 @@ class DeviceAndVitalIntegrationTest {
     @Autowired JwtTokenProvider tokens;
     @MockitoBean AdminRepository admins;
     @MockitoBean StaffRepository staff;
+    @MockitoBean MonitoringShiftRepository monitoringShifts;
     @MockitoBean ManagerRepository managers;
     @MockitoBean FamilyMemberRepository families;
     @MockitoBean CaregiverRepository caregivers;
@@ -59,6 +60,7 @@ class DeviceAndVitalIntegrationTest {
     @MockitoBean SmartwatchRepository smartwatches;
     @MockitoBean VitalRecordRepository vitalRecords;
     @MockitoBean EmergencyAlertRepository alerts;
+    @MockitoBean ProblemSolvingRepository problemSolvings;
     @MockitoBean ServiceRequestRepository serviceRequests;
 
     @Test
@@ -224,7 +226,7 @@ class DeviceAndVitalIntegrationTest {
     private void activeManager() {
         var manager = new Manager();
         manager.setId(MANAGER_ID);
-        manager.setEmail("manager1@eldercare.vn");
+        manager.setPhone("0903000333");
         manager.setAccountStatus(AccountStatus.ACTIVE);
         when(managers.findByIdAndAccountStatus(MANAGER_ID, AccountStatus.ACTIVE)).thenReturn(Optional.of(manager));
     }

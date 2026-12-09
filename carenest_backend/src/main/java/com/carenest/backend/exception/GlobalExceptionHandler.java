@@ -39,11 +39,15 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return new ResponseEntity<>(ApiResponse.error(message, null), headers, status);
     }
 
-    @ExceptionHandler({BadRequestException.class, ConstraintViolationException.class})
-    public ResponseEntity<ApiResponse<Void>> badRequest(RuntimeException ex) {
-        String message = ex instanceof BadRequestException && ex.getMessage() != null
-                ? ex.getMessage() : "Invalid request";
+    @ExceptionHandler(BadRequestException.class)
+    public ResponseEntity<ApiResponse<Void>> badRequest(BadRequestException ex) {
+        String message = ex.getMessage() == null || ex.getMessage().isBlank() ? "Invalid request" : ex.getMessage();
         return error(HttpStatus.BAD_REQUEST, message);
+    }
+
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ResponseEntity<ApiResponse<Void>> constraintViolation() {
+        return error(HttpStatus.BAD_REQUEST, "Invalid request");
     }
 
     @ExceptionHandler({UnauthorizedException.class, AuthenticationException.class})
@@ -60,15 +64,21 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<ApiResponse<Void>> notFound(ResourceNotFoundException ex) {
-        String message = ex.getMessage() != null ? ex.getMessage() : "Resource not found";
+        String message = ex.getMessage() == null || ex.getMessage().isBlank()
+                ? "Resource not found" : ex.getMessage();
         return error(HttpStatus.NOT_FOUND, message);
     }
 
-    @ExceptionHandler({ConflictException.class, DataIntegrityViolationException.class})
-    public ResponseEntity<ApiResponse<Void>> conflict(RuntimeException ex) {
-        String message = ex instanceof ConflictException && ex.getMessage() != null
-                ? ex.getMessage() : "Request conflicts with existing data";
+    @ExceptionHandler(ConflictException.class)
+    public ResponseEntity<ApiResponse<Void>> conflict(ConflictException ex) {
+        String message = ex.getMessage() == null || ex.getMessage().isBlank()
+                ? "Request conflicts with existing data" : ex.getMessage();
         return error(HttpStatus.CONFLICT, message);
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ApiResponse<Void>> dataIntegrityConflict() {
+        return error(HttpStatus.CONFLICT, "Request conflicts with existing data");
     }
 
     @ExceptionHandler(NotImplementedException.class)

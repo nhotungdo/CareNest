@@ -29,7 +29,6 @@ public class ManagerServiceImpl implements ManagerService {
     private ManagerResponse toResponse(Manager entity) {
         return new ManagerResponse(
                 entity.getId(),
-                entity.getEmail(),
                 entity.getFullName(),
                 entity.getPhone(),
                 entity.getAccountStatus(),

@@ -10,7 +10,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface CaregiverRepository extends JpaRepository<Caregiver, String> {
-    List<Caregiver> findByPhoneOrEmail(String phone, String email);
+    List<Caregiver> findByPhone(String phone);
     Optional<Caregiver> findByIdAndAccountStatus(String id, AccountStatus status);
     Page<Caregiver> findByRecruitmentStatus(RecruitmentStatus status, Pageable page);
 }

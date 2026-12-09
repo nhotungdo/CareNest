@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { carenestApi } from './api.js';
+import { USE_MOCK, getAuthToken } from '../services/apiClient.js';
 import { useStore } from '../store.jsx';
 
 export const CAM_NEXT_STATUS = { ONLINE: 'MAINTENANCE', MAINTENANCE: 'OFFLINE', OFFLINE: 'ONLINE' };
@@ -18,7 +19,7 @@ export function useDeviceScope() {
     session, notify,
   } = useStore();
 
-  const isLive = session?.mode === 'api' && Boolean(session?.token);
+  const isLive = (session?.mode === 'api' && Boolean(session?.token)) || (!USE_MOCK && Boolean(getAuthToken()));
   const [cameras, setCameras] = useState([]);
   const [watches, setWatches] = useState([]);
   const [vitals, setVitals] = useState([]);

@@ -1,31 +1,34 @@
 import { useState } from 'react';
 import { Badge, Button, Icon, PageHead, Table, Tabs } from '../components/ui.jsx';
 import { profiles, roleTone } from '../data/mock.js';
+import { USE_MOCK } from '../services/apiClient.js';
 import { useStore } from '../store.jsx';
 import { Overview } from './shared.jsx';
 
 export function ManagerHome() {
-  const { applications, careFb } = useStore();
+  const { applications, careFb, staffs, shifts } = useStore();
   const pending = careFb.filter((f) => !f.done).length;
   const wait = (g) => applications.filter((a) => a.group === g).length;
+  const onlineStaff = staffs.filter((s) => s.dutyStatus === 'ONLINE' && s.accountStatus === 'ACTIVE').length;
+  const activeShifts = shifts.filter((s) => s.status === 'ACTIVE').length;
   return (
     <Overview
       tag="Tổng quan điều hành Manager" tagTone="teal" title="Mô tả vai trò & Thống kê vận hành"
-      text="Manager phụ trách xét duyệt hồ sơ tham gia nền tảng (Staff, Caregiver, Family), điều phối ca trực Camera AI cho Staff cùng dịch vụ hỗ trợ ngoài cho Caregiver, và theo dõi phản hồi của Family về chất lượng Caregiver. Các thao tác chi tiết được tách riêng tại từng màn hình ở thanh điều hướng bên trái."
-      side={['Cập nhật hôm nay', '100% Ca trực phủ sóng', '3 phân hệ hoạt động ổn định', 'ok-text']}
+      text="Manager phụ trách quản lý hồ sơ Monitoring Staff, lập lịch ca trực Camera AI, xét duyệt hồ sơ tham gia nền tảng (Staff, Caregiver, Family), điều phối dịch vụ hỗ trợ ngoài và theo dõi phản hồi của Family về chất lượng Caregiver."
+      side={['Cập nhật hôm nay', `${onlineStaff}/${staffs.length} Staff đang trực`, `${shifts.length} ca giám sát đã lập lịch`, 'ok-text']}
       stats={[
+        ['Monitoring Staff', staffs.length, `${onlineStaff} đang trực Online`, 'badge', 'teal', '', 'ok-text'],
+        ['Ca trực Giám sát', `${activeShifts} / ${shifts.length}`, 'Lịch trực Sáng · Chiều · Đêm', 'calendar_month', 'purple', '', 'ok-text'],
         ['Hồ sơ chờ duyệt', applications.length, '3 nhóm vai trò', 'pending_actions', 'orange', 'warn-text'],
-        ['Ca trực Camera', '10 / 12', '83% đã gán Staff', 'videocam', 'purple', '', 'ok-text'],
-        ['Dịch vụ ngoài hôm nay', '14 ca', '8 tắm rửa · 6 dọn dẹp', 'cleaning_services', 'green'],
-        ['Đánh giá Caregiver', '4.8 ★', `${pending} phản hồi mới`, 'reviews', 'teal', 'ok-text', 'warn-text'],
+        ['Đánh giá Caregiver', '4.8 ★', `${pending} phản hồi mới`, 'reviews', 'green', 'ok-text', 'warn-text'],
       ]}
       panels={[
-        { title: 'Phê duyệt hồ sơ', icon: 'how_to_reg', badge: `${applications.length} chờ`, tone: 'orange', to: '/manager/approvals', link: 'Đi tới màn hình Phê duyệt',
-          rows: [['Staff trực camera', `${wait('Staff')} chờ · 8 duyệt`], ['Caregiver', `${wait('Caregiver')} chờ · 14 duyệt`], ['Family & Elder', `${wait('Family')} chờ · 124 duyệt`]] },
-        { title: 'Phân công ca', icon: 'assignment_ind', badge: '24 ca', tone: 'green', to: '/manager/assignments', link: 'Đi tới màn hình Phân công',
-          rows: [['Ca Camera (Staff)', '10/12 cụm', 'ok-text'], ['Tắm rửa (Tự chia)', '8/8 đã gán', 'ok-text'], ['Dọn dẹp (Tự chia)', '6/6 hoàn tất']] },
-        { title: 'Feedback Caregiver', icon: 'reviews', badge: '38 lượt', tone: 'teal', to: '/manager/feedback', link: 'Đi tới màn hình Feedback',
-          rows: [['Đánh giá 5 sao', '31 lượt (81.5%)', 'ok-text'], ['Đánh giá 4 sao', '6 lượt (15.8%)'], ['Chờ Manager ghi nhận', `${pending} phản hồi mới`, 'warn-text']] },
+        { title: 'Quản lý Staff & Ca trực', icon: 'badge', badge: `${onlineStaff} online`, tone: 'teal', to: '/manager/staffs', link: 'Đi tới Quản lý Staff',
+          rows: [['Tổng Monitoring Staff', `${staffs.length} nhân sự`], ['Đang trực Online', `${onlineStaff} nhân sự`, 'ok-text'], ['Lịch ca hôm nay', `${shifts.length} ca (${activeShifts} đang trực)`, 'ok-text']] },
+        { title: 'Lịch ca trực Camera AI', icon: 'calendar_month', badge: `${shifts.length} ca`, tone: 'purple', to: '/manager/shifts', link: 'Đi tới Lập lịch Ca trực',
+          rows: [['Ca sáng (07:00–15:00)', `${shifts.filter((s) => s.shiftType === 'MORNING').length} ca`], ['Ca chiều (15:00–23:00)', `${shifts.filter((s) => s.shiftType === 'AFTERNOON').length} ca`, 'ok-text'], ['Ca đêm (23:00–07:00)', `${shifts.filter((s) => s.shiftType === 'NIGHT').length} ca`]] },
+        { title: 'Phê duyệt & Feedback', icon: 'how_to_reg', badge: `${applications.length} chờ`, tone: 'orange', to: '/manager/approvals', link: 'Đi tới màn hình Phê duyệt',
+          rows: [['Staff / Caregiver chờ', `${wait('Staff') + wait('Caregiver')} hồ sơ`], ['Family & Elder chờ', `${wait('Family')} hồ sơ`], ['Feedback chờ ghi nhận', `${pending} phản hồi`, 'warn-text']] },
       ]}
     />
   );
@@ -92,7 +95,7 @@ export function Assignments() {
       </PageHead>
       <div className="assign-grid">
         <section className="card">
-          <div className="card-head"><h2><Icon name="videocam" size={20} />Phân công ca trực Camera (Staff)</h2><b className="primary-text">Ca đêm 22:00 – 06:00</b></div>
+          <div className="card-head"><h2><Icon name="videocam" size={20} />Phân công ca trực Camera (Staff)</h2><b className="primary-text">Ca đêm 23:00 – 07:00</b></div>
           <Slot title="Cụm Camera A (40 gia đình)" sub="Phạm Quỳnh Anh · Đã xác nhận" badge="Đã phân công" tone="green" />
           {assigned ? <Slot title="Cụm Camera B (42 gia đình)" sub={`${assigned} · Chờ xác nhận`} badge="Đã phân công" tone="green" /> : (
             <Slot title="Cụm Camera B (42 gia đình)" sub="Chưa gán nhân sự trực đêm" badge="Chờ gán" tone="orange">
@@ -119,21 +122,54 @@ export function Assignments() {
 }
 
 export function Profiles() {
-  const { match, setModal } = useStore();
+  const { staffs, families, match, setModal } = useStore();
   const [tab, setTab] = useState('all');
-  const list = profiles.filter((p) => (tab === 'all' || p.group === tab) && match(p.name, p.info, p.scope));
+
+  const liveProfiles = USE_MOCK
+    ? profiles
+    : [
+        ...families.map((f) => ({
+          id: f.id,
+          name: f.name,
+          group: 'Gia đình',
+          info: `${f.address} · Khẩn cấp: ${f.phone}`,
+          scope: f.medicalHistory,
+          status: f.status,
+          tone: 'green',
+        })),
+        ...staffs.map((s) => ({
+          id: s.id,
+          name: `${s.fullName} (${s.staffCode})`,
+          group: 'Staff trực camera',
+          info: `SĐT: ${s.phone} · Ca mặc định: ${s.shiftPreference}`,
+          scope: s.clusterName,
+          status: s.accountStatus === 'LOCKED' ? 'Đã khóa' : s.dutyStatus === 'ONLINE' ? 'Đang trực' : 'Nghỉ ca',
+          tone: s.accountStatus === 'LOCKED' ? 'red' : s.dutyStatus === 'ONLINE' ? 'green' : 'orange',
+        })),
+      ];
+
+  const countGroup = (g) => liveProfiles.filter((p) => p.group === g).length;
+  const list = liveProfiles.filter((p) => (tab === 'all' || p.group === tab) && match(p.name, p.info, p.scope));
   return (
     <>
-      <PageHead title="Hồ sơ chung hệ thống" sub="Chọn nhóm đối tượng để xem danh sách và thông tin chi tiết của Gia đình, Staff trực camera và Caregiver">
-        <Tabs value={tab} onChange={setTab} items={[['all', 'Tất cả (146)'], ['Gia đình', 'Gia đình (124)'], ['Staff trực camera', 'Staff (8)'], ['Caregiver', 'Caregiver (14)']]} />
+      <PageHead title="Hồ sơ chung hệ thống" sub="Dữ liệu hồ sơ Gia đình (Người cao tuổi) và Staff trực camera tải trực tiếp từ cơ sở dữ liệu">
+        <Tabs
+          value={tab}
+          onChange={setTab}
+          items={[
+            ['all', `Tất cả (${liveProfiles.length})`],
+            ['Gia đình', `Gia đình (${countGroup('Gia đình')})`],
+            ['Staff trực camera', `Staff (${countGroup('Staff trực camera')})`],
+          ]}
+        />
       </PageHead>
       <div className="card flush">
-        <div className="card-head pad"><h2><Icon name="folder_shared" size={20} />Danh sách hồ sơ đang hoạt động</h2><small className="strong">Hiển thị {list.length} hồ sơ tiêu biểu</small></div>
-        <Table head={['Họ tên / Gia đình', 'Nhóm hồ sơ', 'Phạm vi / Thiết bị', 'Trạng thái', 'Thao tác']}>
+        <div className="card-head pad"><h2><Icon name="folder_shared" size={20} />Danh sách hồ sơ trong database</h2><small className="strong">Hiển thị {list.length} hồ sơ</small></div>
+        <Table head={['Họ tên / Gia đình', 'Nhóm hồ sơ', 'Phạm vi / Ghi chú', 'Trạng thái', 'Thao tác']} empty="Chưa có hồ sơ nào trong cơ sở dữ liệu.">
           {list.map((p) => (
-            <tr key={p.name}>
+            <tr key={p.id || p.name}>
               <td><b>{p.name}</b><small>{p.info}</small></td>
-              <td><Badge tone={roleTone[p.group]}>{p.group}</Badge></td>
+              <td><Badge tone={roleTone[p.group] || 'teal'}>{p.group}</Badge></td>
               <td>{p.scope}</td>
               <td><Badge tone={p.tone}>{p.status}</Badge></td>
               <td className="right"><Button variant="outline" onClick={() => setModal({ title: p.name, rows: [['Nhóm', p.group], ['Thông tin', p.info], ['Phạm vi', p.scope], ['Trạng thái', p.status]] })}>Xem chi tiết</Button></td>

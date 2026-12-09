@@ -1,0 +1,862 @@
+import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Avatar, Badge, Button, Icon, PageHead, Pagination, Table, Tabs } from '../components/ui.jsx';
+import { SHIFT_TYPES, TODAY } from '../data/mock.js';
+import { intervalsOverlap } from '../services/shiftService.js';
+import { useStore } from '../store.jsx';
+
+const SHIFT_FILTER = {
+  ALL: 'ALL',
+  MORNING: SHIFT_TYPES.MORNING.code,
+  AFTERNOON: SHIFT_TYPES.AFTERNOON.code,
+  NIGHT: SHIFT_TYPES.NIGHT.code,
+};
+
+const SHIFT_STATUS_META = {
+  ACTIVE: { label: 'Đang trực', tone: 'green' },
+  SCHEDULED: { label: 'Đã lên lịch', tone: 'blue' },
+  COMPLETED: { label: 'Hoàn tất', tone: 'teal' },
+  CANCELLED: { label: 'Đã hủy', tone: 'orange' },
+};
+
+const MAX_INLINE_CHIPS = 2;
+
+// Kiểm tra một ca trực có khớp với tab bộ lọc đang chọn hay không (Ca sáng / Ca chiều / Ca đêm / Tất cả)
+function matchesShiftFilter(shift, activeFilter) {
+  switch (activeFilter) {
+    case SHIFT_TYPES.MORNING.code:
+      return shift.shiftType === SHIFT_TYPES.MORNING.code;
+    case SHIFT_TYPES.AFTERNOON.code:
+      return shift.shiftType === SHIFT_TYPES.AFTERNOON.code;
+    case SHIFT_TYPES.NIGHT.code:
+      return shift.shiftType === SHIFT_TYPES.NIGHT.code;
+    case SHIFT_FILTER.ALL:
+    default:
+      return true;
+  }
+}
+
+function defaultForm(staffs, date, presetType = SHIFT_TYPES.AFTERNOON.code, initialElderlyIds = []) {
+  const preset = SHIFT_TYPES[presetType] || SHIFT_TYPES.AFTERNOON;
+  return {
+    staffId: staffs[0]?.id || '',
+    shiftDate: date || TODAY,
+    shiftType: preset.code,
+    shiftStart: preset.start,
+    shiftEnd: preset.end,
+    elderlyIds: initialElderlyIds,
+    status: 'SCHEDULED',
+    note: '',
+  };
+}
+
+export function ShiftPlanner() {
+  const { staffs, shifts, families, match, createShift, updateShift, deleteShift, setModal } = useStore();
+
+  // Chế độ xem toàn chiều rộng: 'shifts' (Lịch ca trực) | 'coverage' (Độ phủ người cao tuổi)
+  const [mainView, setMainView] = useState('shifts');
+  const [selectedDate, setSelectedDate] = useState(TODAY);
+
+  // Bộ lọc & phân trang cho Tab Lịch ca trực
+  const [shiftTab, setShiftTab] = useState(SHIFT_FILTER.ALL);
+  const [shiftPage, setShiftPage] = useState(1);
+  const [shiftPageSize, setShiftPageSize] = useState(5);
+
+  // Bộ lọc & phân trang cho Tab Độ phủ người cao tuổi
+  const [coverageFilter, setCoverageFilter] = useState('all'); // all | uncovered | covered
+  const [coverageQuery, setCoverageQuery] = useState('');
+  const [coveragePage, setCoveragePage] = useState(1);
+  const [coveragePageSize, setCoveragePageSize] = useState(10);
+
+  // Slide-over Drawer cho Tạo / Sửa ca trực + Smart Elder Picker
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [form, setForm] = useState(() => defaultForm(staffs, TODAY));
+  const [conflictError, setConflictError] = useState('');
+  const [elderQuery, setElderQuery] = useState('');
+  const [elderPickerTab, setElderPickerTab] = useState('available'); // available | all | selected
+
+  // Tự động chọn nhân viên đầu tiên khi danh sách Staff tải xong từ database
+  const effectiveStaffId = staffs.some((s) => s.id === form.staffId) ? form.staffId : (staffs[0]?.id || '');
+  const selectedStaff = staffs.find((s) => s.id === effectiveStaffId) || null;
+  const maxEldersForStaff = selectedStaff?.maxConcurrentElders || 10;
+
+  const dayShifts = useMemo(
+    () => shifts.filter((s) => s.shiftDate === selectedDate),
+    [shifts, selectedDate]
+  );
+
+  const morningCount = useMemo(
+    () => dayShifts.filter((s) => s.shiftType === SHIFT_TYPES.MORNING.code).length,
+    [dayShifts]
+  );
+  const afternoonCount = useMemo(
+    () => dayShifts.filter((s) => s.shiftType === SHIFT_TYPES.AFTERNOON.code).length,
+    [dayShifts]
+  );
+  const nightCount = useMemo(
+    () => dayShifts.filter((s) => s.shiftType === SHIFT_TYPES.NIGHT.code).length,
+    [dayShifts]
+  );
+
+  // Xử lý chuyển tab lọc ca (Tất cả / Ca sáng / Ca chiều / Ca đêm) và đồng bộ khung giờ mặc định trên form
+  const handleShiftFilterChange = (nextFilter) => {
+    setShiftTab(nextFilter);
+    setShiftPage(1);
+    if (editingId) return;
+
+    let selectedPreset = null;
+    if (nextFilter === SHIFT_TYPES.MORNING.code) {
+      selectedPreset = SHIFT_TYPES.MORNING;
+    } else if (nextFilter === SHIFT_TYPES.AFTERNOON.code) {
+      selectedPreset = SHIFT_TYPES.AFTERNOON;
+    } else if (nextFilter === SHIFT_TYPES.NIGHT.code) {
+      selectedPreset = SHIFT_TYPES.NIGHT;
+    }
+
+    if (selectedPreset) {
+      setForm((prev) => ({
+        ...prev,
+        shiftType: selectedPreset.code,
+        shiftStart: selectedPreset.start,
+        shiftEnd: selectedPreset.end,
+      }));
+    }
+  };
+
+  const visibleShifts = useMemo(
+    () =>
+      dayShifts.filter((s) => {
+        if (!matchesShiftFilter(s, shiftTab)) return false;
+        const st = staffs.find((x) => x.id === s.staffId);
+        const elderNames = s.elderlyIds
+          .map((eid) => families.find((f) => f.id === eid)?.name || '')
+          .join(' ');
+        return match(st?.fullName, st?.staffCode, s.note, elderNames, s.shiftStart, s.shiftEnd);
+      }),
+    [dayShifts, shiftTab, staffs, families, match]
+  );
+
+  const shiftTotalPages = Math.max(1, Math.ceil(visibleShifts.length / shiftPageSize));
+  const safeShiftPage = Math.min(shiftPage, shiftTotalPages);
+  const pagedShifts = visibleShifts.slice((safeShiftPage - 1) * shiftPageSize, safeShiftPage * shiftPageSize);
+
+  // Tính độ phủ giám sát cho toàn bộ người cao tuổi (tự động đưa hộ CHƯA CÓ CA lên đầu)
+  const coverageByElderly = useMemo(
+    () =>
+      families
+        .map((f) => {
+          const covering = dayShifts
+            .filter((s) => s.status !== 'CANCELLED' && s.elderlyIds.includes(f.id))
+            .map((s) => {
+              const st = staffs.find((x) => x.id === s.staffId);
+              return {
+                shiftId: s.id,
+                shiftType: s.shiftType,
+                time: `${s.shiftStart}–${s.shiftEnd}`,
+                staffName: st ? `${st.fullName} (${st.staffCode})` : s.staffId,
+              };
+            });
+          return { elder: f, covering };
+        })
+        .sort((a, b) => a.covering.length - b.covering.length),
+    [families, dayShifts, staffs]
+  );
+
+  const uncoveredCount = coverageByElderly.filter((c) => c.covering.length === 0).length;
+  const coveredCount = coverageByElderly.length - uncoveredCount;
+  const coveragePct = families.length ? Math.round((coveredCount / families.length) * 100) : 100;
+  const scheduledStaffCount = useMemo(
+    () => new Set(dayShifts.filter((s) => s.status !== 'CANCELLED').map((s) => s.staffId)).size,
+    [dayShifts]
+  );
+
+  // Lọc + phân trang bảng Độ phủ người cao tuổi
+  const filteredCoverage = useMemo(() => {
+    const q = coverageQuery.trim().toLowerCase();
+    return coverageByElderly.filter(({ elder, covering }) => {
+      if (coverageFilter === 'uncovered' && covering.length > 0) return false;
+      if (coverageFilter === 'covered' && covering.length === 0) return false;
+      if (!match(elder.name, elder.cam, elder.address, elder.phone)) return false;
+      if (!q) return true;
+      return [elder.name, elder.cam, elder.address, elder.phone, elder.room]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [coverageByElderly, coverageFilter, coverageQuery, match]);
+
+  const coverageTotalPages = Math.max(1, Math.ceil(filteredCoverage.length / coveragePageSize));
+  const safeCoveragePage = Math.min(coveragePage, coverageTotalPages);
+  const pagedCoverage = filteredCoverage.slice(
+    (safeCoveragePage - 1) * coveragePageSize,
+    safeCoveragePage * coveragePageSize
+  );
+
+  // Tính bản đồ xung đột theo khung giờ đang chọn trong Drawer để đánh dấu sẵn hộ đã bị Staff khác trực trùng giờ
+  const conflictingElderMap = useMemo(() => {
+    const map = new Map();
+    const sameDay = shifts.filter(
+      (s) => s.id !== editingId && s.shiftDate === form.shiftDate && s.status !== 'CANCELLED'
+    );
+    for (const sh of sameDay) {
+      if (!intervalsOverlap(form.shiftStart, form.shiftEnd, sh.shiftStart, sh.shiftEnd)) continue;
+      const st = staffs.find((x) => x.id === sh.staffId);
+      const label = `${st ? st.fullName : sh.staffId} (${sh.shiftStart}–${sh.shiftEnd})`;
+      for (const eid of sh.elderlyIds) {
+        if (!map.has(eid)) map.set(eid, label);
+      }
+    }
+    return map;
+  }, [shifts, editingId, form.shiftDate, form.shiftStart, form.shiftEnd, staffs]);
+
+  const pickerElders = useMemo(() => {
+    const q = elderQuery.trim().toLowerCase();
+    return families.filter((f) => {
+      const isChecked = form.elderlyIds.includes(f.id);
+      const isBusy = conflictingElderMap.has(f.id);
+      if (elderPickerTab === 'available' && isBusy && !isChecked) return false;
+      if (elderPickerTab === 'selected' && !isChecked) return false;
+      if (!q) return true;
+      return [f.name, f.cam, f.address, f.phone, f.room]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [families, elderQuery, elderPickerTab, form.elderlyIds, conflictingElderMap]);
+
+  const availableEldersCount = useMemo(
+    () => families.filter((f) => !conflictingElderMap.has(f.id)).length,
+    [families, conflictingElderMap]
+  );
+
+  // Mở Drawer tạo ca trực mới (tùy chọn truyền sẵn 1 người cao tuổi từ nút "+ Gán ca nhanh")
+  const openCreateDrawer = (preselectedElderId = null) => {
+    const presetType = shiftTab !== SHIFT_FILTER.ALL ? shiftTab : SHIFT_TYPES.AFTERNOON.code;
+    setEditingId(null);
+    setConflictError('');
+    setElderQuery('');
+    setElderPickerTab('available');
+    setForm(defaultForm(staffs, selectedDate, presetType, preselectedElderId ? [preselectedElderId] : []));
+    setDrawerOpen(true);
+  };
+
+  // Mở Drawer chỉnh sửa một ca trực có sẵn
+  const startEdit = (shift) => {
+    setEditingId(shift.id);
+    setConflictError('');
+    setElderQuery('');
+    setElderPickerTab('all');
+    setForm({
+      staffId: shift.staffId,
+      shiftDate: shift.shiftDate,
+      shiftType: shift.shiftType,
+      shiftStart: shift.shiftStart,
+      shiftEnd: shift.shiftEnd,
+      elderlyIds: [...shift.elderlyIds],
+      status: shift.status,
+      note: shift.note || '',
+    });
+    setDrawerOpen(true);
+  };
+
+  const closeDrawer = () => {
+    setDrawerOpen(false);
+    setEditingId(null);
+    setConflictError('');
+  };
+
+  // Tự động điền khung giờ bắt đầu/kết thúc mặc định khi Manager chọn loại ca (Sáng/Chiều/Đêm)
+  const handleShiftTypeChange = (type) => {
+    const preset = SHIFT_TYPES[type];
+    setForm((prev) => ({
+      ...prev,
+      shiftType: type,
+      shiftStart: preset?.start || prev.shiftStart,
+      shiftEnd: preset?.end || prev.shiftEnd,
+    }));
+  };
+
+  // Chọn hoặc bỏ chọn một người cao tuổi trong danh sách gán cho ca trực
+  const toggleElderly = (eid) => {
+    setForm((prev) => {
+      const exists = prev.elderlyIds.includes(eid);
+      return {
+        ...prev,
+        elderlyIds: exists ? prev.elderlyIds.filter((x) => x !== eid) : [...prev.elderlyIds, eid],
+      };
+    });
+  };
+
+  // Chọn nhanh các hộ chưa có ca trong khung giờ này cho đến tối đa hạn mức của Staff
+  const autoPickAvailableElders = () => {
+    const freeIds = families
+      .filter((f) => !conflictingElderMap.has(f.id))
+      .map((f) => f.id)
+      .slice(0, maxEldersForStaff);
+    setForm((prev) => ({ ...prev, elderlyIds: freeIds }));
+  };
+
+  // Mở Modal xem đầy đủ danh sách Người cao tuổi được gán cho 1 ca trực
+  const openShiftEldersModal = (shift, staffObj) => {
+    const rows = shift.elderlyIds.map((eid, idx) => {
+      const el = families.find((f) => f.id === eid);
+      return [
+        `${idx + 1}. ${el ? el.name : eid}`,
+        el ? `${el.cam} · ${el.address} · Khẩn cấp: ${el.phone}` : 'Hồ sơ từ hệ thống',
+      ];
+    });
+    setModal({
+      title: `Hộ giám sát của ${staffObj?.fullName || shift.staffId} (${shift.shiftStart}–${shift.shiftEnd})`,
+      rows,
+    });
+  };
+
+  // Lưu ca trực mới hoặc cập nhật ca trực; hiển thị cảnh báo xung đột (409) nếu trùng lịch / vượt ngưỡng
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setConflictError('');
+    try {
+      const payload = { ...form, staffId: effectiveStaffId };
+      if (editingId) {
+        await updateShift(editingId, payload);
+      } else {
+        await createShift(payload);
+      }
+      closeDrawer();
+    } catch (err) {
+      setConflictError(err.message || 'Không thể lưu ca trực do xung đột dữ liệu.');
+    }
+  };
+
+  // Xác nhận và xóa một ca trực khỏi lịch phân công
+  const handleDelete = async (shift) => {
+    const st = staffs.find((x) => x.id === shift.staffId);
+    if (!window.confirm(`Xóa ca trực ${shift.shiftStart}–${shift.shiftEnd} của ${st?.fullName || 'nhân viên'}?`)) return;
+    await deleteShift(shift.id);
+    if (editingId === shift.id) closeDrawer();
+  };
+
+  const capacityRatio = Math.min(100, Math.round((form.elderlyIds.length / Math.max(1, maxEldersForStaff)) * 100));
+  const capacityTone =
+    form.elderlyIds.length > maxEldersForStaff
+      ? 'danger'
+      : form.elderlyIds.length === maxEldersForStaff
+        ? 'warn'
+        : '';
+
+  return (
+    <>
+      <PageHead
+        title="Lập lịch Ca trực Giám sát (Monitoring Shift Planner)"
+        sub="Phân công Staff theo khung giờ (Sáng/Chiều/Đêm), theo dõi độ phủ hàng trăm hộ gia đình & tự động chặn trùng lịch"
+      >
+        <div className="row">
+          <input
+            type="date"
+            className="date-input"
+            value={selectedDate}
+            onChange={(e) => {
+              const d = e.target.value;
+              setSelectedDate(d);
+              setShiftPage(1);
+              setCoveragePage(1);
+              if (!editingId) setForm((prev) => ({ ...prev, shiftDate: d }));
+            }}
+            aria-label="Chọn ngày lập lịch"
+          />
+          <Link to="/manager/staffs" className="btn outline lg">
+            <Icon name="badge" size={16} />
+            Danh sách Staff
+          </Link>
+          <Button variant="primary" icon="add_circle" className="lg" onClick={() => openCreateDrawer()}>
+            Tạo ca trực mới
+          </Button>
+        </div>
+      </PageHead>
+
+      {/* Thanh KPI tổng quan nhanh độ phủ giám sát trong ngày */}
+      <div className="grid-4">
+        <div
+          className="card stat clickable"
+          onClick={() => setMainView('shifts')}
+          title="Xem bảng Lịch ca trực"
+        >
+          <div>
+            <small>Tổng ca ngày {selectedDate}</small>
+            <strong>{dayShifts.length}</strong>
+            <small>Sáng {morningCount} · Chiều {afternoonCount} · Đêm {nightCount}</small>
+          </div>
+          <span className="square lg blue"><Icon name="calendar_month" size={22} /></span>
+        </div>
+
+        <div
+          className="card stat clickable"
+          onClick={() => {
+            setMainView('coverage');
+            setCoverageFilter('covered');
+            setCoveragePage(1);
+          }}
+          title="Xem các hộ đã được phủ ca"
+        >
+          <div>
+            <small>Hộ đã được phủ ca</small>
+            <strong>{coveredCount} / {families.length}</strong>
+            <small className="ok-text">Độ phủ đạt {coveragePct}%</small>
+          </div>
+          <span className="square lg green"><Icon name="verified_user" size={22} /></span>
+        </div>
+
+        <div
+          className="card stat clickable"
+          onClick={() => {
+            setMainView('coverage');
+            setCoverageFilter('uncovered');
+            setCoveragePage(1);
+          }}
+          title="Bấm để lọc ngay các hộ chưa có ca trực"
+        >
+          <div>
+            <small>Hộ chưa có ca trực</small>
+            <strong>{uncoveredCount}</strong>
+            <small className={uncoveredCount ? 'warn-text' : 'ok-text'}>
+              {uncoveredCount ? 'Bấm để gán Staff ngay' : '100% hộ an toàn'}
+            </small>
+          </div>
+          <span className={`square lg ${uncoveredCount ? 'orange' : 'teal'}`}>
+            <Icon name={uncoveredCount ? 'warning' : 'check_circle'} size={22} />
+          </span>
+        </div>
+
+        <div className="card stat">
+          <div>
+            <small>Staff tham gia trực</small>
+            <strong>{scheduledStaffCount} / {staffs.length}</strong>
+            <small>Nhân sự có lịch hôm nay</small>
+          </div>
+          <span className="square lg teal"><Icon name="badge" size={22} /></span>
+        </div>
+      </div>
+
+      {/* Thanh chuyển 2 góc nhìn toàn chiều rộng */}
+      <div className="view-bar">
+        <Tabs
+          value={mainView}
+          onChange={setMainView}
+          items={[
+            ['shifts', `Lịch ca trực (${dayShifts.length})`],
+            ['coverage', `Độ phủ người cao tuổi (${uncoveredCount ? `${uncoveredCount} chưa có ca` : `${families.length} hộ`})`],
+          ]}
+        />
+        <small>
+          {mainView === 'shifts'
+            ? 'Bấm "Tạo ca trực mới" hoặc "Sửa" để mở ngăn phân ca bên phải.'
+            : 'Các hộ chưa có ca trực được ưu tiên xếp trên cùng để tránh bỏ sót SOS.'}
+        </small>
+      </div>
+
+      {/* TAB 1: Bảng Lịch ca trực toàn chiều rộng */}
+      {mainView === 'shifts' && (
+        <section className="card flush">
+          <div className="card-head pad">
+            <h2>
+              <Icon name="calendar_month" size={20} />
+              Danh sách ca trực ngày {selectedDate}
+            </h2>
+            <Tabs
+              value={shiftTab}
+              onChange={handleShiftFilterChange}
+              items={[
+                [SHIFT_FILTER.ALL, `Tất cả (${dayShifts.length})`],
+                [SHIFT_TYPES.MORNING.code, `${SHIFT_TYPES.MORNING.label} (${morningCount})`],
+                [SHIFT_TYPES.AFTERNOON.code, `${SHIFT_TYPES.AFTERNOON.label} (${afternoonCount})`],
+                [SHIFT_TYPES.NIGHT.code, `${SHIFT_TYPES.NIGHT.label} (${nightCount})`],
+              ]}
+            />
+          </div>
+
+          <Table
+            head={['Nhân viên trực', 'Khung giờ ca', 'Người cao tuổi được gán', 'Trạng thái', 'Thao tác']}
+            empty={`Chưa có ca trực nào cho ngày ${selectedDate}.`}
+          >
+            {pagedShifts.map((sh) => {
+              const st = staffs.find((x) => x.id === sh.staffId);
+              const shMeta = SHIFT_TYPES[sh.shiftType] || SHIFT_TYPES.AFTERNOON;
+              const statusMeta = SHIFT_STATUS_META[sh.status] || SHIFT_STATUS_META.SCHEDULED;
+              const maxCap = st?.maxConcurrentElders || 10;
+              const previewIds = sh.elderlyIds.slice(0, MAX_INLINE_CHIPS);
+              const extraCount = sh.elderlyIds.length - previewIds.length;
+
+              return (
+                <tr key={sh.id} className={editingId === sh.id ? 'row-editing' : ''}>
+                  <td>
+                    <div className="row">
+                      <Avatar letter={st?.letter || 'S'} tone={st?.tone || 'teal'} size={34} />
+                      <div>
+                        <b>{st ? st.fullName : sh.staffId}</b>
+                        <small>{st?.staffCode} · {st?.clusterName || sh.note || 'Trực giám sát'}</small>
+                      </div>
+                    </div>
+                  </td>
+                  <td>
+                    <Badge tone={shMeta.tone}>{shMeta.label}</Badge>
+                    <small className="strong dark">{sh.shiftStart} – {sh.shiftEnd}</small>
+                  </td>
+                  <td>
+                    <div className="chip-list">
+                      {previewIds.map((eid) => {
+                        const el = families.find((f) => f.id === eid);
+                        return (
+                          <span className="mini-chip" key={eid}>
+                            {el ? `${el.name.split('(')[0].trim()} · ${el.cam}` : eid}
+                          </span>
+                        );
+                      })}
+                      {extraCount > 0 && (
+                        <button
+                          type="button"
+                          className="chip-more"
+                          onClick={() => openShiftEldersModal(sh, st)}
+                        >
+                          +{extraCount} hộ khác
+                        </button>
+                      )}
+                    </div>
+                    <small>
+                      Tải ca: <b>{sh.elderlyIds.length} / {maxCap} hộ</b>
+                      {sh.elderlyIds.length > 0 && (
+                        <>
+                          {' · '}
+                          <button type="button" className="link" onClick={() => openShiftEldersModal(sh, st)}>
+                            Xem chi tiết
+                          </button>
+                        </>
+                      )}
+                    </small>
+                  </td>
+                  <td>
+                    <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>
+                  </td>
+                  <td>
+                    <div className="row tight right">
+                      <Button variant="outline" icon="edit" onClick={() => startEdit(sh)}>Sửa</Button>
+                      <Button variant="ghost" icon="delete" onClick={() => handleDelete(sh)}>Xóa</Button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </Table>
+
+          <Pagination
+            page={safeShiftPage}
+            pageSize={shiftPageSize}
+            totalItems={visibleShifts.length}
+            onPageChange={setShiftPage}
+            onPageSizeChange={setShiftPageSize}
+            label="ca trực"
+          />
+        </section>
+      )}
+
+      {/* TAB 2: Bảng Độ phủ người cao tuổi toàn chiều rộng (có tìm kiếm, lọc chưa phủ ca & phân trang) */}
+      {mainView === 'coverage' && (
+        <section className="card flush">
+          <div className="card-head pad">
+            <Tabs
+              value={coverageFilter}
+              onChange={(next) => {
+                setCoverageFilter(next);
+                setCoveragePage(1);
+              }}
+              items={[
+                ['all', `Tất cả (${families.length})`],
+                ['uncovered', `Chưa có ca (${uncoveredCount})`],
+                ['covered', `Đã phủ ca (${coveredCount})`],
+              ]}
+            />
+            <label className="inline-search">
+              <Icon name="search" size={16} />
+              <input
+                value={coverageQuery}
+                onChange={(e) => {
+                  setCoverageQuery(e.target.value);
+                  setCoveragePage(1);
+                }}
+                placeholder="Tìm tên, địa chỉ, SĐT, mã Camera..."
+              />
+            </label>
+          </div>
+
+          <Table
+            head={['Người cao tuổi & Địa chỉ', 'Camera & Liên hệ khẩn cấp', `Ca trực ngày ${selectedDate}`, 'Trạng thái phủ', 'Thao tác']}
+            empty="Không tìm thấy người cao tuổi phù hợp bộ lọc."
+          >
+            {pagedCoverage.map(({ elder, covering }) => (
+              <tr key={elder.id}>
+                <td>
+                  <div className="row">
+                    <Avatar src={elder.avatar} letter={elder.letter} tone={elder.tone} size={34} />
+                    <div>
+                      <b>{elder.name}</b>
+                      <small>{elder.address}</small>
+                    </div>
+                  </div>
+                </td>
+                <td>
+                  <b>{elder.cam} · {elder.room}</b>
+                  <small>Khẩn cấp: {elder.phone}</small>
+                </td>
+                <td>
+                  {covering.length > 0 ? (
+                    <div className="coverage-lines">
+                      {covering.map((c) => (
+                        <small key={c.shiftId} className="dark">
+                          • <b>{SHIFT_TYPES[c.shiftType]?.label || c.shiftType}</b> ({c.time}): {c.staffName}
+                        </small>
+                      ))}
+                    </div>
+                  ) : (
+                    <small className="warn-text">Chưa có Staff phụ trách trong ngày.</small>
+                  )}
+                </td>
+                <td>
+                  <Badge tone={covering.length ? 'green' : 'orange'}>
+                    {covering.length ? `Đã phủ (${covering.length} ca)` : 'Chưa có ca'}
+                  </Badge>
+                </td>
+                <td>
+                  <div className="row tight right">
+                    <Button
+                      variant={covering.length ? 'outline' : 'primary'}
+                      icon="add_task"
+                      onClick={() => openCreateDrawer(elder.id)}
+                    >
+                      Gán ca nhanh
+                    </Button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </Table>
+
+          <Pagination
+            page={safeCoveragePage}
+            pageSize={coveragePageSize}
+            totalItems={filteredCoverage.length}
+            onPageChange={setCoveragePage}
+            onPageSizeChange={setCoveragePageSize}
+            pageSizeOptions={[10, 20, 50]}
+            label="người cao tuổi"
+          />
+        </section>
+      )}
+
+      {/* SLIDE-OVER DRAWER: Tạo / Chỉnh sửa ca trực + Smart Elder Picker */}
+      {drawerOpen && (
+        <div className="drawer-overlay" onClick={closeDrawer}>
+          <aside className="drawer" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <div className="drawer-head">
+              <h2>
+                <Icon name={editingId ? 'edit_calendar' : 'add_task'} size={20} />
+                {editingId ? 'Chỉnh sửa ca trực' : 'Tạo ca trực mới'}
+              </h2>
+              <Button variant="ghost" icon="close" onClick={closeDrawer}>Đóng</Button>
+            </div>
+
+            <form className="drawer-body" id="shift-drawer-form" onSubmit={handleSubmit}>
+              <p>
+                Hệ thống tự động kiểm tra và từ chối nếu <b>trùng khung giờ Staff</b>, <b>trùng Người cao tuổi</b> hoặc{' '}
+                <b>vượt hạn mức hộ tối đa</b>.
+              </p>
+
+              {conflictError && (
+                <div className="alert-banner danger" role="alert">
+                  <Icon name="warning" size={18} />
+                  <span>{conflictError}</span>
+                </div>
+              )}
+
+              <label>
+                Nhân viên trực (Staff) *
+                <select
+                  value={effectiveStaffId}
+                  onChange={(e) => setForm({ ...form, staffId: e.target.value })}
+                  required
+                >
+                  {staffs.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.fullName} ({s.staffCode}) · {s.clusterName} · tối đa {s.maxConcurrentElders || 10} hộ — {s.accountStatus === 'LOCKED' ? 'ĐÃ KHÓA' : s.dutyStatus}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div className="grid-2">
+                <label>
+                  Ngày trực *
+                  <input
+                    type="date"
+                    value={form.shiftDate}
+                    onChange={(e) => setForm({ ...form, shiftDate: e.target.value })}
+                    required
+                  />
+                </label>
+                <label>
+                  Loại ca (Preset)
+                  <select
+                    value={form.shiftType}
+                    onChange={(e) => handleShiftTypeChange(e.target.value)}
+                  >
+                    {Object.values(SHIFT_TYPES).map((sh) => (
+                      <option key={sh.code} value={sh.code}>{sh.label}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <div className="grid-2">
+                <label>
+                  Giờ bắt đầu *
+                  <input
+                    type="time"
+                    value={form.shiftStart}
+                    onChange={(e) => setForm({ ...form, shiftStart: e.target.value })}
+                    required
+                  />
+                </label>
+                <label>
+                  Giờ kết thúc *
+                  <input
+                    type="time"
+                    value={form.shiftEnd}
+                    onChange={(e) => setForm({ ...form, shiftEnd: e.target.value })}
+                    required
+                  />
+                </label>
+              </div>
+
+              <label>
+                Trạng thái ca
+                <select
+                  value={form.status}
+                  onChange={(e) => setForm({ ...form, status: e.target.value })}
+                >
+                  <option value="ACTIVE">Đang trực (ACTIVE)</option>
+                  <option value="SCHEDULED">Đã lên lịch (SCHEDULED)</option>
+                  <option value="COMPLETED">Hoàn tất (COMPLETED)</option>
+                </select>
+              </label>
+
+              {/* Smart Elder Picker — hỗ trợ tìm kiếm, lọc hộ trống, cảnh báo trùng giờ & hạn mức */}
+              <div className="picker-box">
+                <div className="row between">
+                  <span className="field-label">
+                    Chọn Người cao tuổi * ({form.elderlyIds.length} / {maxEldersForStaff} hộ tối đa)
+                  </span>
+                  <div className="row tight">
+                    <button type="button" className="link" onClick={autoPickAvailableElders}>
+                      Chọn nhanh hộ trống
+                    </button>
+                    <span className="muted">·</span>
+                    <button
+                      type="button"
+                      className="link"
+                      onClick={() => setForm((p) => ({ ...p, elderlyIds: [] }))}
+                    >
+                      Bỏ chọn
+                    </button>
+                  </div>
+                </div>
+
+                <div className="capacity-track" aria-label="Tỷ lệ tải giám sát của Staff">
+                  <div
+                    className={`capacity-fill ${capacityTone}`}
+                    style={{ width: `${capacityRatio}%` }}
+                  />
+                </div>
+
+                <label className="picker-search">
+                  <Icon name="search" size={16} />
+                  <input
+                    value={elderQuery}
+                    onChange={(e) => setElderQuery(e.target.value)}
+                    placeholder="Tìm nhanh tên người cao tuổi, địa chỉ, SĐT, mã Camera..."
+                  />
+                </label>
+
+                <Tabs
+                  value={elderPickerTab}
+                  onChange={setElderPickerTab}
+                  items={[
+                    ['available', `Chưa có ca giờ này (${availableEldersCount})`],
+                    ['all', `Tất cả (${families.length})`],
+                    ['selected', `Đã chọn (${form.elderlyIds.length})`],
+                  ]}
+                />
+
+                <div className="check-grid tall">
+                  {pickerElders.length === 0 ? (
+                    <small style={{ padding: '12px 4px', textAlign: 'center' }}>
+                      Không có người cao tuổi phù hợp bộ lọc.
+                    </small>
+                  ) : (
+                    pickerElders.map((f) => {
+                      const checked = form.elderlyIds.includes(f.id);
+                      const busyBy = conflictingElderMap.get(f.id);
+                      const disabled = Boolean(busyBy) && !checked;
+                      return (
+                        <label
+                          key={f.id}
+                          className={`elder-pick ${checked ? 'picked' : ''} ${disabled ? 'busy' : ''}`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            disabled={disabled}
+                            onChange={() => toggleElderly(f.id)}
+                          />
+                          <div>
+                            <b>{f.name}</b>
+                            <small>{f.cam} · {f.address}</small>
+                            {busyBy && !checked && (
+                              <small className="warn-text">Đã có ca trùng giờ: {busyBy}</small>
+                            )}
+                          </div>
+                        </label>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              <label>
+                Ghi chú ca trực
+                <input
+                  placeholder="VD: Theo dõi nhóm nguy cơ cao..."
+                  value={form.note}
+                  onChange={(e) => setForm({ ...form, note: e.target.value })}
+                />
+              </label>
+            </form>
+
+            <div className="drawer-foot">
+              <Button variant="outline" className="lg" onClick={closeDrawer}>Hủy</Button>
+              <Button
+                type="submit"
+                form="shift-drawer-form"
+                variant="primary"
+                icon={editingId ? 'save' : 'add_circle'}
+                className="lg"
+              >
+                {editingId ? 'Cập nhật ca trực' : 'Lưu ca trực mới'}
+              </Button>
+            </div>
+          </aside>
+        </div>
+      )}
+    </>
+  );
+}

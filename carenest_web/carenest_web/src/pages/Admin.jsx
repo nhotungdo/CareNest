@@ -32,20 +32,23 @@ export function AdminHome() {
 
 function NewAccount() {
   const { setAccounts, setModal, notify, accounts } = useStore();
-  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [role, setRole] = useState('Manager');
   const [error, setError] = useState('');
   const submit = (e) => {
     e.preventDefault();
-    const value = email.trim().toLowerCase();
-    if (accounts.some((a) => a.email === value)) return setError('Email này đã tồn tại.');
-    setAccounts((list) => [...list, { email: value, role, last: 'Chưa đăng nhập', locked: false }]);
+    const value = phone.trim();
+    if (value.replace(/\s+/g, '').length < 9) return setError('Số điện thoại phải có ít nhất 9 chữ số.');
+    if (accounts.some((a) => a.phone.replace(/\s+/g, '') === value.replace(/\s+/g, ''))) {
+      return setError('Số điện thoại này đã tồn tại.');
+    }
+    setAccounts((list) => [...list, { phone: value, role, last: 'Chưa đăng nhập', locked: false }]);
     setModal(null);
     notify(`Đã cấp tài khoản ${value}.`);
   };
   return (
     <form className="form" onSubmit={submit}>
-      <label>Email<input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="ten@carenest.vn" /></label>
+      <label>Số điện thoại<input type="tel" required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0912 345 678" /></label>
       <label>Vai trò<select value={role} onChange={(e) => setRole(e.target.value)}>{['Manager', 'Staff trực camera', 'Caregiver', 'Family'].map((r) => <option key={r}>{r}</option>)}</select></label>
       {error && <div className="form-msg">{error}</div>}
       <button type="submit" className="btn primary block">Cấp tài khoản</button>
@@ -56,10 +59,10 @@ function NewAccount() {
 export function Accounts() {
   const { accounts, setAccounts, match, notify, setModal } = useStore();
   const [tab, setTab] = useState('all');
-  const list = accounts.filter((a) => (tab === 'all' || a.role.startsWith(tab)) && match(a.email, a.role));
+  const list = accounts.filter((a) => (tab === 'all' || a.role.startsWith(tab)) && match(a.phone, a.role));
   const toggle = (a) => {
-    setAccounts(accounts.map((x) => (x.email === a.email ? { ...x, locked: !x.locked } : x)));
-    notify(`${a.locked ? 'Đã mở khóa' : 'Đã tạm khóa'} ${a.email}.`);
+    setAccounts(accounts.map((x) => (x.phone === a.phone ? { ...x, locked: !x.locked } : x)));
+    notify(`${a.locked ? 'Đã mở khóa' : 'Đã tạm khóa'} ${a.phone}.`);
   };
   return (
     <>
@@ -71,10 +74,10 @@ export function Accounts() {
           <h2>Danh sách tài khoản hệ thống</h2>
           <Tabs value={tab} onChange={setTab} items={[['all', `Tất cả (${213 + accounts.length})`], ['Manager', 'Manager'], ['Staff', 'Staff'], ['Caregiver', 'Caregiver'], ['Family', 'Family']]} />
         </div>
-        <Table head={['Tài khoản', 'Vai trò', 'Đăng nhập gần nhất', 'Trạng thái', 'Thao tác']}>
+        <Table head={['Số điện thoại tài khoản', 'Vai trò', 'Đăng nhập gần nhất', 'Trạng thái', 'Thao tác']}>
           {list.map((a) => (
-            <tr key={a.email}>
-              <td><b>{a.email}</b></td>
+            <tr key={a.phone}>
+              <td><b>{a.phone}</b></td>
               <td>{a.role}</td>
               <td>{a.last}</td>
               <td><Badge tone={a.locked ? 'red' : 'green'}>{a.locked ? 'Tạm khóa' : 'Hoạt động'}</Badge></td>
@@ -220,7 +223,7 @@ export function Settings() {
         </div>
         <div className="stack">
           <section className="card side-card">
-            <div className="row"><span className="avatar teal" style={{ width: 48, height: 48 }}>A</span><div><h2>Trần Quốc Việt</h2><small>Admin · viet.tran@carenest.vn</small></div></div>
+            <div className="row"><span className="avatar teal" style={{ width: 48, height: 48 }}>A</span><div><h2>Trần Quốc Việt</h2><small>Admin · 0901 000 111</small></div></div>
             <div className="info-box">
               <div className="row between"><span>Quyền hạn</span><b className="primary-text">Toàn quyền hệ thống</b></div>
               <div className="row between"><span>Đăng nhập gần nhất</span><b>Hôm nay, 08:15</b></div>

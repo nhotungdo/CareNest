@@ -77,7 +77,14 @@ class _HealthMetricTile extends StatelessWidget {
           ),
           const SizedBox(width: 14),
           Expanded(child: Text(label, style: AppTextStyles.fieldLabel)),
-          Text(value, style: AppTextStyles.heading2),
+          const SizedBox(width: 8),
+          Flexible(
+            flex: 0,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(value, style: AppTextStyles.heading2),
+            ),
+          ),
         ],
       ),
     );
