@@ -4,5 +4,7 @@ public enum CaregiverDesiredJob {
     BATHING,
     HOUSE_CLEANING,
     MEAL_ASSISTANCE,
-    MEDICAL_ESCORT
+    MEDICAL_ESCORT,
+    COMPANIONSHIP,
+    TRAVEL_COMPANION
 }

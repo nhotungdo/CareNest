@@ -11,6 +11,8 @@ const desiredJobLabels = {
   HOUSE_CLEANING: 'Dọn dẹp nhà cửa',
   MEAL_ASSISTANCE: 'Hỗ trợ ăn uống',
   MEDICAL_ESCORT: 'Đưa đi khám bệnh',
+  COMPANIONSHIP: 'Tâm sự',
+  TRAVEL_COMPANION: 'Đưa đi du lịch',
 };
 
 const documentLabels = {

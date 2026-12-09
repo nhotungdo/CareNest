@@ -5,6 +5,7 @@ import 'package:carenest_mobile/app.dart';
 import 'package:carenest_mobile/core/network/api_client.dart';
 import 'package:carenest_mobile/core/network/carenest_session.dart';
 import 'package:carenest_mobile/core/network/mobile_session_cache.dart';
+import 'package:carenest_mobile/core/routes/app_routes.dart';
 import 'package:carenest_mobile/features/auth/caregiver_profile_step_screen.dart';
 import 'package:carenest_mobile/features/auth/caregiver_register_screen.dart';
 import 'package:carenest_mobile/features/auth/family_register_screen.dart';
@@ -561,13 +562,20 @@ void main() {
     expect(capturedPayload!['familyMemberPhone'], '0905556666');
   });
 
-  testWidgets('UC-01 Người chăm sóc registration transitions to minimal screen with ONLY Nộp hồ sơ button', (
+  testWidgets('Caregiver can open the submission form after registration', (
     WidgetTester tester,
   ) async {
     Map<String, dynamic>? capturedPayload;
+    RouteSettings? profileRoute;
 
     await tester.pumpWidget(
       MaterialApp(
+        onGenerateRoute: (settings) {
+          profileRoute = settings;
+          return MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(),
+          );
+        },
         home: CaregiverRegisterScreen(
           onSubmitOverride: (Map<String, dynamic> payload) async {
             capturedPayload = payload;
@@ -589,7 +597,11 @@ void main() {
     expect(capturedPayload!['accountType'], 'CAREGIVER');
     expect(find.byType(CaregiverProfileStepScreen), findsOneWidget);
     expect(find.byType(ElevatedButton), findsOneWidget);
-    expect(find.widgetWithText(ElevatedButton, 'Nộp hồ sơ'), findsOneWidget);
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Nộp hồ sơ'));
+    await tester.pumpAndSettle();
+
+    expect(profileRoute?.name, AppRoutes.caregiverRegistrationDocuments);
+    expect(profileRoute?.arguments, same(CareNestSession.instance.apiClient));
   });
 
   testWidgets('Mobile session cache restores Family Member account to HomeScreen across launches', (
