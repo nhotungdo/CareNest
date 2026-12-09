@@ -141,17 +141,6 @@ export default function Layout({ role }) {
               <span>{activeStaff.clusterName}</span>
             </div>
           )}
-          {role === 'staff' && (
-            <Link to="/?role=manager" className="nav-item" onClick={() => store.logout()}>
-              <Icon name="swap_horiz" size={19} />Đổi sang tài khoản Manager
-            </Link>
-          )}
-          {role === 'manager' && (
-            <Link to="/staff" className="nav-item"><Icon name="videocam" size={19} />Mở Trạm trực Staff</Link>
-          )}
-          {role === 'admin' && page === 'feedback' && (
-            <Link to="/staff" className="nav-item"><Icon name="videocam" size={19} />Trạm trực Staff</Link>
-          )}
           <Link to="/" className="nav-item" onClick={() => { store.logout(); clearManagerSession(); }}><Icon name="logout" size={19} />Đăng xuất</Link>
         </div>
       </aside>
@@ -205,20 +194,18 @@ export default function Layout({ role }) {
           </div>
         </header>
         <main className="content">
-          {(store.authError || roleMismatch) && (
+          {roleMismatch && (
             <div className="alert-banner danger" style={{ marginBottom: 16, justifyContent: 'space-between' }}>
               <span className="row tight">
                 <Icon name="lock" size={18} />
-                {roleMismatch
-                  ? `Phiên hiện tại đang đăng nhập bằng vai trò ${sessionRole.toUpperCase()} (${store.authSession?.phone || ''}), không có quyền truy cập trang ${role.toUpperCase()}. Vui lòng đăng nhập lại bằng tài khoản phù hợp.`
-                  : store.authError}
+                {`Phiên hiện tại đang đăng nhập bằng vai trò ${sessionRole.toUpperCase()} (${store.authSession?.phone || ''}), không có quyền truy cập trang ${role.toUpperCase()}. Vui lòng đăng nhập lại bằng tài khoản phù hợp.`}
               </span>
               <Link to={`/?role=${role}`} className="btn outline" onClick={() => store.logout()}>
                 Đăng nhập lại ({role.toUpperCase()})
               </Link>
             </div>
           )}
-          {store.error && !store.authError && (
+          {store.error && (
             <div className="form-msg" role="alert" style={{ marginBottom: 16 }}>
               Lỗi kết nối Backend: {store.error}
             </div>

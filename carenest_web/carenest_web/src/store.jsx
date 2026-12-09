@@ -28,7 +28,6 @@ export function StoreProvider({ children }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [authSession, setAuthSessionState] = useState(() => getAuthSession());
-  const [authError, setAuthError] = useState('');
   const [lastSyncedAt, setLastSyncedAt] = useState(null);
 
   // Device/Thresholds state (Hiep UC-08/UC-13)
@@ -65,13 +64,11 @@ export function StoreProvider({ children }) {
 
     if (!token) {
       setLoading(false);
-      setAuthError('Bạn chưa đăng nhập phiên làm việc. Vui lòng đăng nhập lại bằng SĐT.');
       return;
     }
 
     const activeRole = String(roleOverride || currentSession?.role || '').toLowerCase();
     setLoading(true);
-    setAuthError('');
     setError('');
 
     try {
@@ -147,7 +144,6 @@ export function StoreProvider({ children }) {
       if (unauthorized) {
         clearAuthSession();
         setAuthSessionState(null);
-        setAuthError('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
       } else {
         setLastSyncedAt(new Date());
       }
@@ -439,7 +435,6 @@ export function StoreProvider({ children }) {
     error,
     lastSyncedAt,
     authSession,
-    authError,
     refreshFromApi,
     refreshDashboard: refreshFromApi,
     logout,

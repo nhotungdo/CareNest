@@ -131,7 +131,6 @@ public class AdminServiceImpl implements AdminService {
                     throw new ConflictException();
                 }
                 Admin admin = new Admin();
-                admin.setUsername("admin_" + phone);
                 admin.setFullName(fullName);
                 admin.setPhone(phone);
                 admin.setPasswordHash(passwordHash);
@@ -438,8 +437,7 @@ public class AdminServiceImpl implements AdminService {
     }
 
     private AdminAccountResponse mapAdmin(Admin e) {
-        String idf = e.getPhone() != null ? e.getPhone() : e.getUsername();
-        return new AdminAccountResponse(e.getId(), UserRole.ADMIN, UserRole.ADMIN, idf,
+        return new AdminAccountResponse(e.getId(), UserRole.ADMIN, UserRole.ADMIN, e.getPhone(),
                 e.getPhone(), e.getFullName(), e.getStatus().name(), e.getStatus() == AdminStatus.INACTIVE,
                 null, null, e.getCreatedAt());
     }
@@ -477,7 +475,6 @@ public class AdminServiceImpl implements AdminService {
     private AdminResponse toResponse(Admin entity) {
         return new AdminResponse(
                 entity.getId(),
-                entity.getUsername(),
                 entity.getFullName(),
                 entity.getPhone(),
                 entity.getStatus(),

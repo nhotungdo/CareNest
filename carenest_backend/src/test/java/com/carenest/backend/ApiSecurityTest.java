@@ -664,7 +664,6 @@ class ApiSecurityTest {
 
         var adminAccount = new Admin();
         adminAccount.setId(adminId);
-        adminAccount.setUsername("sysadmin");
         adminAccount.setPhone("0901000111");
         adminAccount.setFullName("Admin One");
         when(admins.findByIdAndStatus(adminId, AdminStatus.ACTIVE)).thenReturn(Optional.of(adminAccount));
@@ -798,7 +797,6 @@ class ApiSecurityTest {
     private Admin activeAdmin() {
         var admin = new Admin();
         admin.setId(ADMIN_ID);
-        admin.setUsername("sysadmin");
         admin.setPhone("0909999999");
         admin.setFullName("Trần Quốc Việt");
         admin.setStatus(AdminStatus.ACTIVE);

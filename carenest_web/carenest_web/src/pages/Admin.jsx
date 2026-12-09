@@ -384,7 +384,6 @@ const defaults = {
   threshold: '88% (Khuyên dùng)',
   twoFa: true,
   log: true,
-  timeout: '60 phút',
 };
 
 function loadSettings() {
@@ -437,7 +436,6 @@ export function Settings() {
             <div className="card-head"><h2><Icon name="verified_user" size={20} />Bảo mật & Quyền riêng tư Web</h2></div>
             {row('twoFa', 'Xác thực 2 bước (2FA) cho Admin & Manager', 'Yêu cầu mã OTP khi đăng nhập từ thiết bị lạ')}
             {row('log', 'Ghi nhật ký xem Camera gia đình', 'Lưu lại mã Staff và thời gian mở luồng Camera')}
-            {row('timeout', 'Thời gian tự động đăng xuất khi không thao tác', 'Áp dụng cho phiên làm việc trên Web', ['15 phút', '30 phút', '60 phút'])}
           </section>
         </div>
         <div className="stack">

@@ -12,7 +12,6 @@ import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "admins", uniqueConstraints = {
-        @UniqueConstraint(name = "uk_admins_username", columnNames = {"username"}),
         @UniqueConstraint(name = "uk_admins_phone", columnNames = {"phone"})
 })
 @Getter
@@ -24,9 +23,6 @@ public class Admin {
     @JdbcTypeCode(SqlTypes.CHAR)
     @Column(name = "id", nullable = false, length = 36)
     private String id;
-
-    @Column(name = "username", nullable = false, length = 50)
-    private String username;
 
     @Column(name = "password_hash", nullable = false, columnDefinition = "TEXT")
     private String passwordHash;

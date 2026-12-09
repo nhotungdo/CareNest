@@ -118,7 +118,7 @@ export async function apiRequest(path, { method = 'GET', body, headers = {}, sig
         : res.status === 401
           ? isLoginPath
             ? 'Sai số điện thoại, mật khẩu hoặc chọn sai vai trò đăng nhập.'
-            : 'Phiên đăng nhập chưa hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.'
+            : 'Vui lòng đăng nhập để thực hiện thao tác này.'
           : res.status === 429
             ? 'Bạn đã nhập sai quá 5 lần. Tài khoản tạm khóa đăng nhập trong 15 phút.'
             : isLoginPath && res.status === 400

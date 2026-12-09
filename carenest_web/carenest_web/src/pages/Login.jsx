@@ -47,6 +47,7 @@ export default function Login() {
           identifier: cleanPhone,
           password,
           accountType: role.toUpperCase(),
+          rememberMe: true,
         },
       });
       setAuthSession(auth.accessToken, role, cleanPhone);

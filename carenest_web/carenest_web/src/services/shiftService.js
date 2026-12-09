@@ -85,7 +85,7 @@ export function intervalsOverlap(startA, endA, startB, endB) {
 /**
  * Kiểm tra dữ liệu ca trực và phát hiện xung đột trước khi gọi Backend (409 Conflict).
  */
-export function validateShiftPayload(payload, existingShifts = [], staffs = [], families = [], editingId = null) {
+export function validateShiftPayload(payload, existingShifts = [], staffs = [], editingId = null) {
   const { staffId, shiftDate, shiftType, shiftStart, shiftEnd, elderlyIds = [], note = '', status = 'SCHEDULED' } = payload;
 
   if (!staffId) throw new ApiError(400, 'Vui lòng chọn nhân viên trực ca.');
@@ -124,19 +124,6 @@ export function validateShiftPayload(payload, existingShifts = [], staffs = [], 
       409,
       `Trùng lịch nhân viên: ${staff.fullName} (${staff.staffCode}) đã có ca trực ${staffConflict.shiftStart}–${staffConflict.shiftEnd} ngày ${shiftDate}.`
     );
-  }
-
-  for (const existing of sameDayOthers) {
-    if (!intervalsOverlap(shiftStart, shiftEnd, existing.shiftStart, existing.shiftEnd)) continue;
-    const overlapElderlyId = elderlyIds.find((eid) => existing.elderlyIds.includes(eid));
-    if (overlapElderlyId) {
-      const elder = families.find((f) => f.id === overlapElderlyId);
-      const otherStaff = staffs.find((s) => s.id === existing.staffId);
-      throw new ApiError(
-        409,
-        `Trùng phân công người cao tuổi: ${elder?.name || overlapElderlyId} đã được gán cho ${otherStaff?.fullName || existing.staffId} (${existing.shiftStart}–${existing.shiftEnd}).`
-      );
-    }
   }
 
   return {
@@ -192,8 +179,8 @@ export async function listMyAssignedShifts(staffId) {
 }
 
 /** Tạo ca trực mới trực tiếp trong MySQL (POST /api/v1/shifts). */
-export async function createShift(payload, currentShifts, staffs, families) {
-  const clean = validateShiftPayload(payload, currentShifts, staffs, families);
+export async function createShift(payload, currentShifts, staffs) {
+  const clean = validateShiftPayload(payload, currentShifts, staffs);
   const dto = await apiRequest('/shifts', {
     method: 'POST',
     body: {
@@ -211,10 +198,10 @@ export async function createShift(payload, currentShifts, staffs, families) {
 }
 
 /** Cập nhật thông tin ca trực trực tiếp trong MySQL (PUT /api/v1/shifts/{id}). */
-export async function updateShift(id, payload, currentShifts, staffs, families) {
+export async function updateShift(id, payload, currentShifts, staffs) {
   const existing = currentShifts.find((s) => s.id === id);
   if (!existing) throw new ApiError(404, 'Không tìm thấy ca trực.');
-  const clean = validateShiftPayload({ ...existing, ...payload }, currentShifts, staffs, families, id);
+  const clean = validateShiftPayload({ ...existing, ...payload }, currentShifts, staffs, id);
   const dto = await apiRequest(`/shifts/${id}`, {
     method: 'PUT',
     body: {

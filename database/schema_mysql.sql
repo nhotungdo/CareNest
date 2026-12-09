@@ -44,14 +44,12 @@ SET FOREIGN_KEY_CHECKS = 1;
 -- =============================================================================
 CREATE TABLE admins (
     id CHAR(36) NOT NULL DEFAULT (UUID()),
-    username VARCHAR(50) NOT NULL,
     password_hash TEXT NOT NULL,
     full_name VARCHAR(120) NOT NULL,
     phone VARCHAR(20) NOT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
-    UNIQUE KEY uk_admins_username (username),
     UNIQUE KEY uk_admins_phone (phone),
     CONSTRAINT chk_admins_phone CHECK (phone REGEXP '^0[0-9]{9}$'),
     CONSTRAINT chk_admins_status CHECK (status IN ('ACTIVE', 'INACTIVE'))
@@ -642,8 +640,8 @@ CREATE TABLE ai_conversation_turns (
 -- DỮ LIỆU MẪU PHỤC VỤ DEMO ĐỒ ÁN (SEED DATA CHO MYSQL)
 -- =============================================================================
 -- Mật khẩu mặc định của tất cả tài khoản mẫu bên dưới: 12345678
-INSERT INTO admins (id, username, password_hash, full_name, phone)
-VALUES ('a0000000-0000-0000-0000-000000000001', 'sysadmin', '$2a$10$NOBESZtdrN4VCRYvIHAqBevLyarqVOeNw/ap2Y2M.vKMQdRqH02Ke', 'Nguyễn Quản Trị', '0901000111');
+INSERT INTO admins (id, password_hash, full_name, phone)
+VALUES ('a0000000-0000-0000-0000-000000000001', '$2a$10$NOBESZtdrN4VCRYvIHAqBevLyarqVOeNw/ap2Y2M.vKMQdRqH02Ke', 'Nguyễn Quản Trị', '0901000111');
 
 INSERT INTO staffs (id, staff_code, created_by_admin_id, password_hash, full_name, phone, work_shift, monitoring_zone, emergency_skills, max_concurrent_elders, is_online_on_duty)
 VALUES ('b0000000-0000-0000-0000-000000000001', 'STF-B000', 'a0000000-0000-0000-0000-000000000001', '$2a$10$NOBESZtdrN4VCRYvIHAqBevLyarqVOeNw/ap2Y2M.vKMQdRqH02Ke', 'Trần Minh Trực', '0902000222', 'MORNING', 'Cụm Camera AI Trung tâm', 'Giám sát Camera AI, Xử lý SOS, Điều phối 115', 10, TRUE);

@@ -214,7 +214,7 @@ class Iteration1BackendTest {
     // --- UC-37: Shift Planner Overlap & Overnight Validation ---
 
     @Test
-    void shiftPlannerRejectsStaffOverlapElderOverlapAndOvernightOverlap() {
+    void shiftPlannerRejectsStaffOverlapAndOvernightOverlapWhileAllowingSharedElders() {
         LocalDate today = LocalDate.now();
         MonitoringShift afternoon = makeShift(SHIFT_ID, staff1, today, WorkShift.AFTERNOON,
                 LocalTime.of(14, 0), LocalTime.of(22, 0), ShiftStatus.ACTIVE, elder1);
@@ -224,33 +224,32 @@ class Iteration1BackendTest {
         when(shifts.findByShiftDateAndShiftStatusNot(today, ShiftStatus.CANCELLED))
                 .thenReturn(List.of(afternoon, night));
 
-        // 1. Same staff overlapping afternoon
+        // 1. Same staff overlapping afternoon -> 409 Conflict
         assertThatThrownBy(() -> shiftService.create(new ShiftRequest(
                 STAFF1_ID, today, WorkShift.AFTERNOON, LocalTime.of(18, 0), LocalTime.of(23, 0),
                 List.of(ELDER2_ID), ShiftStatus.SCHEDULED, null)))
                 .isInstanceOf(ConflictException.class)
                 .hasMessageContaining("Staff schedule overlap");
 
-        // 2. Same elder assigned to another staff in overlapping window
+        // 2. Same staff overnight overlap (23:00-03:00 overlaps 22:00-06:00) -> 409 Conflict
         assertThatThrownBy(() -> shiftService.create(new ShiftRequest(
-                STAFF2_ID, today, WorkShift.AFTERNOON, LocalTime.of(15, 0), LocalTime.of(20, 0),
+                STAFF2_ID, today, WorkShift.NIGHT, LocalTime.of(23, 0), LocalTime.of(3, 0),
                 List.of(ELDER1_ID), ShiftStatus.SCHEDULED, null)))
                 .isInstanceOf(ConflictException.class)
-                .hasMessageContaining("Elder assignment overlap");
+                .hasMessageContaining("Staff schedule overlap");
 
-        // 3. Overnight overlap (23:00-03:00 overlaps 22:00-06:00)
-        assertThatThrownBy(() -> shiftService.create(new ShiftRequest(
-                STAFF1_ID, today, WorkShift.NIGHT, LocalTime.of(23, 0), LocalTime.of(3, 0),
-                List.of(ELDER2_ID), ShiftStatus.SCHEDULED, null)))
-                .isInstanceOf(ConflictException.class)
-                .hasMessageContaining("Elder assignment overlap");
-
-        // 4. Non-overlapping morning shift succeeds
+        // 3. Different staff assigned to the SAME elder in overlapping window -> ALLOWED (multiple staff monitor 1 elder)
         when(shifts.save(any(MonitoringShift.class))).thenAnswer(inv -> {
             MonitoringShift s = inv.getArgument(0);
-            s.setId("80000000-0000-0000-0000-000000000003");
+            if (s.getId() == null) s.setId("80000000-0000-0000-0000-000000000003");
             return s;
         });
+        var sharedSaved = shiftService.create(new ShiftRequest(
+                STAFF2_ID, today, WorkShift.AFTERNOON, LocalTime.of(15, 0), LocalTime.of(20, 0),
+                List.of(ELDER1_ID), ShiftStatus.SCHEDULED, "Cung giam sat"));
+        assertThat(sharedSaved.elderIds()).containsExactly(ELDER1_ID);
+
+        // 4. Non-overlapping morning shift succeeds
         var saved = shiftService.create(new ShiftRequest(
                 STAFF1_ID, today, WorkShift.MORNING, LocalTime.of(6, 0), LocalTime.of(14, 0),
                 List.of(ELDER1_ID), ShiftStatus.SCHEDULED, "Ca sang"));

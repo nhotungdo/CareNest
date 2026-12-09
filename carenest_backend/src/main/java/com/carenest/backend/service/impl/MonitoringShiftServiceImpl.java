@@ -27,7 +27,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
@@ -65,8 +64,8 @@ public class MonitoringShiftServiceImpl implements MonitoringShiftService {
     }
 
     /**
-     * Tạo ca trực mới sau khi kiểm tra nhân viên còn hoạt động và không trùng lịch Staff/Người cao tuổi;
-     * nếu ca ở trạng thái ACTIVE sẽ đồng bộ người trực phụ trách vào bảng elders.
+     * Tạo ca trực mới sau khi kiểm tra nhân viên còn hoạt động, hạn mức hộ tối đa và không trùng khung giờ của chính nhân viên đó
+     * (cho phép nhiều nhân viên cùng giám sát 1 người cao tuổi); nếu ca ACTIVE sẽ đồng bộ người trực vào bảng elders.
      */
     @Override
     @Transactional
@@ -77,7 +76,7 @@ public class MonitoringShiftServiceImpl implements MonitoringShiftService {
         Staff staff = validateActiveStaff(request.staffId());
         List<Elder> targetElders = resolveElders(request.elderIds());
         validateStaffCapacity(staff, targetElders);
-        validateTimingAndConflicts(request, targetElders, null);
+        validateTimingAndConflicts(request, null);
 
         MonitoringShift shift = new MonitoringShift();
         applyRequest(shift, staff, targetElders, request);
@@ -103,7 +102,7 @@ public class MonitoringShiftServiceImpl implements MonitoringShiftService {
         Staff staff = validateActiveStaff(request.staffId());
         List<Elder> targetElders = resolveElders(request.elderIds());
         validateStaffCapacity(staff, targetElders);
-        validateTimingAndConflicts(request, targetElders, id);
+        validateTimingAndConflicts(request, id);
 
         shift.getShiftElders().clear();
         applyRequest(shift, staff, targetElders, request);
@@ -194,10 +193,10 @@ public class MonitoringShiftServiceImpl implements MonitoringShiftService {
     }
 
     /**
-     * Kiểm tra tính hợp lệ của khung giờ và phát hiện xung đột lịch:
-     * (1) Trùng khung giờ của cùng 1 nhân viên trong ngày; (2) Gán cùng 1 người cao tuổi cho 2 nhân viên giao giờ.
+     * Kiểm tra tính hợp lệ của khung giờ và chặn trùng khung giờ của cùng 1 nhân viên trong ngày
+     * (cho phép nhiều nhân viên khác nhau cùng giám sát 1 người cao tuổi trong cùng khung giờ).
      */
-    private void validateTimingAndConflicts(ShiftRequest request, List<Elder> targetElders, String editingId) {
+    private void validateTimingAndConflicts(ShiftRequest request, String editingId) {
         if (request.shiftStart().equals(request.shiftEnd())) {
             throw new BadRequestException("Shift start and end times cannot be identical");
         }
@@ -219,18 +218,6 @@ public class MonitoringShiftServiceImpl implements MonitoringShiftService {
                         "Staff schedule overlap: " + existing.getStaff().getFullName()
                                 + " already has a shift " + existing.getShiftStart() + "-" + existing.getShiftEnd()
                                 + " on " + request.shiftDate());
-            }
-
-            Set<String> existingElderIds = existing.getShiftElders().stream()
-                    .map(se -> se.getElder().getId())
-                    .collect(Collectors.toSet());
-            for (Elder elder : targetElders) {
-                if (existingElderIds.contains(elder.getId())) {
-                    throw new ConflictException(
-                            "Elder assignment overlap: " + elder.getFullName()
-                                    + " is already assigned to " + existing.getStaff().getFullName()
-                                    + " (" + existing.getShiftStart() + "-" + existing.getShiftEnd() + ")");
-                }
             }
         }
     }

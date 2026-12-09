@@ -5,7 +5,6 @@ import java.time.LocalDateTime;
 
 public record AdminResponse(
         String id,
-        String username,
         String fullName,
         String phone,
         AdminStatus status,
