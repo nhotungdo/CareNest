@@ -1,0 +1,14 @@
+[
+  {"persona_id": "p01", "age": 72, "gender": "nu", "region": "bac",   "style": "it_noi",  "user_call": "bà",  "ai_self": "cháu", "self_to_children": "mẹ", "particle": "nhé",  "pool": "train"},
+  {"persona_id": "p02", "age": 78, "gender": "nam", "region": "bac",  "style": "hay_noi", "user_call": "ông", "ai_self": "cháu", "self_to_children": "ba",  "particle": "nhé",  "pool": "train"},
+  {"persona_id": "p03", "age": 68, "gender": "nu", "region": "trung", "style": "vua",     "user_call": "mẹ",  "ai_self": "con",  "self_to_children": "mẹ", "particle": "nghe", "pool": "train"},
+  {"persona_id": "p04", "age": 75, "gender": "nam", "region": "nam",  "style": "hay_noi", "user_call": "ba",  "ai_self": "con",  "self_to_children": "ba",  "particle": "nghen","pool": "train"},
+  {"persona_id": "p05", "age": 80, "gender": "nu", "region": "nam",   "style": "it_noi",  "user_call": "bà",  "ai_self": "cháu", "self_to_children": "mẹ", "particle": "nghen","pool": "train"},
+  {"persona_id": "p06", "age": 70, "gender": "nam", "region": "trung","style": "vua",     "user_call": "ông", "ai_self": "cháu", "self_to_children": "ba",  "particle": "nghe", "pool": "train"},
+  {"persona_id": "p07", "age": 66, "gender": "nu", "region": "bac",   "style": "hay_noi", "user_call": "mẹ",  "ai_self": "con",  "self_to_children": "mẹ", "particle": "nhé",  "pool": "train"},
+  {"persona_id": "p08", "age": 74, "gender": "nu", "region": "trung", "style": "vua",     "user_call": "bà",  "ai_self": "cháu", "self_to_children": "mẹ", "particle": "nghe", "pool": "train"},
+  {"persona_id": "p09", "age": 77, "gender": "nam", "region": "bac",  "style": "it_noi",  "user_call": "ba",  "ai_self": "con",  "self_to_children": "ba",  "particle": "nhé",  "pool": "val"},
+  {"persona_id": "p10", "age": 73, "gender": "nam", "region": "nam",  "style": "hay_noi", "user_call": "ông", "ai_self": "cháu", "self_to_children": "ba",  "particle": "nghen","pool": "val"},
+  {"persona_id": "p11", "age": 70, "gender": "nu", "region": "nam",   "style": "it_noi",  "user_call": "mẹ",  "ai_self": "con",  "self_to_children": "mẹ", "particle": "nghen","pool": "test"},
+  {"persona_id": "p12", "age": 69, "gender": "nu", "region": "bac",   "style": "vua",     "user_call": "bác", "ai_self": "cháu", "self_to_children": "mẹ", "particle": "nhé",  "pool": "test"}
+]
