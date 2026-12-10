@@ -31,6 +31,7 @@ const config = {
     user: ['M', 'Manager điều phối', 'Manager · Duyệt & Phân công'],
     nav: (s) => [
       ['/manager', 'dashboard', 'Trang chính Manager', 0, '', true],
+      ['/manager/elders', 'elderly', 'Người cao tuổi & SĐT Khẩn', s.elders.length, 'teal', true],
       ['/manager/staffs', 'badge', 'Quản lý Staff', s.staffs.length, 'teal', false],
       ['/manager/shifts', 'calendar_month', 'Lịch ca trực', s.shifts.length, 'teal', true],
       ['/manager/templates', 'quiz', 'Mẫu câu hỏi xác minh', 0, 'teal', true],
@@ -44,6 +45,7 @@ const config = {
     ],
     search: {
       '': 'Tìm thống kê hồ sơ, ca trực, phản hồi...',
+      elders: 'Tìm tên Người cao tuổi, SĐT tài khoản, SĐT khẩn cấp, địa chỉ...',
       staffs: 'Tìm tên Staff, mã STF, SĐT, cụm Camera...',
       shifts: 'Tìm nhân viên, người cao tuổi, khung giờ ca trực...',
       templates: 'Tìm tiêu đề, câu hỏi xác minh, loại tình huống...',
@@ -63,7 +65,8 @@ const config = {
     user: ['A', 'Quản trị viên', 'Admin · Quản trị Web & Server'],
     nav: (s) => [
       ['/admin', 'admin_panel_settings', 'Trang chính Admin', 0, '', true],
-      ['/admin/accounts', 'manage_accounts', 'Quản lý tài khoản', s.accounts.length, 'teal', true],
+      ['/admin/accounts', 'manage_accounts', 'Quản lý tài khoản', s.accounts.filter((a) => a.accountType === 'STAFF' || a.accountType === 'MANAGER').length || s.accounts.length, 'teal', true],
+      ['/admin/roles', 'verified_user', 'Vai trò & Phân quyền', s.rolePermissions.length || 5, 'purple', true],
       ['/admin/maintenance', 'dns', 'Bảo trì Server & API', s.maintenances.length, 'green', true],
       ['/admin/feedback', 'reviews', 'Feedback về AI', s.feedbacks.filter((f) => f.status === 'NEW').length, 'orange', true],
       ['/admin/settings', 'settings', 'Cài đặt Web', 0, '', true],
@@ -71,7 +74,8 @@ const config = {
     ],
     search: {
       '': 'Tìm thống kê tài khoản, API, phản hồi AI...',
-      accounts: 'Tìm SĐT tài khoản, họ tên hoặc vai trò phân quyền...',
+      accounts: 'Tìm SĐT tài khoản, họ tên, mã STF hoặc vai trò phân quyền...',
+      roles: 'Tìm tên vai trò, quyền được cấp hoặc giới hạn phân quyền...',
       maintenance: 'Tìm dịch vụ Server, module AI, nhật ký bảo trì...',
       feedback: 'Tìm phản hồi về Đồng hồ AI, Camera AI, hệ thống...',
       settings: 'Tìm cài đặt Web, ngưỡng AI, bảo mật...',

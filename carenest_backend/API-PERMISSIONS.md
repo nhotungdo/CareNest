@@ -37,7 +37,10 @@ Only ACTIVE accounts authenticate. An identifier matching two different accounts
 | `GET /managers/{id}` | `MANAGER` reads their own account UUID. |
 | `GET /family-members/{id}` | `FAMILY_MEMBER` reads their own account UUID. |
 | `GET /caregivers/{id}` | `CAREGIVER` reads their own account UUID. |
-| `GET /elders` | `FAMILY_MEMBER` sees their elders, `STAFF` sees assigned elders, and `MANAGER` sees managed elders (including contact and linked camera/watch metadata). |
+| `GET /elders`, `GET /elders/{id}` | `FAMILY_MEMBER` sees their elders, `ELDER` sees self, `STAFF` sees assigned elders, and `MANAGER` sees all elders (including account status, emergency contacts list, and linked camera/watch metadata). |
+| `POST /elders` | `FAMILY_MEMBER` creates an elder under their ownership; `MANAGER` creates a solo or family-linked elder profile/account with emergency contacts (UC-05). |
+| `PUT /elders/{id}` | `FAMILY_MEMBER` (owner), `ELDER` (self), or `MANAGER` updates elder profile details, account phone/password/status, assigned staff, and multi-entry `emergencyContacts` (syncing `localEmergencyPhone`, UC-05). |
+| `PATCH /elders/{id}/management` | `MANAGER` updates `localEmergencyPhone`, `emergencyContacts`, `assignedStaffId`, `profileStatus`, and `accountStatus` (UC-05). |
 | `GET /cameras?elderId=…` | Same elder relationship scope. Returns non-sensitive camera metadata (excludes `streamRtspOrWebrtcUrl`). |
 | `GET /cameras/{id}` | Same elder relationship scope as `GET /cameras`. Excludes `streamRtspOrWebrtcUrl`. |
 | `GET /smartwatches?elderId=…` | Same elder relationship scope. Includes linkage, battery/connection status, and threshold settings. |
@@ -64,8 +67,12 @@ Only ACTIVE accounts authenticate. An identifier matching two different accounts
 | `PATCH /feedbacks/{id}/acknowledge` | `ADMIN` (for `AI`/`SYSTEM`) or `MANAGER` (for `CAREGIVER`) marks feedback `REVIEWED` (or `RESOLVED`). |
 | `GET /server-maintenances` | `ADMIN` only. Lists server maintenance logs ordered by `performedAt` descending. |
 | `POST /server-maintenances` | `ADMIN` only. Records a server/AI maintenance operation. |
-| `GET /admins/accounts` | `ADMIN` only. Lists accounts across roles (or filtered by `accountType`). |
+| `GET /admins/accounts` | `ADMIN` only. Lists accounts across roles (or filtered by `role` / `accountType` and `search`), including Staff operational attributes and effective `permissions` (UC-43). |
+| `POST /admins/accounts` | `ADMIN` only. Creates a new account (`STAFF`, `MANAGER`, etc.) with BCrypt password and optional custom `permissions` (UC-43). |
+| `PUT /admins/accounts/{role}/{id}` | `ADMIN` only. Updates account details, optional password reset, account status, `STAFF ↔ MANAGER` role reassignment (`newRole`), and per-account `permissions` (UC-43). |
 | `PATCH /admins/accounts/{accountType}/{id}/status` | `ADMIN` only. Locks or unlocks non-`ADMIN` accounts (`ACTIVE` / `LOCKED`). |
+| `GET /admins/roles-permissions` | `ADMIN` only. Reads the role & permission matrix persisted in `role_permissions` (UC-43). |
+| `PUT /admins/roles-permissions/{role}` | `ADMIN` only. Updates `displayName`, `summary`, `allowedPermissions`, and `restrictedPermissions` for non-`ADMIN` roles (`MANAGER`, `STAFF`, etc., UC-43). |
 
 ## AI Voice Companion (UC-21 & UC-22)
 

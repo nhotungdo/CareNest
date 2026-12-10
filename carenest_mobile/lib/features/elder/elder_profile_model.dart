@@ -1,9 +1,46 @@
+class EmergencyContactModel {
+  const EmergencyContactModel({
+    required this.name,
+    required this.phone,
+    this.relationship,
+    this.isPrimary = false,
+    this.note,
+  });
+
+  final String name;
+  final String? relationship;
+  final String phone;
+  final bool isPrimary;
+  final String? note;
+
+  factory EmergencyContactModel.fromJson(Map<String, dynamic> json) {
+    return EmergencyContactModel(
+      name: (json['name'] ?? '').toString(),
+      relationship: json['relationship'] as String?,
+      phone: (json['phone'] ?? '').toString(),
+      isPrimary: (json['isPrimary'] as bool?) ?? false,
+      note: json['note'] as String?,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'name': name,
+      'relationship': relationship,
+      'phone': phone,
+      'isPrimary': isPrimary,
+      if (note != null && note!.isNotEmpty) 'note': note,
+    };
+  }
+}
+
 class ElderProfileModel {
   const ElderProfileModel({
     required this.id,
     required this.fullName,
     required this.gender,
     required this.profileStatus,
+    this.accountStatus = 'ACTIVE',
     this.phone,
     this.dateOfBirth,
     this.relationshipWithFamily,
@@ -16,6 +53,7 @@ class ElderProfileModel {
     this.familyMemberPhone,
     this.assignedStaffId,
     this.assignedStaffName,
+    this.emergencyContacts = const <EmergencyContactModel>[],
   });
 
   final String id;
@@ -28,12 +66,14 @@ class ElderProfileModel {
   final String? medicalHistoryNotes;
   final String? localEmergencyPhone;
   final String profileStatus;
+  final String accountStatus;
   final bool selfRegistered;
   final String? familyMemberId;
   final String? familyMemberName;
   final String? familyMemberPhone;
   final String? assignedStaffId;
   final String? assignedStaffName;
+  final List<EmergencyContactModel> emergencyContacts;
 
   /// Chuẩn hóa tên Người cao tuổi tự động thêm "Ông " (Nam) hoặc "Bà " (Nữ) ở trước.
   static String formatHonorificName(String rawName, String gender) {
@@ -66,6 +106,15 @@ class ElderProfileModel {
     final String rawGender = (json['gender'] ?? 'FEMALE').toString();
     final String rawName = (json['fullName'] ?? '').toString();
     final String? famId = json['familyMemberId'] as String?;
+    final Object? rawContacts = json['emergencyContacts'];
+    final List<EmergencyContactModel> parsedContacts = rawContacts is List
+        ? rawContacts
+            .whereType<Map<String, dynamic>>()
+            .map(EmergencyContactModel.fromJson)
+            .where((EmergencyContactModel c) => c.phone.isNotEmpty)
+            .toList()
+        : const <EmergencyContactModel>[];
+
     return ElderProfileModel(
       id: (json['id'] ?? '').toString(),
       fullName: rawName.isEmpty ? '' : formatHonorificName(rawName, rawGender),
@@ -77,12 +126,14 @@ class ElderProfileModel {
       medicalHistoryNotes: json['medicalHistoryNotes'] as String?,
       localEmergencyPhone: json['localEmergencyPhone'] as String?,
       profileStatus: (json['profileStatus'] ?? 'ACTIVE').toString(),
+      accountStatus: (json['accountStatus'] ?? 'ACTIVE').toString(),
       selfRegistered: (json['selfRegistered'] as bool?) ?? (famId == null),
       familyMemberId: famId,
       familyMemberName: json['familyMemberName'] as String?,
       familyMemberPhone: json['familyMemberPhone'] as String?,
       assignedStaffId: json['assignedStaffId'] as String?,
       assignedStaffName: json['assignedStaffName'] as String?,
+      emergencyContacts: parsedContacts,
     );
   }
 

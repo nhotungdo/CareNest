@@ -3,6 +3,7 @@ package com.carenest.backend.controller;
 import com.carenest.backend.dto.request.AdminAccountStatusRequest;
 import com.carenest.backend.dto.request.AdminCreateAccountRequest;
 import com.carenest.backend.dto.request.AdminUpdateAccountRequest;
+import com.carenest.backend.dto.request.UpdateRolePermissionRequest;
 import com.carenest.backend.dto.response.AdminAccountResponse;
 import com.carenest.backend.dto.response.AdminResponse;
 import com.carenest.backend.dto.response.ApiResponse;
@@ -87,10 +88,19 @@ public class AdminController {
     }
 
     @GetMapping("/roles-permissions")
-    @Operation(summary = "Read the static role and permission matrix")
+    @Operation(summary = "Read the role and permission matrix")
     public ApiResponse<List<RolePermissionMatrixResponse>> getRolesPermissions(
             @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor) {
         return ApiResponse.ok(service.getRolesPermissions(actor));
+    }
+
+    @PutMapping("/roles-permissions/{role}")
+    @Operation(summary = "Update permissions and scope summary for a role (UC-43)")
+    public ApiResponse<RolePermissionMatrixResponse> updateRolePermissions(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable UserRole role,
+            @Valid @RequestBody UpdateRolePermissionRequest request) {
+        return ApiResponse.ok(service.updateRolePermissions(actor, role, request));
     }
 
     @GetMapping("/{id}")
