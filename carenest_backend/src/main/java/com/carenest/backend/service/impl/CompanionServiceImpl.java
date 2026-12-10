@@ -1,9 +1,11 @@
 package com.carenest.backend.service.impl;
 
+import com.carenest.backend.ai.CompanionIntent;
 import com.carenest.backend.ai.CompanionResponseGuardrail;
 import com.carenest.backend.ai.CompanionSafetyClassifier;
 import com.carenest.backend.ai.CompanionSeverity;
 import com.carenest.backend.ai.FewShotDatasetLoader;
+import com.carenest.backend.ai.VoiceCareRequestParser;
 import com.carenest.backend.dto.request.UpdateCompanionSettingRequest;
 import com.carenest.backend.dto.response.CompanionOptionsResponse;
 import com.carenest.backend.dto.response.CompanionSessionResponse;
@@ -20,11 +22,13 @@ import com.carenest.backend.entity.AiVoiceProfile;
 import com.carenest.backend.entity.Elder;
 import com.carenest.backend.entity.EmergencyAlert;
 import com.carenest.backend.entity.FamilyMember;
+import com.carenest.backend.entity.ServiceRequest;
 import com.carenest.backend.entity.Smartwatch;
 import com.carenest.backend.entity.VitalRecord;
 import com.carenest.backend.enums.AlertSeverity;
 import com.carenest.backend.enums.AlertStatus;
 import com.carenest.backend.enums.AlertTriggerSource;
+import com.carenest.backend.enums.ServiceRequestStatus;
 import com.carenest.backend.enums.UserRole;
 import com.carenest.backend.exception.BadRequestException;
 import com.carenest.backend.exception.ForbiddenException;
@@ -38,6 +42,7 @@ import com.carenest.backend.repository.AiPromptTemplateRepository;
 import com.carenest.backend.repository.AiVoiceProfileRepository;
 import com.carenest.backend.repository.ElderRepository;
 import com.carenest.backend.repository.EmergencyAlertRepository;
+import com.carenest.backend.repository.ServiceRequestRepository;
 import com.carenest.backend.repository.SmartwatchRepository;
 import com.carenest.backend.repository.VitalRecordRepository;
 import com.carenest.backend.security.CustomUserDetails;
@@ -63,12 +68,14 @@ public class CompanionServiceImpl implements CompanionService {
     private final SmartwatchRepository smartwatches;
     private final VitalRecordRepository vitalRecords;
     private final EmergencyAlertRepository emergencyAlerts;
+    private final ServiceRequestRepository serviceRequests;
     private final UserDataAccess access;
     private final GeminiClient geminiClient;
     private final GoogleCloudSpeechClient speechClient;
     private final CompanionSafetyClassifier safetyClassifier;
     private final FewShotDatasetLoader fewShotLoader;
     private final CompanionResponseGuardrail responseGuardrail;
+    private final VoiceCareRequestParser careRequestParser;
 
     @Override
     public CompanionOptionsResponse getOptions(CustomUserDetails actor, String elderId) {
@@ -244,6 +251,10 @@ public class CompanionServiceImpl implements CompanionService {
             session.setSafetyEscalated(true);
             session.setEmergencyAlertId(alertId);
             session.setStatus("ESCALATED");
+        } else if (classification.intent() == CompanionIntent.DAT_DICH_VU
+                && careRequestParser.parse(elderText, LocalDateTime.now(WatchReminderDeliveryService.VN_ZONE))
+                        .operation() != VoiceCareRequestParser.Operation.INQUIRY) {
+            replyText = handleVoiceCareRequestDraft(session, setting, elderText);
         } else {
             FewShotDatasetLoader.ReplyStyle replyStyle = buildReplyStyle(setting, voice, session.getElderId());
             String assembledPrompt = assemblePrompt(template, setting, session.getElderId(),
@@ -410,6 +421,67 @@ public class CompanionServiceImpl implements CompanionService {
             watch.setLastSyncAt(LocalDateTime.now());
             smartwatches.save(watch);
         });
+    }
+
+    private String handleVoiceCareRequestDraft(
+            AiCompanionSession session, AiCompanionSetting setting, String elderText) {
+        LocalDateTime now = LocalDateTime.now(WatchReminderDeliveryService.VN_ZONE);
+        VoiceCareRequestParser.ParsedDraftCommand cmd = careRequestParser.parse(elderText, now);
+        String aiSelf = setting.getAiSelfPronoun().toLowerCase();
+        String elderTitle = setting.getElderHonorific().toLowerCase();
+
+        var existingDraft = serviceRequests.findFirstByElder_IdAndStatusOrderByCreatedAtDesc(
+                session.getElderId(), ServiceRequestStatus.DRAFT_WAITING_FAMILY);
+
+        if (cmd.operation() == VoiceCareRequestParser.Operation.CANCEL) {
+            if (existingDraft.isPresent()) {
+                ServiceRequest draft = existingDraft.get();
+                String name = draft.getServiceName();
+                serviceRequests.delete(draft);
+                return "Dạ " + aiSelf + " đã hủy lịch nháp " + name + " giúp " + elderTitle + " rồi ạ.";
+            }
+            return "Dạ hiện chưa có lịch nháp nào đang chờ duyệt, " + elderTitle + " yên tâm nhé.";
+        }
+
+        if (cmd.operation() == VoiceCareRequestParser.Operation.REVISE && existingDraft.isPresent()) {
+            ServiceRequest draft = existingDraft.get();
+            if (cmd.hasExplicitService()) {
+                draft.setServiceName(cmd.serviceName());
+            }
+            if (cmd.hasExplicitTime()) {
+                draft.setRequestedTime(cmd.requestedTime());
+            }
+            String prevTranscript = draft.getElderVoiceTranscript() == null ? "" : draft.getElderVoiceTranscript();
+            draft.setElderVoiceTranscript(prevTranscript.isBlank() ? elderText : prevTranscript + " | Sửa: " + elderText);
+            serviceRequests.save(draft);
+            return "Dạ " + aiSelf + " đã sửa lịch nháp thành " + draft.getServiceName()
+                    + " lúc " + careRequestParser.formatDisplayTime(draft.getRequestedTime())
+                    + " rồi ạ. " + setting.getElderHonorific() + " có muốn chỉnh thêm gì không ạ?";
+        }
+
+        Elder elder = elders.findById(session.getElderId()).orElseThrow(ResourceNotFoundException::new);
+        FamilyMember family = elder.getFamilyMember();
+        if (family == null) {
+            return "Dạ " + aiSelf + " đã ghi nhận yêu cầu " + cmd.serviceName()
+                    + " nhưng hồ sơ chưa gắn người thân để gửi duyệt ạ.";
+        }
+        Smartwatch watch = session.getSmartwatchId() != null
+                ? smartwatches.findById(session.getSmartwatchId()).orElse(null)
+                : smartwatches.findByElder_Id(elder.getId()).orElse(null);
+
+        ServiceRequest draft = new ServiceRequest();
+        draft.setElder(elder);
+        draft.setSmartwatch(watch);
+        draft.setFamilyMember(family);
+        draft.setServiceName(cmd.serviceName());
+        draft.setElderVoiceTranscript(elderText);
+        draft.setRequestedTime(cmd.requestedTime());
+        draft.setStatus(ServiceRequestStatus.DRAFT_WAITING_FAMILY);
+        serviceRequests.save(draft);
+
+        return "Dạ " + aiSelf + " đã tạo lịch nháp " + draft.getServiceName()
+                + " lúc " + careRequestParser.formatDisplayTime(draft.getRequestedTime())
+                + " chờ gia đình duyệt rồi ạ. " + setting.getElderHonorific() + " có muốn đổi giờ không ạ?";
     }
 
     private String createEmergencyAlert(String elderId, String smartwatchId, String description) {

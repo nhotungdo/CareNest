@@ -35,6 +35,9 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
   bool _isMeasuringVitals = false;
   bool _sosTriggered = false;
   final Random _random = Random();
+  Timer? _reminderTimer;
+  Map<String, dynamic>? _activeReminder;
+  final Set<String> _deliveredReminderIds = <String>{};
 
   String _pronoun = 'Con';
   String _honorific = 'Bố';
@@ -54,10 +57,15 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
     _api = widget.apiClient ?? WatchApiClient();
     _audio = widget.audioBridge ?? const WatchAudioBridge();
     _bootstrapWatch();
+    _reminderTimer = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => unawaited(_pollDueReminders()),
+    );
   }
 
   @override
   void dispose() {
+    _reminderTimer?.cancel();
     final String? sid = _sessionId;
     if (sid != null && sid.isNotEmpty) {
       unawaited(_api.endWatchSession(sid).catchError((_) {}));
@@ -65,6 +73,42 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
     unawaited(_audio.stopAudio());
     _pageController.dispose();
     super.dispose();
+  }
+
+  Future<void> _pollDueReminders() async {
+    if (!mounted || _isBusy || _isListening || _activeReminder != null) return;
+    try {
+      final List<Map<String, dynamic>> due = await _api.getDueReminders();
+      if (!mounted || due.isEmpty) return;
+      for (final Map<String, dynamic> item in due) {
+        final String id = (item['id'] ?? '').toString();
+        final bool manual = item['triggeredManually'] == true;
+        if (id.isEmpty || (!manual && _deliveredReminderIds.contains(id))) {
+          continue;
+        }
+        _deliveredReminderIds.add(id);
+        final String prompt = (item['voicePromptText'] as String?) ??
+            (item['reminderTitle'] as String?) ??
+            'Đến giờ uống thuốc rồi ạ.';
+        final String audioB64 = (item['audioBase64'] as String?) ?? '';
+        setState(() {
+          _connected = true;
+          _activeReminder = item;
+        });
+        unawaited(_api.acknowledgeReminder(id).catchError((_) {}));
+        await _audio.playChime('greeting');
+        if (!mounted) return;
+        await _audio.speak(
+          prompt,
+          speechRate: _speechRate,
+          volumeLevel: _volumeLevel,
+          audioBase64: audioB64,
+        );
+        break;
+      }
+    } catch (_) {
+      // Bỏ qua lỗi mạng tạm thời trong chu kỳ polling nền.
+    }
   }
 
   Future<void> _bootstrapWatch() async {
@@ -452,12 +496,112 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
                         ),
                       ),
                     ),
+                    if (_activeReminder != null)
+                      _buildReminderOverlay(compact, _activeReminder!),
                   ],
                 ),
               ),
             ),
           );
         },
+      ),
+    );
+  }
+
+  Widget _buildReminderOverlay(bool compact, Map<String, dynamic> reminder) {
+    final String time = (reminder['remindTime'] as String?) ?? '';
+    final String title =
+        (reminder['reminderTitle'] as String?) ?? 'Nhắc uống thuốc';
+    final String prompt = (reminder['voicePromptText'] as String?) ?? '';
+
+    return Positioned.fill(
+      child: Container(
+        color: const Color(0xF50B1615),
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 18 : 26,
+          vertical: compact ? 16 : 22,
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.alarm_rounded,
+                  color: const Color(0xFFFBBF24),
+                  size: compact ? 16 : 20,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  time.isNotEmpty ? 'NHẮC $time' : 'NHẮC LỊCH',
+                  style: TextStyle(
+                    color: const Color(0xFFFBBF24),
+                    fontWeight: FontWeight.w800,
+                    fontSize: compact ? 11 : 13,
+                  ),
+                ),
+              ],
+            ),
+            Expanded(
+              child: Center(
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        title,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: const Color(0xFF81D4C3),
+                          fontWeight: FontWeight.w700,
+                          fontSize: compact ? 12 : 14,
+                        ),
+                      ),
+                      if (prompt.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          prompt,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: compact ? 11 : 13,
+                            height: 1.25,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            GestureDetector(
+              key: const ValueKey<String>('watch-reminder-dismiss-button'),
+              onTap: () {
+                unawaited(_audio.stopAudio());
+                setState(() => _activeReminder = null);
+              },
+              child: Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: compact ? 16 : 22,
+                  vertical: compact ? 6 : 8,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0F766E),
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Text(
+                  'Đã nghe',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                    fontSize: compact ? 11 : 13,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

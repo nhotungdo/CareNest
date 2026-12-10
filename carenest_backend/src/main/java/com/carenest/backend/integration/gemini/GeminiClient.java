@@ -30,7 +30,7 @@ public class GeminiClient {
             RestClient.Builder restClientBuilder,
             @Value("${carenest.ai.gemini.base-url:https://generativelanguage.googleapis.com/v1beta}") String baseUrl,
             @Value("${carenest.ai.gemini.api-key:}") String apiKey,
-            @Value("${carenest.ai.gemini.model:gemini-2.5-flash}") String defaultModel,
+            @Value("${carenest.ai.gemini.model:gemini-3.5-flash-lite}") String defaultModel,
             @Value("${carenest.ai.gemini.timeout-seconds:10}") int timeoutSeconds) {
         var factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(timeoutSeconds));
@@ -48,7 +48,7 @@ public class GeminiClient {
         if (apiKey == null || apiKey.isBlank()) {
             return FALLBACK_MISSING_KEY;
         }
-        String model = (modelOverride != null && !modelOverride.isBlank()) ? modelOverride : defaultModel;
+        String model = resolveModel(modelOverride);
         Map<String, Object> body = Map.of(
                 "system_instruction", Map.of("parts", List.of(Map.of("text", systemPrompt))),
                 "contents", List.of(Map.of("role", "user", "parts", List.of(Map.of("text", userMessage)))),
@@ -84,5 +84,18 @@ public class GeminiClient {
             log.warn("Gemini request failed, using fallback reply: {}", ex.getMessage());
             return FALLBACK_UNAVAILABLE;
         }
+    }
+
+    private String resolveModel(String modelOverride) {
+        if (modelOverride == null || modelOverride.isBlank()) {
+            return defaultModel;
+        }
+        String normalized = modelOverride.trim();
+        if ("gemini-2.5-flash".equalsIgnoreCase(normalized)
+                || "gemini-2.0-flash".equalsIgnoreCase(normalized)
+                || "gemini-1.5-flash".equalsIgnoreCase(normalized)) {
+            return defaultModel;
+        }
+        return normalized;
     }
 }

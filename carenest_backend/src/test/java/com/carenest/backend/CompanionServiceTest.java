@@ -3,6 +3,7 @@ package com.carenest.backend;
 import com.carenest.backend.ai.CompanionResponseGuardrail;
 import com.carenest.backend.ai.CompanionSafetyClassifier;
 import com.carenest.backend.ai.FewShotDatasetLoader;
+import com.carenest.backend.ai.VoiceCareRequestParser;
 import com.carenest.backend.dto.request.UpdateCompanionSettingRequest;
 import com.carenest.backend.entity.*;
 import com.carenest.backend.enums.AlertStatus;
@@ -51,6 +52,7 @@ class CompanionServiceTest {
     private SmartwatchRepository smartwatches;
     private VitalRecordRepository vitalRecords;
     private EmergencyAlertRepository alerts;
+    private ServiceRequestRepository serviceRequests;
     private GeminiClient geminiClient;
     private GoogleCloudSpeechClient speechClient;
     private CompanionServiceImpl service;
@@ -66,17 +68,19 @@ class CompanionServiceTest {
         smartwatches = mock(SmartwatchRepository.class);
         vitalRecords = mock(VitalRecordRepository.class);
         alerts = mock(EmergencyAlertRepository.class);
+        serviceRequests = mock(ServiceRequestRepository.class);
         geminiClient = mock(GeminiClient.class);
         speechClient = mock(GoogleCloudSpeechClient.class);
 
         var access = new UserDataAccess(elders);
         service = new CompanionServiceImpl(
                 settings, templates, voices, sessions, turns,
-                elders, smartwatches, vitalRecords, alerts,
+                elders, smartwatches, vitalRecords, alerts, serviceRequests,
                 access, geminiClient, speechClient,
                 new CompanionSafetyClassifier(),
                 new FewShotDatasetLoader(),
-                new CompanionResponseGuardrail());
+                new CompanionResponseGuardrail(),
+                new VoiceCareRequestParser());
 
         when(elders.existsByIdAndFamilyMember_Id(ELDER_ID, FAMILY_ID)).thenReturn(true);
         when(speechClient.textToSpeechBase64(any(), any(), anyDouble())).thenReturn("");
@@ -150,7 +154,7 @@ class CompanionServiceTest {
         when(vitalRecords.findByElder_IdOrderByMeasuredAtDesc(eq(ELDER_ID), any()))
                 .thenReturn(new PageImpl<>(List.of(vital)));
         when(smartwatches.findByElder_Id(ELDER_ID)).thenReturn(Optional.of(watch));
-        when(geminiClient.generateReply(any(), eq("Hôm nay tôi thấy khỏe"), eq("gemini-2.5-flash")))
+        when(geminiClient.generateReply(any(), eq("Hôm nay tôi thấy khỏe"), eq("gemini-3.5-flash-lite")))
                 .thenReturn("Dạ con mừng quá ạ!");
 
         var res = service.processVoiceTurn(familyActor(), SESSION_ID, new byte[0], "Hôm nay tôi thấy khỏe", false);
@@ -159,7 +163,7 @@ class CompanionServiceTest {
         assertThat(res.replyText()).isEqualTo("Dạ con mừng quá ạ!");
         assertThat(watch.getLastConversationNote()).contains("Hôm nay tôi thấy khỏe").contains("Dạ con mừng quá ạ!");
         verify(geminiClient).generateReply(argThat(prompt -> prompt.contains("Nhịp tim 78 bpm, SpO2 98%")),
-                eq("Hôm nay tôi thấy khỏe"), eq("gemini-2.5-flash"));
+                eq("Hôm nay tôi thấy khỏe"), eq("gemini-3.5-flash-lite"));
     }
 
     @Test

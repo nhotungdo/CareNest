@@ -199,7 +199,8 @@ public class CompanionSafetyClassifier {
 
     private CompanionIntent detectIntent(String text) {
         if (containsAny(text, List.of("người thật", "là ai", "robot", "máy hay người", "trợ lý ảo",
-                "có nhớ", "báo cho gia đình", "báo gia đình không", "ai bảo", "có chán"))) {
+                "có nhớ", "báo cho gia đình", "báo gia đình không", "ai bảo", "có chán",
+                "nói chậm", "nói to", "xưng hô", "đổi giọng", "giờ yên tĩnh", "tên của", "ai cài đặt"))) {
             return CompanionIntent.HOI_VE_AI;
         }
         if (containsAny(text, List.of("đau lưng", "đau khớp", "đau đầu", "mỏi", "nhức", "mệt", "hơi sốt", "sốt",
@@ -219,7 +220,8 @@ public class CompanionSafetyClassifier {
             return CompanionIntent.CO_DON_BUON;
         }
         if (containsAny(text, List.of("uống thuốc", "quên thuốc", "hết thuốc", "lịch thuốc", "viên thuốc", "thuốc sáng",
-                "thuốc chiều", "thuốc trưa"))) {
+                "thuốc chiều", "thuốc trưa", "cữ thuốc", "lịch nhắc", "hoãn", "nhắc lại", "nhắc uống", "lỡ cữ",
+                "đã nghe nhắc", "uống nước chưa"))) {
             return CompanionIntent.NHAC_THUOC;
         }
         if (containsAny(text, List.of("không ngủ được", "không ngủ nổi", "mất ngủ", "ngủ kém", "ngủ không ngon", "ngủ chẳng ngon",
@@ -230,8 +232,10 @@ public class CompanionSafetyClassifier {
                 "không muốn ăn", "không ăn được", "ăn không được", "đói", "nấu gì", "thèm", "nuốt"))) {
             return CompanionIntent.AN_UONG;
         }
-        if (containsAny(text, List.of("gọi người", "đặt lịch", "tắm giúp", "chăm sóc viên", "dọn nhà", "hủy lịch",
-                "đổi lịch", "giặt chăn", "người đi cùng"))) {
+        if (containsAny(text, List.of("gọi người", "đặt lịch", "đặt người", "thuê người", "tắm giúp", "tắm rửa",
+                "vệ sinh cá nhân", "chăm sóc viên", "lịch chăm sóc", "dọn nhà", "dọn dẹp", "nấu ăn", "đi khám",
+                "xoa bóp", "hủy lịch", "huỷ lịch", "bỏ lịch", "không đặt nữa", "đổi lịch", "đổi giờ", "đổi sang",
+                "chuyển sang", "sửa lịch", "dời sang", "giặt chăn", "người đi cùng"))) {
             return CompanionIntent.DAT_DICH_VU;
         }
         if (containsAny(text, List.of("trời lạnh", "trời nóng", "lạnh quá", "nóng quá", "oi quá", "mưa", "nắng",
