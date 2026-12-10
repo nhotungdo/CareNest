@@ -15,7 +15,7 @@ ALTER TABLE family_members DROP COLUMN email;
 -- 2. Cập nhật bảng elders hỗ trợ tài khoản Người già cô đơn (không có family_member)
 ALTER TABLE elders MODIFY COLUMN family_member_id CHAR(36) NULL;
 ALTER TABLE elders MODIFY COLUMN relationship_with_family VARCHAR(50) NULL;
-ALTER TABLE elders ADD COLUMN phone VARCHAR(10) NULL AFTER assigned_staff_id;
+ALTER TABLE elders ADD COLUMN phone VARCHAR(20) NULL AFTER assigned_staff_id;
 ALTER TABLE elders ADD COLUMN password_hash TEXT NULL AFTER phone;
 ALTER TABLE elders ADD COLUMN account_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE' AFTER password_hash;
 ALTER TABLE elders ADD UNIQUE KEY uk_elders_phone (phone);
