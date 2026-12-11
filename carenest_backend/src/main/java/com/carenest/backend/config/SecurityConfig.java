@@ -149,10 +149,10 @@ public class SecurityConfig {
                             .requestMatchers(HttpMethod.PATCH, "/api/v1/emergency-alerts/{id}/resolve")
                             .hasAnyRole("STAFF", "MANAGER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/voice-support", "/api/v1/voice-support/watch/active",
-                                    "/api/v1/voice-support/{id}")
+                                    "/api/v1/voice-support/{id}", "/api/v1/voice-support/messages/{messageId}/audio")
                             .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER")
                             .requestMatchers(HttpMethod.POST, "/api/v1/voice-support/request",
-                                    "/api/v1/voice-support/{id}/messages")
+                                    "/api/v1/voice-support/{id}/messages", "/api/v1/voice-support/{id}/voice")
                             .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER")
                             .requestMatchers(HttpMethod.PATCH, "/api/v1/voice-support/{id}/accept")
                             .hasRole("STAFF")

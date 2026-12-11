@@ -25,7 +25,7 @@ function useFamilyActions() {
         ['Người thân', `${f.relative} (${f.relation})`],
         ['Số điện thoại', f.phone],
         ['Camera', `${f.cam} · ${f.room}`],
-        ['Đồng hồ AI', `${f.bpm} bpm · SpO2 ${f.spo2}% · Pin ${f.watchBattery}%`],
+        ['Đồng hồ', `${f.bpm} bpm · SpO2 ${f.spo2}% · Pin ${f.watchBattery}%`],
         ['Tiền sử y tế', f.medicalHistory],
         ['Trạng thái', f.status],
       ],
@@ -44,8 +44,8 @@ function useFamilyActions() {
       title: `${f.cam} · ${f.room}`,
       content: (
         <div className="cam-view">
-          <img src={camera} alt="Xem trước Camera AI" />
-          <small>Hình ảnh minh họa trạm trực; thông tin thiết bị ({f.cam || 'N/A'}) đọc trực tiếp từ MySQL.</small>
+          <img src={camera} alt="Xem trực tiếp Camera" />
+          <small>Hình ảnh Camera giám sát ({f.cam || 'N/A'}) đọc trực tiếp từ hệ thống.</small>
         </div>
       ),
     });
@@ -80,6 +80,8 @@ export function StaffAlerts() {
 
   const openAlerts = alerts.filter((a) => a.status === 'NEW' || a.status === 'ACKNOWLEDGED');
   const newCount = alerts.filter((a) => a.status === 'NEW').length;
+  const ackCount = alerts.filter((a) => a.status === 'ACKNOWLEDGED').length;
+  const closedCount = alerts.filter((a) => a.status === 'RESOLVED' || a.status === 'FALSE_ALARM').length;
 
   const list = alerts.filter((a) => {
     if (sourceTab !== 'ALL' && a.sourceType !== sourceTab) return false;
@@ -114,17 +116,14 @@ export function StaffAlerts() {
   return (
     <>
       <PageHead
-        title="Trạm tiếp nhận Cảnh báo Thời gian thực"
-        sub="Nhận trực tiếp tín hiệu SOS / AI Companion / Camera từ Đồng hồ CareNest (Wear OS / Mobile) qua SSE và khóa xử lý sự cố"
+        title="Cảnh báo & SOS Thời gian thực"
+        sub="Tiếp nhận tín hiệu SOS, sinh tồn và theo dõi Camera gia đình trực tiếp theo ca trực"
       >
         <div className="row wrap">
           <Badge tone={liveConnected ? 'green' : 'orange'}>
-            {liveConnected ? 'SSE Realtime đang trực' : 'SSE đang kết nối lại'}
+            {liveConnected ? 'Trực tuyến (SSE)' : 'Đang kết nối lại...'}
           </Badge>
-          <Badge tone={newCount > 0 ? 'red' : 'green'}>
-            {newCount > 0 ? `${newCount} cảnh báo chờ tiếp nhận` : 'Không có cảnh báo mới'}
-          </Badge>
-          <Button variant="outline" icon="refresh" onClick={() => refreshFromApi()}>
+          <Button variant="outline" icon="refresh" className="lg" onClick={() => refreshFromApi()}>
             Làm mới
           </Button>
           <select
@@ -135,35 +134,101 @@ export function StaffAlerts() {
           >
             <option value="OPEN">Đang mở ({openAlerts.length})</option>
             <option value="NEW">Chờ tiếp nhận ({newCount})</option>
-            <option value="ACKNOWLEDGED">Đã tiếp nhận ({alerts.filter((a) => a.status === 'ACKNOWLEDGED').length})</option>
-            <option value="CLOSED">Đã đóng ({alerts.filter((a) => a.status === 'RESOLVED' || a.status === 'FALSE_ALARM').length})</option>
+            <option value="ACKNOWLEDGED">Đang xử lý ({ackCount})</option>
+            <option value="CLOSED">Đã đóng ({closedCount})</option>
             <option value="ALL">Tất cả ({alerts.length})</option>
           </select>
         </div>
       </PageHead>
 
+      {/* Dải 4 KPI bấm lọc nhanh */}
+      <div className="grid-4">
+        <button
+          type="button"
+          className={`card voice-kpi kpi-btn ${statusFilter === 'NEW' ? 'active' : ''}`}
+          onClick={() => setStatusFilter(statusFilter === 'NEW' ? 'OPEN' : 'NEW')}
+        >
+          <span className={`square lg ${newCount > 0 ? 'red' : 'green'}`}>
+            <Icon name="notifications_active" size={22} />
+          </span>
+          <div>
+            <small>Chờ tiếp nhận</small>
+            <strong>{newCount}</strong>
+            <small className={newCount > 0 ? 'danger-text' : 'ok-text'}>
+              {newCount > 0 ? 'Cần nhận xử lý ngay' : 'Không có cảnh báo mới'}
+            </small>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          className={`card voice-kpi kpi-btn ${statusFilter === 'ACKNOWLEDGED' ? 'active' : ''}`}
+          onClick={() => setStatusFilter(statusFilter === 'ACKNOWLEDGED' ? 'OPEN' : 'ACKNOWLEDGED')}
+        >
+          <span className="square lg orange">
+            <Icon name="pending_actions" size={22} />
+          </span>
+          <div>
+            <small>Đang xử lý</small>
+            <strong>{ackCount}</strong>
+            <small>Đã khóa bởi Staff trực</small>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          className={`card voice-kpi kpi-btn ${statusFilter === 'CLOSED' ? 'active' : ''}`}
+          onClick={() => setStatusFilter(statusFilter === 'CLOSED' ? 'OPEN' : 'CLOSED')}
+        >
+          <span className="square lg green">
+            <Icon name="task_alt" size={22} />
+          </span>
+          <div>
+            <small>Đã xử lý / Đóng</small>
+            <strong>{closedCount}</strong>
+            <small>Hoàn tất hoặc báo động giả</small>
+          </div>
+        </button>
+
+        <Link to="/staff/families" className="card voice-kpi kpi-btn">
+          <span className="square lg teal">
+            <Icon name="family_restroom" size={22} />
+          </span>
+          <div>
+            <small>Hộ trong ca {currentStaff?.staffCode || ''}</small>
+            <strong>{myElderly.length}</strong>
+            <small>Đang giám sát Camera &amp; Đồng hồ</small>
+          </div>
+        </Link>
+      </div>
+
+      {/* Thanh lọc nguồn cảnh báo */}
       <div className="row between wrap">
         <Tabs
           value={sourceTab}
           onChange={setSourceTab}
           items={[
             ['ALL', `Tất cả nguồn (${alerts.length})`],
-            ['CAMERA_STROKE', 'Đột quỵ / Camera'],
-            ['WATCH_VITAL', 'Sinh tồn (Watch)'],
             ['WATCH_SOS', 'SOS Đồng hồ'],
+            ['WATCH_VITAL', 'Sinh tồn Đồng hồ'],
+            ['CAMERA_STROKE', 'Camera'],
             ['NO_RESPONSE', 'Không phản hồi'],
           ]}
         />
         <small className="strong">
-          Ưu tiên: <b className="danger-text">Chờ tiếp nhận & Khẩn cấp</b> luôn ghim trên cùng
+          Ưu tiên: <b className="danger-text">Chờ tiếp nhận &amp; SOS Khẩn cấp</b> luôn ghim trên cùng
         </small>
       </div>
 
       <div className="alert-grid">
         <div className="stack">
           {!list.length && (
-            <div className="card empty">
-              Trạm trực đang kết nối realtime (SSE). Chưa có cảnh báo nào khớp bộ lọc — khi người cao tuổi bấm <b>SOS trên Đồng hồ Wear OS / Mobile</b>, cảnh báo sẽ tự xuất hiện tại đây!
+            <div className="card empty" style={{ padding: '44px 24px' }}>
+              <Icon name="verified_user" size={40} />
+              <h3 style={{ marginTop: 8 }}>Chưa có cảnh báo nào khớp bộ lọc</h3>
+              <p style={{ marginTop: 4, color: 'var(--muted)' }}>
+                Trạm trực đang kết nối realtime (SSE). Khi người cao tuổi bấm <b>SOS trên Đồng hồ</b>, cảnh báo sẽ tự xuất hiện ngay tại đây.
+              </p>
             </div>
           )}
 
@@ -173,15 +238,21 @@ export function StaffAlerts() {
             const srcMeta = ALERT_SOURCES[a.sourceType] || ALERT_SOURCES.WATCH_SOS;
             const sevMeta = SEVERITY_META[a.severity] || SEVERITY_META.HIGH;
             const stMeta = ALERT_STATUS_META[a.status] || ALERT_STATUS_META.NEW;
+            const isClosed = a.status === 'RESOLVED' || a.status === 'FALSE_ALARM';
             const isCriticalOpen = a.severity === 'CRITICAL' && a.status === 'NEW';
             const lockedByOther =
               a.status === 'ACKNOWLEDGED' &&
               a.acknowledgedById &&
               currentStaff &&
               a.acknowledgedById !== currentStaff.id;
+            const cardToneClass = isClosed
+              ? 'sev-closed'
+              : a.severity === 'CRITICAL'
+                ? 'sev-critical'
+                : 'sev-high';
 
             return (
-              <article className={`card alert-card ${isCriticalOpen ? 'sos' : ''}`} key={a.id}>
+              <article className={`card alert-card alert-card-v2 ${cardToneClass} ${isCriticalOpen ? 'sos' : ''}`} key={a.id}>
                 <div className={isCriticalOpen ? 'sos-top' : 'alert-row'}>
                   {isCriticalOpen ? (
                     <button
@@ -190,19 +261,19 @@ export function StaffAlerts() {
                       onClick={() => navigate(`/staff/alerts/${a.id}`)}
                       aria-label={`Xem chi tiết cảnh báo ${a.id}`}
                     >
-                      <img src={camera} alt={elder?.room || 'Camera'} />
-                      <span className="cam-id">{elder?.cam} · {srcMeta.short}</span>
+                      <img src={camera} alt={elder?.room || 'Camera giám sát'} />
+                      <span className="cam-id">{elder?.cam || 'CAM'} · {srcMeta.short}</span>
                       <span className="cam-time">{formatTimeHHMM(a.lastTriggeredAt)}</span>
                       <span className="cam-caption">
-                        {elder?.room || 'Camera AI'}
+                        {elder?.room || 'Camera phòng'}
                         {(a.vitalsSnapshot?.bpm ?? elder?.bpm) != null
                           ? ` · ${a.vitalsSnapshot?.bpm ?? elder?.bpm} bpm / SpO2 ${a.vitalsSnapshot?.spo2 ?? elder?.spo2}%`
                           : ''}
                       </span>
                     </button>
                   ) : (
-                    <span className={`square ${srcMeta.tone}`}>
-                      <Icon name={srcMeta.icon} size={20} />
+                    <span className={`square lg ${srcMeta.tone}`}>
+                      <Icon name={srcMeta.icon} size={22} />
                     </span>
                   )}
 
@@ -215,27 +286,35 @@ export function StaffAlerts() {
                         {a.occurrenceCount > 1 && (
                           <Badge tone="purple">×{a.occurrenceCount} lần</Badge>
                         )}
-                        {a.isSimulated && <Badge tone="orange">[SIMULATED]</Badge>}
+                        {a.isSimulated && <Badge tone="orange">Mô phỏng</Badge>}
                       </div>
                       <small className="strong">
-                        {a.id} · {formatRelativeTime(a.lastTriggeredAt)}
+                        {formatTimeHHMM(a.lastTriggeredAt)} · {formatRelativeTime(a.lastTriggeredAt)}
                       </small>
                     </div>
 
-                    <h3 style={{ marginTop: 4 }}>
-                      {elder?.name || a.elderFullName || a.elderlyId} — <span className="alert-sub">{a.title}</span>
+                    <h3 style={{ marginTop: 6, fontSize: 16 }}>
+                      {elder?.name || a.elderFullName || a.elderlyId}{' '}
+                      <span className="alert-sub">— {a.title}</span>
                     </h3>
-                    <p>{a.description}</p>
+                    <p style={{ marginTop: 3, color: 'var(--muted)' }}>{a.description}</p>
 
-                    <div className="row between wrap" style={{ marginTop: 6 }}>
-                      <small className="strong">
+                    <div className="alert-meta-bar">
+                      <span>
+                        <Icon name="badge" size={15} />
                         Phụ trách: <b className="dark">{assigned ? `${assigned.fullName} (${assigned.staffCode})` : (a.assignedStaffName || 'Chưa gán')}</b>
-                        {elder && <> · Người thân: {elder.relative} ({elder.phone})</>}
-                      </small>
+                      </span>
+                      {elder && (
+                        <span>
+                          <Icon name="call" size={15} />
+                          Người thân: <b className="dark">{elder.relative}</b> ({elder.phone})
+                        </span>
+                      )}
                       {a.acknowledgedBy && (
-                        <small className={lockedByOther ? 'warn-text' : 'ok-text'}>
-                          <Icon name="lock" size={13} /> Đã tiếp nhận bởi: <b>{a.acknowledgedBy}</b>
-                        </small>
+                        <span className={lockedByOther ? 'warn-text' : 'ok-text'}>
+                          <Icon name="lock" size={14} />
+                          Đã tiếp nhận: <b>{a.acknowledgedBy}</b>
+                        </span>
                       )}
                     </div>
                   </div>
@@ -245,7 +324,7 @@ export function StaffAlerts() {
                   <div className="row tight wrap">
                     {a.status === 'NEW' ? (
                       <Button variant="primary" icon="how_to_reg" className="lg" onClick={() => handleAck(a.id)}>
-                        Tiếp nhận (Acknowledge)
+                        Tiếp nhận xử lý
                       </Button>
                     ) : lockedByOther ? (
                       <Button variant="ghost" icon="lock" className="lg" onClick={() => handleAck(a.id)}>
@@ -264,13 +343,13 @@ export function StaffAlerts() {
 
                   <div className="row tight">
                     {elder && (
-                      <Button variant="tint" icon="person" onClick={() => detail(elder.id)}>
+                      <Button variant="tint" icon="person" className="lg" onClick={() => detail(elder.id)}>
                         Hồ sơ nhanh
                       </Button>
                     )}
                     <Link to={`/staff/alerts/${a.id}`} className="btn primary lg">
                       <Icon name="open_in_new" size={16} />
-                      Xem chi tiết
+                      Mở xử lý chi tiết
                     </Link>
                   </div>
                 </div>
@@ -279,9 +358,10 @@ export function StaffAlerts() {
           })}
         </div>
 
+        {/* Cột phải: Hộ đang giao cho Staff */}
         <section className="card flush">
           <div className="card-head line">
-            <h2><Icon name="family_restroom" size={20} />Hộ đang giao cho {currentStaff?.staffCode}</h2>
+            <h2><Icon name="family_restroom" size={20} />Hộ đang trực ({currentStaff?.staffCode})</h2>
             <Badge tone="teal">{myElderly.length} hộ</Badge>
           </div>
           {!myElderly.length && (
@@ -295,7 +375,7 @@ export function StaffAlerts() {
           {myElderly.map((f) => {
             const hasAlert = openAlerts.some((a) => a.elderlyId === f.id);
             return (
-              <div className="family" key={f.id}>
+              <div className={`family ${hasAlert ? 'alert-highlight' : ''}`} key={f.id}>
                 <div className="row">
                   <Avatar src={f.avatar} letter={f.letter} tone={f.tone} />
                   <div className="grow">
@@ -311,7 +391,7 @@ export function StaffAlerts() {
                 <div className="row between">
                   <small>Người thân: {f.relative} · {f.phone}</small>
                   <div className="row tight">
-                    <Button onClick={() => detail(f.id)}>Hồ sơ</Button>
+                    <Button variant="outline" onClick={() => detail(f.id)}>Hồ sơ</Button>
                     <Button variant="tint" onClick={() => watch(f.id)}>Camera</Button>
                     <Button variant="primary" onClick={() => call(f.id)}>Gọi</Button>
                   </div>
@@ -343,7 +423,7 @@ export function StaffFamilies() {
     <>
       <PageHead
         title="Danh sách Người cao tuổi được phân công"
-        sub={`Hiển thị các hộ gia đình theo lịch ca trực của ${currentStaff?.fullName} (${currentStaff?.staffCode}). Chuyển Staff ở thanh trên cùng để kiểm tra phân quyền phạm vi ca trực.`}
+        sub={`Hiển thị các hộ gia đình theo lịch ca trực của ${currentStaff?.fullName} (${currentStaff?.staffCode}).`}
       >
         <Tabs
           value={scopeTab}
@@ -357,10 +437,10 @@ export function StaffFamilies() {
 
       <div className="card flush">
         <Table
-          head={['Người cao tuổi & Địa chỉ', 'Người thân khẩn cấp', 'Camera & Đồng hồ AI', 'Ca trực phụ trách', 'Trạng thái', 'Thao tác']}
+          head={['Người cao tuổi & Địa chỉ', 'Người thân khẩn cấp', 'Camera & Đồng hồ', 'Ca trực phụ trách', 'Trạng thái', 'Thao tác']}
           empty={
             scopeTab === 'mine'
-              ? `${currentStaff?.fullName} hiện chưa được phân công hộ gia đình nào trong ca ACTIVE/SCHEDULED.`
+              ? `${currentStaff?.fullName} hiện chưa được phân công hộ gia đình nào trong ca đang mở.`
               : 'Không có hồ sơ phù hợp.'
           }
         >
@@ -401,7 +481,7 @@ export function StaffFamilies() {
                 <td><Badge tone={statusTone[f.status]}>{f.status}</Badge></td>
                 <td>
                   <div className="row tight right">
-                    <Button onClick={() => detail(f.id)}>Hồ sơ</Button>
+                    <Button variant="outline" onClick={() => detail(f.id)}>Hồ sơ</Button>
                     <Button variant="tint" onClick={() => watch(f.id)}>Camera</Button>
                     <Button variant="primary" onClick={() => call(f.id)}>Gọi người thân</Button>
                   </div>

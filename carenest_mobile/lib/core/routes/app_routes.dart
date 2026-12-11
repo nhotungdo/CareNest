@@ -108,7 +108,7 @@ abstract final class AppRoutes {
         );
       case home:
         return MaterialPageRoute<void>(
-          builder: (_) => const HomeScreen(),
+          builder: (_) => const _AdaptiveHomeScreen(),
           settings: settings,
         );
       case soloElderHome:
@@ -191,14 +191,28 @@ class _AdaptiveEntryScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Size size = MediaQuery.sizeOf(context);
-    final double shortest = size.shortestSide;
-    final double longest = size.longestSide;
-    final bool isWatch =
-        shortest > 0 && shortest <= 340 && (longest / shortest) <= 1.25;
-    if (isWatch) {
+    if (_isWearWatchViewport(context)) {
       return const WatchSosScreen();
     }
     return const LoginScreen();
   }
+}
+
+class _AdaptiveHomeScreen extends StatelessWidget {
+  const _AdaptiveHomeScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isWearWatchViewport(context)) {
+      return const WatchSosScreen();
+    }
+    return const HomeScreen();
+  }
+}
+
+bool _isWearWatchViewport(BuildContext context) {
+  final Size size = MediaQuery.sizeOf(context);
+  final double shortest = size.shortestSide;
+  final double longest = size.longestSide;
+  return shortest > 0 && shortest <= 340 && (longest / shortest) <= 1.25;
 }

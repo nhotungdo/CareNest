@@ -10,5 +10,8 @@ public record VoiceSupportMessageResponse(
         String senderName,
         String messageText,
         Integer audioDurationSec,
+        Boolean hasAudio,
+        String audioMimeType,
+        String audioUrl,
         LocalDateTime createdAt
 ) {}

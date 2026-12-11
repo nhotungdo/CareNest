@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'package:carenest_watch/watch_api_client.dart';
 import 'package:carenest_watch/watch_audio_bridge.dart';
+import 'package:carenest_watch/watch_emergency_voice_intent.dart';
 
 /// Màn hình chính của thiết bị Smartwatch độc lập (Wear OS Round / UC-22).
 class WatchHomeScreen extends StatefulWidget {
@@ -36,8 +37,16 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
   bool _sosTriggered = false;
   final Random _random = Random();
   Timer? _reminderTimer;
+  Timer? _emergencyVoiceTimer;
   Map<String, dynamic>? _activeReminder;
   final Set<String> _deliveredReminderIds = <String>{};
+
+  // Đồng bộ phạm vi Tùng (UC-17 & UC-23): ưu tiên âm thanh Mức 1 (ngắt AI/Reminder khi Staff xác minh hoặc nói trực tiếp).
+  bool _isEmergencyVoiceActive = false;
+  String _emergencyVoiceTitle = '';
+  String _emergencyVoiceText = '';
+  final Set<String> _handledVerifyKeys = <String>{};
+  final Set<String> _playedStaffVoiceMsgIds = <String>{};
 
   String _pronoun = 'Con';
   String _honorific = 'Bố';
@@ -61,11 +70,16 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
       const Duration(seconds: 15),
       (_) => unawaited(_pollDueReminders()),
     );
+    _emergencyVoiceTimer = Timer.periodic(
+      const Duration(seconds: 3),
+      (_) => unawaited(_pollEmergencyVoice()),
+    );
   }
 
   @override
   void dispose() {
     _reminderTimer?.cancel();
+    _emergencyVoiceTimer?.cancel();
     final String? sid = _sessionId;
     if (sid != null && sid.isNotEmpty) {
       unawaited(_api.endWatchSession(sid).catchError((_) {}));
@@ -76,7 +90,13 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
   }
 
   Future<void> _pollDueReminders() async {
-    if (!mounted || _isBusy || _isListening || _activeReminder != null) return;
+    if (!mounted ||
+        _isEmergencyVoiceActive ||
+        _isBusy ||
+        _isListening ||
+        _activeReminder != null) {
+      return;
+    }
     try {
       final List<Map<String, dynamic>> due = await _api.getDueReminders();
       if (!mounted || due.isEmpty) return;
@@ -108,6 +128,180 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
       }
     } catch (_) {
       // Bỏ qua lỗi mạng tạm thời trong chu kỳ polling nền.
+    }
+  }
+
+  /// Đồng bộ Tùng (UC-17 & UC-23): Kiểm tra xác minh 1x & giọng nói trực tiếp từ Staff (Mức ưu tiên 1, không cần chạm).
+  Future<void> _pollEmergencyVoice() async {
+    if (!mounted || _isEmergencyVoiceActive) return;
+    try {
+      final Map<String, dynamic>? pending = await _api.getPendingVerification();
+      if (!mounted) return;
+      if (pending != null && (pending['alertId'] ?? '').toString().isNotEmpty) {
+        final String alertId = pending['alertId'].toString();
+        final String psId = (pending['problemSolvingId'] ?? '').toString();
+        final String key = '$alertId|$psId';
+        if (!_handledVerifyKeys.contains(key)) {
+          _handledVerifyKeys.add(key);
+          await _handleHandsFreeVerificationOnWatch(pending);
+          return;
+        }
+      }
+
+      final Map<String, dynamic>? session = await _api.getActiveVoiceSupport();
+      if (!mounted || session == null) return;
+      final List<dynamic> rawMsgs =
+          (session['messages'] as List<dynamic>?) ?? const <dynamic>[];
+      final List<Map<String, dynamic>> staffMsgs = rawMsgs
+          .whereType<Map<String, dynamic>>()
+          .where((Map<String, dynamic> m) => m['senderRole'] == 'STAFF')
+          .toList();
+      if (staffMsgs.isEmpty) return;
+      final Map<String, dynamic> latest = staffMsgs.last;
+      final String msgId = (latest['id'] ?? '').toString();
+      if (msgId.isEmpty || _playedStaffVoiceMsgIds.contains(msgId)) return;
+      _playedStaffVoiceMsgIds.add(msgId);
+      await _handleHandsFreeStaffVoiceOnWatch(session, latest);
+    } catch (_) {
+      // Bỏ qua lỗi mạng tạm thời trong chu kỳ polling nền
+    }
+  }
+
+  Future<void> _handleHandsFreeVerificationOnWatch(
+    Map<String, dynamic> pending,
+  ) async {
+    final String alertId = pending['alertId'].toString();
+    final List<String> questions = ((pending['questions'] as List<dynamic>?) ??
+            const <dynamic>[])
+        .map((dynamic e) => e.toString().trim())
+        .where((String q) => q.isNotEmpty)
+        .toList();
+    final String spoken = questions.isNotEmpty
+        ? questions.join('. ')
+        : 'Bác có đang ổn không? Hãy nói Tôi ổn hoặc Cần giúp.';
+
+    await _audio.stopAudio();
+    await _audio.stopListening();
+    if (!mounted) return;
+    setState(() {
+      _isEmergencyVoiceActive = true;
+      _activeReminder = null;
+      _emergencyVoiceTitle = 'Staff xác minh 1 lần';
+      _emergencyVoiceText = spoken;
+    });
+
+    try {
+      await _audio.playChime('sos');
+      await _audio.speak(
+        spoken,
+        speechRate: _speechRate,
+        volumeLevel: 100,
+      );
+      if (!mounted) return;
+      setState(() {
+        _emergencyVoiceTitle = 'Mời bác trả lời...';
+        _emergencyVoiceText = 'Nói "Tôi ổn" hoặc "Cần giúp"';
+      });
+      await _audio.playChime('greeting');
+      final String reply = (await _audio.startListening()).trim();
+      if (!mounted) return;
+
+      if (reply.isEmpty ||
+          reply == 'UNAVAILABLE' ||
+          reply == 'PERMISSION_REQUESTED') {
+        await _api.replyVoiceVerification(
+          alertId: alertId,
+          outcome: 'NO_REPLY',
+          replyText: 'Người cao tuổi không phản hồi qua giọng nói trên đồng hồ.',
+        );
+      } else {
+        final EmergencyVerifyIntent intent =
+            WatchEmergencyVoiceIntent.classifyVerificationReply(reply);
+        final String outcome =
+            intent == EmergencyVerifyIntent.safe ? 'SAFE' : 'NEED_HELP';
+        await _api.replyVoiceVerification(
+          alertId: alertId,
+          outcome: outcome,
+          replyText: 'Bác trả lời bằng giọng nói: "$reply"',
+        );
+        await _audio.speak(
+          outcome == 'SAFE'
+              ? 'Đã báo nhân viên trực là bác đang ổn.'
+              : 'Đã báo khẩn cấp, nhân viên trực sẽ nói chuyện với bác ngay!',
+          speechRate: _speechRate,
+          volumeLevel: 100,
+        );
+      }
+    } catch (_) {
+      // Đảm bảo luôn nhả cờ ưu tiên kể cả khi mất mạng
+    } finally {
+      if (mounted) {
+        setState(() => _isEmergencyVoiceActive = false);
+      }
+    }
+  }
+
+  Future<void> _handleHandsFreeStaffVoiceOnWatch(
+    Map<String, dynamic> session,
+    Map<String, dynamic> latestMsg,
+  ) async {
+    final String sessionId = (session['id'] ?? '').toString();
+    final String msgId = (latestMsg['id'] ?? '').toString();
+    final String msgText = (latestMsg['messageText'] ?? '').toString();
+    final bool hasAudio = latestMsg['hasAudio'] == true;
+
+    await _audio.stopAudio();
+    await _audio.stopListening();
+    if (!mounted) return;
+    setState(() {
+      _isEmergencyVoiceActive = true;
+      _activeReminder = null;
+      _emergencyVoiceTitle = 'Staff đang nói...';
+      _emergencyVoiceText = msgText.isNotEmpty
+          ? msgText
+          : 'Nhân viên trực đang nói chuyện với bác.';
+    });
+
+    try {
+      String audioB64 = '';
+      if (hasAudio && msgId.isNotEmpty) {
+        audioB64 = await _api.downloadVoiceAudioBase64(msgId);
+      }
+      await _audio.speak(
+        msgText,
+        speechRate: _speechRate,
+        volumeLevel: 100,
+        audioBase64: audioB64,
+      );
+      if (!mounted) return;
+      setState(() {
+        _emergencyVoiceTitle = 'Mời bác nói lại với Staff...';
+        _emergencyVoiceText = 'Nói tự nhiên, đồng hồ sẽ tự gửi';
+      });
+      await _audio.playChime('greeting');
+      final String elderReply = (await _audio.startListening()).trim();
+      if (!mounted) return;
+      if (elderReply.isNotEmpty &&
+          elderReply != 'UNAVAILABLE' &&
+          elderReply != 'PERMISSION_REQUESTED' &&
+          sessionId.isNotEmpty) {
+        await _api.sendVoiceSupportMessage(
+          sessionId: sessionId,
+          messageText: elderReply,
+        );
+        if (WatchEmergencyVoiceIntent.isEndVoiceSupportPhrase(elderReply)) {
+          await _api.endVoiceSupport(
+            sessionId: sessionId,
+            summaryNote: 'Người cao tuổi nói kết thúc: "$elderReply"',
+          );
+        }
+      }
+    } catch (_) {
+      // Nhả cờ ưu tiên khi xong
+    } finally {
+      if (mounted) {
+        setState(() => _isEmergencyVoiceActive = false);
+      }
     }
   }
 
@@ -498,12 +692,70 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
                     ),
                     if (_activeReminder != null)
                       _buildReminderOverlay(compact, _activeReminder!),
+                    if (_isEmergencyVoiceActive)
+                      _buildEmergencyVoiceOverlay(compact),
                   ],
                 ),
               ),
             ),
           );
         },
+      ),
+    );
+  }
+
+  /// Overlay ưu tiên cao (Mức 1 — Tùng UC-17/23): hiển thị trạng thái giọng nói rảnh tay không cần bấm.
+  Widget _buildEmergencyVoiceOverlay(bool compact) {
+    return Positioned.fill(
+      child: Container(
+        color: const Color(0xF80B1315),
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 18 : 26,
+          vertical: compact ? 18 : 24,
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: compact ? 46 : 56,
+              height: compact ? 46 : 56,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: const Color(0xFF2DD4BF).withValues(alpha: 0.2),
+                border: Border.all(color: const Color(0xFF2DD4BF), width: 2),
+              ),
+              child: Icon(
+                Icons.graphic_eq_rounded,
+                color: const Color(0xFF2DD4BF),
+                size: compact ? 24 : 30,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              _emergencyVoiceTitle,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: const Color(0xFF5EEAD4),
+                fontSize: compact ? 11.5 : 13.5,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              _emergencyVoiceText,
+              textAlign: TextAlign.center,
+              maxLines: 4,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: compact ? 10 : 12,
+                height: 1.3,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Badge, Button, Icon, PageHead } from '../components/ui.jsx';
+import { Avatar, Badge, Button, Icon, PageHead, Tabs } from '../components/ui.jsx';
 import { formatRelativeTime, formatTimeHHMM } from '../services/alertService.js';
 import {
   QUICK_STAFF_REPLIES,
@@ -8,10 +8,13 @@ import {
   acceptVoiceSupportSession,
   endVoiceSupportSession,
   escalateVoiceSupportSession,
+  fetchVoiceAudioBlobUrl,
   getVoiceSupportSession,
   listVoiceSupportSessions,
+  sendVoiceSupportAudio,
   sendVoiceSupportMessage,
 } from '../services/voiceSupportService.js';
+import { startWavVoiceRecorder } from '../services/voiceRecorder.js';
 import { useStore } from '../store.jsx';
 
 export function VoiceSupport() {
@@ -29,15 +32,23 @@ export function VoiceSupport() {
   const [sessions, setSessions] = useState([]);
   const [selectedId, setSelectedId] = useState('');
   const [detail, setDetail] = useState(null);
-  const [statusFilter, setStatusFilter] = useState('OPEN'); // OPEN | ALL | CLOSED
+  const [statusFilter, setStatusFilter] = useState('OPEN'); // OPEN | CLOSED | ALL
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
   const [messageInput, setMessageInput] = useState('');
   const [summaryNote, setSummaryNote] = useState('');
   const [ttsEnabled, setTtsEnabled] = useState(true);
-  const [listening, setListening] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const [micLevel, setMicLevel] = useState(0);
+  const [liveSubtitle, setLiveSubtitle] = useState('');
+  const [audioUrls, setAudioUrls] = useState({});
+
+  const recorderRef = useRef(null);
+  const recordTimerRef = useRef(null);
   const recognitionRef = useRef(null);
+  const liveSubtitleRef = useRef('');
   const spokenIdsRef = useRef(new Set());
 
   const loadSessions = useCallback(async () => {
@@ -86,7 +97,6 @@ export function VoiceSupport() {
     return () => clearTimeout(timer);
   }, [selectedId, loadDetail]);
 
-  // Đồng bộ realtime khi có sự kiện SSE voice.* từ Spring Boot
   useEffect(() => {
     if (!lastVoiceEvent) return undefined;
     const timer = setTimeout(() => {
@@ -98,7 +108,6 @@ export function VoiceSupport() {
     return () => clearTimeout(timer);
   }, [lastVoiceEvent, selectedId, loadSessions, loadDetail]);
 
-  // Tự động đọc giọng nói tin nhắn mới từ Người cao tuổi (nếu bật TTS)
   useEffect(() => {
     if (!ttsEnabled || !detail?.messages?.length || typeof window === 'undefined' || !window.speechSynthesis) {
       return;
@@ -115,7 +124,7 @@ export function VoiceSupport() {
       utter.rate = 0.98;
       window.speechSynthesis.speak(utter);
     } catch {
-      // Bỏ qua nếu trình duyệt chặn autoplay speech
+      // ignore speech autoplay error
     }
   }, [detail, ttsEnabled]);
 
@@ -173,31 +182,123 @@ export function VoiceSupport() {
     }
   };
 
-  const handleToggleMic = () => {
-    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRec) {
-      notify('Trình duyệt không hỗ trợ nhận diện giọng nói Web Speech; vui lòng nhập nội dung hoặc chọn câu nhanh.');
-      return;
-    }
-    if (listening && recognitionRef.current) {
-      recognitionRef.current.stop();
-      setListening(false);
-      return;
-    }
-    const rec = new SpeechRec();
-    rec.lang = 'vi-VN';
-    rec.interimResults = false;
-    rec.onresult = (e) => {
-      const transcript = e.results?.[0]?.[0]?.transcript || '';
-      if (transcript) {
-        setMessageInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+  const handlePlayMessageAudio = async (messageId) => {
+    try {
+      let url = audioUrls[messageId];
+      if (!url) {
+        url = await fetchVoiceAudioBlobUrl(messageId);
+        setAudioUrls((prev) => ({ ...prev, [messageId]: url }));
       }
-    };
-    rec.onerror = () => setListening(false);
-    rec.onend = () => setListening(false);
-    recognitionRef.current = rec;
-    setListening(true);
-    rec.start();
+      const audio = new Audio(url);
+      await audio.play();
+    } catch (err) {
+      notify(err?.message || 'Không phát được bản ghi âm.');
+    }
+  };
+
+  const handleToggleDirectVoice = async () => {
+    if (!detail || busy) return;
+
+    if (recording) {
+      setRecording(false);
+      clearInterval(recordTimerRef.current);
+      setMicLevel(0);
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.stop();
+        } catch {
+          // ignore
+        }
+        recognitionRef.current = null;
+      }
+
+      const activeRec = recorderRef.current;
+      recorderRef.current = null;
+      if (!activeRec) return;
+
+      setBusy(true);
+      try {
+        const { blob, durationSec } = await activeRec.stop();
+        const subtitle = (liveSubtitleRef.current || messageInput).trim();
+        const updated = await sendVoiceSupportAudio(detail.id, {
+          audioBlob: blob,
+          messageText: subtitle || undefined,
+          audioDurationSec: durationSec,
+        });
+        setDetail(updated);
+        setLiveSubtitle('');
+        liveSubtitleRef.current = '';
+        setMessageInput('');
+        await loadSessions();
+        notify(`Đã truyền giọng nói trực tiếp (${durationSec}s) tới Đồng hồ của ${updated.elderFullName}!`);
+      } catch (err) {
+        notify(err?.message || 'Không gửi được giọng nói tới Đồng hồ.');
+      } finally {
+        setBusy(false);
+        setRecordSeconds(0);
+      }
+      return;
+    }
+
+    try {
+      const rec = await startWavVoiceRecorder({
+        onLevel: (lvl) => setMicLevel(lvl),
+      });
+      recorderRef.current = rec;
+      setRecordSeconds(0);
+      setLiveSubtitle('');
+      liveSubtitleRef.current = '';
+      setRecording(true);
+      recordTimerRef.current = setInterval(() => {
+        setRecordSeconds((s) => s + 1);
+      }, 1000);
+
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (SpeechRec) {
+        try {
+          const speech = new SpeechRec();
+          speech.lang = 'vi-VN';
+          speech.continuous = true;
+          speech.interimResults = true;
+          speech.onresult = (e) => {
+            let fullText = '';
+            for (let i = 0; i < e.results.length; i += 1) {
+              fullText += e.results[i][0].transcript;
+            }
+            liveSubtitleRef.current = fullText.trim();
+            setLiveSubtitle(fullText.trim());
+          };
+          speech.onerror = () => {};
+          speech.start();
+          recognitionRef.current = speech;
+        } catch {
+          // ignore STT error
+        }
+      }
+    } catch (err) {
+      notify(err?.message || 'Không mở được Micro trên trình duyệt.');
+    }
+  };
+
+  const handleCancelRecording = async () => {
+    setRecording(false);
+    clearInterval(recordTimerRef.current);
+    setRecordSeconds(0);
+    setMicLevel(0);
+    setLiveSubtitle('');
+    liveSubtitleRef.current = '';
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // ignore
+      }
+      recognitionRef.current = null;
+    }
+    if (recorderRef.current) {
+      await recorderRef.current.cancel();
+      recorderRef.current = null;
+    }
   };
 
   const handleEndSession = async () => {
@@ -242,204 +343,212 @@ export function VoiceSupport() {
     }
   };
 
+  const getInitial = (name) => (name ? name.trim().slice(-1).toUpperCase() : 'N');
+
   return (
     <>
       <PageHead
         title="Hỗ trợ Giọng nói trực tiếp"
-        sub="Tiếp nhận yêu cầu gọi hỗ trợ giọng nói từ Đồng hồ người cao tuổi, trao đổi hai chiều theo thời gian thực và chuyển khẩn cấp nếu cần"
+        sub="Quản lý các kênh thoại hai chiều giữa Nhân viên trực và Đồng hồ người cao tuổi theo thời gian thực"
       >
         <div className="row wrap">
-          <Badge tone={liveConnected ? 'ok' : 'warn'}>
+          <Badge tone={liveConnected ? 'green' : 'orange'}>
             {liveConnected ? 'SSE Trực tiếp' : 'Đang kết nối SSE...'}
           </Badge>
           <Button
-            variant={ttsEnabled ? 'soft' : 'ghost'}
+            variant={ttsEnabled ? 'tint' : 'outline'}
             icon={ttsEnabled ? 'volume_up' : 'volume_off'}
+            className="lg"
             onClick={() => setTtsEnabled((v) => !v)}
           >
-            {ttsEnabled ? 'Đang bật loa TTS' : 'Tắt loa TTS'}
+            {ttsEnabled ? 'Loa tự đọc: Bật' : 'Loa tự đọc: Tắt'}
           </Button>
-          <Button variant="ghost" icon="refresh" onClick={loadSessions}>
+          <Button variant="outline" icon="refresh" className="lg" onClick={loadSessions}>
             Làm mới
           </Button>
         </div>
       </PageHead>
 
-      <div className="grid g3 mb">
-        <div className="card stat">
-          <small>Chờ tiếp nhận</small>
-          <strong>{waitingCount}</strong>
-          <small className={waitingCount > 0 ? 'warn-text' : 'ok-text'}>
-            {waitingCount > 0 ? 'Người cao tuổi đang gọi từ Đồng hồ' : 'Không có cuộc gọi chờ'}
-          </small>
+      <div className="grid-3">
+        <div className="card voice-kpi">
+          <span className={`square lg ${waitingCount > 0 ? 'orange' : 'green'}`}>
+            <Icon name="ring_volume" size={22} />
+          </span>
+          <div>
+            <small>Đang chờ kết nối</small>
+            <strong>{waitingCount}</strong>
+            <small className={waitingCount > 0 ? 'warn-text' : 'ok-text'}>
+              {waitingCount > 0 ? 'Có phiên thoại cần tiếp nhận' : 'Không có cuộc gọi chờ'}
+            </small>
+          </div>
         </div>
-        <div className="card stat">
-          <small>Phiên đang mở</small>
-          <strong>{openCount}</strong>
-          <small>Đang kết nối & chờ nhận</small>
+        <div className="card voice-kpi">
+          <span className="square lg teal">
+            <Icon name="record_voice_over" size={22} />
+          </span>
+          <div>
+            <small>Phiên đang hoạt động</small>
+            <strong>{openCount}</strong>
+            <small>Sẵn sàng nói trực tiếp tới đồng hồ</small>
+          </div>
         </div>
-        <div className="card stat">
-          <small>Tổng lịch sử phiên</small>
-          <strong>{sessions.length}</strong>
-          <small>Đồng bộ trực tiếp MySQL</small>
+        <div className="card voice-kpi">
+          <span className="square lg blue">
+            <Icon name="history" size={22} />
+          </span>
+          <div>
+            <small>Tổng phiên đã lưu</small>
+            <strong>{sessions.length}</strong>
+            <small>Lưu đầy đủ audio & lịch sử thoại</small>
+          </div>
         </div>
       </div>
 
-      <div className="grid" style={{ gridTemplateColumns: 'minmax(280px, 360px) 1fr', gap: 16, alignItems: 'start' }}>
-        {/* Hàng đợi yêu cầu hỗ trợ giọng nói */}
-        <div className="card">
-          <div className="row spread mb">
-            <strong>Hàng đợi gọi hỗ trợ</strong>
-            <div className="row" style={{ gap: 6 }}>
-              {[
+      <div className="voice-desk">
+        {/* Cột trái: Hàng đợi phiên thoại */}
+        <section className="card">
+          <div className="card-head">
+            <h2><Icon name="support_agent" size={20} />Phiên thoại</h2>
+            <Tabs
+              value={statusFilter}
+              onChange={setStatusFilter}
+              items={[
                 ['OPEN', 'Đang mở'],
                 ['CLOSED', 'Đã đóng'],
                 ['ALL', 'Tất cả'],
-              ].map(([k, lbl]) => (
-                <button
-                  key={k}
-                  type="button"
-                  className={`chip ${statusFilter === k ? 'on' : ''}`}
-                  onClick={() => setStatusFilter(k)}
-                >
-                  {lbl}
-                </button>
-              ))}
-            </div>
+              ]}
+            />
           </div>
 
           {loading ? (
-            <p className="muted">Đang tải danh sách phiên hỗ trợ...</p>
+            <div className="empty">Đang tải danh sách phiên hỗ trợ...</div>
           ) : !filteredSessions.length ? (
-            <p className="muted">Chưa có yêu cầu hỗ trợ giọng nói nào trong mục này.</p>
+            <div className="empty">Chưa có phiên hỗ trợ giọng nói nào trong mục này.</div>
           ) : (
-            <div className="stack" style={{ gap: 10 }}>
+            <div className="voice-queue-list">
               {filteredSessions.map((s) => {
                 const meta = VOICE_STATUS_META[s.sessionStatus] || VOICE_STATUS_META.REQUESTED;
                 const active = s.id === selectedId;
                 return (
-                  <div
+                  <button
                     key={s.id}
+                    type="button"
+                    className={`voice-queue-item ${active ? 'active' : ''} ${s.sessionStatus === 'REQUESTED' ? 'waiting' : ''}`}
                     onClick={() => setSelectedId(s.id)}
-                    style={{
-                      padding: 12,
-                      borderRadius: 12,
-                      cursor: 'pointer',
-                      border: active ? '2px solid var(--teal)' : '1px solid var(--line)',
-                      background: active ? 'rgba(13, 148, 136, 0.06)' : 'var(--card)',
-                    }}
                   >
-                    <div className="row spread" style={{ marginBottom: 4 }}>
-                      <strong>{s.elderFullName}</strong>
+                    <div className="row between">
+                      <div className="row tight">
+                        <Avatar letter={getInitial(s.elderFullName)} tone={active ? 'teal' : 'blue'} />
+                        <div>
+                          <b style={{ display: 'block', fontSize: 13.5 }}>{s.elderFullName}</b>
+                          <small>{formatRelativeTime(s.requestedAt)}</small>
+                        </div>
+                      </div>
                       <Badge tone={meta.tone}>{meta.label}</Badge>
                     </div>
-                    <p className="muted" style={{ fontSize: 13, margin: '4px 0' }}>
-                      {s.requestReason || 'Yêu cầu hỗ trợ giọng nói'}
-                    </p>
-                    <div className="row spread" style={{ fontSize: 12, color: 'var(--muted)' }}>
-                      <span>{formatRelativeTime(s.requestedAt)}</span>
-                      <span>{s.handledByStaffName || s.assignedStaffName || 'Chưa gán Staff'}</span>
+                    <div className="voice-queue-reason">
+                      {s.requestReason || 'Kênh hỗ trợ giọng nói trực tiếp'}
                     </div>
-                  </div>
+                    <div className="row between">
+                      <small>Phụ trách: {s.handledByStaffName || s.assignedStaffName || 'Chưa gán'}</small>
+                      {s.escalatedAlertId && <Badge tone="red">SOS</Badge>}
+                    </div>
+                  </button>
                 );
               })}
             </div>
           )}
-        </div>
+        </section>
 
-        {/* Khung phiên hỗ trợ giọng nói hai chiều */}
-        <div className="card">
+        {/* Cột phải: Phòng Thoại Trực Tiếp */}
+        <section className="card">
           {!detail ? (
-            <div style={{ padding: '40px 16px', textAlign: 'center' }}>
-              <Icon name="support_agent" size={44} />
-              <h3>Chọn một yêu cầu hỗ trợ giọng nói</h3>
-              <p className="muted">
-                Khi người cao tuổi bấm "Gọi Staff hỗ trợ" trên Đồng hồ, yêu cầu sẽ xuất hiện tức thì tại đây qua SSE.
+            <div className="empty" style={{ padding: '56px 24px' }}>
+              <Icon name="record_voice_over" size={44} />
+              <h3 style={{ marginTop: 10 }}>Chọn một phiên hỗ trợ giọng nói</h3>
+              <p style={{ marginTop: 6, color: 'var(--muted)' }}>
+                Khi Staff bấm <b>Nói trực tiếp</b> trong chi tiết cảnh báo SOS hoặc người cao tuổi kết nối, phiên thoại hai chiều sẽ hiển thị tại đây.
               </p>
             </div>
           ) : (
-            <div className="stack" style={{ gap: 14 }}>
-              <div className="row spread wrap" style={{ borderBottom: '1px solid var(--line)', paddingBottom: 12 }}>
-                <div>
-                  <div className="row" style={{ gap: 8, alignItems: 'center' }}>
-                    <h3 style={{ margin: 0 }}>{detail.elderFullName}</h3>
-                    <Badge tone={(VOICE_STATUS_META[detail.sessionStatus] || VOICE_STATUS_META.REQUESTED).tone}>
-                      {(VOICE_STATUS_META[detail.sessionStatus] || VOICE_STATUS_META.REQUESTED).label}
-                    </Badge>
-                  </div>
-                  <small className="muted">
-                    Địa chỉ: {detail.elderHomeAddress || 'Chưa cập nhật'} · Người thân:{' '}
-                    {detail.guardianFullName || 'N/A'} ({detail.guardianPhone || 'N/A'})
-                  </small>
-                  {detail.elderMedicalNotes && (
-                    <div style={{ fontSize: 12.5, marginTop: 4, color: '#b45309' }}>
-                      Tiền sử y tế: {detail.elderMedicalNotes}
+            <div className="stack">
+              {/* Header thông tin người cao tuổi */}
+              <div className="row between wrap">
+                <div className="row">
+                  <Avatar letter={getInitial(detail.elderFullName)} tone="teal" />
+                  <div>
+                    <div className="row tight">
+                      <h2 style={{ fontSize: 18 }}>{detail.elderFullName}</h2>
+                      <Badge tone={(VOICE_STATUS_META[detail.sessionStatus] || VOICE_STATUS_META.REQUESTED).tone}>
+                        {(VOICE_STATUS_META[detail.sessionStatus] || VOICE_STATUS_META.REQUESTED).label}
+                      </Badge>
                     </div>
-                  )}
+                    <small>
+                      Mở lúc {formatTimeHHMM(detail.requestedAt)} · Phụ trách:{' '}
+                      <b>{detail.handledByStaffName || detail.assignedStaffName || 'Chưa nhận'}</b>
+                    </small>
+                  </div>
                 </div>
 
-                <div className="row wrap" style={{ gap: 8 }}>
+                <div className="row wrap">
                   {detail.sessionStatus === 'REQUESTED' && (
-                    <Button
-                      variant="primary"
-                      icon="call"
-                      disabled={busy}
-                      onClick={() => handleAccept(detail.id)}
-                    >
-                      Nhận cuộc gọi hỗ trợ
+                    <Button variant="primary" icon="call" className="lg" disabled={busy} onClick={() => handleAccept(detail.id)}>
+                      Tiếp nhận phiên thoại
                     </Button>
                   )}
                   {detail.escalatedAlertId && (
                     <Button
                       variant="danger"
                       icon="emergency"
+                      className="lg"
                       onClick={() => navigate(`/staff/alerts/${detail.escalatedAlertId}`)}
                     >
-                      Mở Cảnh báo SOS đã chuyển
+                      Mở Cảnh báo SOS
                     </Button>
                   )}
                 </div>
               </div>
 
-              {/* Luồng lời thoại hai chiều */}
-              <div
-                style={{
-                  minHeight: 240,
-                  maxHeight: 360,
-                  overflowY: 'auto',
-                  padding: 12,
-                  borderRadius: 12,
-                  background: '#f8fafc',
-                  border: '1px solid var(--line)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 10,
-                }}
-              >
+              {/* Dải thông tin nhanh */}
+              <div className="voice-meta-strip">
+                <span><Icon name="location_on" size={16} />{detail.elderHomeAddress || 'Chưa có địa chỉ'}</span>
+                <span>
+                  <Icon name="call" size={16} />
+                  Người thân: <b>{detail.guardianFullName || 'N/A'}</b> ({detail.guardianPhone || 'N/A'})
+                </span>
+              </div>
+
+              {detail.elderMedicalNotes && (
+                <div className="voice-medical-note">
+                  <Icon name="medical_information" size={18} />
+                  <span><b>Tiền sử y tế:</b> {detail.elderMedicalNotes}</span>
+                </div>
+              )}
+
+              {/* Luồng hội thoại hai chiều */}
+              <div className="voice-feed">
                 {(detail.messages || []).map((m) => {
-                  const isStaff = m.senderRole === 'STAFF';
-                  const isSystem = m.senderRole === 'SYSTEM';
+                  const roleCls =
+                    m.senderRole === 'STAFF' ? 'staff' : m.senderRole === 'ELDER' ? 'elder' : 'system';
                   return (
-                    <div
-                      key={m.id}
-                      style={{
-                        alignSelf: isSystem ? 'center' : isStaff ? 'flex-end' : 'flex-start',
-                        maxWidth: isSystem ? '90%' : '78%',
-                        padding: isSystem ? '6px 12px' : '10px 12px',
-                        borderRadius: 12,
-                        background: isSystem ? '#e2e8f0' : isStaff ? '#0d9488' : '#ffffff',
-                        color: isStaff ? '#ffffff' : '#0f172a',
-                        border: isStaff || isSystem ? 'none' : '1px solid #cbd5e1',
-                        fontSize: isSystem ? 12 : 14,
-                      }}
-                    >
-                      {!isSystem && (
-                        <div style={{ fontSize: 11, opacity: 0.8, marginBottom: 3, fontWeight: 700 }}>
-                          {isStaff ? `Staff · ${m.senderName}` : `Người cao tuổi · ${m.senderName}`} ·{' '}
+                    <div key={m.id} className={`voice-bubble ${roleCls}`}>
+                      {roleCls !== 'system' && (
+                        <div className="voice-bubble-head">
+                          {roleCls === 'staff' ? `Staff · ${m.senderName}` : `Người cao tuổi · ${m.senderName}`} ·{' '}
                           {formatTimeHHMM(m.createdAt)}
                         </div>
                       )}
                       <div>{m.messageText}</div>
+                      {m.hasAudio && (
+                        <button
+                          type="button"
+                          className="voice-audio-pill"
+                          onClick={() => handlePlayMessageAudio(m.id)}
+                        >
+                          <Icon name="play_arrow" size={16} />
+                          Nghe lại giọng nói{m.audioDurationSec ? ` (${m.audioDurationSec}s)` : ''}
+                        </button>
+                      )}
                     </div>
                   );
                 })}
@@ -447,14 +556,61 @@ export function VoiceSupport() {
 
               {isOpen && !lockedByOther && (
                 <>
-                  {/* Câu trả lời nhanh của Staff */}
-                  <div className="row wrap" style={{ gap: 6 }}>
+                  {/* Bảng Bộ đàm nói trực tiếp WAV 16kHz */}
+                  <div className={`voice-ptt-box ${recording ? 'recording' : ''}`}>
+                    <div className="row between wrap">
+                      <div className="row wrap">
+                        <Button
+                          variant={recording ? 'danger' : 'primary'}
+                          icon={recording ? 'stop_circle' : 'mic'}
+                          className="big"
+                          disabled={busy}
+                          onClick={handleToggleDirectVoice}
+                        >
+                          {recording ? (
+                            <>
+                              <span className="voice-rec-dot" />
+                              Dừng &amp; Phát ra Đồng hồ ({recordSeconds}s)
+                            </>
+                          ) : (
+                            'Nói trực tiếp tới Đồng hồ (Giọng thật)'
+                          )}
+                        </Button>
+                        {recording && (
+                          <Button variant="outline" icon="close" className="lg" onClick={handleCancelRecording}>
+                            Hủy ghi
+                          </Button>
+                        )}
+                      </div>
+                      <small>
+                        {recording
+                          ? 'Đang thu WAV 16kHz — thả/dừng để phát thẳng ra loa đồng hồ'
+                          : 'Giọng thật của Staff sẽ tự động phát trên loa Smartwatch'}
+                      </small>
+                    </div>
+
+                    {recording && (
+                      <div className="stack" style={{ gap: 6 }}>
+                        <div className="voice-meter">
+                          <div className="voice-meter-fill" style={{ width: `${Math.max(8, micLevel)}%` }} />
+                        </div>
+                        {liveSubtitle && (
+                          <small className="danger-text">
+                            <b>Phụ đề đang nhận diện:</b> {liveSubtitle}
+                          </small>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Câu trả lời nhanh (TTS) */}
+                  <div className="voice-quick-pills">
                     {QUICK_STAFF_REPLIES.map((q) => (
                       <button
                         key={q}
                         type="button"
-                        className="chip"
-                        disabled={busy}
+                        className="voice-quick-pill"
+                        disabled={busy || recording}
                         onClick={() => handleSend(q)}
                       >
                         {q}
@@ -462,11 +618,10 @@ export function VoiceSupport() {
                     ))}
                   </div>
 
-                  {/* Nhập / nói lời thoại gửi tới Đồng hồ */}
-                  <div className="row" style={{ gap: 8 }}>
+                  {/* Ô nhắn chữ (Đồng hồ đọc TTS) */}
+                  <div className="voice-input-row">
                     <input
-                      className="input"
-                      style={{ flex: 1 }}
+                      className="voice-text-input"
                       value={messageInput}
                       onChange={(e) => setMessageInput(e.target.value)}
                       onKeyDown={(e) => {
@@ -475,47 +630,33 @@ export function VoiceSupport() {
                           handleSend();
                         }
                       }}
-                      placeholder="Nhập hoặc bấm Micro để nói phản hồi tới Đồng hồ người cao tuổi..."
+                      placeholder="Hoặc nhập câu nhắn chữ để Đồng hồ tự đọc thành tiếng tiếng Việt..."
                     />
                     <Button
-                      variant={listening ? 'danger' : 'soft'}
-                      icon={listening ? 'mic_off' : 'mic'}
-                      onClick={handleToggleMic}
-                    >
-                      {listening ? 'Đang nghe...' : 'Nói'}
-                    </Button>
-                    <Button
-                      variant="primary"
+                      variant="tint"
                       icon="send"
-                      disabled={busy || !messageInput.trim()}
+                      className="lg"
+                      disabled={busy || recording || !messageInput.trim()}
                       onClick={() => handleSend()}
                     >
-                      Gửi tới Đồng hồ
+                      Gửi chữ (TTS)
                     </Button>
                   </div>
 
-                  {/* Kết thúc hoặc Chuyển khẩn cấp SOS */}
-                  <div
-                    style={{
-                      borderTop: '1px solid var(--line)',
-                      paddingTop: 12,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 8,
-                    }}
-                  >
+                  {/* Thanh kết thúc / Chuyển SOS */}
+                  <div className="card-actions between" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
                     <input
-                      className="input"
+                      className="voice-text-input"
                       value={summaryNote}
                       onChange={(e) => setSummaryNote(e.target.value)}
-                      placeholder="Ghi chú tổng kết phiên hỗ trợ (hoặc lý do chuyển khẩn cấp SOS)..."
+                      placeholder="Ghi chú tổng kết phiên hỗ trợ (hoặc lý do chuyển khẩn cấp SOS 115)..."
                     />
-                    <div className="row spread wrap" style={{ gap: 8 }}>
-                      <Button variant="danger" icon="emergency" disabled={busy} onClick={handleEscalate}>
-                        Chuyển thành Cảnh báo Khẩn cấp (SOS)
+                    <div className="row between wrap">
+                      <Button variant="danger-soft" icon="emergency" className="lg" disabled={busy} onClick={handleEscalate}>
+                        Chuyển Cảnh báo SOS 115
                       </Button>
-                      <Button variant="primary" icon="check_circle" disabled={busy} onClick={handleEndSession}>
-                        Hoàn tất & Kết thúc phiên
+                      <Button variant="primary" icon="check_circle" className="lg" disabled={busy} onClick={handleEndSession}>
+                        Hoàn tất &amp; Kết thúc phiên
                       </Button>
                     </div>
                   </div>
@@ -523,19 +664,20 @@ export function VoiceSupport() {
               )}
 
               {lockedByOther && isOpen && (
-                <div className="muted" style={{ color: '#b45309' }}>
-                  Phiên này đang được nhân viên <strong>{detail.handledByStaffName}</strong> trực tiếp hỗ trợ.
+                <div className="voice-medical-note">
+                  <Icon name="lock" size={18} />
+                  <span>Phiên này đang được nhân viên <b>{detail.handledByStaffName}</b> trực tiếp hỗ trợ.</span>
                 </div>
               )}
 
               {!isOpen && detail.summaryNote && (
-                <div style={{ padding: 10, borderRadius: 10, background: '#f1f5f9', fontSize: 13 }}>
-                  <strong>Kết luận phiên hỗ trợ:</strong> {detail.summaryNote}
+                <div className="voice-meta-strip">
+                  <span><Icon name="fact_check" size={16} /><b>Kết luận phiên:</b> {detail.summaryNote}</span>
                 </div>
               )}
             </div>
           )}
-        </div>
+        </section>
       </div>
     </>
   );

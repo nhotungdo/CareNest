@@ -48,6 +48,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -56,8 +57,10 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -275,6 +278,61 @@ class VoiceSupportBackendTest {
         mvc.perform(patch("/api/v1/voice-support/" + SESSION_ID + "/accept")
                         .header("Authorization", bearer(FAMILY_ID, UserRole.FAMILY_MEMBER)))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void uc23_staffUploadsRealWavVoiceClipAndWatchDownloadsAudio() throws Exception {
+        String staff1Auth = bearer(STAFF1_ID, UserRole.STAFF);
+        String familyAuth = bearer(FAMILY_ID, UserRole.FAMILY_MEMBER);
+
+        VoiceSupportSession active = new VoiceSupportSession();
+        active.setId(SESSION_ID);
+        active.setElder(elder);
+        active.setHandledByStaff(staff1);
+        active.setSessionStatus(VoiceSupportStatus.CONNECTED);
+        active.setRequestReason("Bác cần hỗ trợ");
+        active.setRequestedAt(LocalDateTime.now());
+
+        List<VoiceSupportMessage> savedMsgs = new ArrayList<>();
+        when(sessions.findById(SESSION_ID)).thenReturn(Optional.of(active));
+        when(messages.save(any(VoiceSupportMessage.class))).thenAnswer(inv -> {
+            VoiceSupportMessage m = inv.getArgument(0);
+            if (m.getId() == null) m.setId(UUID.randomUUID().toString());
+            if (m.getCreatedAt() == null) m.setCreatedAt(LocalDateTime.now());
+            savedMsgs.add(m);
+            return m;
+        });
+        when(messages.findBySession_IdOrderByCreatedAtAsc(SESSION_ID)).thenAnswer(inv -> List.copyOf(savedMsgs));
+
+        byte[] wavHeader = new byte[]{'R', 'I', 'F', 'F', 36, 0, 0, 0, 'W', 'A', 'V', 'E'};
+        MockMultipartFile wavFile = new MockMultipartFile("audio", "staff.wav", "audio/wav", wavHeader);
+
+        // 1. Staff uploads WAV clip -> 200 OK, hasAudio = true
+        mvc.perform(multipart("/api/v1/voice-support/" + SESSION_ID + "/voice")
+                        .file(wavFile)
+                        .param("messageText", "Bác ngồi yên cháu đang xem camera ạ")
+                        .param("audioDurationSec", "3")
+                        .header("Authorization", staff1Auth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.messages[0].hasAudio").value(true))
+                .andExpect(jsonPath("$.data.messages[0].audioMimeType").value("audio/wav"));
+
+        VoiceSupportMessage saved = savedMsgs.getFirst();
+        when(messages.findById(saved.getId())).thenReturn(Optional.of(saved));
+
+        // 2. Watch / Family downloads audio -> 200 OK with audio/wav bytes
+        mvc.perform(get("/api/v1/voice-support/messages/" + saved.getId() + "/audio")
+                        .header("Authorization", familyAuth))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType("audio/wav"))
+                .andExpect(content().bytes(wavHeader));
+
+        // 3. Invalid mime type rejected -> 400 Bad Request
+        MockMultipartFile badFile = new MockMultipartFile("audio", "bad.txt", "text/plain", "hello".getBytes());
+        mvc.perform(multipart("/api/v1/voice-support/" + SESSION_ID + "/voice")
+                        .file(badFile)
+                        .header("Authorization", staff1Auth))
+                .andExpect(status().isBadRequest());
     }
 
     private String bearer(String id, UserRole role) {

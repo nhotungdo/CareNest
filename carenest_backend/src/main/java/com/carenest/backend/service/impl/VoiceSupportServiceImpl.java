@@ -30,12 +30,20 @@ import com.carenest.backend.service.AlertStreamService;
 import com.carenest.backend.service.EmergencyAlertService;
 import com.carenest.backend.service.MonitoringShiftService;
 import com.carenest.backend.service.VoiceSupportService;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.FileSystemResource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 @Service
 @RequiredArgsConstructor
@@ -43,6 +51,11 @@ import org.springframework.transaction.annotation.Transactional;
 public class VoiceSupportServiceImpl implements VoiceSupportService {
     private static final List<VoiceSupportStatus> OPEN_STATUSES =
             List.of(VoiceSupportStatus.REQUESTED, VoiceSupportStatus.CONNECTED);
+    private static final long MAX_AUDIO_BYTES = 5L * 1024L * 1024L;
+    private static final Set<String> ALLOWED_AUDIO_MIMES = Set.of(
+            "audio/wav", "audio/x-wav", "audio/wave", "audio/mpeg", "audio/mp3",
+            "audio/mp4", "audio/m4a", "audio/aac", "audio/ogg", "audio/webm");
+    private static final Path VOICE_STORAGE_ROOT = Paths.get("uploads", "voice-support").toAbsolutePath().normalize();
 
     private final VoiceSupportSessionRepository sessions;
     private final VoiceSupportMessageRepository messages;
@@ -94,29 +107,56 @@ public class VoiceSupportServiceImpl implements VoiceSupportService {
     @Transactional
     public VoiceSupportSessionResponse requestSupport(
             CustomUserDetails actor, RequestVoiceSupportRequest request) {
-        access.requireElderAccess(actor, request.elderId());
+        if (actor.role() != UserRole.STAFF && actor.role() != UserRole.MANAGER) {
+            access.requireElderAccess(actor, request.elderId());
+        }
         Elder elder = elders.findById(request.elderId()).orElseThrow(ResourceNotFoundException::new);
 
         Optional<VoiceSupportSession> existing =
                 sessions.findFirstByElder_IdAndSessionStatusInOrderByRequestedAtDesc(elder.getId(), OPEN_STATUSES);
         if (existing.isPresent()) {
-            return toResponse(existing.get(), true, true);
+            VoiceSupportSession open = existing.get();
+            if (actor.role() == UserRole.STAFF && open.getHandledByStaff() == null) {
+                Staff staff = staffs.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
+                open.setHandledByStaff(staff);
+                open.setSessionStatus(VoiceSupportStatus.CONNECTED);
+                open.setAcceptedAt(LocalDateTime.now());
+                sessions.save(open);
+            }
+            return toResponse(open, true, true);
         }
 
         VoiceSupportSession session = new VoiceSupportSession();
         session.setElder(elder);
-        session.setSessionStatus(VoiceSupportStatus.REQUESTED);
         String reason = request.requestReason() == null || request.requestReason().isBlank()
-                ? "Người cao tuổi yêu cầu kết nối giọng nói với nhân viên trực từ Đồng hồ CareNest."
+                ? (actor.role() == UserRole.STAFF
+                        ? "Nhân viên trực chủ động mở kênh nói trực tiếp tới Đồng hồ sau xác minh SOS."
+                        : "Người cao tuổi yêu cầu kết nối giọng nói với nhân viên trực từ Đồng hồ CareNest.")
                 : request.requestReason().trim();
         session.setRequestReason(reason);
-        shiftService.findResponsibleStaffForElder(elder.getId()).ifPresent(session::setAssignedStaff);
+
+        if (actor.role() == UserRole.STAFF) {
+            Staff staff = staffs.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
+            session.setAssignedStaff(staff);
+            session.setHandledByStaff(staff);
+            session.setSessionStatus(VoiceSupportStatus.CONNECTED);
+            session.setAcceptedAt(LocalDateTime.now());
+        } else {
+            session.setSessionStatus(VoiceSupportStatus.REQUESTED);
+            shiftService.findResponsibleStaffForElder(elder.getId()).ifPresent(session::setAssignedStaff);
+        }
+
         VoiceSupportSession saved = sessions.save(session);
 
         VoiceSupportMessage initialMsg = new VoiceSupportMessage();
         initialMsg.setSession(saved);
-        initialMsg.setSenderRole(VoiceMessageSenderRole.ELDER);
-        initialMsg.setSenderName(elder.getFullName());
+        if (actor.role() == UserRole.STAFF) {
+            initialMsg.setSenderRole(VoiceMessageSenderRole.SYSTEM);
+            initialMsg.setSenderName(saved.getHandledByStaff() != null ? saved.getHandledByStaff().getFullName() : "Staff trực");
+        } else {
+            initialMsg.setSenderRole(VoiceMessageSenderRole.ELDER);
+            initialMsg.setSenderName(elder.getFullName());
+        }
         initialMsg.setMessageText(reason);
         messages.save(initialMsg);
 
@@ -201,6 +241,103 @@ public class VoiceSupportServiceImpl implements VoiceSupportService {
         VoiceSupportSessionResponse dto = toResponse(session, false, true);
         streamService.broadcastCustomEvent("voice.message", dto);
         return dto;
+    }
+
+    @Override
+    @Transactional
+    public VoiceSupportSessionResponse sendVoiceClip(
+            CustomUserDetails actor,
+            String id,
+            MultipartFile audio,
+            String messageText,
+            Integer audioDurationSec) {
+        if (audio == null || audio.isEmpty()) {
+            throw new BadRequestException("File âm thanh không được để trống.");
+        }
+        if (audio.getSize() > MAX_AUDIO_BYTES) {
+            throw new BadRequestException("File âm thanh vượt quá giới hạn 5MB.");
+        }
+        String rawMime = audio.getContentType() == null ? "audio/wav" : audio.getContentType().toLowerCase().split(";")[0].trim();
+        if (!ALLOWED_AUDIO_MIMES.contains(rawMime)) {
+            throw new BadRequestException("Định dạng âm thanh không được hỗ trợ: " + rawMime);
+        }
+
+        VoiceSupportSession session = sessions.findById(id).orElseThrow(ResourceNotFoundException::new);
+        requireSessionAccess(actor, session);
+        if (!OPEN_STATUSES.contains(session.getSessionStatus())) {
+            throw new ConflictException("Phiên hỗ trợ giọng nói đã kết thúc, không thể gửi thêm âm thanh.");
+        }
+
+        VoiceMessageSenderRole senderRole;
+        String senderName;
+        if (actor.role() == UserRole.STAFF) {
+            Staff staff = staffs.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
+            if (session.getHandledByStaff() != null && !session.getHandledByStaff().getId().equals(staff.getId())) {
+                throw new ConflictException("Phiên hỗ trợ đang do nhân viên khác phụ trách.");
+            }
+            if (session.getHandledByStaff() == null) {
+                session.setHandledByStaff(staff);
+                session.setSessionStatus(VoiceSupportStatus.CONNECTED);
+                session.setAcceptedAt(LocalDateTime.now());
+                sessions.save(session);
+            }
+            senderRole = VoiceMessageSenderRole.STAFF;
+            senderName = staff.getFullName();
+        } else {
+            senderRole = VoiceMessageSenderRole.ELDER;
+            senderName = session.getElder().getFullName();
+        }
+
+        String msgId = UUID.randomUUID().toString();
+        String ext = extensionForMime(rawMime);
+        Path sessionDir = VOICE_STORAGE_ROOT.resolve(session.getId()).normalize();
+        Path targetFile = sessionDir.resolve(msgId + ext).normalize();
+        if (!targetFile.startsWith(VOICE_STORAGE_ROOT)) {
+            throw new BadRequestException("Đường dẫn lưu âm thanh không hợp lệ.");
+        }
+        try {
+            Files.createDirectories(sessionDir);
+            Files.write(targetFile, audio.getBytes());
+        } catch (IOException ex) {
+            throw new IllegalStateException("Không thể lưu tệp âm thanh hỗ trợ giọng nói.", ex);
+        }
+
+        String cleanText = (messageText != null && !messageText.isBlank())
+                ? messageText.trim()
+                : (senderRole == VoiceMessageSenderRole.STAFF
+                        ? "Tin nhắn thoại trực tiếp từ nhân viên " + senderName
+                        : "Tin nhắn thoại từ " + senderName);
+
+        VoiceSupportMessage msg = new VoiceSupportMessage();
+        msg.setId(msgId);
+        msg.setSession(session);
+        msg.setSenderRole(senderRole);
+        msg.setSenderName(senderName);
+        msg.setMessageText(cleanText);
+        msg.setAudioDurationSec(audioDurationSec);
+        msg.setAudioStoragePath(VOICE_STORAGE_ROOT.relativize(targetFile).toString().replace('\\', '/'));
+        msg.setAudioMimeType(rawMime);
+        msg.setAudioSizeBytes((int) audio.getSize());
+        messages.save(msg);
+
+        VoiceSupportSessionResponse dto = toResponse(session, false, true);
+        streamService.broadcastCustomEvent("voice.message", dto);
+        return dto;
+    }
+
+    @Override
+    public VoiceAudioPayload getMessageAudio(CustomUserDetails actor, String messageId) {
+        VoiceSupportMessage msg = messages.findById(messageId).orElseThrow(ResourceNotFoundException::new);
+        requireSessionAccess(actor, msg.getSession());
+        if (msg.getAudioStoragePath() == null || msg.getAudioStoragePath().isBlank()) {
+            throw new ResourceNotFoundException();
+        }
+        Path filePath = VOICE_STORAGE_ROOT.resolve(msg.getAudioStoragePath()).normalize();
+        if (!filePath.startsWith(VOICE_STORAGE_ROOT) || !Files.exists(filePath)) {
+            throw new ResourceNotFoundException();
+        }
+        String mime = msg.getAudioMimeType() != null ? msg.getAudioMimeType() : "audio/wav";
+        return new VoiceAudioPayload(new FileSystemResource(filePath), mime, filePath.getFileName().toString());
     }
 
     @Override
@@ -296,20 +433,36 @@ public class VoiceSupportServiceImpl implements VoiceSupportService {
         access.requireElderAccess(actor, session.getElder().getId());
     }
 
+    private String extensionForMime(String mime) {
+        return switch (mime) {
+            case "audio/mpeg", "audio/mp3" -> ".mp3";
+            case "audio/mp4", "audio/m4a", "audio/aac" -> ".m4a";
+            case "audio/ogg" -> ".ogg";
+            case "audio/webm" -> ".webm";
+            default -> ".wav";
+        };
+    }
+
     private VoiceSupportSessionResponse toResponse(
             VoiceSupportSession s, boolean deduplicated, boolean includeMessages) {
         Elder elder = s.getElder();
         FamilyMember family = elder.getFamilyMember();
         List<VoiceSupportMessageResponse> msgDtos = includeMessages
                 ? messages.findBySession_IdOrderByCreatedAtAsc(s.getId()).stream()
-                        .map(m -> new VoiceSupportMessageResponse(
-                                m.getId(),
-                                s.getId(),
-                                m.getSenderRole(),
-                                m.getSenderName(),
-                                m.getMessageText(),
-                                m.getAudioDurationSec(),
-                                m.getCreatedAt()))
+                        .map(m -> {
+                            boolean hasAudio = m.getAudioStoragePath() != null && !m.getAudioStoragePath().isBlank();
+                            return new VoiceSupportMessageResponse(
+                                    m.getId(),
+                                    s.getId(),
+                                    m.getSenderRole(),
+                                    m.getSenderName(),
+                                    m.getMessageText(),
+                                    m.getAudioDurationSec(),
+                                    hasAudio,
+                                    m.getAudioMimeType(),
+                                    hasAudio ? "/api/v1/voice-support/messages/" + m.getId() + "/audio" : null,
+                                    m.getCreatedAt());
+                        })
                         .toList()
                 : List.of();
         return new VoiceSupportSessionResponse(

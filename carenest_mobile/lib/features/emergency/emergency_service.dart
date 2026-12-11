@@ -1,3 +1,6 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:carenest_mobile/core/network/api_client.dart';
 
 /// Hồ sơ người cao tuổi thật tải từ `GET /api/v1/elders`.
@@ -281,6 +284,10 @@ class VoiceSupportMessageModel {
     required this.senderRole,
     required this.messageText,
     this.senderName,
+    this.audioDurationSec,
+    this.hasAudio = false,
+    this.audioMimeType,
+    this.audioUrl,
     this.createdAt,
   });
 
@@ -288,6 +295,10 @@ class VoiceSupportMessageModel {
   final String senderRole;
   final String? senderName;
   final String messageText;
+  final int? audioDurationSec;
+  final bool hasAudio;
+  final String? audioMimeType;
+  final String? audioUrl;
   final String? createdAt;
 
   factory VoiceSupportMessageModel.fromJson(Map<String, dynamic> json) {
@@ -296,6 +307,10 @@ class VoiceSupportMessageModel {
       senderRole: (json['senderRole'] as String?) ?? 'SYSTEM',
       senderName: json['senderName'] as String?,
       messageText: (json['messageText'] as String?) ?? '',
+      audioDurationSec: (json['audioDurationSec'] as num?)?.toInt(),
+      hasAudio: (json['hasAudio'] as bool?) ?? false,
+      audioMimeType: json['audioMimeType'] as String?,
+      audioUrl: json['audioUrl'] as String?,
       createdAt: json['createdAt'] as String?,
     );
   }
@@ -551,6 +566,36 @@ class EmergencyService {
     final Map<String, dynamic> dto =
         (res.data as Map<String, dynamic>?) ?? <String, dynamic>{};
     return VoiceSupportSessionModel.fromJson(dto);
+  }
+
+  /// UC-23: Tải tệp âm thanh giọng nói thật của Staff (`GET /api/v1/voice-support/messages/{id}/audio`).
+  Future<Uint8List?> downloadVoiceMessageAudio(String messageId) async {
+    if (messageId.isEmpty) return null;
+    final HttpClient client = HttpClient();
+    try {
+      final Uri uri = Uri.parse(
+        '${_apiClient.baseUrl}/voice-support/messages/$messageId/audio',
+      );
+      final HttpClientRequest request = await client.getUrl(uri);
+      final String? token = _apiClient.authToken;
+      if (token != null && token.isNotEmpty) {
+        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      }
+      final HttpClientResponse response = await request.close();
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        return null;
+      }
+      final BytesBuilder builder = BytesBuilder(copy: false);
+      await for (final List<int> chunk in response) {
+        builder.add(chunk);
+      }
+      final Uint8List bytes = builder.takeBytes();
+      return bytes.isEmpty ? null : bytes;
+    } catch (_) {
+      return null;
+    } finally {
+      client.close(force: true);
+    }
   }
 
   /// UC-23: Kết thúc hoặc hủy phiên hỗ trợ giọng nói từ Đồng hồ / Mobile.

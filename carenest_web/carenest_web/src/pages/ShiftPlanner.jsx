@@ -478,7 +478,7 @@ export function ShiftPlanner() {
                     </td>
                     <td>
                       <Badge tone={elder?.watchOnline ? 'green' : 'orange'}>
-                        {elder?.watchOnline ? 'Online' : 'Offline'}
+                        {elder?.watchOnline ? 'Trực tuyến' : 'Ngoại tuyến'}
                       </Badge>
                     </td>
                   </tr>
@@ -533,13 +533,13 @@ export function ShiftPlanner() {
   return (
     <>
       <PageHead
-        title="Lập lịch Ca trực Giám sát (Monitoring Shift Planner)"
-        sub="Xem lại lịch sử ca trực những ngày trước, lập lịch cho hôm nay & các ngày tương lai và tự động chặn trùng lịch"
+        title="Lập lịch ca trực"
+        sub="Quản lý ca trực theo ngày và tự động chặn trùng khung giờ."
       >
         <div className="row wrap">
           <Link to="/manager/staffs" className="btn outline lg">
             <Icon name="badge" size={16} />
-            Danh sách Staff
+            Nhân viên trực
           </Link>
           <Button variant="primary" icon="add_circle" className="lg" onClick={() => openCreateDrawer()}>
             {isFutureDate ? `Đặt lịch ngày ${formatDateVi(selectedDate).split(', ')[1]}` : 'Tạo ca trực mới'}
@@ -597,7 +597,7 @@ export function ShiftPlanner() {
           {isPastDate && <Badge tone="orange">Lịch sử (Chỉ xem)</Badge>}
           {selectedDate === TODAY && <Badge tone="green">Hôm nay</Badge>}
           {isFutureDate && <Badge tone="blue">Kế hoạch tương lai</Badge>}
-          {dateLoading && <Badge tone="teal">Đang tải từ DB...</Badge>}
+          {dateLoading && <Badge tone="teal">Đang tải...</Badge>}
         </div>
       </div>
 
@@ -920,8 +920,7 @@ export function ShiftPlanner() {
             <form className="drawer-body split form" id="shift-drawer-form" onSubmit={handleSubmit}>
               <div className="drawer-col info">
               <p>
-                Nhiều Staff có thể cùng giám sát 1 Người cao tuổi. Hệ thống tự động chặn nếu{' '}
-                <b>trùng khung giờ của cùng 1 Staff</b> hoặc <b>vượt hạn mức hộ tối đa</b>.
+                Tự động chặn <b>trùng khung giờ</b> và <b>vượt hạn mức hộ</b> của mỗi nhân viên.
               </p>
 
               {conflictError && (
@@ -932,7 +931,7 @@ export function ShiftPlanner() {
               )}
 
               <div className="staff-picker">
-                <span className="field-label">Nhân viên trực (Staff) *</span>
+                <span className="field-label">Nhân viên trực *</span>
 
                 {/* Thẻ tóm tắt Staff đang chọn — bấm để mở bảng tìm & chọn */}
                 <button
@@ -1039,7 +1038,7 @@ export function ShiftPlanner() {
 
               <div className="grid-2">
                 <label>
-                  Ngày trực * (Hôm nay hoặc tương lai)
+                  Ngày trực *
                   <input
                     type="date"
                     min={TODAY}
@@ -1056,7 +1055,7 @@ export function ShiftPlanner() {
                   />
                 </label>
                 <label>
-                  Loại ca (Preset)
+                  Loại ca
                   <select
                     value={form.shiftType}
                     onChange={(e) => handleShiftTypeChange(e.target.value)}
@@ -1096,9 +1095,9 @@ export function ShiftPlanner() {
                   onChange={(e) => setForm({ ...form, status: e.target.value })}
                   disabled={form.shiftDate > TODAY}
                 >
-                  {form.shiftDate <= TODAY && <option value="ACTIVE">Đang trực (ACTIVE)</option>}
-                  <option value="SCHEDULED">Đã lên lịch (SCHEDULED)</option>
-                  {form.shiftDate <= TODAY && <option value="COMPLETED">Hoàn tất (COMPLETED)</option>}
+                  {form.shiftDate <= TODAY && <option value="ACTIVE">Đang trực</option>}
+                  <option value="SCHEDULED">Đã lên lịch</option>
+                  {form.shiftDate <= TODAY && <option value="COMPLETED">Hoàn tất</option>}
                 </select>
               </label>
 
@@ -1117,11 +1116,11 @@ export function ShiftPlanner() {
               <div className="picker-box">
                 <div className="row between">
                   <span className="field-label">
-                    Chọn Người cao tuổi * ({form.elderlyIds.length} / {maxEldersForStaff} hộ tối đa)
+                    Chọn người cao tuổi * ({form.elderlyIds.length}/{maxEldersForStaff})
                   </span>
                   <div className="row tight">
                     <button type="button" className="link" onClick={autoPickAvailableElders}>
-                      Chọn nhanh hộ trống
+                      Chọn hộ trống
                     </button>
                     <span className="muted">·</span>
                     <button
@@ -1146,7 +1145,7 @@ export function ShiftPlanner() {
                   <input
                     value={elderQuery}
                     onChange={(e) => setElderQuery(e.target.value)}
-                    placeholder="Tìm nhanh tên người cao tuổi, địa chỉ, SĐT, mã Camera..."
+                    placeholder="Tìm tên, địa chỉ, SĐT, camera..."
                   />
                 </label>
 
@@ -1155,7 +1154,7 @@ export function ShiftPlanner() {
                   onChange={setElderPickerTab}
                   items={[
                     ['all', `Tất cả (${families.length})`],
-                    ['available', `Chưa có ca giờ này (${availableEldersCount})`],
+                    ['available', `Chưa có ca (${availableEldersCount})`],
                     ['selected', `Đã chọn (${form.elderlyIds.length})`],
                   ]}
                 />
@@ -1208,7 +1207,7 @@ export function ShiftPlanner() {
                                 {f.age ? <span className="elder-age"> · {f.age}t</span> : null}
                               </b>
                               <Badge tone={f.watchOnline ? 'green' : 'orange'}>
-                                {f.watchOnline ? 'Online' : 'Offline'}
+                                {f.watchOnline ? 'Trực tuyến' : 'Ngoại tuyến'}
                               </Badge>
                             </div>
                             <div className="elder-meta-line" title={f.address}>
@@ -1229,7 +1228,7 @@ export function ShiftPlanner() {
                               <span className="elder-tags">
                                 {otherStaffs.length > 0 && (
                                   <Badge tone="blue" title={otherStaffs.join(', ')}>
-                                    Đang có {otherStaffs.length} Staff trực giờ này
+                                    {otherStaffs.length} nhân viên đang trực
                                   </Badge>
                                 )}
                                 {checked && <Badge tone="teal">Đã chọn</Badge>}

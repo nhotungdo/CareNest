@@ -16,7 +16,10 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Pattern;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.Resource;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,7 +29,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequiredArgsConstructor
@@ -94,6 +99,31 @@ public class VoiceSupportController {
             @PathVariable @Pattern(regexp = UUID_REGEX) String id,
             @Valid @RequestBody SendVoiceSupportMessageRequest request) {
         return ApiResponse.ok(service.sendMessage(actor, id, request));
+    }
+
+    /** Gửi bản ghi âm giọng nói thật (WAV/MP3/M4A/WebM) từ Website Staff truyền xuống Smartwatch hoặc ngược lại. */
+    @PostMapping(value = "/{id}/voice", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "Send real voice audio clip in voice support session")
+    public ApiResponse<VoiceSupportSessionResponse> sendVoiceClip(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable @Pattern(regexp = UUID_REGEX) String id,
+            @RequestPart("audio") MultipartFile audio,
+            @RequestParam(required = false) String messageText,
+            @RequestParam(required = false) Integer audioDurationSec) {
+        return ApiResponse.ok(service.sendVoiceClip(actor, id, audio, messageText, audioDurationSec));
+    }
+
+    /** Tải tệp âm thanh giọng nói thật của một tin nhắn thoại để phát trên Smartwatch hoặc Website. */
+    @GetMapping("/messages/{messageId}/audio")
+    @Operation(summary = "Stream or download voice support audio clip")
+    public ResponseEntity<Resource> getMessageAudio(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable @Pattern(regexp = UUID_REGEX) String messageId) {
+        VoiceSupportService.VoiceAudioPayload payload = service.getMessageAudio(actor, messageId);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(payload.contentType()))
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + payload.filename() + "\"")
+                .body(payload.resource());
     }
 
     /** Kết thúc hoặc hủy phiên hỗ trợ giọng nói kèm ghi chú tổng kết. */

@@ -189,6 +189,100 @@ class WatchApiClient {
     return data is Map<String, dynamic> ? data : null;
   }
 
+  /// UC-15: Gửi cảnh báo SOS khẩn cấp bằng giọng nói tới Backend.
+  Future<Map<String, dynamic>> triggerVoiceSos(String spokenText) async {
+    await ensurePairedSession();
+    final Map<String, dynamic> res = await _send(
+      'POST',
+      '/emergency-alerts/sos',
+      body: <String, dynamic>{
+        'elderId': elderId,
+        'triggerSource': 'WATCH_SOS',
+        'isSimulated': false,
+        'watchVoiceAsked': false,
+        'elderRespondedOnWatch': true,
+        'description': 'Người cao tuổi kêu cứu bằng giọng nói: "$spokenText"',
+      },
+    );
+    return (res['data'] as Map<String, dynamic>?) ?? <String, dynamic>{};
+  }
+
+  /// UC-17: Lấy câu hỏi xác minh 1 lần đang chờ phản hồi từ Staff Web.
+  Future<Map<String, dynamic>?> getPendingVerification() async {
+    await ensurePairedSession();
+    final Map<String, dynamic> res = await _send(
+      'GET',
+      '/emergency-alerts/watch/pending-verification?elderId=$elderId',
+    );
+    final dynamic data = res['data'];
+    return data is Map<String, dynamic> ? data : null;
+  }
+
+  /// UC-17: Gửi kết quả xác minh giọng nói (`SAFE` / `NEED_HELP` / `NO_REPLY`) về Web Staff.
+  Future<void> replyVoiceVerification({
+    required String alertId,
+    required String outcome,
+    required String replyText,
+  }) async {
+    await ensurePairedSession();
+    await _send(
+      'POST',
+      '/emergency-alerts/$alertId/verify-reply',
+      body: <String, dynamic>{
+        'outcome': outcome,
+        'replyText': replyText,
+      },
+    );
+  }
+
+  /// UC-23: Gửi lời thoại của người cao tuổi trả lời Staff trong phiên hỗ trợ giọng nói.
+  Future<void> sendVoiceSupportMessage({
+    required String sessionId,
+    required String messageText,
+  }) async {
+    await ensurePairedSession();
+    await _send(
+      'POST',
+      '/voice-support/$sessionId/messages',
+      body: <String, dynamic>{'messageText': messageText.trim()},
+    );
+  }
+
+  /// UC-23: Kết thúc phiên hỗ trợ giọng nói khi người cao tuổi nói kết thúc.
+  Future<void> endVoiceSupport({
+    required String sessionId,
+    String? summaryNote,
+  }) async {
+    await ensurePairedSession();
+    await _send(
+      'PATCH',
+      '/voice-support/$sessionId/end',
+      body: <String, dynamic>{
+        if (summaryNote != null && summaryNote.trim().isNotEmpty)
+          'summaryNote': summaryNote.trim(),
+        'cancelled': false,
+      },
+    );
+  }
+
+  /// UC-23: Tải âm thanh giọng nói thật của Staff dưới dạng Base64 để phát qua WatchAudioBridge.
+  Future<String> downloadVoiceAudioBase64(String messageId) async {
+    if (messageId.isEmpty) return '';
+    await ensurePairedSession();
+    final Uri uri = Uri.parse('$baseUrl/voice-support/messages/$messageId/audio');
+    final HttpClientRequest request = await _httpClient.getUrl(uri);
+    if (_token != null && _token!.isNotEmpty) {
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $_token');
+    }
+    final HttpClientResponse response = await request.close();
+    if (response.statusCode < 200 || response.statusCode >= 300) return '';
+    final List<int> bytes = <int>[];
+    await for (final List<int> chunk in response) {
+      bytes.addAll(chunk);
+    }
+    return bytes.isEmpty ? '' : base64Encode(bytes);
+  }
+
   Future<Map<String, dynamic>> _send(
     String method,
     String path, {

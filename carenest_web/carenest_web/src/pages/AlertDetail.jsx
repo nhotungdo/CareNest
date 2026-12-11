@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Avatar, Badge, Button, Icon, PageHead } from '../components/ui.jsx';
 import { ALERT_SOURCES, ALERT_STATUS_META, SEVERITY_META } from '../data/constants.js';
@@ -13,6 +13,14 @@ import {
   sendVoiceVerification,
 } from '../services/alertService.js';
 import { listTemplates, normalizeTriggerSourceForApi } from '../services/templateService.js';
+import {
+  endVoiceSupportSession,
+  fetchVoiceAudioBlobUrl,
+  getActiveVoiceSupportForElder,
+  requestVoiceSupportSession,
+  sendVoiceSupportAudio,
+} from '../services/voiceSupportService.js';
+import { startWavVoiceRecorder } from '../services/voiceRecorder.js';
 import { useStore } from '../store.jsx';
 import cameraImg from '../assets/camera.jpg';
 
@@ -25,6 +33,7 @@ export function AlertDetail() {
     staffs,
     currentStaff,
     lastAlertEvent,
+    lastVoiceEvent,
     acknowledgeAlert,
     resolveAlert,
     notify,
@@ -35,10 +44,20 @@ export function AlertDetail() {
   const [detailLoading, setDetailLoading] = useState(true);
   const [localNotes, setLocalNotes] = useState([]);
 
-  // Bước 1: Xác minh 1 lần qua Đồng hồ
+  // Bước 1: Xác minh 1 lần qua Đồng hồ + Nói trực tiếp giọng thật khi nguy cấp (UC-23)
   const [templates, setTemplates] = useState([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [sendingVerify, setSendingVerify] = useState(false);
+  const [voiceSession, setVoiceSession] = useState(null);
+  const [voiceRecording, setVoiceRecording] = useState(false);
+  const [voiceSending, setVoiceSending] = useState(false);
+  const [voiceSeconds, setVoiceSeconds] = useState(0);
+  const [voiceLevel, setVoiceLevel] = useState(0);
+  const [voiceSubtitle, setVoiceSubtitle] = useState('');
+  const voiceRecorderRef = useRef(null);
+  const voiceTimerRef = useRef(null);
+  const voiceSpeechRef = useRef(null);
+  const voiceSubtitleRef = useRef('');
 
   // Bước 2: Điều phối 115 & Liên hệ Người giám hộ
   const [dispatchHotline, setDispatchHotline] = useState('115');
@@ -60,6 +79,14 @@ export function AlertDetail() {
       setDetailAlert(data);
       if (data?.elderDetail?.localEmergencyPhone) {
         setDispatchHotline(data.elderDetail.localEmergencyPhone);
+      }
+      if (data?.elderlyId) {
+        try {
+          const activeVoice = await getActiveVoiceSupportForElder(data.elderlyId);
+          setVoiceSession(activeVoice || null);
+        } catch {
+          // Không chặn chi tiết cảnh báo nếu chưa có phiên thoại
+        }
       }
     } catch (err) {
       setDetailAlert(null);
@@ -99,6 +126,17 @@ export function AlertDetail() {
     }, 0);
     return () => clearTimeout(timer);
   }, [lastAlertEvent, id, loadDetail]);
+
+  // Đồng bộ tin nhắn thoại realtime từ đồng hồ người cao tuổi khi đang ở trang AlertDetail
+  useEffect(() => {
+    const elderId = detailAlert?.elderlyId;
+    if (!lastVoiceEvent || !elderId) return undefined;
+    if (lastVoiceEvent.payload?.elderId !== elderId) return undefined;
+    const timer = setTimeout(() => {
+      setVoiceSession(lastVoiceEvent.payload);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [lastVoiceEvent, detailAlert?.elderlyId]);
 
   const storeAlert = alerts.find((a) => a.id === id);
   const alert = detailAlert
@@ -300,6 +338,124 @@ export function AlertDetail() {
     notify(`Đang kết nối gọi ${elder.relative} · ${elder.phone}`);
   };
 
+  const handleToggleDirectVoice = async () => {
+    if (!alert?.elderlyId || voiceSending) return;
+    setErrMsg('');
+
+    if (voiceRecording) {
+      setVoiceRecording(false);
+      clearInterval(voiceTimerRef.current);
+      setVoiceLevel(0);
+      if (voiceSpeechRef.current) {
+        try {
+          voiceSpeechRef.current.stop();
+        } catch {
+          // ignore
+        }
+        voiceSpeechRef.current = null;
+      }
+
+      const activeRec = voiceRecorderRef.current;
+      voiceRecorderRef.current = null;
+      if (!activeRec) return;
+
+      setVoiceSending(true);
+      try {
+        const { blob, durationSec } = await activeRec.stop();
+        let activeSession = voiceSession;
+        if (!activeSession || !['REQUESTED', 'CONNECTED'].includes(activeSession.sessionStatus)) {
+          activeSession = await requestVoiceSupportSession({
+            elderId: alert.elderlyId,
+            requestReason: `Staff nói trực tiếp sau cảnh báo ${alert.sourceType} (${alert.id}).`,
+          });
+        }
+        const updated = await sendVoiceSupportAudio(activeSession.id, {
+          audioBlob: blob,
+          messageText: voiceSubtitleRef.current || undefined,
+          audioDurationSec: durationSec,
+        });
+        setVoiceSession(updated);
+        setVoiceSubtitle('');
+        voiceSubtitleRef.current = '';
+        await addLocalTimelineEntry(
+          `Đã nói trực tiếp tới Đồng hồ (${durationSec}s)${voiceSubtitleRef.current ? `: "${voiceSubtitleRef.current}"` : ''}.`
+        );
+        notify(`Đã truyền giọng nói trực tiếp (${durationSec}s) tới Đồng hồ!`);
+      } catch (err) {
+        setErrMsg(err?.message || 'Không gửi được giọng nói tới Đồng hồ.');
+      } finally {
+        setVoiceSending(false);
+        setVoiceSeconds(0);
+      }
+      return;
+    }
+
+    try {
+      const rec = await startWavVoiceRecorder({
+        onLevel: (lvl) => setVoiceLevel(lvl),
+      });
+      voiceRecorderRef.current = rec;
+      setVoiceSeconds(0);
+      setVoiceSubtitle('');
+      voiceSubtitleRef.current = '';
+      setVoiceRecording(true);
+      voiceTimerRef.current = setInterval(() => {
+        setVoiceSeconds((s) => s + 1);
+      }, 1000);
+
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (SpeechRec) {
+        try {
+          const speech = new SpeechRec();
+          speech.lang = 'vi-VN';
+          speech.continuous = true;
+          speech.interimResults = true;
+          speech.onresult = (e) => {
+            let full = '';
+            for (let i = 0; i < e.results.length; i += 1) {
+              full += e.results[i][0].transcript;
+            }
+            voiceSubtitleRef.current = full.trim();
+            setVoiceSubtitle(full.trim());
+          };
+          speech.onerror = () => {};
+          speech.start();
+          voiceSpeechRef.current = speech;
+        } catch {
+          // Bỏ qua nếu trình duyệt không hỗ trợ STT phụ đề
+        }
+      }
+    } catch (err) {
+      setErrMsg(err?.message || 'Không mở được Micro trên trình duyệt.');
+    }
+  };
+
+  const handleEndDirectVoice = async () => {
+    if (!voiceSession?.id || voiceSending) return;
+    setVoiceSending(true);
+    try {
+      await endVoiceSupportSession(voiceSession.id, {
+        summaryNote: 'Kết thúc nói chuyện trực tiếp trong phiên xử lý cảnh báo.',
+      });
+      setVoiceSession(null);
+      notify('Đã đóng kênh nói trực tiếp với Đồng hồ.');
+    } catch (err) {
+      setErrMsg(err?.message || 'Không đóng được kênh nói trực tiếp.');
+    } finally {
+      setVoiceSending(false);
+    }
+  };
+
+  const handlePlayVoiceClip = async (messageId) => {
+    try {
+      const url = await fetchVoiceAudioBlobUrl(messageId);
+      const audio = new Audio(url);
+      await audio.play();
+    } catch (err) {
+      notify(err?.message || 'Không phát được bản ghi âm.');
+    }
+  };
+
   const vitals = alert.vitalsSnapshot || {
     bpm: elder?.bpm ?? '--',
     spo2: elder?.spo2 ?? '--',
@@ -346,58 +502,86 @@ export function AlertDetail() {
         </div>
       )}
 
-      <div className="card">
+      <div className={`card alert-hero ${isClosed ? 'resolved' : alert.severity === 'CRITICAL' ? 'critical' : ''}`}>
         <div className="row between wrap">
-          <div className="row wrap">
-            <Badge tone={srcMeta.tone}>{srcMeta.short}</Badge>
-            <Badge tone={sevMeta.tone}>Mức độ: {sevMeta.label}</Badge>
-            <Badge tone={stMeta.tone}>{stMeta.label}</Badge>
-            {alert.occurrenceCount > 1 && (
-              <Badge tone="purple">Lặp lại ×{alert.occurrenceCount} lần (Dedup 120s)</Badge>
-            )}
-            {dispatchLogs.length > 0 && <Badge tone="red">Đã điều phối 115</Badge>}
-            {alert.isSimulated && <Badge tone="orange">[SIMULATED]</Badge>}
+          <div className="row">
+            {elder && <Avatar src={elder.avatar} letter={elder.letter} tone={elder.tone} size={46} />}
+            <div>
+              <div className="row tight wrap">
+                <h2 style={{ fontSize: 19 }}>{elder?.name || alert.elderFullName || 'Người cao tuổi'}</h2>
+                {elder?.age != null && <Badge tone="teal">{elder.age} tuổi</Badge>}
+                <Badge tone={srcMeta.tone}>{srcMeta.short}</Badge>
+                <Badge tone={sevMeta.tone}>{sevMeta.label}</Badge>
+                <Badge tone={stMeta.tone}>{stMeta.label}</Badge>
+                {alert.occurrenceCount > 1 && (
+                  <Badge tone="purple">Lặp lại ×{alert.occurrenceCount}</Badge>
+                )}
+                {dispatchLogs.length > 0 && <Badge tone="red">Đã gọi 115</Badge>}
+              </div>
+              <small style={{ marginTop: 2 }}>
+                {alert.title} · {alert.description}
+              </small>
+            </div>
           </div>
+
           <small className="strong">
-            Phụ trách theo ca:{' '}
-            <b className="dark">{assignedLabel}</b>
+            Phụ trách ca: <b className="dark">{assignedLabel}</b>
             {alert.acknowledgedBy && (
-              <>
-                {' '}· Đã tiếp nhận: <b className="ok-text">{alert.acknowledgedBy}</b>
-              </>
+              <> · Tiếp nhận: <b className="ok-text">{alert.acknowledgedBy}</b></>
             )}
           </small>
         </div>
-        <h2 style={{ marginTop: 10, fontSize: 19 }}>{alert.title}</h2>
-        <p style={{ color: 'var(--muted)', marginTop: 4 }}>{alert.description}</p>
+
+        {/* Thanh tiến trình 3 bước xử lý sự cố */}
+        <div className="alert-stepper">
+          <div className={`alert-step ${alert.status !== 'NEW' ? 'done' : 'current'}`}>
+            <span className="alert-step-num">{alert.status !== 'NEW' ? '✓' : '1'}</span>
+            <div>
+              <b style={{ display: 'block', fontSize: 13 }}>Tiếp nhận sự cố</b>
+              <small>{alert.acknowledgedBy ? `Đã nhận bởi ${alert.acknowledgedBy}` : 'Chờ Staff xác nhận nhận ca'}</small>
+            </div>
+          </div>
+          <div className={`alert-step ${verification ? 'done' : alert.status !== 'NEW' ? 'current' : ''}`}>
+            <span className="alert-step-num">{verification ? '✓' : '2'}</span>
+            <div>
+              <b style={{ display: 'block', fontSize: 13 }}>Xác minh &amp; Nói trực tiếp</b>
+              <small>{verification ? verificationMeta.label : 'Gửi mẫu xác minh 1 lần tới Đồng hồ'}</small>
+            </div>
+          </div>
+          <div className={`alert-step ${isClosed ? 'done' : verification ? 'current' : ''}`}>
+            <span className="alert-step-num">{isClosed ? '✓' : '3'}</span>
+            <div>
+              <b style={{ display: 'block', fontSize: 13 }}>Điều phối 115 / Đóng sự cố</b>
+              <small>{isClosed ? stMeta.label : dispatchLogs.length > 0 ? 'Đã gọi 115 — chờ đóng' : 'Gọi 115 hoặc đóng cảnh báo'}</small>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div className="detail-grid">
         <div className="stack">
           <section className="card">
             <div className="card-head">
-              <h2><Icon name="videocam" size={20} />Ảnh chụp / Giám sát Camera AI</h2>
+              <h2><Icon name="videocam" size={20} />Hình ảnh Camera giám sát</h2>
               <Badge tone="teal">
-                {alert.cameraInfo?.camId || elder?.cam} · {alert.cameraInfo?.room || elder?.room}
+                {alert.cameraInfo?.camId || elder?.cam || 'CAM'} · {alert.cameraInfo?.room || elder?.room || 'Phòng khách'}
               </Badge>
             </div>
             <div className="detail-cam">
-              <img src={cameraImg} alt="Camera AI snapshot" />
+              <img src={cameraImg} alt="Hình ảnh Camera giám sát" />
               <span className="cam-id">
-                {alert.cameraInfo?.camId || elder?.cam} · {alert.isSimulated ? 'SIMULATED' : 'AI SNAPSHOT'}
+                {alert.cameraInfo?.camId || elder?.cam || 'CAM'} · CAMERA LIVE
               </span>
               <span className="cam-time">{formatTimeHHMM(alert.lastTriggeredAt)}</span>
-              {alert.cameraInfo?.confidence && (
-                <span className="cam-caption">
-                  Độ tin cậy nhận diện AI: {alert.cameraInfo.confidence}% · {alert.cameraInfo.room}
-                </span>
-              )}
+              <span className="cam-caption">
+                {alert.cameraInfo?.room || elder?.room || 'Khu vực giám sát'} · Cập nhật lúc {formatTimeHHMM(alert.lastTriggeredAt)}
+              </span>
             </div>
           </section>
 
           <section className="card">
             <div className="card-head">
-              <h2><Icon name="monitor_heart" size={20} />Chỉ số Sinh tồn Đồng hồ AI mới nhất</h2>
+              <h2><Icon name="monitor_heart" size={20} />Chỉ số Sinh tồn Đồng hồ mới nhất</h2>
               <Badge tone={vitals.watchOnline ? 'green' : 'red'}>
                 {vitals.watchOnline ? 'Đồng hồ trực tuyến' : 'Mất kết nối'}
               </Badge>
@@ -568,6 +752,96 @@ export function AlertDetail() {
                   >
                     Đánh dấu Không phản hồi (Quá giờ)
                   </Button>
+                )}
+
+                {/* Nói trực tiếp bằng giọng thật tới Đồng hồ sau khi gửi xác minh (đặc biệt khi phản hồi nguy cấp) */}
+                {!isClosed && !lockedByOther && (
+                  <div
+                    className={`voice-inline-card ${
+                      verification.verificationStatus === 'REPLIED_NEED_HELP' ||
+                      verification.verificationStatus === 'NO_REPLY'
+                        ? 'urgent'
+                        : ''
+                    }`}
+                  >
+                    <div className="row between">
+                      <b style={{ fontSize: 13 }}>
+                        {verification.verificationStatus === 'REPLIED_NEED_HELP' ||
+                        verification.verificationStatus === 'NO_REPLY'
+                          ? 'Phản hồi nguy cấp — Nói trực tiếp tới Đồng hồ'
+                          : 'Kênh thoại trực tiếp tới Đồng hồ'}
+                      </b>
+                      {voiceSession && ['REQUESTED', 'CONNECTED'].includes(voiceSession.sessionStatus) && (
+                        <Button variant="outline" icon="close" onClick={handleEndDirectVoice} disabled={voiceSending}>
+                          Đóng kênh
+                        </Button>
+                      )}
+                    </div>
+
+                    <Button
+                      variant={
+                        voiceRecording ||
+                        verification.verificationStatus === 'REPLIED_NEED_HELP' ||
+                        verification.verificationStatus === 'NO_REPLY'
+                          ? 'danger'
+                          : 'primary'
+                      }
+                      icon={voiceRecording ? 'stop_circle' : 'mic'}
+                      className="big block"
+                      disabled={voiceSending}
+                      onClick={handleToggleDirectVoice}
+                    >
+                      {voiceSending ? (
+                        'Đang truyền giọng nói tới Đồng hồ...'
+                      ) : voiceRecording ? (
+                        <>
+                          <span className="voice-rec-dot" />
+                          Dừng &amp; Phát thẳng ra Đồng hồ ({voiceSeconds}s)
+                        </>
+                      ) : (
+                        'Bấm để Nói trực tiếp tới Đồng hồ (Giọng thật)'
+                      )}
+                    </Button>
+
+                    {voiceRecording && (
+                      <div className="stack" style={{ gap: 5 }}>
+                        <div className="voice-meter">
+                          <div className="voice-meter-fill" style={{ width: `${Math.max(8, voiceLevel)}%` }} />
+                        </div>
+                        {voiceSubtitle && (
+                          <small className="danger-text"><b>Phụ đề:</b> {voiceSubtitle}</small>
+                        )}
+                      </div>
+                    )}
+
+                    {voiceSession?.messages?.filter((m) => m.senderRole !== 'SYSTEM').length > 0 && (
+                      <div className="voice-mini-feed">
+                        {voiceSession.messages
+                          .filter((m) => m.senderRole !== 'SYSTEM')
+                          .slice(-4)
+                          .map((m) => (
+                            <div
+                              key={m.id}
+                              className={`voice-mini-item ${m.senderRole === 'STAFF' ? 'staff' : 'elder'}`}
+                            >
+                              <span>
+                                <b>{m.senderRole === 'STAFF' ? 'Staff' : 'Bác'}:</b> {m.messageText}
+                              </span>
+                              {m.hasAudio && (
+                                <button
+                                  type="button"
+                                  className="btn outline pill-btn"
+                                  style={{ color: 'var(--text)' }}
+                                  onClick={() => handlePlayVoiceClip(m.id)}
+                                >
+                                  <Icon name="play_arrow" size={15} />Nghe
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
             )}

@@ -1,18 +1,33 @@
 import 'dart:async';
-import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
-import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/network/api_client.dart';
+import 'package:carenest_mobile/core/network/mobile_session_cache.dart';
 import 'package:carenest_mobile/features/auth/auth_service.dart';
 import 'package:carenest_mobile/features/emergency/emergency_service.dart';
+import 'package:carenest_mobile/features/watch/watch_audio_player.dart';
 import 'package:carenest_mobile/features/watch/watch_vital_service.dart';
 import 'package:carenest_mobile/features/watch/watch_vitals_face.dart';
+import 'package:carenest_mobile/features/watch/watch_voice_intent.dart';
 
-/// Giao diện Đồng hồ CareNest responsive chuẩn hình vuông nội tiếp cho Wear OS Small Round.
-/// Hỗ trợ đầy đủ: SOS 1 chạm, Hỏi thăm 10s, nhận & phản hồi câu hỏi xác minh 1 lần từ Staff Web,
-/// và hiển thị cảnh báo đã điều phối cấp cứu 115.
+/// Các trạng thái Half-Duplex của đồng hồ (chống vọng giữa Loa và Micro).
+enum _WatchVoiceState {
+  idleListening,
+  speakingFeedback,
+  speakingVerify,
+  listeningVerify,
+  playingStaffVoice,
+  listeningStaffReply,
+}
+
+/// Giao diện Đồng hồ CareNest theo phong cách nhánh Hung (vòng tròn, Trái tim Hồng & Trái tim Xanh lá),
+/// tích hợp đầy đủ Đăng nhập + các tính năng Iteration 1, 2, 3 của Tùng:
+/// - UC-15: Phát SOS bằng giọng nói ("Cứu tôi") hoặc 1 chạm + Hỏi thăm 10s Không phản hồi (NO_RESPONSE)
+/// - UC-17: Xác minh 1 lần (tự đọc câu hỏi TTS + tự nghe trả lời giọng nói + nút TÔI ỔN / CẦN GIÚP)
+/// - UC-18: Hiển thị trạng thái điều phối cấp cứu 115
+/// - UC-23: Tự động phát giọng nói thật (WAV) của Staff từ Website + tự nghe bác trả lời
 class WatchSosScreen extends StatefulWidget {
   const WatchSosScreen({
     super.key,
@@ -42,11 +57,14 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
 
   bool _connecting = false;
   bool _sendingSos = false;
-  bool _refreshing = false;
   bool _replyingVerification = false;
-  bool _callingVoiceSupport = false;
+  _WatchVoiceState _voiceState = _WatchVoiceState.idleListening;
+
   String? _errorText;
   String? _infoText;
+  String _headlineText = 'Đang nghe...';
+  String _subText = 'Nói "Cứu tôi" hoặc chạm trái tim để báo SOS';
+  String _liveTranscript = '';
 
   List<ElderSummary> _elders = <ElderSummary>[];
   ElderSummary? _selectedElder;
@@ -54,28 +72,52 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
   PendingVerification? _pendingVerification;
   VoiceSupportSessionModel? _activeVoiceSupport;
 
+  final Set<String> _playedVoiceMessageIds = <String>{};
+  final Set<String> _spokenVerificationKeys = <String>{};
+
   late final WatchVitalController _vitalController = WatchVitalController(
-    onViolationAlertCreated: () => unawaited(_refreshStatus()),
+    onViolationAlertCreated: () => unawaited(_pollSilently()),
   );
+  // Page 0: Đồng hồ + Trái tim Hồng (SOS / Hỏi thăm 10s)
+  // Page 1: Xác minh 1x (UC-17) & Thoại 2 chiều với Staff (UC-23) + Trái tim Xanh lá
+  // Page 2: Vitals (đồng bộ Hiệp UC-12)
   final PageController _pageController = PageController(initialPage: 0);
   int _pageIndex = 0;
 
-  Timer? _checkTimer;
   Timer? _pollTimer;
+  Timer? _idleRestartTimer;
+  Timer? _checkTimer;
+  Timer? _verifyCountdownTimer;
   int? _checkSecondsLeft;
+  int? _verifySecondsLeft;
+  bool _disposed = false;
+  bool _micUnavailable = false;
+
+  bool get _isAudioBusy =>
+      _voiceState == _WatchVoiceState.speakingFeedback ||
+      _voiceState == _WatchVoiceState.speakingVerify ||
+      _voiceState == _WatchVoiceState.listeningVerify ||
+      _voiceState == _WatchVoiceState.playingStaffVoice ||
+      _voiceState == _WatchVoiceState.listeningStaffReply;
 
   @override
   void initState() {
     super.initState();
     if (ApiClient.instance.isAuthenticated) {
-      _loadEldersAndLatest();
+      unawaited(_loadEldersAndLatest());
     }
   }
 
   @override
   void dispose() {
-    _checkTimer?.cancel();
+    _disposed = true;
     _pollTimer?.cancel();
+    _idleRestartTimer?.cancel();
+    _checkTimer?.cancel();
+    _verifyCountdownTimer?.cancel();
+    unawaited(WatchVoiceListener.shared.stop());
+    unawaited(WatchAudioClipPlayer.shared.stop());
+    unawaited(WatchVoiceSpeaker.shared.stop());
     _pageController.dispose();
     _vitalController.dispose();
     _phoneCtrl.dispose();
@@ -83,12 +125,102 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
     super.dispose();
   }
 
+  Future<void> _connectWatch() async {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _connecting = true;
+      _errorText = null;
+      _infoText = null;
+    });
+    try {
+      final AuthSession authSession = await _authService.login(
+        phone: _phoneCtrl.text.trim(),
+        password: _passwordCtrl.text,
+      );
+      await MobileSessionCache.instance.write(<String, dynamic>{
+        'accessToken': authSession.accessToken,
+        'phone': authSession.phone,
+        'accountType': authSession.accountType,
+      });
+      await _loadEldersAndLatest();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _errorText = e.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _errorText = 'Không nối được Backend (:8080).');
+    } finally {
+      if (mounted) setState(() => _connecting = false);
+    }
+  }
+
+  Future<void> _loadEldersAndLatest() async {
+    try {
+      final List<ElderSummary> list = await _emergencyService.fetchMyElders();
+      if (!mounted) return;
+      if (list.isEmpty) {
+        setState(() {
+          _elders = <ElderSummary>[];
+          _selectedElder = null;
+          _pendingVerification = null;
+          _activeVoiceSupport = null;
+          _errorText = 'Chưa có hồ sơ người cao tuổi.';
+        });
+        return;
+      }
+      final ElderSummary chosen = _selectedElder != null &&
+              list.any((ElderSummary e) => e.id == _selectedElder!.id)
+          ? list.firstWhere((ElderSummary e) => e.id == _selectedElder!.id)
+          : list.first;
+      EmergencyAlertResult? latest;
+      PendingVerification? pending;
+      VoiceSupportSessionModel? voiceSession;
+      try {
+        latest = await _emergencyService.fetchLatestAlert(chosen.id);
+      } catch (_) {}
+      try {
+        pending = await _emergencyService.fetchPendingVerification(chosen.id);
+      } catch (_) {}
+      try {
+        voiceSession = await _emergencyService.fetchActiveVoiceSupport(chosen.id);
+      } catch (_) {}
+      if (!mounted) return;
+      setState(() {
+        _elders = list;
+        _selectedElder = chosen;
+        _lastAlert = latest;
+        _pendingVerification = pending;
+        _activeVoiceSupport = voiceSession;
+        _errorText = null;
+      });
+      unawaited(_vitalController.loadForElder(chosen.id));
+      _startPolling();
+
+      if (pending != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _goToPage(1);
+        });
+        unawaited(_handleHandsFreeVerification(pending));
+      } else if (voiceSession != null && _hasUnplayedStaffMessage(voiceSession)) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _goToPage(1);
+        });
+        unawaited(_handleStaffVoiceMessageIfNew(voiceSession));
+      } else {
+        _enterIdleListening();
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _errorText = 'Không tải được hồ sơ người cao tuổi.');
+    }
+  }
+
   void _startPolling() {
     _pollTimer?.cancel();
     if (!widget.enablePolling) return;
-    _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) {
-      if (!mounted || _selectedElder == null || _replyingVerification) return;
-      _pollSilently();
+    _pollTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (_disposed || _selectedElder == null || _replyingVerification) return;
+      unawaited(_pollSilently());
     });
   }
 
@@ -110,111 +242,152 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
         _activeVoiceSupport = voiceSession;
         if (latest != null) _lastAlert = latest;
       });
-      if (pending != null && _pageIndex != 2) {
-        _goToPage(2);
+
+      // Ưu tiên 1: Staff gửi câu hỏi xác minh 1 lần (UC-17)
+      if (pending != null) {
+        final String key = _verificationKey(pending);
+        if (!_spokenVerificationKeys.contains(key) && !_isAudioBusy) {
+          _goToPage(1);
+          unawaited(_handleHandsFreeVerification(pending));
+        }
+        return;
+      }
+
+      // Ưu tiên 2: Staff nói trực tiếp từ Website (UC-23)
+      if (voiceSession != null && !_isAudioBusy) {
+        if (_hasUnplayedStaffMessage(voiceSession)) {
+          _goToPage(1);
+          unawaited(_handleStaffVoiceMessageIfNew(voiceSession));
+        }
       }
     } catch (_) {
-      // Bỏ qua lỗi mạng tạm thời trong vòng polling nền
+      // Bỏ qua lỗi mạng tạm thời
     }
   }
 
-  Future<void> _connectWatch() async {
-    FocusScope.of(context).unfocus();
+  String _verificationKey(PendingVerification pending) =>
+      '${pending.alertId}|${pending.problemSolvingId ?? pending.questions.join('|')}';
+
+  bool _hasUnplayedStaffMessage(VoiceSupportSessionModel session) {
+    final List<VoiceSupportMessageModel> staffMsgs = session.messages
+        .where((VoiceSupportMessageModel m) => m.senderRole == 'STAFF')
+        .toList();
+    if (staffMsgs.isEmpty) return false;
+    final VoiceSupportMessageModel latest = staffMsgs.last;
+    return latest.id.isNotEmpty && !_playedVoiceMessageIds.contains(latest.id);
+  }
+
+  void _enterIdleListening() {
+    if (_disposed || !mounted) return;
+    _idleRestartTimer?.cancel();
+    _verifyCountdownTimer?.cancel();
     setState(() {
-      _connecting = true;
-      _errorText = null;
-      _infoText = null;
+      _voiceState = _WatchVoiceState.idleListening;
+      _verifySecondsLeft = null;
+      _liveTranscript = '';
+      _headlineText = _micUnavailable ? 'Sẵn sàng SOS' : 'Đang nghe...';
+      _subText = _micUnavailable
+          ? 'Chạm trái tim đỏ để phát SOS khẩn cấp'
+          : 'Nói "Cứu tôi" hoặc chạm trái tim để báo SOS';
     });
-    try {
-      await _authService.login(
-        phone: _phoneCtrl.text.trim(),
-        password: _passwordCtrl.text,
-      );
-      await _loadEldersAndLatest();
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() => _errorText = e.message);
-    } catch (_) {
-      if (!mounted) return;
-      setState(
-        () => _errorText = 'Không nối được Backend (:8080).',
-      );
-    } finally {
-      if (mounted) setState(() => _connecting = false);
-    }
+
+    if (!widget.enablePolling || _micUnavailable) return;
+    unawaited(_startIdleKeywordListen());
   }
 
-  Future<void> _loadEldersAndLatest() async {
-    final List<ElderSummary> list = await _emergencyService.fetchMyElders();
-    if (!mounted) return;
-    if (list.isEmpty) {
+  Future<void> _startIdleKeywordListen() async {
+    if (_disposed || _voiceState != _WatchVoiceState.idleListening) return;
+    final bool started = await WatchVoiceListener.shared.listen(
+      listenFor: const Duration(seconds: 20),
+      pauseFor: const Duration(milliseconds: 2200),
+      onPartial: (String partial) {
+        if (!mounted || _voiceState != _WatchVoiceState.idleListening) return;
+        setState(() => _liveTranscript = partial);
+        if (WatchVoiceIntent.detectSosCommand(partial)) {
+          unawaited(_sendSos(spokenText: partial));
+        }
+      },
+      onResult: (String finalText) {
+        if (!mounted || _voiceState != _WatchVoiceState.idleListening) return;
+        if (WatchVoiceIntent.detectSosCommand(finalText)) {
+          unawaited(_sendSos(spokenText: finalText));
+        } else {
+          _scheduleIdleRestart();
+        }
+      },
+      onDone: _scheduleIdleRestart,
+      onError: () {
+        if (!mounted) return;
+        _scheduleIdleRestart(delayMs: 1400);
+      },
+    );
+    if (!started && mounted) {
       setState(() {
-        _elders = <ElderSummary>[];
-        _selectedElder = null;
-        _pendingVerification = null;
-        _errorText = 'Chưa có hồ sơ người cao tuổi.';
-      });
-      return;
-    }
-    final ElderSummary chosen = _selectedElder != null &&
-            list.any((ElderSummary e) => e.id == _selectedElder!.id)
-        ? list.firstWhere((ElderSummary e) => e.id == _selectedElder!.id)
-        : list.first;
-    EmergencyAlertResult? latest;
-    PendingVerification? pending;
-    try {
-      latest = await _emergencyService.fetchLatestAlert(chosen.id);
-    } catch (_) {}
-    try {
-      pending = await _emergencyService.fetchPendingVerification(chosen.id);
-    } catch (_) {}
-    if (!mounted) return;
-    setState(() {
-      _elders = list;
-      _selectedElder = chosen;
-      _lastAlert = latest;
-      _pendingVerification = pending;
-      _errorText = null;
-    });
-    _startPolling();
-    unawaited(_vitalController.loadForElder(chosen.id));
-    if (pending != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _goToPage(2);
+        _micUnavailable = true;
+        _headlineText = 'Sẵn sàng SOS';
+        _subText = 'Chạm trái tim đỏ để phát SOS khẩn cấp';
       });
     }
   }
 
+  void _scheduleIdleRestart({int delayMs = 700}) {
+    if (_disposed || !widget.enablePolling) return;
+    if (_voiceState != _WatchVoiceState.idleListening) return;
+    _idleRestartTimer?.cancel();
+    _idleRestartTimer = Timer(Duration(milliseconds: delayMs), () {
+      if (!_disposed && _voiceState == _WatchVoiceState.idleListening) {
+        unawaited(_startIdleKeywordListen());
+      }
+    });
+  }
+
+  /// UC-15: Gửi cảnh báo SOS hoặc Không phản hồi (bằng giọng nói hoặc chạm 1 lần).
   Future<void> _sendSos({
     String triggerSource = 'WATCH_SOS',
     bool watchVoiceAsked = false,
+    String? spokenText,
   }) async {
     final ElderSummary? elder = _selectedElder;
     if (elder == null || _sendingSos) return;
 
+    await WatchVoiceListener.shared.stop();
+    if (!mounted) return;
     setState(() {
       _sendingSos = true;
+      _voiceState = _WatchVoiceState.speakingFeedback;
       _errorText = null;
       _infoText = null;
+      _headlineText = triggerSource == 'NO_RESPONSE'
+          ? 'KHÔNG PHẢN HỒI'
+          : 'ĐANG PHÁT SOS...';
+      _subText = spokenText != null
+          ? 'Bác nói: "$spokenText"'
+          : 'Đang gửi tín hiệu khẩn cấp tới Staff...';
     });
     try {
       final EmergencyAlertResult res = await _emergencyService.triggerSosAlert(
         elderId: elder.id,
         triggerSource: triggerSource,
         watchVoiceAsked: watchVoiceAsked,
-        elderRespondedOnWatch: false,
+        elderRespondedOnWatch: spokenText != null,
+        description: spokenText != null
+            ? 'Người cao tuổi kêu cứu bằng giọng nói trên Đồng hồ: "$spokenText"'
+            : null,
       );
       if (!mounted) return;
       setState(() {
         _lastAlert = res;
-        if (res.deduplicated) {
-          _infoText = 'Gộp ×${res.occurrenceCount} (120s)';
-        } else if (triggerSource == 'NO_RESPONSE') {
-          _infoText = 'Đã gửi: Không phản hồi';
-        } else {
-          _infoText = 'Đã phát SOS tới Staff!';
-        }
+        _infoText = res.deduplicated
+            ? 'Gộp ×${res.occurrenceCount} (120s)'
+            : (triggerSource == 'NO_RESPONSE'
+                ? 'Đã gửi: Không phản hồi'
+                : 'Đã phát SOS tới Staff!');
       });
+      await WatchVoiceSpeaker.shared.speak(
+        triggerSource == 'NO_RESPONSE'
+            ? 'Chưa thấy phản hồi, đã gửi cảnh báo tới nhân viên trực!'
+            : 'Đã gửi tín hiệu cấp cứu tới nhân viên trực, bác giữ bình tĩnh nhé!',
+      );
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _errorText = e.message);
@@ -223,32 +396,224 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
       setState(() => _errorText = 'Lỗi mạng khi gửi SOS.');
     } finally {
       if (mounted) setState(() => _sendingSos = false);
+      _enterIdleListening();
     }
   }
 
-  Future<void> _replyVerification(String outcome) async {
+  /// UC-15: Đếm ngược hỏi thăm 10s — nếu không xác nhận sẽ tự bắn NO_RESPONSE.
+  void _startVoiceCheckCountdown() {
+    _checkTimer?.cancel();
+    setState(() {
+      _checkSecondsLeft = 10;
+      _errorText = null;
+      _infoText = 'Bấm "TÔI ỔN" để hủy';
+    });
+    unawaited(
+      WatchVoiceSpeaker.shared.speak('Bác có đang ổn không? Nếu ổn hãy bấm Tôi ổn.'),
+    );
+    _checkTimer = Timer.periodic(const Duration(seconds: 1), (Timer t) {
+      if (_disposed || !mounted) {
+        t.cancel();
+        return;
+      }
+      final int left = (_checkSecondsLeft ?? 1) - 1;
+      if (left <= 0) {
+        t.cancel();
+        setState(() => _checkSecondsLeft = null);
+        unawaited(_sendSos(triggerSource: 'NO_RESPONSE', watchVoiceAsked: true));
+      } else {
+        setState(() => _checkSecondsLeft = left);
+      }
+    });
+  }
+
+  void _confirmImOkay() {
+    _checkTimer?.cancel();
+    unawaited(WatchVoiceSpeaker.shared.stop());
+    setState(() {
+      _checkSecondsLeft = null;
+      _infoText = 'Đã xác nhận an toàn';
+    });
+  }
+
+  /// UC-17: Xác minh 1 lần — tự đọc câu hỏi bằng TTS -> bíp -> tự mở Micro nghe trả lời (vẫn cho bấm nút dự phòng).
+  Future<void> _handleHandsFreeVerification(
+    PendingVerification pending, {
+    int attempt = 1,
+  }) async {
+    final String key = _verificationKey(pending);
+    _spokenVerificationKeys.add(key);
+
+    await WatchVoiceListener.shared.stop();
+    _idleRestartTimer?.cancel();
+    if (!mounted) return;
+
+    final String spokenQuestions = pending.questions.isNotEmpty
+        ? pending.questions.join('. ')
+        : 'Bác có đang ổn không? Hãy nói Tôi ổn hoặc Cần giúp.';
+
+    setState(() {
+      _voiceState = _WatchVoiceState.speakingVerify;
+      _headlineText = 'Staff xác minh';
+      _subText = spokenQuestions;
+      _liveTranscript = '';
+    });
+
+    await WatchVoiceSpeaker.shared.speak(
+      attempt == 1
+          ? spokenQuestions
+          : 'Bác nói rõ hơn giúp cháu, bác đang ổn hay cần giúp đỡ ạ?',
+    );
+    if (_disposed || !mounted || _pendingVerification == null) return;
+
+    await WatchAudioClipPlayer.shared.playBeep();
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    if (_disposed || !mounted || _pendingVerification == null) return;
+
+    const int listenSeconds = 15;
+    setState(() {
+      _voiceState = _WatchVoiceState.listeningVerify;
+      _verifySecondsLeft = listenSeconds;
+      _headlineText = 'Mời bác trả lời...';
+      _subText = spokenQuestions;
+    });
+
+    final Completer<String?> replyCompleter = Completer<String?>();
+    _verifyCountdownTimer?.cancel();
+    _verifyCountdownTimer = Timer.periodic(const Duration(seconds: 1), (Timer t) {
+      if (_disposed || !mounted || _pendingVerification == null) {
+        t.cancel();
+        if (!replyCompleter.isCompleted) replyCompleter.complete(null);
+        return;
+      }
+      final int next = (_verifySecondsLeft ?? 1) - 1;
+      if (next <= 0) {
+        t.cancel();
+        if (!replyCompleter.isCompleted) replyCompleter.complete(null);
+      } else {
+        setState(() => _verifySecondsLeft = next);
+      }
+    });
+
+    final bool started = await WatchVoiceListener.shared.listen(
+      listenFor: const Duration(seconds: listenSeconds),
+      pauseFor: const Duration(milliseconds: 2500),
+      onPartial: (String partial) {
+        if (!mounted) return;
+        setState(() => _liveTranscript = partial);
+        final WatchVerifyIntent quick =
+            WatchVoiceIntent.classifyVerificationReply(partial);
+        if (quick != WatchVerifyIntent.unknown && !replyCompleter.isCompleted) {
+          replyCompleter.complete(partial);
+        }
+      },
+      onResult: (String finalText) {
+        if (!replyCompleter.isCompleted) replyCompleter.complete(finalText);
+      },
+      onDone: () {
+        if (!replyCompleter.isCompleted) {
+          replyCompleter.complete(_liveTranscript.isNotEmpty ? _liveTranscript : null);
+        }
+      },
+      onError: () {
+        if (!replyCompleter.isCompleted) replyCompleter.complete(null);
+      },
+    );
+
+    if (!started) {
+      _verifyCountdownTimer?.cancel();
+      if (mounted) {
+        setState(() {
+          _verifySecondsLeft = null;
+          _voiceState = _WatchVoiceState.idleListening;
+          _headlineText = 'Staff xác minh';
+        });
+      }
+      return;
+    }
+
+    final String? replyText = await replyCompleter.future;
+    _verifyCountdownTimer?.cancel();
+    await WatchVoiceListener.shared.stop();
+    if (_disposed || !mounted || _pendingVerification == null) return;
+
+    if (replyText == null || replyText.trim().isEmpty) {
+      if (attempt == 1) {
+        await _handleHandsFreeVerification(pending, attempt: 2);
+        return;
+      }
+      await _replyVerification(
+        'NO_REPLY',
+        customReplyText: 'Người cao tuổi không phản hồi qua giọng nói trên đồng hồ.',
+      );
+      return;
+    }
+
+    final WatchVerifyIntent intent =
+        WatchVoiceIntent.classifyVerificationReply(replyText);
+    if (intent == WatchVerifyIntent.safe) {
+      await _replyVerification(
+        'SAFE',
+        customReplyText: 'Bác trả lời bằng giọng nói: "$replyText"',
+      );
+    } else if (intent == WatchVerifyIntent.needHelp) {
+      await _replyVerification(
+        'NEED_HELP',
+        customReplyText: 'Bác kêu cứu bằng giọng nói: "$replyText"',
+      );
+    } else if (attempt == 1) {
+      await _handleHandsFreeVerification(pending, attempt: 2);
+    } else {
+      await _replyVerification(
+        'NEED_HELP',
+        customReplyText: 'Bác phản hồi chưa rõ trên đồng hồ: "$replyText"',
+      );
+    }
+  }
+
+  Future<void> _replyVerification(
+    String outcome, {
+    String? customReplyText,
+  }) async {
     final PendingVerification? pending = _pendingVerification;
     if (pending == null || _replyingVerification) return;
 
+    _verifyCountdownTimer?.cancel();
+    await WatchVoiceListener.shared.stop();
+    await WatchVoiceSpeaker.shared.stop();
+    if (!mounted) return;
+
     setState(() {
       _replyingVerification = true;
+      _verifySecondsLeft = null;
       _errorText = null;
+      _voiceState = _WatchVoiceState.speakingFeedback;
     });
     try {
       await _emergencyService.replyVoiceVerification(
         alertId: pending.alertId,
         outcome: outcome,
-        replyText: outcome == 'SAFE'
-            ? 'Tôi ổn (bấm từ Đồng hồ Wear OS)'
-            : 'Tôi cần giúp đỡ khẩn cấp! (bấm từ Đồng hồ Wear OS)',
+        replyText: customReplyText ??
+            (outcome == 'SAFE'
+                ? 'Tôi ổn (xác nhận từ Đồng hồ CareNest)'
+                : outcome == 'NO_REPLY'
+                    ? 'Không phản hồi trên đồng hồ'
+                    : 'Tôi cần giúp đỡ khẩn cấp! (từ Đồng hồ CareNest)'),
       );
       if (!mounted) return;
       setState(() {
         _pendingVerification = null;
         _infoText = outcome == 'SAFE'
             ? 'Đã gửi: TÔI ỔN'
-            : 'Đã gửi: CẦN GIÚP KHẨN CẤP!';
+            : outcome == 'NO_REPLY'
+                ? 'Đã báo: Không phản hồi'
+                : 'Đã gửi: CẦN GIÚP KHẨN CẤP!';
       });
+      await WatchVoiceSpeaker.shared.speak(
+        outcome == 'SAFE'
+            ? 'Đã báo với nhân viên trực là bác đang ổn.'
+            : 'Đã báo khẩn cấp, nhân viên trực sẽ hỗ trợ bác ngay!',
+      );
       await _pollSilently();
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -258,166 +623,121 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
       setState(() => _errorText = 'Không gửi được phản hồi.');
     } finally {
       if (mounted) setState(() => _replyingVerification = false);
+      _enterIdleListening();
     }
   }
 
-  Future<void> _refreshStatus() async {
-    final ElderSummary? elder = _selectedElder;
-    if (elder == null || _refreshing) return;
-    setState(() {
-      _refreshing = true;
-      _errorText = null;
-    });
-    try {
-      final EmergencyAlertResult? latest =
-          await _emergencyService.fetchLatestAlert(elder.id);
-      final PendingVerification? pending =
-          await _emergencyService.fetchPendingVerification(elder.id);
-      if (!mounted) return;
-      setState(() {
-        _lastAlert = latest;
-        _pendingVerification = pending;
-        _infoText = pending != null
-            ? 'Staff gửi câu hỏi xác minh!'
-            : (latest == null ? 'Chưa có cảnh báo.' : latest.statusLabelVi);
-      });
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() => _errorText = e.message);
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _errorText = 'Không tải được trạng thái.');
-    } finally {
-      if (mounted) setState(() => _refreshing = false);
-    }
-  }
+  /// UC-23: Tự động phát giọng thật (WAV) của Staff -> Đợi phát xong -> Bíp -> Tự mở Micro thu lời bác trả lời.
+  Future<void> _handleStaffVoiceMessageIfNew(
+    VoiceSupportSessionModel session,
+  ) async {
+    final List<VoiceSupportMessageModel> staffMsgs = session.messages
+        .where((VoiceSupportMessageModel m) => m.senderRole == 'STAFF')
+        .toList();
+    if (staffMsgs.isEmpty) return;
+    final VoiceSupportMessageModel latest = staffMsgs.last;
+    if (latest.id.isEmpty || _playedVoiceMessageIds.contains(latest.id)) return;
+    _playedVoiceMessageIds.add(latest.id);
 
-  /// UC-23: Người cao tuổi chủ động gọi hỗ trợ giọng nói tới nhân viên trực.
-  Future<void> _requestVoiceSupport() async {
-    final ElderSummary? elder = _selectedElder;
-    if (elder == null || _callingVoiceSupport) return;
-    setState(() {
-      _callingVoiceSupport = true;
-      _errorText = null;
-    });
-    try {
-      final VoiceSupportSessionModel session =
-          await _emergencyService.requestVoiceSupport(
-        elderId: elder.id,
-        requestReason: 'Bác cần nói chuyện hỗ trợ với nhân viên trực từ Đồng hồ.',
-      );
-      if (!mounted) return;
-      setState(() {
-        _activeVoiceSupport = session;
-        _infoText = session.statusLabelVi;
-      });
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() => _errorText = e.message);
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _errorText = 'Không gọi được hỗ trợ giọng nói.');
-    } finally {
-      if (mounted) setState(() => _callingVoiceSupport = false);
-    }
-  }
+    await WatchVoiceListener.shared.stop();
+    _idleRestartTimer?.cancel();
+    if (!mounted) return;
 
-  Future<void> _sendWatchVoiceReply(String text) async {
-    final VoiceSupportSessionModel? session = _activeVoiceSupport;
-    if (session == null || _callingVoiceSupport) return;
     setState(() {
-      _callingVoiceSupport = true;
-      _errorText = null;
+      _voiceState = _WatchVoiceState.playingStaffVoice;
+      _headlineText = 'Staff đang nói...';
+      _subText = latest.messageText;
+      _liveTranscript = '';
     });
-    try {
-      final VoiceSupportSessionModel updated =
+
+    bool playedRealAudio = false;
+    if (latest.hasAudio) {
+      final Uint8List? bytes =
+          await _emergencyService.downloadVoiceMessageAudio(latest.id);
+      if (bytes != null && bytes.isNotEmpty) {
+        playedRealAudio = await WatchAudioClipPlayer.shared.playBytes(bytes);
+      }
+    }
+    if (!playedRealAudio && latest.messageText.trim().isNotEmpty) {
+      await WatchVoiceSpeaker.shared.speak(latest.messageText);
+    }
+    if (_disposed || !mounted) return;
+
+    await WatchAudioClipPlayer.shared.playBeep();
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    if (_disposed || !mounted) return;
+
+    setState(() {
+      _voiceState = _WatchVoiceState.listeningStaffReply;
+      _headlineText = 'Mời bác nói lại...';
+      _subText = 'Nói tự nhiên, đồng hồ sẽ tự gửi cho Staff';
+      _liveTranscript = '';
+    });
+
+    final Completer<String?> replyCompleter = Completer<String?>();
+    final bool started = await WatchVoiceListener.shared.listen(
+      listenFor: const Duration(seconds: 15),
+      pauseFor: const Duration(milliseconds: 2500),
+      onPartial: (String partial) {
+        if (!mounted) return;
+        setState(() => _liveTranscript = partial);
+      },
+      onResult: (String finalText) {
+        if (!replyCompleter.isCompleted) replyCompleter.complete(finalText);
+      },
+      onDone: () {
+        if (!replyCompleter.isCompleted) {
+          replyCompleter.complete(_liveTranscript.isNotEmpty ? _liveTranscript : null);
+        }
+      },
+      onError: () {
+        if (!replyCompleter.isCompleted) replyCompleter.complete(null);
+      },
+    );
+
+    if (started) {
+      final String? elderReply = await replyCompleter.future;
+      await WatchVoiceListener.shared.stop();
+      if (_disposed || !mounted) return;
+      if (elderReply != null && elderReply.trim().isNotEmpty) {
+        try {
           await _emergencyService.sendVoiceSupportMessage(
-        sessionId: session.id,
-        messageText: text,
-      );
-      if (!mounted) return;
-      setState(() {
-        _activeVoiceSupport = updated;
-        _infoText = 'Đã gửi lời thoại tới Staff.';
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _errorText = 'Không gửi được lời thoại.');
-    } finally {
-      if (mounted) setState(() => _callingVoiceSupport = false);
-    }
-  }
-
-  Future<void> _endWatchVoiceSupport() async {
-    final VoiceSupportSessionModel? session = _activeVoiceSupport;
-    if (session == null || _callingVoiceSupport) return;
-    setState(() {
-      _callingVoiceSupport = true;
-      _errorText = null;
-    });
-    try {
-      await _emergencyService.endVoiceSupport(
-        sessionId: session.id,
-        cancelled: session.isRequested,
-        summaryNote: session.isRequested
-            ? 'Người cao tuổi hủy gọi từ Đồng hồ.'
-            : 'Người cao tuổi kết thúc cuộc gọi hỗ trợ.',
-      );
-      if (!mounted) return;
-      setState(() {
-        _activeVoiceSupport = null;
-        _infoText = 'Đã kết thúc gọi hỗ trợ Staff.';
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _errorText = 'Không kết thúc được phiên hỗ trợ.');
-    } finally {
-      if (mounted) setState(() => _callingVoiceSupport = false);
-    }
-  }
-
-  void _startVoiceCheckCountdown() {
-    _checkTimer?.cancel();
-    setState(() {
-      _checkSecondsLeft = 10;
-      _errorText = null;
-      _infoText = 'Bấm "TÔI ỔN" để hủy';
-    });
-    _checkTimer = Timer.periodic(const Duration(seconds: 1), (Timer t) {
-      if (!mounted) {
-        t.cancel();
-        return;
+            sessionId: session.id,
+            messageText: elderReply.trim(),
+          );
+          if (WatchVoiceIntent.isEndVoiceSupportPhrase(elderReply)) {
+            await _emergencyService.endVoiceSupport(
+              sessionId: session.id,
+              summaryNote: 'Người cao tuổi nói kết thúc: "$elderReply"',
+            );
+            if (mounted) setState(() => _activeVoiceSupport = null);
+          }
+        } catch (_) {}
       }
-      final int left = (_checkSecondsLeft ?? 1) - 1;
-      if (left <= 0) {
-        t.cancel();
-        setState(() => _checkSecondsLeft = null);
-        _sendSos(triggerSource: 'NO_RESPONSE', watchVoiceAsked: true);
-      } else {
-        setState(() => _checkSecondsLeft = left);
-      }
-    });
-  }
+    }
 
-  void _confirmImOkay() {
-    _checkTimer?.cancel();
-    setState(() {
-      _checkSecondsLeft = null;
-      _infoText = 'Đã xác nhận an toàn';
-    });
+    _enterIdleListening();
   }
 
   void _logout() {
-    _checkTimer?.cancel();
     _pollTimer?.cancel();
+    _idleRestartTimer?.cancel();
+    _checkTimer?.cancel();
+    _verifyCountdownTimer?.cancel();
+    unawaited(WatchVoiceListener.shared.stop());
+    unawaited(WatchAudioClipPlayer.shared.stop());
+    unawaited(WatchVoiceSpeaker.shared.stop());
     _vitalController.reset();
     _authService.logout();
+    unawaited(MobileSessionCache.instance.clear());
     setState(() {
       _elders = <ElderSummary>[];
       _selectedElder = null;
       _lastAlert = null;
       _pendingVerification = null;
+      _activeVoiceSupport = null;
       _checkSecondsLeft = null;
+      _verifySecondsLeft = null;
       _infoText = null;
       _errorText = null;
       _pageIndex = 0;
@@ -434,777 +754,634 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
     }
   }
 
-  Future<void> _triggerDistressFromVitals() async {
-    _goToPage(2);
-    await _sendSos();
+  String _clockNow() {
+    final DateTime now = DateTime.now();
+    return '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
   }
 
   @override
   Widget build(BuildContext context) {
     final bool connected =
         ApiClient.instance.isAuthenticated && _selectedElder != null;
+    final bool isSosActive = (_lastAlert?.isDispatched115 ?? false) ||
+        _pendingVerification != null ||
+        _voiceState == _WatchVoiceState.speakingFeedback ||
+        _voiceState == _WatchVoiceState.listeningVerify;
+    final Color ringColor = !connected
+        ? const Color(0xFF2D6A62)
+        : isSosActive
+            ? const Color(0xFFDC2626)
+            : (_isAudioBusy
+                ? const Color(0xFFF43F5E)
+                : const Color(0xFF2D6A62));
 
-    return MediaQuery(
-      // Giữ tỉ lệ chữ ổn định trên đồng hồ tròn nhỏ để không tràn khung
-      data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling),
-      child: Scaffold(
-        backgroundColor: const Color(0xFF0B1315),
-        body: SafeArea(
-          child: LayoutBuilder(
-            builder: (BuildContext context, BoxConstraints constraints) {
-              final double diameter =
-                  math.min(constraints.maxWidth, constraints.maxHeight);
-              // Vùng an toàn hình vuông nội tiếp đường tròn: (1 - 1/√2)/2 ≈ 14.6% đường kính
-              final double safeInset = (diameter * 0.146).clamp(14.0, 34.0);
-              final double safeSide = math.max(110.0, diameter - safeInset * 2);
-              final bool compact = diameter <= 215;
+    return PopScope(
+      canPop: false,
+      child: MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling),
+        child: Scaffold(
+        backgroundColor: const Color(0xFF080C0B),
+        body: LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) {
+            final double side = constraints.biggest.shortestSide;
+            final bool compact = side < 240;
+            // Hình vuông nội tiếp hình tròn: (1 - 1/√2)/2 ≈ 14.6% → dùng 15.5% để chữ không bao giờ bị cắt ở viền cong.
+            final double safeInset = (side * 0.155).clamp(24.0, 44.0);
+            final double safeSide = (side - safeInset * 2).clamp(110.0, 320.0);
 
-              if (!connected) {
-                return SingleChildScrollView(
-                  physics: const BouncingScrollPhysics(),
-                  padding: EdgeInsets.symmetric(
-                    horizontal: safeInset,
-                    vertical: safeInset,
+            return Center(
+              child: Container(
+                width: side,
+                height: side,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: const Color(0xFF0E1413),
+                  border: Border.all(color: ringColor, width: compact ? 2.5 : 3.5),
+                ),
+                child: ClipOval(
+                  child: !connected
+                      ? _buildHungStyleLoginFace(compact, safeInset)
+                      : Stack(
+                          children: <Widget>[
+                            PageView(
+                              controller: _pageController,
+                              physics: const ClampingScrollPhysics(),
+                              onPageChanged: (int idx) {
+                                setState(() => _pageIndex = idx);
+                              },
+                              children: <Widget>[
+                                _buildHungStyleHeartFace(compact, safeInset, safeSide),
+                                _buildHungStyleConversationFace(compact, safeInset, safeSide),
+                                WatchVitalsFace(
+                                  controller: _vitalController,
+                                  diameter: side,
+                                  onOpenSyncControls: () {
+                                    final ElderSummary? elder = _selectedElder;
+                                    if (elder != null) {
+                                      unawaited(_vitalController.loadForElder(elder.id));
+                                    }
+                                  },
+                                  onTriggerSos: () => unawaited(_sendSos()),
+                                ),
+                              ],
+                            ),
+                            Positioned(
+                              bottom: compact ? 6 : 10,
+                              left: 0,
+                              right: 0,
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: List<Widget>.generate(
+                                  3,
+                                  (int i) => GestureDetector(
+                                    onTap: () => _goToPage(i),
+                                    behavior: HitTestBehavior.opaque,
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 4,
+                                        vertical: 3,
+                                      ),
+                                      child: Container(
+                                        width: _pageIndex == i ? 10 : 5,
+                                        height: 5,
+                                        decoration: BoxDecoration(
+                                          color: _pageIndex == i
+                                              ? const Color(0xFF81D4C3)
+                                              : const Color(0xFF33413F),
+                                          borderRadius: BorderRadius.circular(3),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    ),
+    );
+  }
+
+  /// Màn hình Đăng nhập Đồng hồ nằm gọn trong hình vuông an toàn nội tiếp mặt tròn.
+  Widget _buildHungStyleLoginFace(bool compact, double safeInset) {
+    return Padding(
+      padding: EdgeInsets.all(safeInset),
+      child: Center(
+        child: SingleChildScrollView(
+          physics: const BouncingScrollPhysics(),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(
+                Icons.favorite_rounded,
+                color: const Color(0xFFF43F5E),
+                size: compact ? 18 : 24,
+              ),
+              const SizedBox(height: 3),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  'CareNest Watch',
+                  style: TextStyle(
+                    color: const Color(0xFF81D4C3),
+                    fontWeight: FontWeight.w800,
+                    fontSize: compact ? 11 : 13,
                   ),
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      minWidth: safeSide,
-                      minHeight: safeSide,
+                ),
+              ),
+              SizedBox(height: compact ? 5 : 7),
+              SizedBox(
+                height: compact ? 28 : 32,
+                child: TextField(
+                  controller: _phoneCtrl,
+                  keyboardType: TextInputType.phone,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: compact ? 10 : 11.5,
+                  ),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 5,
                     ),
-                    child: Center(
-                      child: _buildWatchLoginFace(safeSide, compact),
+                    hintText: 'Số điện thoại',
+                    hintStyle: const TextStyle(color: Colors.white54, fontSize: 9.5),
+                    filled: true,
+                    fillColor: const Color(0xFF1A2524),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: Color(0xFF2D6A62)),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: Color(0xFF2D6A62)),
                     ),
                   ),
-                );
-              }
+                ),
+              ),
+              SizedBox(height: compact ? 5 : 7),
+              SizedBox(
+                width: double.infinity,
+                height: compact ? 28 : 32,
+                child: ElevatedButton(
+                  onPressed: _connecting ? null : _connectWatch,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF0F766E),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    shape: const StadiumBorder(),
+                  ),
+                  child: _connecting
+                      ? const SizedBox(
+                          width: 13,
+                          height: 13,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            'Kết nối Đồng hồ',
+                            style: TextStyle(
+                              fontSize: compact ? 10 : 11.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                ),
+              ),
+              if (_errorText != null) ...<Widget>[
+                const SizedBox(height: 4),
+                Text(
+                  _errorText!,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Color(0xFFFCA5A5), fontSize: 9),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
-              return Stack(
+  /// Page 0 — Mặt chính chuẩn nhánh Hung nằm gọn trong hình vuông an toàn nội tiếp (0 tràn, 0 cắt chữ).
+  Widget _buildHungStyleHeartFace(
+    bool compact,
+    double safeInset,
+    double safeSide,
+  ) {
+    final bool isDispatched = _lastAlert?.isDispatched115 ?? false;
+    final bool activeWave = _isAudioBusy;
+    final double heartSize = (safeSide * (activeWave ? 0.38 : 0.34)).clamp(42.0, 66.0);
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        safeInset,
+        safeInset * 0.85,
+        safeInset,
+        safeInset * 0.95,
+      ),
+      child: Center(
+        child: SingleChildScrollView(
+          physics: const BouncingScrollPhysics(),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
-                  Positioned.fill(
-                    child: PageView(
-                      controller: _pageController,
-                      onPageChanged: (int idx) {
-                        setState(() => _pageIndex = idx);
-                      },
-                      children: <Widget>[
-                        WatchVitalsFace(
-                          controller: _vitalController,
-                          diameter: diameter,
-                          onOpenSyncControls: () => _goToPage(1),
-                          onTriggerSos: () =>
-                              unawaited(_triggerDistressFromVitals()),
-                        ),
-                        WatchVitalSyncFace(
-                          controller: _vitalController,
-                          diameter: diameter,
-                          onRefreshWatch: () {
-                            final ElderSummary? elder = _selectedElder;
-                            if (elder != null) {
-                              unawaited(_vitalController.loadForElder(elder.id));
-                            }
-                          },
-                        ),
-                        SingleChildScrollView(
-                          physics: const BouncingScrollPhysics(),
-                          padding: EdgeInsets.symmetric(
-                            horizontal: safeInset,
-                            vertical: safeInset,
-                          ),
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(
-                              minWidth: safeSide,
-                              minHeight: safeSide,
-                            ),
-                            child: Center(
-                              child: _buildWatchSosFace(safeSide, compact),
-                            ),
-                          ),
-                        ),
-                      ],
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: isDispatched
+                          ? const Color(0xFFEF4444)
+                          : const Color(0xFF22C55E),
                     ),
                   ),
-                  Positioned(
-                    top: 6,
-                    left: 0,
-                    right: 0,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: List<Widget>.generate(3, (int idx) {
-                        final bool active = idx == _pageIndex;
-                        return GestureDetector(
-                          onTap: () => _goToPage(idx),
-                          child: Container(
-                            margin: const EdgeInsets.symmetric(horizontal: 3),
-                            width: active ? 10 : 5,
-                            height: 4.5,
-                            decoration: BoxDecoration(
-                              color: active
-                                  ? const Color(0xFF7AE5D3)
-                                  : Colors.white24,
-                              borderRadius: BorderRadius.circular(99),
-                            ),
-                          ),
-                        );
-                      }),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: GestureDetector(
+                      onLongPress: _logout,
+                      onTap: _elders.length > 1
+                          ? () {
+                              final int idx = _elders.indexWhere(
+                                (ElderSummary e) => e.id == _selectedElder?.id,
+                              );
+                              final ElderSummary next =
+                                  _elders[(idx + 1) % _elders.length];
+                              setState(() {
+                                _selectedElder = next;
+                                _lastAlert = null;
+                                _pendingVerification = null;
+                                _activeVoiceSupport = null;
+                              });
+                              unawaited(_pollSilently());
+                              unawaited(_vitalController.loadForElder(next.id));
+                            }
+                          : null,
+                      child: Text(
+                        _selectedElder?.fullName ?? 'CareNest',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: const Color(0xFF81D4C3),
+                          fontWeight: FontWeight.w700,
+                          fontSize: compact ? 9 : 11,
+                        ),
+                      ),
                     ),
                   ),
                 ],
-              );
-            },
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildWatchLoginFace(double safeSide, bool compact) {
-    final double gap = compact ? 5 : 8;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(
-          Icons.watch_rounded,
-          color: const Color(0xFF2DD4BF),
-          size: compact ? 18 : 22,
-        ),
-        SizedBox(height: compact ? 2 : 4),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            'CareNest Watch',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: compact ? 11.5 : 13,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
-        SizedBox(height: gap),
-        SizedBox(
-          height: compact ? 28 : 32,
-          child: TextField(
-            controller: _phoneCtrl,
-            keyboardType: TextInputType.phone,
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: compact ? 10.5 : 11.5,
-            ),
-            textAlign: TextAlign.center,
-            decoration: InputDecoration(
-              isDense: true,
-              contentPadding: EdgeInsets.symmetric(
-                horizontal: 8,
-                vertical: compact ? 5 : 6,
               ),
-              hintText: 'Số điện thoại',
-              hintStyle: const TextStyle(color: Colors.white54, fontSize: 10),
-              filled: true,
-              fillColor: const Color(0xFF17252A),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: Color(0xFF2DD4BF)),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: const BorderSide(color: Color(0xFF2DD4BF)),
-              ),
-            ),
-          ),
-        ),
-        SizedBox(height: gap),
-        SizedBox(
-          width: double.infinity,
-          height: compact ? 30 : 34,
-          child: ElevatedButton(
-            onPressed: _connecting ? null : _connectWatch,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              shape: const StadiumBorder(),
-            ),
-            child: _connecting
-                ? const SizedBox(
-                    width: 13,
-                    height: 13,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      'Kết nối Đồng hồ',
-                      style: TextStyle(
-                        fontSize: compact ? 10.5 : 11.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-          ),
-        ),
-        if (_errorText != null) ...[
-          const SizedBox(height: 5),
-          Text(
-            _errorText!,
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Color(0xFFFCA5A5), fontSize: 9.5),
-          ),
-        ],
-      ],
-    );
-  }
-
-  /// Khối xác minh 1 lần hiển thị gọn trong hình vuông nội tiếp đồng hồ tròn nhỏ.
-  Widget _buildVerificationPrompt(PendingVerification pending, bool compact) {
-    final String mainQuestion = pending.questions.isNotEmpty
-        ? pending.questions.first
-        : 'Bác có đang ổn không?';
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.all(compact ? 6 : 8),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1E293B),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFF59E0B), width: 1.4),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(
-                Icons.record_voice_over_rounded,
-                color: Color(0xFFFDE68A),
-                size: 13,
-              ),
-              const SizedBox(width: 4),
-              Flexible(
-                child: Text(
-                  'Staff xác minh',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: const Color(0xFFFDE68A),
-                    fontSize: compact ? 9.5 : 10.5,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            mainQuestion,
-            textAlign: TextAlign.center,
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: compact ? 9.5 : 10.5,
-              fontWeight: FontWeight.w600,
-              height: 1.25,
-            ),
-          ),
-          if (pending.questions.length > 1) ...[
-            const SizedBox(height: 2),
-            Text(
-              pending.questions[1],
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Color(0xFFCBD5E1),
-                fontSize: 8.5,
-              ),
-            ),
-          ],
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              Expanded(
-                child: SizedBox(
-                  height: compact ? 28 : 32,
-                  child: ElevatedButton(
-                    onPressed: _replyingVerification
-                        ? null
-                        : () => _replyVerification('SAFE'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF16A34A),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      shape: const StadiumBorder(),
-                    ),
-                    child: const FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        'TÔI ỔN',
-                        style: TextStyle(
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 5),
-              Expanded(
-                child: SizedBox(
-                  height: compact ? 28 : 32,
-                  child: ElevatedButton(
-                    onPressed: _replyingVerification
-                        ? null
-                        : () => _replyVerification('NEED_HELP'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.danger,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      shape: const StadiumBorder(),
-                    ),
-                    child: const FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        'CẦN GIÚP',
-                        style: TextStyle(
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildWatchSosFace(double safeSide, bool compact) {
-    final ElderSummary elder = _selectedElder!;
-    final EmergencyAlertResult? alert = _lastAlert;
-    final PendingVerification? pending = _pendingVerification;
-    final String? handlerName =
-        alert?.acknowledgedByStaffName ?? alert?.assignedStaffName;
-    final double sosDiameter = (safeSide * 0.50).clamp(58.0, 86.0);
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        // Hàng trên cùng: chấm online + tên người cao tuổi
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 6,
-              height: 6,
-              decoration: const BoxDecoration(
-                color: Color(0xFF22C55E),
-                shape: BoxShape.circle,
-              ),
-            ),
-            const SizedBox(width: 4),
-            Flexible(
-              child: Text(
-                elder.fullName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              Text(
+                _clockNow(),
                 style: TextStyle(
                   color: Colors.white,
-                  fontSize: compact ? 10 : 11.5,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w800,
+                  fontSize: compact ? 15 : 21,
+                  height: 1.1,
                 ),
               ),
-            ),
-          ],
-        ),
-        SizedBox(height: compact ? 6 : 8),
+              SizedBox(height: compact ? 5 : 7),
 
-        // Ưu tiên 1: Staff gửi câu hỏi xác minh 1 lần tới đồng hồ
-        if (pending != null) ...[
-          _buildVerificationPrompt(pending, compact),
-        ] else if (_activeVoiceSupport != null) ...[
-          _buildVoiceSupportCard(_activeVoiceSupport!, compact),
-        ] else if (_checkSecondsLeft != null) ...[
-          Text(
-            'Bạn ổn không? (${_checkSecondsLeft}s)',
-            textAlign: TextAlign.center,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Color(0xFFFDE68A),
-              fontSize: 10,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 6),
-          SizedBox(
-            width: sosDiameter,
-            height: sosDiameter,
-            child: ElevatedButton(
-              onPressed: _confirmImOkay,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF16A34A),
-                foregroundColor: Colors.white,
-                padding: EdgeInsets.zero,
-                shape: const CircleBorder(),
-                elevation: 4,
-              ),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.check_rounded, size: compact ? 20 : 24),
-                    Text(
-                      'TÔI ỔN',
-                      style: TextStyle(
-                        fontSize: compact ? 10 : 11.5,
-                        fontWeight: FontWeight.w800,
-                      ),
+              // Trái tim Hồng (chạm SOS hoặc hủy đếm ngược 10s; đồng thời luôn nghe giọng nói "Cứu tôi")
+              GestureDetector(
+                onTap: _checkSecondsLeft != null
+                    ? _confirmImOkay
+                    : (_sendingSos ? null : () => unawaited(_sendSos())),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 140),
+                  width: heartSize,
+                  height: heartSize,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: _checkSecondsLeft != null
+                        ? const Color(0xFF14532D)
+                        : (activeWave
+                            ? const Color(0xFF5A1624)
+                            : const Color(0xFF2B171C)),
+                    border: Border.all(
+                      color: _checkSecondsLeft != null
+                          ? const Color(0xFF22C55E)
+                          : const Color(0xFFF43F5E),
+                      width: activeWave ? 2.5 : 2,
                     ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ] else ...[
-          SizedBox(
-            width: sosDiameter,
-            height: sosDiameter,
-            child: ElevatedButton(
-              onPressed: _sendingSos ? null : () => _sendSos(),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.danger,
-                foregroundColor: Colors.white,
-                padding: EdgeInsets.zero,
-                shape: const CircleBorder(),
-                elevation: 6,
-                shadowColor: const Color(0x88C62323),
-              ),
-              child: _sendingSos
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.2,
-                        color: Colors.white,
+                    boxShadow: <BoxShadow>[
+                      BoxShadow(
+                        color: _checkSecondsLeft != null
+                            ? const Color(0x6622C55E)
+                            : (activeWave
+                                ? const Color(0x88F43F5E)
+                                : const Color(0x44F43F5E)),
+                        blurRadius: activeWave ? 12 : 8,
+                        spreadRadius: 1,
                       ),
-                    )
-                  : FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.emergency_rounded,
-                            size: compact ? 20 : 24,
-                          ),
-                          Text(
-                            'SOS',
-                            style: TextStyle(
-                              fontSize: compact ? 13 : 15,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 0.8,
+                    ],
+                  ),
+                  child: Center(
+                    child: _sendingSos
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Color(0xFFFCA5A5),
                             ),
-                          ),
-                        ],
+                          )
+                        : _checkSecondsLeft != null
+                            ? FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: <Widget>[
+                                    Text(
+                                      '${_checkSecondsLeft}s',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: compact ? 11 : 14,
+                                      ),
+                                    ),
+                                    Text(
+                                      'TÔI ỔN',
+                                      style: TextStyle(
+                                        color: const Color(0xFF86EFAC),
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: compact ? 7.5 : 9,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            : FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: <Widget>[
+                                    Icon(
+                                      activeWave
+                                          ? Icons.graphic_eq_rounded
+                                          : Icons.favorite_rounded,
+                                      color: const Color(0xFFF43F5E),
+                                      size: compact ? 18 : 24,
+                                    ),
+                                    Text(
+                                      'SOS',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: compact ? 8.5 : 10,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                  ),
+                ),
+              ),
+              SizedBox(height: compact ? 4 : 6),
+
+              Text(
+                _errorText ??
+                    _infoText ??
+                    (isDispatched
+                        ? 'Đã gọi cấp cứu 115!'
+                        : _headlineText),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: isDispatched || _errorText != null
+                      ? const Color(0xFFFCA5A5)
+                      : const Color(0xFFB5CEC9),
+                  fontWeight: isDispatched ? FontWeight.w700 : FontWeight.w500,
+                  fontSize: compact ? 8.5 : 10,
+                ),
+              ),
+              const SizedBox(height: 5),
+              GestureDetector(
+                onTap: _checkSecondsLeft != null
+                    ? null
+                    : _startVoiceCheckCountdown,
+                child: Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: compact ? 10 : 14,
+                    vertical: compact ? 3 : 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1A2524),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFFF59E0B)),
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      'Hỏi thăm 10s',
+                      style: TextStyle(
+                        color: const Color(0xFFFDE68A),
+                        fontWeight: FontWeight.w700,
+                        fontSize: compact ? 8.5 : 9.5,
                       ),
-                    ),
-            ),
-          ),
-        ],
-
-        if (_infoText != null) ...[
-          const SizedBox(height: 5),
-          Text(
-            _infoText!,
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Color(0xFF5EEAD4),
-              fontSize: 9.5,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-
-        if (_errorText != null) ...[
-          const SizedBox(height: 4),
-          Text(
-            _errorText!,
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Color(0xFFFCA5A5), fontSize: 9.5),
-          ),
-        ],
-
-        if (alert != null) ...[
-          const SizedBox(height: 6),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-            decoration: BoxDecoration(
-              color: alert.isDispatched115
-                  ? const Color(0xFF450A0A)
-                  : const Color(0xFF17252A),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: alert.isDispatched115
-                    ? AppColors.danger
-                    : alert.alertStatus == 'RESOLVED'
-                        ? const Color(0xFF22C55E)
-                        : alert.alertStatus == 'PROCESSING'
-                            ? const Color(0xFFF59E0B)
-                            : AppColors.danger,
-              ),
-            ),
-            child: Column(
-              children: [
-                Text(
-                  alert.statusLabelVi,
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                if (handlerName != null && handlerName.isNotEmpty)
-                  Text(
-                    'Staff: $handlerName',
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Color(0xFFCBD5E1),
-                      fontSize: 9,
-                    ),
-                  ),
-                if (alert.occurrenceCount > 1)
-                  Text(
-                    'Gộp ×${alert.occurrenceCount} (120s)',
-                    style: const TextStyle(
-                      color: Color(0xFFFDE68A),
-                      fontSize: 9,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-
-        const SizedBox(height: 8),
-
-        SizedBox(
-          width: double.infinity,
-          height: 28,
-          child: OutlinedButton.icon(
-            onPressed: _callingVoiceSupport || _activeVoiceSupport != null
-                ? null
-                : _requestVoiceSupport,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: const Color(0xFF93C5FD),
-              side: const BorderSide(color: Color(0xFF3B82F6)),
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              shape: const StadiumBorder(),
-            ),
-            icon: const Icon(Icons.support_agent_rounded, size: 12),
-            label: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                _callingVoiceSupport ? 'Đang kết nối...' : 'Gọi Staff hỗ trợ',
-                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 5),
-        SizedBox(
-          width: double.infinity,
-          height: 28,
-          child: OutlinedButton.icon(
-            onPressed:
-                _checkSecondsLeft != null ? null : _startVoiceCheckCountdown,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: const Color(0xFFFDE68A),
-              side: const BorderSide(color: Color(0xFFF59E0B)),
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              shape: const StadiumBorder(),
-            ),
-            icon: const Icon(Icons.timer_outlined, size: 12),
-            label: const FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                'Hỏi thăm 10s',
-                style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 5),
-        SizedBox(
-          width: double.infinity,
-          height: 28,
-          child: OutlinedButton.icon(
-            onPressed: _refreshing ? null : _refreshStatus,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: const Color(0xFF5EEAD4),
-              side: const BorderSide(color: Color(0xFF2DD4BF)),
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              shape: const StadiumBorder(),
-            ),
-            icon: const Icon(Icons.refresh_rounded, size: 12),
-            label: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                _refreshing ? 'Đang tải...' : 'Cập nhật',
-                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600),
-              ),
-            ),
-          ),
-        ),
-        if (_elders.length > 1) ...[
-          const SizedBox(height: 4),
-          TextButton(
-            onPressed: () {
-              final int idx = _elders.indexWhere((e) => e.id == elder.id);
-              final ElderSummary next = _elders[(idx + 1) % _elders.length];
-              setState(() {
-                _selectedElder = next;
-                _lastAlert = null;
-                _pendingVerification = null;
-              });
-              _refreshStatus();
-              unawaited(_vitalController.loadForElder(next.id));
-            },
-            style: TextButton.styleFrom(
-              minimumSize: const Size(0, 24),
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-            ),
-            child: const Text(
-              'Đổi người cao tuổi',
-              style: TextStyle(color: Colors.white70, fontSize: 9.5),
-            ),
-          ),
-        ],
-        TextButton(
-          onPressed: _logout,
-          style: TextButton.styleFrom(
-            minimumSize: const Size(0, 24),
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-          ),
-          child: const Text(
-            'Đăng xuất',
-            style: TextStyle(color: Colors.white54, fontSize: 9.5),
-          ),
-        ),
-      ],
-    );
-  }
-
-  /// UC-23: Thẻ phiên hỗ trợ giọng nói đang mở trên mặt đồng hồ Wear OS.
-  Widget _buildVoiceSupportCard(VoiceSupportSessionModel session, bool compact) {
-    final Iterable<VoiceSupportMessageModel> staffMsgs = session.messages
-        .where((VoiceSupportMessageModel m) => m.senderRole == 'STAFF');
-    final String latestStaffText = staffMsgs.isNotEmpty
-        ? staffMsgs.last.messageText
-        : (session.isConnected
-            ? 'Staff đã nối máy, bác có thể nhắn hoặc nói.'
-            : 'Đang chờ Staff trực nghe máy...');
-
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.all(compact ? 6 : 8),
-      decoration: BoxDecoration(
-        color: const Color(0xFF172554),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFF3B82F6), width: 1.4),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            session.statusLabelVi,
-            textAlign: TextAlign.center,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: const Color(0xFF93C5FD),
-              fontSize: compact ? 9 : 10,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            latestStaffText,
-            textAlign: TextAlign.center,
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: compact ? 9.5 : 10.5,
-              height: 1.25,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              Expanded(
-                child: SizedBox(
-                  height: 26,
-                  child: ElevatedButton(
-                    onPressed: _callingVoiceSupport
-                        ? null
-                        : () => _sendWatchVoiceReply('Bác cần hỗ trợ thêm ạ.'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF2563EB),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      shape: const StadiumBorder(),
-                    ),
-                    child: const FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text('Cần hỗ trợ', style: TextStyle(fontSize: 9)),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: SizedBox(
-                  height: 26,
-                  child: ElevatedButton(
-                    onPressed: _callingVoiceSupport
-                        ? null
-                        : _endWatchVoiceSupport,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF475569),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      shape: const StadiumBorder(),
-                    ),
-                    child: const FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text('Kết thúc', style: TextStyle(fontSize: 9)),
                     ),
                   ),
                 ),
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  /// Page 1 — Mặt Xác minh 1x (UC-17) & Thoại 2 chiều với Staff (UC-23) nằm gọn trong hình vuông an toàn nội tiếp.
+  Widget _buildHungStyleConversationFace(
+    bool compact,
+    double safeInset,
+    double safeSide,
+  ) {
+    final PendingVerification? pending = _pendingVerification;
+    final VoiceSupportSessionModel? voice = _activeVoiceSupport;
+    final bool isUrgent = pending != null ||
+        _voiceState == _WatchVoiceState.speakingFeedback ||
+        _voiceState == _WatchVoiceState.listeningVerify;
+    final bool activeWave = _isAudioBusy;
+    final double greenHeartSize = (safeSide * 0.28).clamp(32.0, 48.0);
+
+    final String title = pending != null
+        ? 'Staff xác minh'
+        : (voice != null ? _headlineText : 'CareNest Thoại');
+    final String bodyText = pending != null
+        ? (pending.questions.isNotEmpty
+            ? pending.questions.join('\n')
+            : 'Bác có đang ổn không?')
+        : _subText;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        safeInset,
+        safeInset * 0.85,
+        safeInset,
+        safeInset * 0.95,
+      ),
+      child: Column(
+        children: <Widget>[
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              title,
+              maxLines: 1,
+              style: TextStyle(
+                color: isUrgent
+                    ? const Color(0xFFFDE68A)
+                    : const Color(0xFF81D4C3),
+                fontWeight: FontWeight.w800,
+                fontSize: compact ? 10 : 12,
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Expanded(
+            child: SingleChildScrollView(
+              physics: const BouncingScrollPhysics(),
+              child: Column(
+                children: <Widget>[
+                  if (_liveTranscript.isNotEmpty) ...<Widget>[
+                    Text(
+                      '"$_liveTranscript"',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: const Color(0xFF9FB4B0),
+                        fontStyle: FontStyle.italic,
+                        fontSize: compact ? 8.5 : 10.5,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                  ],
+                  Text(
+                    bodyText,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: compact ? 9.5 : 11.5,
+                      height: 1.25,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 5),
+          if (pending != null)
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: SizedBox(
+                    height: compact ? 24 : 28,
+                    child: ElevatedButton(
+                      onPressed: _replyingVerification
+                          ? null
+                          : () => unawaited(_replyVerification('SAFE')),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF16A34A),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        shape: const StadiumBorder(),
+                      ),
+                      child: const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          'TÔI ỔN',
+                          style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: SizedBox(
+                    height: compact ? 24 : 28,
+                    child: ElevatedButton(
+                      onPressed: _replyingVerification
+                          ? null
+                          : () => unawaited(_replyVerification('NEED_HELP')),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFDC2626),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        shape: const StadiumBorder(),
+                      ),
+                      child: const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          'CẦN GIÚP',
+                          style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            )
+          else
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 140),
+              width: greenHeartSize,
+              height: greenHeartSize,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: activeWave
+                    ? const Color(0xFF065F46)
+                    : const Color(0xFF10372E),
+                border: Border.all(
+                  color: const Color(0xFF22C55E),
+                  width: activeWave ? 2.5 : 2,
+                ),
+                boxShadow: <BoxShadow>[
+                  BoxShadow(
+                    color: activeWave
+                        ? const Color(0x8822C55E)
+                        : const Color(0x4422C55E),
+                    blurRadius: activeWave ? 12 : 6,
+                    spreadRadius: 1,
+                  ),
+                ],
+              ),
+              child: Center(
+                child: _verifySecondsLeft != null
+                    ? Text(
+                        '${_verifySecondsLeft}s',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                          fontSize: compact ? 9.5 : 12,
+                        ),
+                      )
+                    : Icon(
+                        activeWave
+                            ? Icons.graphic_eq_rounded
+                            : Icons.favorite_rounded,
+                        color: const Color(0xFF22C55E),
+                        size: compact ? 16 : 22,
+                      ),
+              ),
+            ),
         ],
       ),
     );

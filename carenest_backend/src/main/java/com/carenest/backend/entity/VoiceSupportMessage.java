@@ -42,6 +42,15 @@ public class VoiceSupportMessage {
     @Column(name = "audio_duration_sec")
     private Integer audioDurationSec;
 
+    @Column(name = "audio_storage_path", length = 500)
+    private String audioStoragePath;
+
+    @Column(name = "audio_mime_type", length = 64)
+    private String audioMimeType;
+
+    @Column(name = "audio_size_bytes")
+    private Integer audioSizeBytes;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
