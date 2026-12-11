@@ -5,13 +5,13 @@ import ImportData from './pages/ImportData.jsx';
 import { StaffAlerts, StaffFamilies } from './pages/Staff.jsx';
 import { AlertDetail } from './pages/AlertDetail.jsx';
 import { StaffBriefing } from './pages/StaffBriefing.jsx';
-import { ManagerHome, Approvals, Assignments, Profiles, CaregiverFeedback } from './pages/Manager.jsx';
+import { ManagerHome, Approvals, Assignments, ElderlyManagement, Profiles, CaregiverFeedback } from './pages/Manager.jsx';
 import Devices from './pages/Devices.jsx';
 import Thresholds from './pages/Thresholds.jsx';
 import { StaffList, StaffProfile } from './pages/StaffManagement.jsx';
 import { ShiftPlanner } from './pages/ShiftPlanner.jsx';
 import { VerificationTemplates } from './pages/VerificationTemplates.jsx';
-import { AdminHome, Accounts, Maintenance, AiFeedback, Settings } from './pages/Admin.jsx';
+import { AdminHome, Accounts, RolesPermissions, Maintenance, AiFeedback, Settings } from './pages/Admin.jsx';
 
 export default function App() {
   return (
@@ -25,6 +25,7 @@ export default function App() {
       </Route>
       <Route path="/manager" element={<Layout role="manager" />}>
         <Route index element={<ManagerHome />} />
+        <Route path="elders" element={<ElderlyManagement />} />
         <Route path="staffs" element={<StaffList />} />
         <Route path="staffs/:id" element={<StaffProfile />} />
         <Route path="shifts" element={<ShiftPlanner />} />
@@ -40,6 +41,7 @@ export default function App() {
       <Route path="/admin" element={<Layout role="admin" />}>
         <Route index element={<AdminHome />} />
         <Route path="accounts" element={<Accounts />} />
+        <Route path="roles" element={<RolesPermissions />} />
         <Route path="maintenance" element={<Maintenance />} />
         <Route path="feedback" element={<AiFeedback />} />
         <Route path="settings" element={<Settings />} />

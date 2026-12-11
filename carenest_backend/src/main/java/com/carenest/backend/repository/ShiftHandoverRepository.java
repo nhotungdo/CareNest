@@ -10,4 +10,6 @@ public interface ShiftHandoverRepository extends JpaRepository<ShiftHandover, St
     List<ShiftHandover> findByShiftDateOrderByCreatedAtDesc(LocalDate shiftDate);
     List<ShiftHandover> findByShiftDateAndWorkShiftOrderByCreatedAtDesc(LocalDate shiftDate, WorkShift workShift);
     List<ShiftHandover> findTop20ByOrderByCreatedAtDesc();
+    boolean existsByHandedOverByStaff_Id(String staffId);
+    List<ShiftHandover> findByReceivedByStaff_Id(String staffId);
 }

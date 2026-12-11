@@ -16,6 +16,7 @@ public interface EmergencyAlertRepository extends JpaRepository<EmergencyAlert, 
     Page<EmergencyAlert> findByElder_IdAndAlertStatusOrderByCreatedAtDesc(
             String elderId, AlertStatus status, Pageable page);
     Page<EmergencyAlert> findByAssignedStaff_IdOrderByLastTriggeredAtDesc(String staffId, Pageable page);
+    List<EmergencyAlert> findByAssignedStaff_Id(String staffId);
     Page<EmergencyAlert> findByAssignedStaff_IdAndAlertStatusOrderByLastTriggeredAtDesc(
             String staffId, AlertStatus status, Pageable page);
     Page<EmergencyAlert> findByElder_ManagedByManager_IdOrderByLastTriggeredAtDesc(String managerId, Pageable page);

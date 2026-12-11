@@ -78,6 +78,7 @@ class DeviceAndVitalIntegrationTest {
     @MockitoBean AiCompanionSettingRepository companionSettings;
     @MockitoBean AiCompanionSessionRepository companionSessions;
     @MockitoBean AiConversationTurnRepository conversationTurns;
+    @MockitoBean RolePermissionRepository rolePermissions;
     @MockitoBean GeminiClient geminiClient;
     @MockitoBean GoogleCloudSpeechClient speechClient;
 

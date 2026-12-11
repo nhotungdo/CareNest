@@ -18,6 +18,7 @@ DROP TABLE IF EXISTS ai_companion_sessions;
 DROP TABLE IF EXISTS ai_companion_settings;
 DROP TABLE IF EXISTS ai_prompt_templates;
 DROP TABLE IF EXISTS ai_voice_profiles;
+DROP TABLE IF EXISTS role_permissions;
 DROP TABLE IF EXISTS feedbacks;
 DROP TABLE IF EXISTS server_maintenances;
 DROP TABLE IF EXISTS service_requests;
@@ -71,6 +72,7 @@ CREATE TABLE staffs (
     emergency_skills VARCHAR(255) NULL,
     max_concurrent_elders INT NOT NULL DEFAULT 10,
     dispatch_notes TEXT NULL,
+    permissions JSON NULL,
     is_online_on_duty BOOLEAN NOT NULL DEFAULT FALSE,
     account_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -93,6 +95,7 @@ CREATE TABLE managers (
     password_hash TEXT NOT NULL,
     full_name VARCHAR(120) NOT NULL,
     phone VARCHAR(20) NOT NULL,
+    permissions JSON NULL,
     account_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
@@ -131,7 +134,7 @@ CREATE TABLE elders (
     family_member_id CHAR(36) NULL,
     managed_by_manager_id CHAR(36) NULL,
     assigned_staff_id CHAR(36) NULL,
-    phone VARCHAR(10) NULL,
+    phone VARCHAR(20) NULL,
     password_hash TEXT NULL,
     account_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
     full_name VARCHAR(120) NOT NULL,
@@ -141,6 +144,7 @@ CREATE TABLE elders (
     home_address TEXT NOT NULL,
     medical_history_notes TEXT NULL,
     local_emergency_phone VARCHAR(20) NULL,
+    emergency_contacts JSON NULL,
     profile_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
@@ -638,6 +642,26 @@ CREATE TABLE ai_conversation_turns (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =============================================================================
+-- 22. BẢNG ROLE_PERMISSIONS (UC-43: Quản lý Vai trò & Phân quyền hệ thống của Admin)
+-- =============================================================================
+CREATE TABLE role_permissions (
+    id CHAR(36) NOT NULL DEFAULT (UUID()),
+    role_code VARCHAR(30) NOT NULL,
+    display_name VARCHAR(120) NOT NULL,
+    portal VARCHAR(40) NOT NULL,
+    summary TEXT NOT NULL,
+    allowed_permissions JSON NOT NULL,
+    restricted_permissions JSON NOT NULL,
+    updated_by_admin_id CHAR(36) NULL,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_role_permissions_code (role_code),
+    CONSTRAINT fk_role_permissions_admin
+        FOREIGN KEY (updated_by_admin_id) REFERENCES admins(id) ON DELETE SET NULL,
+    CONSTRAINT chk_role_permissions_code CHECK (role_code IN ('ADMIN', 'MANAGER', 'STAFF', 'FAMILY_MEMBER', 'ELDER', 'CAREGIVER'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- =============================================================================
 -- DỮ LIỆU MẪU PHỤC VỤ DEMO ĐỒ ÁN (SEED DATA CHO MYSQL)
 -- =============================================================================
 -- Mật khẩu mặc định của tất cả tài khoản mẫu bên dưới: 12345678
@@ -691,3 +715,31 @@ VALUES
     ('30000000-0000-0000-0000-000000000001', 'e0000000-0000-0000-0000-000000000001',
      '40000000-0000-0000-0000-000000000001', '50000000-0000-0000-0000-000000000001',
      'An Nhiên', 'Bố', 'Con', 'Nhắc bố uống thuốc huyết áp lúc 8h sáng và uống đủ nước ấm.', 'd0000000-0000-0000-0000-000000000001');
+
+INSERT INTO role_permissions (id, role_code, display_name, portal, summary, allowed_permissions, restricted_permissions, updated_by_admin_id)
+VALUES
+    ('60000000-0000-0000-0000-000000000001', 'ADMIN', 'Admin · Quản trị hệ thống', 'Web Portal',
+     'Quản lý tài khoản Staff & Manager cùng toàn hệ thống, cấu hình phân quyền vai trò (UC-43), bảo trì Server & API AI, tiếp nhận Feedback hệ thống/AI.',
+     JSON_ARRAY('Tạo, chỉnh sửa, đổi vai trò và khóa/mở khóa tài khoản Staff & Manager (UC-43)', 'Chỉnh sửa ma trận quyền hạn Vai trò & Quyền hạn tài khoản (UC-43)', 'Bảo trì Server & Cụm API AI', 'Tiếp nhận Feedback về AI & Hệ thống'),
+     JSON_ARRAY('Không tự ý truy cập luồng Camera riêng tư của hộ gia đình', 'Không trực tiếp xử lý ca trực SOS thay Staff'),
+     'a0000000-0000-0000-0000-000000000001'),
+    ('60000000-0000-0000-0000-000000000002', 'MANAGER', 'Manager · Quản lý hồ sơ & Điều phối', 'Web Portal',
+     'Quản lý & chỉnh sửa hồ sơ/tài khoản Người cao tuổi và liên hệ khẩn cấp (UC-05), điều phối Staff & ca trực, quản lý thiết bị & ngưỡng sinh hiệu, xét duyệt Người chăm sóc.',
+     JSON_ARRAY('Quản lý, tạo mới & chỉnh sửa tài khoản/hồ sơ Người cao tuổi và Liên hệ khẩn cấp (UC-05)', 'Quản lý Monitoring Staff & Lập lịch ca trực 3 ca (UC-37)', 'Quản lý thiết bị Camera/Watch & cấu hình ngưỡng sinh hiệu (UC-08, UC-13)', 'Phê duyệt hồ sơ tuyển dụng Người chăm sóc (UC-07)', 'Tiếp nhận Feedback về chất lượng Người chăm sóc'),
+     JSON_ARRAY('Không thay đổi cấu hình bảo trì Server & khóa tài khoản Admin', 'Không xem/quản lý biên bản họp ca nội bộ của Staff'),
+     'a0000000-0000-0000-0000-000000000001'),
+    ('60000000-0000-0000-0000-000000000003', 'STAFF', 'Monitoring Staff · Nhân viên trực Camera', 'Web Portal',
+     'Chuyên trách giám sát Camera & Đồng hồ AI, xử lý sự cố SOS/xác minh giọng nói/gọi 115 và bàn giao biên bản họp ca.',
+     JSON_ARRAY('Giám sát luồng Camera & Cảnh báo SOS từ Đồng hồ AI theo ca trực (UC-16)', 'Xác minh giọng nói, điều phối 115 và ghi nhận Problem Solving (UC-17, UC-18, UC-19)', 'Lập và xác nhận biên bản họp ca & bàn giao ca trực'),
+     JSON_ARRAY('Không tạo, chỉnh sửa hay xóa hồ sơ Người cao tuổi hoặc Người chăm sóc', 'Không truy cập hồ sơ ngoài danh sách hộ gia đình được phân công'),
+     'a0000000-0000-0000-0000-000000000001'),
+    ('60000000-0000-0000-0000-000000000004', 'FAMILY_MEMBER', 'User · Người cao tuổi / Thành viên gia đình', 'Mobile App',
+     'Hỗ trợ cả Người cao tuổi sống độc lập tự đăng ký bằng SĐT và Gia đình đăng ký theo dõi cùng Người cao tuổi.',
+     JSON_ARRAY('Đăng ký tài khoản qua SĐT 10 số & xác thực OTP ngẫu nhiên (UC-01)', 'Tạo mới & chỉnh sửa hồ sơ Người cao tuổi và SĐT khẩn cấp (UC-05)', 'Theo dõi chỉ số sinh tồn, cài đặt AI Companion và đặt lịch Người chăm sóc'),
+     JSON_ARRAY('Không truy cập cổng quản trị Web', 'Không xem hồ sơ của người dùng khác'),
+     'a0000000-0000-0000-0000-000000000001'),
+    ('60000000-0000-0000-0000-000000000005', 'CAREGIVER', 'Caregiver · Đối tác Người chăm sóc', 'Mobile App',
+     'Đăng ký đối tác Người chăm sóc tại nhà qua Mobile, nộp hồ sơ xác minh và nhận ca dịch vụ.',
+     JSON_ARRAY('Đăng ký tài khoản Người chăm sóc qua SĐT 10 số & OTP ngẫu nhiên (UC-01)', 'Nộp hồ sơ chuyên môn và giấy tờ xác minh để Manager xét duyệt (UC-06)', 'Nhận và thực hiện yêu cầu dịch vụ chăm sóc tại nhà'),
+     JSON_ARRAY('Không truy cập cổng quản trị Web hoặc Camera giám sát gia đình', 'Không tạo/chỉnh sửa hồ sơ Người cao tuổi'),
+     'a0000000-0000-0000-0000-000000000001');

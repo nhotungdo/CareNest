@@ -108,6 +108,7 @@ class ApiSecurityTest {
     @MockitoBean AiCompanionSettingRepository companionSettings;
     @MockitoBean AiCompanionSessionRepository companionSessions;
     @MockitoBean AiConversationTurnRepository conversationTurns;
+    @MockitoBean RolePermissionRepository rolePermissions;
     @MockitoBean GeminiClient geminiClient;
     @MockitoBean GoogleCloudSpeechClient speechClient;
 
@@ -125,7 +126,8 @@ class ApiSecurityTest {
                 "/auth/send-otp", "/auth/verify-otp",
                 "/auth/register", "/auth/me", "/auth/logout",
                 "/admins/accounts", "/admins/accounts/{role}/{id}",
-                "/admins/accounts/{role}/{id}/status", "/admins/roles-permissions", "/admins/{id}",
+                "/admins/accounts/{role}/{id}/status", "/admins/roles-permissions",
+                "/admins/roles-permissions/{role}", "/admins/{id}",
                 "/staffs", "/staffs/me/elders", "/staffs/{id}", "/staffs/{id}/duty-status", "/staffs/{id}/account-status",
                 "/shifts", "/shifts/{id}",
                 "/shift-handovers", "/shift-handovers/briefing", "/shift-handovers/{id}/acknowledge",
@@ -511,6 +513,89 @@ class ApiSecurityTest {
                 .andReturn().getResponse().getContentAsString();
         assertThat(matrixBody.toLowerCase()).doesNotContain("hộ lý");
         assertThat(matrixBody).contains("Người chăm sóc");
+
+        // UC-43: Admin creates Staff with custom permissions, switches Staff -> Manager, and edits Role Permissions
+        when(staff.existsByPhone("0904445555")).thenReturn(false);
+        when(staff.save(any(Staff.class))).thenAnswer(inv -> {
+            Staff saved = inv.getArgument(0);
+            saved.setId(STAFF_ID);
+            return saved;
+        });
+        mvc.perform(post("/api/v1/admins/accounts")
+                        .header("Authorization", bearerFor(ADMIN_ID, UserRole.ADMIN))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "role":"STAFF",
+                                  "fullName":"Đỗ Hoàng Long",
+                                  "phone":"0904445555",
+                                  "password":"test-password",
+                                  "workShift":"AFTERNOON",
+                                  "permissions":["Giám sát Camera AI theo ca","Điều phối cấp cứu 115"]
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.role").value("STAFF"))
+                .andExpect(jsonPath("$.data.permissions.length()").value(2));
+
+        Staff existingStaff = new Staff();
+        existingStaff.setId(STAFF_ID);
+        existingStaff.setFullName("Đỗ Hoàng Long");
+        existingStaff.setPhone("0904445555");
+        existingStaff.setPasswordHash(encoder.encode("test-password"));
+        existingStaff.setAccountStatus(AccountStatus.ACTIVE);
+        when(staff.findById(STAFF_ID)).thenReturn(Optional.of(existingStaff));
+        when(managers.existsByPhone("0904445555")).thenReturn(false);
+        when(managers.save(any(Manager.class))).thenAnswer(inv -> {
+            Manager saved = inv.getArgument(0);
+            saved.setId(MANAGER_ID);
+            return saved;
+        });
+
+        mvc.perform(put("/api/v1/admins/accounts/STAFF/{id}", STAFF_ID)
+                        .header("Authorization", bearerFor(ADMIN_ID, UserRole.ADMIN))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName":"Đỗ Hoàng Long",
+                                  "phone":"0904445555",
+                                  "newRole":"MANAGER",
+                                  "permissions":["Quản lý Người cao tuổi & SĐT Khẩn cấp (UC-05)"]
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.role").value("MANAGER"))
+                .andExpect(jsonPath("$.data.permissions[0]").value("Quản lý Người cao tuổi & SĐT Khẩn cấp (UC-05)"));
+
+        when(rolePermissions.save(any(RolePermission.class))).thenAnswer(inv -> inv.getArgument(0));
+        mvc.perform(put("/api/v1/admins/roles-permissions/MANAGER")
+                        .header("Authorization", bearerFor(ADMIN_ID, UserRole.ADMIN))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "displayName":"Manager · Điều phối & Hồ sơ",
+                                  "portal":"Web Portal",
+                                  "summary":"Quản lý hồ sơ Người cao tuổi, Staff và thiết bị.",
+                                  "allowedPermissions":["Quản lý hồ sơ Người cao tuổi & SĐT khẩn (UC-05)","Lập lịch ca trực Staff (UC-37)"],
+                                  "restrictedPermissions":["Không khóa tài khoản Admin"]
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.displayName").value("Manager · Điều phối & Hồ sơ"))
+                .andExpect(jsonPath("$.data.allowedPermissions.length()").value(2));
+
+        mvc.perform(put("/api/v1/admins/roles-permissions/ADMIN")
+                        .header("Authorization", bearerFor(ADMIN_ID, UserRole.ADMIN))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "displayName":"Admin",
+                                  "summary":"Invalid edit",
+                                  "allowedPermissions":["Some perm"],
+                                  "restrictedPermissions":[]
+                                }
+                                """))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
@@ -568,6 +653,40 @@ class ApiSecurityTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.localEmergencyPhone").value("0988777666"))
                 .andExpect(jsonPath("$.data.assignedStaffId").value(STAFF_ID));
+
+        // UC-05: Manager edits full elder profile, account status, and multi-entry emergency contacts via PUT /elders/{id}
+        mvc.perform(put("/api/v1/elders/{id}", ELDER_ID)
+                        .header("Authorization", bearerFor(MANAGER_ID, UserRole.MANAGER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName":"Nguyễn Thị Lan",
+                                  "dateOfBirth":"1950-05-10",
+                                  "gender":"FEMALE",
+                                  "relationshipWithFamily":"Mẹ ruột",
+                                  "homeAddress":"128 Võ Văn Tần, Quận 3",
+                                  "medicalHistoryNotes":"Tăng huyết áp, cần theo dõi sáng",
+                                  "accountStatus":"LOCKED",
+                                  "assignedStaffId":"%s",
+                                  "emergencyContacts":[
+                                    {"name":"Nguyễn Minh Anh","relationship":"Con gái","phone":"0919888777","isPrimary":true,"note":"Gọi đầu tiên"},
+                                    {"name":"Trạm Y tế Quận 3","relationship":"Y tế khu vực","phone":"0283930115","isPrimary":false}
+                                  ]
+                                }
+                                """.formatted(STAFF_ID)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.fullName").value("Bà Nguyễn Thị Lan"))
+                .andExpect(jsonPath("$.data.accountStatus").value("LOCKED"))
+                .andExpect(jsonPath("$.data.localEmergencyPhone").value("0919888777"))
+                .andExpect(jsonPath("$.data.emergencyContacts.length()").value(2));
+
+        // STAFF cannot edit elder profiles via PUT /elders/{id}
+        activeStaff();
+        mvc.perform(put("/api/v1/elders/{id}", ELDER_ID)
+                        .header("Authorization", bearerFor(STAFF_ID, UserRole.STAFF))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(upsertPayload))
+                .andExpect(status().isForbidden());
     }
 
     @Test

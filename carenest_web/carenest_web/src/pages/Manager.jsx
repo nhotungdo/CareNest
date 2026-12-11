@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Badge, Button, Icon, PageHead, Table, Tabs } from '../components/ui.jsx';
+import { useEffect, useMemo, useState } from 'react';
+import { Badge, Button, Icon, PageHead, Pagination, Table, Tabs } from '../components/ui.jsx';
 import { useStore } from '../store.jsx';
 import { Overview } from './shared.jsx';
 import { managerRequest } from '../managerApi.js';
@@ -144,32 +144,46 @@ function getStaffShift(s) {
 
 export function ManagerHome() {
   const { elders, staffs, shifts, caregivers, serviceRequests, feedbacks } = useStore();
-  const pendingCaregivers = caregivers.filter((c) => c.recruitmentStatus === 'PENDING').length;
+  const pendingCaregiversCount = caregivers.filter((c) => c.recruitmentStatus === 'PENDING').length;
   const approvedCaregivers = caregivers.filter((c) => c.recruitmentStatus === 'APPROVED').length;
   const onlineStaffs = staffs.filter((s) => isStaffOnline(s) && s.accountStatus === 'ACTIVE').length;
   const activeShifts = shifts.filter((s) => s.status === 'ACTIVE').length;
   const assignedReq = serviceRequests.filter((r) => r.status === 'ASSIGNED').length;
+  const soloElders = elders.filter((e) => e.selfRegistered || !e.familyMemberId).length;
   const newFb = feedbacks.filter((f) => f.status === 'NEW').length;
 
   return (
     <Overview
       tag="Tổng quan điều hành Manager"
       tagTone="teal"
-      title="Mô tả vai trò & Thống kê vận hành trực tiếp"
-      text="Manager quản lý hồ sơ Monitoring Staff, lập lịch ca trực Camera AI 3 ca (07:00–15:00 / 15:00–23:00 / 23:00–07:00), quản lý thiết bị & ngưỡng sinh hiệu, xét duyệt hồ sơ Caregiver và theo dõi phản hồi dịch vụ trực tiếp từ MySQL."
-      side={['Trạng thái CSDL', `${onlineStaffs}/${staffs.length} Staff đang trực`, `${elders.length} Gia đình · ${shifts.length} ca trực`, 'ok-text']}
+      title="Quản lý Hồ sơ Người cao tuổi, Staff & Điều phối dịch vụ"
+      text="Manager quản lý & chỉnh sửa tài khoản/hồ sơ Người cao tuổi cùng danh bạ liên hệ khẩn cấp (UC-05), điều phối Monitoring Staff & lịch ca trực Camera AI, cấu hình thiết bị/ngưỡng sinh hiệu và xét duyệt Người chăm sóc trực tiếp từ MySQL."
+      side={['Trạng thái CSDL', `${elders.length} hồ sơ Người cao tuổi`, `${onlineStaffs}/${staffs.length} Staff đang trực · ${shifts.length} ca`, 'ok-text']}
       stats={[
-        ['Monitoring Staff', staffs.length, `${onlineStaffs} đang trực Online`, 'badge', 'teal', '', 'ok-text'],
+        ['Hồ sơ Người cao tuổi', elders.length, `${soloElders} độc lập · ${elders.length - soloElders} có gia đình`, 'elderly', 'teal', '', 'ok-text'],
+        ['Monitoring Staff', staffs.length, `${onlineStaffs} đang trực Online`, 'badge', 'blue', '', 'ok-text'],
         ['Ca trực Giám sát', `${activeShifts} / ${shifts.length}`, 'Lịch trực Sáng · Chiều · Đêm', 'calendar_month', 'purple', '', 'ok-text'],
-        ['Caregiver chờ duyệt', pendingCaregivers, `${caregivers.length} tổng ứng viên`, 'pending_actions', 'orange', pendingCaregivers > 0 ? 'warn-text' : 'ok-text'],
-        ['Feedback Caregiver', feedbacks.length, `${newFb} phản hồi mới`, 'reviews', 'green', 'ok-text', newFb > 0 ? 'warn-text' : ''],
+        ['Người chăm sóc chờ duyệt', pendingCaregiversCount, `${newFb} Feedback mới`, 'pending_actions', 'orange', pendingCaregiversCount > 0 ? 'warn-text' : 'ok-text'],
       ]}
       panels={[
+        {
+          title: 'Người cao tuổi & SĐT Khẩn (UC-05)',
+          icon: 'elderly',
+          badge: `${elders.length} hồ sơ`,
+          tone: 'teal',
+          to: '/manager/elders',
+          link: 'Quản lý Người cao tuổi & Liên hệ khẩn',
+          rows: [
+            ['Tổng hồ sơ đang theo dõi', `${elders.length} Người cao tuổi`],
+            ['Tài khoản tự đăng ký / Độc lập', `${soloElders} tài khoản`, 'ok-text'],
+            ['Hộ có Thành viên gia đình', `${elders.length - soloElders} hộ`],
+          ],
+        },
         {
           title: 'Quản lý Staff & Ca trực',
           icon: 'badge',
           badge: `${onlineStaffs} online`,
-          tone: 'teal',
+          tone: 'purple',
           to: '/manager/staffs',
           link: 'Đi tới Quản lý Staff',
           rows: [
@@ -179,28 +193,15 @@ export function ManagerHome() {
           ],
         },
         {
-          title: 'Lịch ca trực Camera AI',
-          icon: 'calendar_month',
-          badge: `${shifts.length} ca`,
-          tone: 'purple',
-          to: '/manager/shifts',
-          link: 'Đi tới Lập lịch Ca trực',
-          rows: [
-            ['Ca sáng (07:00–15:00)', `${shifts.filter((s) => s.shiftType === 'MORNING').length} ca`],
-            ['Ca chiều (15:00–23:00)', `${shifts.filter((s) => s.shiftType === 'AFTERNOON').length} ca`, 'ok-text'],
-            ['Ca đêm (23:00–07:00)', `${shifts.filter((s) => s.shiftType === 'NIGHT').length} ca`],
-          ],
-        },
-        {
           title: 'Phê duyệt & Dịch vụ ngoài',
           icon: 'how_to_reg',
-          badge: `${pendingCaregivers} chờ`,
-          tone: pendingCaregivers > 0 ? 'orange' : 'green',
+          badge: `${pendingCaregiversCount} chờ`,
+          tone: pendingCaregiversCount > 0 ? 'orange' : 'green',
           to: '/manager/approvals',
           link: 'Đi tới màn hình Phê duyệt',
           rows: [
-            ['Caregiver chờ duyệt / đã duyệt', `${pendingCaregivers} chờ · ${approvedCaregivers} duyệt`],
-            ['Yêu cầu Caregiver đang gán', `${assignedReq} / ${serviceRequests.length} ca`],
+            ['Người chăm sóc chờ duyệt / đã duyệt', `${pendingCaregiversCount} chờ · ${approvedCaregivers} duyệt`],
+            ['Yêu cầu dịch vụ đang gán', `${assignedReq} / ${serviceRequests.length} ca`],
             ['Feedback chờ ghi nhận', `${newFb} phản hồi mới`, newFb > 0 ? 'warn-text' : 'ok-text'],
           ],
         },
@@ -563,24 +564,860 @@ export function Assignments() {
   );
 }
 
-export function Profiles() {
-  const { elders, staffs, caregivers, match, setModal } = useStore();
+const ELDER_PHONE_REGEX = /^0\d{9}$/;
+
+const profileStatusMeta = {
+  ACTIVE: { label: 'Đang theo dõi', tone: 'green' },
+  PENDING_VERIFY: { label: 'Chờ xác minh', tone: 'orange' },
+  INACTIVE: { label: 'Tạm ngưng', tone: 'red' },
+};
+
+const genderMeta = {
+  MALE: 'Nam (Ông)',
+  FEMALE: 'Nữ (Bà)',
+  OTHER: 'Khác',
+};
+
+function calcAge(dobStr) {
+  if (!dobStr) return null;
+  const d = new Date(dobStr);
+  if (Number.isNaN(d.getTime())) return null;
+  return Math.max(0, new Date().getFullYear() - d.getFullYear());
+}
+
+function formatHonorificPreview(rawName, gender) {
+  const trimmed = String(rawName || '').trim();
+  if (!trimmed) return '';
+  const stripped = trimmed.replace(/^(ông|bà|bác)\s+/i, '').trim() || trimmed;
+  if (gender === 'MALE') return `Ông ${stripped}`;
+  if (gender === 'FEMALE') return `Bà ${stripped}`;
+  return stripped;
+}
+
+function buildInitialContacts(elder) {
+  if (Array.isArray(elder?.emergencyContacts) && elder.emergencyContacts.length > 0) {
+    return elder.emergencyContacts.map((c, idx) => ({
+      name: c.name || '',
+      relationship: c.relationship || '',
+      phone: c.phone || '',
+      isPrimary: idx === 0 ? true : Boolean(c.isPrimary),
+      note: c.note || '',
+    }));
+  }
+  if (elder?.familyMemberName || elder?.localEmergencyPhone) {
+    return [
+      {
+        name: elder.familyMemberName || elder.guardianName || 'Liên hệ khẩn cấp chính',
+        relationship: elder.relationshipWithFamily || (elder.selfRegistered ? 'Y tế / Hỗ trợ khẩn cấp' : 'Người thân'),
+        phone: elder.localEmergencyPhone || elder.familyMemberPhone || elder.phone || '',
+        isPrimary: true,
+        note: '',
+      },
+    ];
+  }
+  return [
+    {
+      name: '',
+      relationship: 'Người thân / Trạm y tế',
+      phone: '',
+      isPrimary: true,
+      note: '',
+    },
+  ];
+}
+
+function EmergencyContactsEditor({ contacts, onChange }) {
+  const updateAt = (index, field, value) => {
+    onChange(
+      contacts.map((c, idx) => {
+        if (field === 'isPrimary') {
+          return { ...c, isPrimary: idx === index };
+        }
+        return idx === index ? { ...c, [field]: value } : c;
+      })
+    );
+  };
+
+  const addContact = () => {
+    onChange([
+      ...contacts,
+      {
+        name: '',
+        relationship: 'Hàng xóm / Y tế địa phương',
+        phone: '',
+        isPrimary: contacts.length === 0,
+        note: '',
+      },
+    ]);
+  };
+
+  const removeContact = (index) => {
+    const next = contacts.filter((_, idx) => idx !== index);
+    if (next.length > 0 && !next.some((c) => c.isPrimary)) {
+      next[0] = { ...next[0], isPrimary: true };
+    }
+    onChange(next);
+  };
+
+  return (
+    <div className="stack" style={{ gap: 10 }}>
+      {contacts.map((c, idx) => (
+        <div key={idx} className={`contact-card ${c.isPrimary ? 'primary' : ''}`}>
+          <div className="row between wrap">
+            <label className="check" style={{ flexDirection: 'row' }}>
+              <input
+                type="radio"
+                name="primaryEmergencyContact"
+                checked={Boolean(c.isPrimary)}
+                onChange={() => updateAt(idx, 'isPrimary', true)}
+              />
+              <span>
+                {c.isPrimary ? 'Liên hệ ưu tiên gọi đầu tiên (đồng bộ SĐT Khẩn cấp chính)' : `Liên hệ dự phòng #${idx + 1}`}
+              </span>
+            </label>
+            {contacts.length > 1 && (
+              <button type="button" className="link danger-text" onClick={() => removeContact(idx)}>
+                Xóa liên hệ
+              </button>
+            )}
+          </div>
+          <div className="grid-3">
+            <label>
+              Họ tên / Đơn vị liên hệ *
+              <input
+                required
+                placeholder="VD: Nguyễn Quốc Hùng / Trạm Y tế"
+                value={c.name}
+                onChange={(e) => updateAt(idx, 'name', e.target.value)}
+              />
+            </label>
+            <label>
+              Mối quan hệ / Vai trò
+              <input
+                placeholder="VD: Con trai / Hàng xóm / Bác sĩ"
+                value={c.relationship}
+                onChange={(e) => updateAt(idx, 'relationship', e.target.value)}
+              />
+            </label>
+            <label>
+              Số điện thoại khẩn cấp *
+              <input
+                required
+                placeholder="VD: 0912345678 hoặc 115"
+                value={c.phone}
+                onChange={(e) => updateAt(idx, 'phone', e.target.value)}
+              />
+            </label>
+          </div>
+          <label>
+            Ghi chú điều phối khẩn cấp
+            <input
+              placeholder="VD: Gọi đầu tiên khi Camera AI phát hiện té ngã hoặc không phản hồi..."
+              value={c.note}
+              onChange={(e) => updateAt(idx, 'note', e.target.value)}
+            />
+          </label>
+        </div>
+      ))}
+      <div>
+        <Button variant="outline" icon="add_call" className="lg" onClick={addContact}>
+          Thêm liên hệ khẩn cấp dự phòng
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function QuickEmergencyModal({ elder, staffs, onSave }) {
+  const [contacts, setContacts] = useState(() => buildInitialContacts(elder));
+  const [assignedStaffId, setAssignedStaffId] = useState(elder.assignedStaffId || '');
+  const [profileStatus, setProfileStatus] = useState(elder.profileStatus || 'ACTIVE');
+  const [accountStatus, setAccountStatus] = useState(elder.accountStatus || 'ACTIVE');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setError('');
+    const valid = contacts
+      .map((c) => ({
+        name: c.name.trim(),
+        relationship: c.relationship.trim(),
+        phone: c.phone.replace(/\s+/g, '').trim(),
+        isPrimary: Boolean(c.isPrimary),
+        note: c.note.trim() || null,
+      }))
+      .filter((c) => c.name && c.phone);
+
+    if (valid.length === 0) {
+      return setError('Vui lòng nhập ít nhất 1 người liên hệ khẩn cấp có đủ Họ tên và Số điện thoại.');
+    }
+
+    const primary = valid.find((c) => c.isPrimary) || valid[0];
+    setBusy(true);
+    try {
+      await onSave(elder.id, {
+        localEmergencyPhone: primary.phone,
+        assignedStaffId,
+        profileStatus,
+        accountStatus,
+        emergencyContacts: valid,
+      });
+    } catch (err) {
+      setError(err?.message || 'Không thể lưu danh bạ liên hệ khẩn cấp.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className="form" onSubmit={submit}>
+      {error && <div className="alert-banner danger" role="alert"><Icon name="error" size={18} />{error}</div>}
+      <div className="info-box">
+        Hồ sơ: <b>{elder.fullName}</b> · Địa chỉ cấp cứu: <b>{elder.homeAddress || 'Chưa cập nhật'}</b>
+      </div>
+      <EmergencyContactsEditor contacts={contacts} onChange={setContacts} />
+      <div className="section-divider">Phân công trực Camera & Trạng thái tài khoản</div>
+      <div className="grid-3">
+        <label>
+          Staff trực Camera phụ trách
+          <select value={assignedStaffId} onChange={(e) => setAssignedStaffId(e.target.value)}>
+            <option value="">— Chưa gán cố định —</option>
+            {staffs.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.fullName} ({s.staffCode})
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Trạng thái hồ sơ theo dõi
+          <select value={profileStatus} onChange={(e) => setProfileStatus(e.target.value)}>
+            <option value="ACTIVE">Đang theo dõi (ACTIVE)</option>
+            <option value="PENDING_VERIFY">Chờ xác minh</option>
+            <option value="INACTIVE">Tạm ngưng theo dõi</option>
+          </select>
+        </label>
+        <label>
+          Trạng thái tài khoản đăng nhập
+          <select value={accountStatus} onChange={(e) => setAccountStatus(e.target.value)}>
+            <option value="ACTIVE">Hoạt động (ACTIVE)</option>
+            <option value="LOCKED">Tạm khóa (LOCKED)</option>
+          </select>
+        </label>
+      </div>
+      <Button type="submit" variant="primary" icon="save" className="block big" disabled={busy}>
+        {busy ? 'Đang lưu...' : 'Lưu Liên hệ khẩn cấp & Trạng thái'}
+      </Button>
+    </form>
+  );
+}
+
+function ElderProfileModal({ existing, elders, staffs, onSave }) {
+  const isEditing = Boolean(existing);
+  const familyOptions = useMemo(() => {
+    const map = new Map();
+    (elders || []).forEach((e) => {
+      if (e.familyMemberId && e.familyMemberName) {
+        map.set(e.familyMemberId, {
+          id: e.familyMemberId,
+          name: e.familyMemberName,
+          phone: e.familyMemberPhone || '',
+        });
+      }
+    });
+    return Array.from(map.values());
+  }, [elders]);
+
+  const [fullName, setFullName] = useState(existing?.fullName || '');
+  const [dateOfBirth, setDateOfBirth] = useState(existing?.dateOfBirth || '1950-05-15');
+  const [gender, setGender] = useState(existing?.gender || 'FEMALE');
+  const [accountMode, setAccountMode] = useState(
+    existing ? (existing.familyMemberId ? 'FAMILY' : 'SOLO') : 'SOLO'
+  );
+  const [familyMemberId, setFamilyMemberId] = useState(
+    existing?.familyMemberId || familyOptions[0]?.id || ''
+  );
+  const [relationshipWithFamily, setRelationshipWithFamily] = useState(
+    existing?.relationshipWithFamily || 'Bố/Mẹ ruột'
+  );
+  const [phone, setPhone] = useState(existing?.phone || '');
+  const [password, setPassword] = useState('');
+  const [accountStatus, setAccountStatus] = useState(existing?.accountStatus || 'ACTIVE');
+  const [profileStatus, setProfileStatus] = useState(existing?.profileStatus || 'ACTIVE');
+  const [assignedStaffId, setAssignedStaffId] = useState(existing?.assignedStaffId || '');
+  const [homeAddress, setHomeAddress] = useState(existing?.homeAddress || '');
+  const [medicalHistoryNotes, setMedicalHistoryNotes] = useState(existing?.medicalHistoryNotes || '');
+  const [contacts, setContacts] = useState(() => buildInitialContacts(existing));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const previewName = formatHonorificPreview(fullName, gender);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setError('');
+    const cleanPhone = phone.replace(/\s+/g, '').trim();
+    const cleanAddr = homeAddress.trim();
+
+    if (!fullName.trim()) return setError('Vui lòng nhập họ và tên Người cao tuổi.');
+    if (!dateOfBirth) return setError('Vui lòng chọn ngày sinh.');
+    if (!cleanAddr) return setError('Vui lòng nhập địa chỉ nơi ở của Người cao tuổi.');
+    if (accountMode === 'SOLO' && !cleanPhone && !isEditing) {
+      return setError('Người cao tuổi tự sử dụng (không có Family Member) cần nhập số điện thoại tài khoản 10 số.');
+    }
+    if (cleanPhone && !ELDER_PHONE_REGEX.test(cleanPhone)) {
+      return setError('Số điện thoại tài khoản Người cao tuổi phải bắt đầu bằng số 0 và gồm đúng 10 chữ số.');
+    }
+    if (password.trim() && password.trim().length < 8) {
+      return setError('Mật khẩu tài khoản Người cao tuổi (nếu nhập) phải có ít nhất 8 ký tự.');
+    }
+
+    const validContacts = contacts
+      .map((c) => ({
+        name: c.name.trim(),
+        relationship: c.relationship.trim(),
+        phone: c.phone.replace(/\s+/g, '').trim(),
+        isPrimary: Boolean(c.isPrimary),
+        note: c.note.trim() || null,
+      }))
+      .filter((c) => c.name && c.phone);
+
+    if (validContacts.length === 0) {
+      return setError('Vui lòng nhập ít nhất 1 Liên hệ khẩn cấp (Họ tên và Số điện thoại).');
+    }
+    const primary = validContacts.find((c) => c.isPrimary) || validContacts[0];
+
+    const payload = {
+      fullName: previewName,
+      dateOfBirth,
+      gender,
+      relationshipWithFamily:
+        accountMode === 'FAMILY' && relationshipWithFamily.trim()
+          ? relationshipWithFamily.trim()
+          : null,
+      homeAddress: cleanAddr,
+      medicalHistoryNotes: medicalHistoryNotes.trim() || null,
+      localEmergencyPhone: primary.phone,
+      phone: accountMode === 'SOLO' ? (cleanPhone || null) : cleanPhone,
+      password: password.trim() || undefined,
+      accountStatus,
+      profileStatus,
+      assignedStaffId: assignedStaffId || '',
+      familyMemberId: accountMode === 'FAMILY' ? (familyMemberId || '') : '',
+      emergencyContacts: validContacts,
+    };
+
+    setBusy(true);
+    try {
+      await onSave(isEditing ? existing.id : null, payload);
+    } catch (err) {
+      setError(err?.message || 'Không thể lưu hồ sơ Người cao tuổi.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className="form" onSubmit={submit}>
+      {error && <div className="alert-banner danger" role="alert"><Icon name="error" size={18} />{error}</div>}
+
+      <div className="section-divider">1. Thông tin Hồ sơ Người cao tuổi (tự động chuẩn hóa Ông / Bà)</div>
+      <div className="grid-3">
+        <label>
+          Họ và tên Người cao tuổi *
+          <input
+            required
+            maxLength={120}
+            placeholder={gender === 'MALE' ? 'VD: Ông Nguyễn Văn An' : 'VD: Bà Trần Thị Hoa'}
+            value={fullName}
+            onChange={(e) => setFullName(e.target.value)}
+          />
+          {previewName && <small className="ok-text">Tên chuẩn lưu CSDL: {previewName}</small>}
+        </label>
+        <label>
+          Ngày sinh *
+          <input
+            type="date"
+            required
+            value={dateOfBirth}
+            onChange={(e) => setDateOfBirth(e.target.value)}
+          />
+        </label>
+        <label>
+          Giới tính *
+          <select value={gender} onChange={(e) => setGender(e.target.value)}>
+            <option value="FEMALE">Nữ (Tự thêm &quot;Bà&quot;)</option>
+            <option value="MALE">Nam (Tự thêm &quot;Ông&quot;)</option>
+          </select>
+        </label>
+      </div>
+
+      <div className="grid-2">
+        <label>
+          Địa chỉ nhà & lắp thiết bị AI *
+          <input
+            required
+            placeholder="VD: Số 18 Cầu Giấy, Hà Nội"
+            value={homeAddress}
+            onChange={(e) => setHomeAddress(e.target.value)}
+          />
+        </label>
+        <label>
+          Tiền sử bệnh lý & Lưu ý cấp cứu
+          <input
+            placeholder="VD: Tăng huyết áp, nguy cơ đột quỵ, dị ứng thuốc..."
+            value={medicalHistoryNotes}
+            onChange={(e) => setMedicalHistoryNotes(e.target.value)}
+          />
+        </label>
+      </div>
+
+      <div className="section-divider">2. Quản lý Tài khoản Người cao tuổi & Liên kết Gia đình</div>
+      <div className="segment method" style={{ marginTop: 0 }}>
+        <button
+          type="button"
+          className={accountMode === 'SOLO' ? 'on' : ''}
+          onClick={() => setAccountMode('SOLO')}
+        >
+          Người cao tuổi tự dùng (Tài khoản độc lập)
+        </button>
+        <button
+          type="button"
+          className={accountMode === 'FAMILY' ? 'on' : ''}
+          onClick={() => setAccountMode('FAMILY')}
+        >
+          Có Thành viên Gia đình quản lý
+        </button>
+      </div>
+
+      {accountMode === 'SOLO' ? (
+        <div className="grid-3">
+          <label>
+            SĐT đăng nhập của Người cao tuổi (10 số) *
+            <input
+              maxLength={10}
+              placeholder="VD: 0918889999"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+            />
+          </label>
+          <label>
+            {isEditing ? 'Đặt lại mật khẩu mới (tùy chọn)' : 'Mật khẩu đăng nhập'}
+            <input
+              type="password"
+              placeholder={isEditing ? 'Để trống nếu giữ nguyên' : 'Mặc định: 12345678'}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </label>
+          <label>
+            Trạng thái tài khoản Người cao tuổi
+            <select value={accountStatus} onChange={(e) => setAccountStatus(e.target.value)}>
+              <option value="ACTIVE">Hoạt động (ACTIVE)</option>
+              <option value="LOCKED">Tạm khóa đăng nhập (LOCKED)</option>
+            </select>
+          </label>
+        </div>
+      ) : (
+        <div className="grid-3">
+          <label>
+            Tài khoản Thành viên gia đình liên kết
+            <select value={familyMemberId} onChange={(e) => setFamilyMemberId(e.target.value)}>
+              <option value="">— Chọn tài khoản Gia đình —</option>
+              {familyOptions.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name} ({f.phone})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Mối quan hệ với Gia đình
+            <input
+              placeholder="VD: Bố ruột / Mẹ ruột / Bà ngoại"
+              value={relationshipWithFamily}
+              onChange={(e) => setRelationshipWithFamily(e.target.value)}
+            />
+          </label>
+          <label>
+            SĐT riêng của Người cao tuổi (tùy chọn)
+            <input
+              maxLength={10}
+              placeholder="Để trống nếu dùng SĐT Gia đình"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+            />
+          </label>
+        </div>
+      )}
+
+      <div className="grid-2">
+        <label>
+          Staff trực Camera AI phụ trách
+          <select value={assignedStaffId} onChange={(e) => setAssignedStaffId(e.target.value)}>
+            <option value="">— Chưa gán cố định —</option>
+            {staffs.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.fullName} ({s.staffCode})
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Trạng thái hồ sơ theo dõi y tế
+          <select value={profileStatus} onChange={(e) => setProfileStatus(e.target.value)}>
+            <option value="ACTIVE">Đang theo dõi (ACTIVE)</option>
+            <option value="PENDING_VERIFY">Chờ xác minh (PENDING_VERIFY)</option>
+            <option value="INACTIVE">Tạm ngưng theo dõi (INACTIVE)</option>
+          </select>
+        </label>
+      </div>
+
+      <div className="section-divider">3. Danh bạ Liên hệ khẩn cấp (Emergency Contacts - gọi khi SOS / Té ngã)</div>
+      <EmergencyContactsEditor contacts={contacts} onChange={setContacts} />
+
+      <Button type="submit" variant="primary" icon="save" className="block big" disabled={busy}>
+        {busy ? 'Đang lưu lên MySQL...' : isEditing ? 'Lưu cập nhật Hồ sơ, Tài khoản & Liên hệ khẩn cấp' : 'Tạo mới Hồ sơ Người cao tuổi'}
+      </Button>
+    </form>
+  );
+}
+
+export function ElderlyManagement() {
+  const {
+    elders,
+    staffs,
+    createElderProfile,
+    updateElderProfile,
+    patchElderManagement,
+    loading,
+    match,
+    notify,
+    setModal,
+  } = useStore();
   const [tab, setTab] = useState('all');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(6);
+  const [busyId, setBusyId] = useState('');
+
+  const soloCount = elders.filter((e) => e.selfRegistered || !e.familyMemberId).length;
+  const familyLinkedCount = elders.length - soloCount;
+  const inactiveOrLockedCount = elders.filter(
+    (e) => e.accountStatus === 'LOCKED' || (e.profileStatus && e.profileStatus !== 'ACTIVE')
+  ).length;
+
+  const list = elders.filter((e) => {
+    const isSolo = e.selfRegistered || !e.familyMemberId;
+    const isLockedOrInactive = e.accountStatus === 'LOCKED' || (e.profileStatus && e.profileStatus !== 'ACTIVE');
+    const tabOk =
+      tab === 'all'
+        ? true
+        : tab === 'SOLO'
+          ? isSolo
+          : tab === 'FAMILY'
+            ? !isSolo
+            : isLockedOrInactive;
+    const contactBlob = (e.emergencyContacts || [])
+      .map((c) => `${c.name} ${c.relationship} ${c.phone}`)
+      .join(' ');
+    return (
+      tabOk &&
+      match(
+        e.fullName,
+        e.phone,
+        e.homeAddress,
+        e.medicalHistoryNotes,
+        e.localEmergencyPhone,
+        e.familyMemberName,
+        e.familyMemberPhone,
+        e.assignedStaffName,
+        contactBlob
+      )
+    );
+  });
+
+  const totalPages = Math.max(1, Math.ceil(list.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pagedList = list.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  const openCreateOrEdit = (existing = null) => {
+    setModal({
+      title: existing
+        ? `Chỉnh sửa Tài khoản & Hồ sơ: ${existing.fullName} (UC-05)`
+        : 'Tạo mới Hồ sơ & Tài khoản Người cao tuổi (UC-05)',
+      className: 'modal-xl',
+      content: (
+        <ElderProfileModal
+          key={existing?.id || 'create-elder'}
+          existing={existing}
+          elders={elders}
+          staffs={staffs}
+          onSave={async (id, payload) => {
+            if (id) {
+              await updateElderProfile(id, payload);
+            } else {
+              await createElderProfile(payload);
+            }
+            setModal(null);
+          }}
+        />
+      ),
+    });
+  };
+
+  const openQuickContacts = (elder) => {
+    setModal({
+      title: `Quản lý Liên hệ khẩn cấp: ${elder.fullName}`,
+      className: 'modal-wide',
+      content: (
+        <QuickEmergencyModal
+          key={`contacts-${elder.id}`}
+          elder={elder}
+          staffs={staffs}
+          onSave={async (id, payload) => {
+            await patchElderManagement(id, payload);
+            setModal(null);
+          }}
+        />
+      ),
+    });
+  };
+
+  const toggleElderAccountLock = async (elder) => {
+    const nextStatus = elder.accountStatus === 'LOCKED' ? 'ACTIVE' : 'LOCKED';
+    setBusyId(elder.id);
+    try {
+      await patchElderManagement(elder.id, { accountStatus: nextStatus });
+    } catch (err) {
+      notify(err?.message || 'Không thể đổi trạng thái tài khoản Người cao tuổi.');
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  return (
+    <>
+      <PageHead
+        title="Quản lý Hồ sơ & Tài khoản Người cao tuổi & Liên hệ khẩn cấp (UC-05)"
+        sub="Manager quản lý thông tin tài khoản đăng nhập, hồ sơ bệnh lý, phân công Staff trực Camera và danh bạ Liên hệ khẩn cấp của Người cao tuổi"
+      >
+        <Button variant="primary" icon="person_add" className="lg" onClick={() => openCreateOrEdit(null)}>
+          Thêm Người cao tuổi
+        </Button>
+      </PageHead>
+
+      <div className="grid-4">
+        <div className="card stat clickable" onClick={() => { setTab('all'); setPage(1); }}>
+          <div>
+            <small>Tổng Người cao tuổi</small>
+            <strong>{elders.length}</strong>
+            <small className="ok-text">Đồng bộ trực tiếp bảng elders</small>
+          </div>
+          <span className="square lg teal"><Icon name="elderly" size={22} /></span>
+        </div>
+        <div className="card stat clickable" onClick={() => { setTab('SOLO'); setPage(1); }}>
+          <div>
+            <small>Tự đăng ký / Độc lập</small>
+            <strong>{soloCount}</strong>
+            <small>Đăng nhập bằng SĐT riêng</small>
+          </div>
+          <span className="square lg blue"><Icon name="person_check" size={22} /></span>
+        </div>
+        <div className="card stat clickable" onClick={() => { setTab('FAMILY'); setPage(1); }}>
+          <div>
+            <small>Có Gia đình liên kết</small>
+            <strong>{familyLinkedCount}</strong>
+            <small>Quản lý chung cùng Family Member</small>
+          </div>
+          <span className="square lg green"><Icon name="family_restroom" size={22} /></span>
+        </div>
+        <div className="card stat clickable" onClick={() => { setTab('INACTIVE'); setPage(1); }}>
+          <div>
+            <small>Tạm khóa / Tạm ngưng</small>
+            <strong>{inactiveOrLockedCount}</strong>
+            <small className={inactiveOrLockedCount > 0 ? 'warn-text' : 'ok-text'}>
+              {inactiveOrLockedCount > 0 ? 'Cần kiểm tra trạng thái' : 'Tất cả đang hoạt động'}
+            </small>
+          </div>
+          <span className="square lg orange"><Icon name="emergency" size={22} /></span>
+        </div>
+      </div>
+
+      <div className="card flush">
+        <div className="card-head pad">
+          <h2><Icon name="elderly" size={20} />Danh sách Tài khoản & Hồ sơ Người cao tuổi</h2>
+          <Tabs
+            value={tab}
+            onChange={(next) => {
+              setTab(next);
+              setPage(1);
+            }}
+            items={[
+              ['all', `Tất cả (${elders.length})`],
+              ['SOLO', `Độc lập / TK riêng (${soloCount})`],
+              ['FAMILY', `Có Gia đình (${familyLinkedCount})`],
+              ['INACTIVE', `Tạm khóa / Ngưng (${inactiveOrLockedCount})`],
+            ]}
+          />
+        </div>
+
+        <Table
+          head={[
+            'Người cao tuổi & Tài khoản',
+            'Địa chỉ & Bệnh lý',
+            'Danh bạ Liên hệ khẩn cấp',
+            'Staff & Thiết bị AI',
+            'Trạng thái',
+            'Thao tác',
+          ]}
+          empty={loading ? 'Đang tải hồ sơ Người cao tuổi từ MySQL...' : 'Không tìm thấy hồ sơ Người cao tuổi phù hợp.'}
+        >
+          {pagedList.map((e) => {
+            const age = calcAge(e.dateOfBirth);
+            const isSolo = e.selfRegistered || !e.familyMemberId;
+            const contacts = Array.isArray(e.emergencyContacts) && e.emergencyContacts.length > 0
+              ? e.emergencyContacts
+              : buildInitialContacts(e).filter((c) => c.phone);
+            const primaryContact = contacts.find((c) => c.isPrimary) || contacts[0];
+            const pStatus = profileStatusMeta[e.profileStatus] || profileStatusMeta.ACTIVE;
+            const isAccountLocked = e.accountStatus === 'LOCKED';
+
+            return (
+              <tr key={e.id}>
+                <td>
+                  <b>{e.fullName}</b>
+                  <small>
+                    {age !== null ? `${age} tuổi · ` : ''}
+                    {genderMeta[e.gender] || e.gender}
+                  </small>
+                  <div className="row tight wrap" style={{ marginTop: 4 }}>
+                    {isSolo ? (
+                      <Badge tone="blue">TK Độc lập{e.phone ? ` · ${e.phone}` : ''}</Badge>
+                    ) : (
+                      <Badge tone="teal">
+                        Gia đình: {e.familyMemberName} ({e.relationshipWithFamily || 'Người thân'})
+                      </Badge>
+                    )}
+                  </div>
+                </td>
+                <td style={{ maxWidth: 250 }}>
+                  <b>{e.homeAddress || 'Chưa cập nhật'}</b>
+                  <small>{e.medicalHistoryNotes || 'Không có ghi chú bệnh lý đặc biệt'}</small>
+                </td>
+                <td style={{ maxWidth: 240 }}>
+                  {primaryContact ? (
+                    <>
+                      <b className="danger-text">
+                        <Icon name="emergency" size={14} /> {primaryContact.phone}
+                      </b>
+                      <small>
+                        {primaryContact.name}
+                        {primaryContact.relationship ? ` (${primaryContact.relationship})` : ''}
+                      </small>
+                      {contacts.length > 1 && (
+                        <span className="mini-chip" style={{ marginTop: 4 }}>
+                          +{contacts.length - 1} liên hệ dự phòng
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <small className="warn-text">Chưa cấu hình SĐT khẩn cấp</small>
+                  )}
+                </td>
+                <td>
+                  <b>{e.assignedStaffName || 'Chưa gán Staff'}</b>
+                  <small>
+                    {e.cameraSerial ? `Cam: ${e.cameraSerial}` : 'Chưa gắn Cam'}
+                    {e.smartwatchSerial ? ` · Watch: ${e.smartwatchSerial}` : ''}
+                  </small>
+                </td>
+                <td>
+                  <div className="stack" style={{ gap: 4, alignItems: 'flex-start' }}>
+                    <Badge tone={pStatus.tone}>{pStatus.label}</Badge>
+                    <Badge tone={isAccountLocked ? 'red' : 'green'}>
+                      {isAccountLocked ? 'TK bị khóa' : 'TK hoạt động'}
+                    </Badge>
+                  </div>
+                </td>
+                <td>
+                  <div className="row tight right wrap">
+                    <Button variant="outline" icon="contact_phone" onClick={() => openQuickContacts(e)}>
+                      SĐT Khẩn
+                    </Button>
+                    <Button variant="primary" icon="edit" onClick={() => openCreateOrEdit(e)}>
+                      Sửa hồ sơ & TK
+                    </Button>
+                    <Button
+                      variant={isAccountLocked ? 'soft' : 'danger-soft'}
+                      disabled={busyId === e.id}
+                      onClick={() => toggleElderAccountLock(e)}
+                    >
+                      {busyId === e.id ? '...' : isAccountLocked ? 'Mở TK' : 'Khóa TK'}
+                    </Button>
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
+        </Table>
+        <Pagination
+          page={safePage}
+          pageSize={pageSize}
+          totalItems={list.length}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          pageSizeOptions={[6, 10, 20]}
+          label="hồ sơ Người cao tuổi"
+        />
+      </div>
+    </>
+  );
+}
+
+export function Profiles() {
+  const { elders, staffs, caregivers, updateElderProfile, match, setModal } = useStore();
+  const [tab, setTab] = useState('all');
+
+  const openEditElder = (elder) => {
+    setModal({
+      title: `Chỉnh sửa Tài khoản & Hồ sơ: ${elder.fullName} (UC-05)`,
+      className: 'modal-xl',
+      content: (
+        <ElderProfileModal
+          key={elder.id}
+          existing={elder}
+          elders={elders}
+          staffs={staffs}
+          onSave={async (id, payload) => {
+            await updateElderProfile(id, payload);
+            setModal(null);
+          }}
+        />
+      ),
+    });
+  };
 
   const combined = [
     ...elders.map((e) => ({
       id: `elder-${e.id}`,
-      group: 'Gia đình',
+      rawElder: e,
+      group: 'Người cao tuổi',
       tone: 'green',
       name: e.fullName,
-      info: `Đại diện: ${e.familyMemberName || '—'} · ${e.familyMemberPhone || e.localEmergencyPhone || '—'}`,
+      info: e.selfRegistered || !e.familyMemberId
+        ? `Tự đăng ký độc lập · SĐT: ${e.phone || e.localEmergencyPhone || '—'}`
+        : `Đại diện: ${e.familyMemberName || '—'} · SĐT khẩn: ${e.localEmergencyPhone || e.familyMemberPhone || '—'}`,
       scope: `${e.cameraSerial || 'Chưa có Camera'}${e.smartwatchSerial ? ` · ${e.smartwatchSerial}` : ''}`,
-      status: e.profileStatus || 'ACTIVE',
-      statusTone: e.profileStatus === 'ACTIVE' ? 'green' : 'orange',
+      status: e.accountStatus === 'LOCKED' ? 'TK Tạm khóa' : (e.profileStatus || 'ACTIVE'),
+      statusTone: e.accountStatus === 'LOCKED' ? 'red' : (e.profileStatus === 'ACTIVE' ? 'green' : 'orange'),
       rows: [
-        ['Nhóm', 'Gia đình & Người cao tuổi'],
+        ['Nhóm', e.selfRegistered || !e.familyMemberId ? 'Người cao tuổi tự đăng ký độc lập' : 'Gia đình & Người cao tuổi'],
+        ['SĐT Tài khoản', e.phone || 'Dùng qua tài khoản Gia đình'],
+        ['Trạng thái Tài khoản', e.accountStatus || 'ACTIVE'],
         ['Địa chỉ', e.homeAddress || '—'],
-        ['Người thân', `${e.familyMemberName || '—'} (${e.familyMemberPhone || e.localEmergencyPhone || '—'})`],
+        ['Liên hệ khẩn cấp chính', e.localEmergencyPhone || e.familyMemberPhone || '—'],
+        ['Tiền sử bệnh lý', e.medicalHistoryNotes || '—'],
         ['Camera', e.cameraSerial ? `${e.cameraSerial} · ${e.cameraRoom || 'Phòng sinh hoạt'}` : 'Chưa gắn'],
         ['Đồng hồ AI', e.smartwatchSerial || 'Chưa gắn'],
       ],
@@ -608,7 +1445,7 @@ export function Profiles() {
     }),
     ...caregivers.map((c) => ({
       id: `cg-${c.id}`,
-      group: 'Caregiver',
+      group: 'Người chăm sóc',
       tone: 'teal',
       name: c.fullName,
       info: `SĐT: ${c.phone}`,
@@ -616,7 +1453,7 @@ export function Profiles() {
       status: c.accountStatus,
       statusTone: c.accountStatus === 'ACTIVE' ? 'green' : 'red',
       rows: [
-        ['Nhóm', 'Caregiver'],
+        ['Nhóm', 'Người chăm sóc'],
         ['SĐT', c.phone],
         ['Khu vực muốn nhận việc', c.preferredWorkArea || 'Chưa cung cấp'],
         ['Trạng thái tuyển dụng', c.recruitmentStatus],
@@ -633,16 +1470,16 @@ export function Profiles() {
     <>
       <PageHead
         title="Hồ sơ chung hệ thống"
-        sub="Danh sách thực tế các hộ Gia đình, Staff trực camera và Caregiver từ backend MySQL"
+        sub="Danh sách thực tế Người cao tuổi, Staff trực camera và Người chăm sóc từ backend MySQL"
       >
         <Tabs
           value={tab}
           onChange={setTab}
           items={[
             ['all', `Tất cả (${combined.length})`],
-            ['Gia đình', `Gia đình (${elders.length})`],
+            ['Người cao tuổi', `Người cao tuổi (${elders.length})`],
             ['Staff trực camera', `Staff (${staffs.length})`],
-            ['Caregiver', `Caregiver (${caregivers.length})`],
+            ['Người chăm sóc', `Người chăm sóc (${caregivers.length})`],
           ]}
         />
       </PageHead>
@@ -651,17 +1488,24 @@ export function Profiles() {
           <h2><Icon name="folder_shared" size={20} />Danh sách hồ sơ đang quản lý</h2>
           <small className="strong">Hiển thị {list.length} hồ sơ</small>
         </div>
-        <Table head={['Họ tên / Gia đình', 'Nhóm hồ sơ', 'Phạm vi / Thiết bị', 'Trạng thái', 'Thao tác']}>
+        <Table head={['Họ tên / Tài khoản', 'Nhóm hồ sơ', 'Phạm vi / Thiết bị', 'Trạng thái', 'Thao tác']}>
           {list.map((p) => (
             <tr key={p.id}>
               <td><b>{p.name}</b><small>{p.info}</small></td>
               <td><Badge tone={p.tone}>{p.group}</Badge></td>
               <td>{p.scope}</td>
               <td><Badge tone={p.statusTone}>{p.status}</Badge></td>
-              <td className="right">
-                <Button variant="outline" onClick={() => setModal({ title: p.name, rows: p.rows })}>
-                  Xem chi tiết
-                </Button>
+              <td>
+                <div className="row tight right">
+                  {p.rawElder && (
+                    <Button variant="primary" icon="edit" onClick={() => openEditElder(p.rawElder)}>
+                      Sửa & SĐT khẩn
+                    </Button>
+                  )}
+                  <Button variant="outline" onClick={() => setModal({ title: p.name, rows: p.rows })}>
+                    Xem chi tiết
+                  </Button>
+                </div>
               </td>
             </tr>
           ))}

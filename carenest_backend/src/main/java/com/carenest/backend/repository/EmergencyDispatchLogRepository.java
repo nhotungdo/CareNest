@@ -8,4 +8,5 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface EmergencyDispatchLogRepository extends JpaRepository<EmergencyDispatchLog, String> {
     List<EmergencyDispatchLog> findByAlert_IdOrderByDispatchedAtDesc(String alertId);
     List<EmergencyDispatchLog> findByDispatchedAtBetweenOrderByDispatchedAtDesc(LocalDateTime start, LocalDateTime end);
+    boolean existsByStaff_Id(String staffId);
 }

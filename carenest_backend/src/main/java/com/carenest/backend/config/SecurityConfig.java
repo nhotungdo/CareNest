@@ -70,7 +70,9 @@ public class SecurityConfig {
                                     "/api/v1/admins/{id}")
                             .hasRole("ADMIN")
                             .requestMatchers(HttpMethod.POST, "/api/v1/admins/accounts").hasRole("ADMIN")
-                            .requestMatchers(HttpMethod.PUT, "/api/v1/admins/accounts/{role}/{id}").hasRole("ADMIN")
+                            .requestMatchers(HttpMethod.PUT,
+                                    "/api/v1/admins/accounts/{role}/{id}",
+                                    "/api/v1/admins/roles-permissions/{role}").hasRole("ADMIN")
                             .requestMatchers(HttpMethod.PATCH, "/api/v1/admins/accounts/{role}/{id}/status")
                             .hasRole("ADMIN")
                             .requestMatchers(HttpMethod.GET, "/api/v1/staffs/me/elders").hasRole("STAFF")
@@ -110,8 +112,9 @@ public class SecurityConfig {
                                     "/api/v1/cameras", "/api/v1/cameras/{id}",
                                     "/api/v1/smartwatches", "/api/v1/smartwatches/{id}")
                             .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER")
-                            .requestMatchers(HttpMethod.POST, "/api/v1/elders").hasRole("FAMILY_MEMBER")
-                            .requestMatchers(HttpMethod.PUT, "/api/v1/elders/{id}").hasAnyRole("FAMILY_MEMBER", "ELDER")
+                            .requestMatchers(HttpMethod.POST, "/api/v1/elders").hasAnyRole("FAMILY_MEMBER", "MANAGER")
+                            .requestMatchers(HttpMethod.PUT, "/api/v1/elders/{id}")
+                            .hasAnyRole("FAMILY_MEMBER", "ELDER", "MANAGER")
                             .requestMatchers(HttpMethod.PATCH, "/api/v1/elders/{id}/management").hasRole("MANAGER")
                             .requestMatchers(HttpMethod.POST, "/api/v1/cameras", "/api/v1/smartwatches")
                             .hasRole("MANAGER")
