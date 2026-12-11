@@ -112,4 +112,16 @@ export const carenestApi = {
 
   listEmergencyAlerts: (elderId, page = 0, size = 20) =>
     request(`/emergency-alerts?elderId=${encodeURIComponent(elderId)}&page=${page}&size=${size}`),
+
+  getDeviceInventory: () =>
+    request('/device-inventory'),
+
+  purchaseDevicePackage: (payload) =>
+    request('/device-packages/purchase', { method: 'POST', body: payload }),
+
+  cancelDevicePackage: (elderId) =>
+    request(`/device-packages/${encodeURIComponent(elderId)}`, { method: 'DELETE' }),
+
+  triggerSosAlert: (payload) =>
+    request('/emergency-alerts/sos', { method: 'POST', body: payload }),
 };

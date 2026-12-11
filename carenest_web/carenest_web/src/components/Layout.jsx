@@ -14,6 +14,7 @@ const config = {
     user: ['S', 'Staff trực Camera', 'Staff · Trực Camera AI'],
     nav: (s) => [
       ['/staff', 'notifications_active', 'Cảnh báo AI & SOS', s.alerts.filter((a) => a.status === 'NEW' || a.status === 'ACKNOWLEDGED').length, 'red', true],
+      ['/staff/cameras', 'grid_view', 'Camera Wall', 0, 'teal', true],
       ['/staff/briefing', 'groups', 'Họp ca & Bàn giao', 0, 'purple', true],
       ['/staff/families', 'family_restroom', 'Hộ được phân công', getAssignedElderlyForStaff(s.currentStaff?.id, s.shifts, s.families).length, 'teal', true],
     ],

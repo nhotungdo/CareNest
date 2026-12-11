@@ -6,9 +6,11 @@ import com.carenest.backend.dto.response.CameraResponse;
 import com.carenest.backend.dto.response.PageResponse;
 import com.carenest.backend.entity.Camera;
 import com.carenest.backend.enums.CameraStatus;
+import com.carenest.backend.enums.DeviceInventoryStatus;
 import com.carenest.backend.exception.ConflictException;
 import com.carenest.backend.exception.ResourceNotFoundException;
 import com.carenest.backend.repository.CameraRepository;
+import com.carenest.backend.repository.DeviceInventoryRepository;
 import com.carenest.backend.repository.ElderRepository;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.security.UserDataAccess;
@@ -23,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class CameraServiceImpl implements CameraService {
     private final CameraRepository repository;
     private final ElderRepository elders;
+    private final DeviceInventoryRepository inventoryRepository;
     private final UserDataAccess access;
 
     @Override
@@ -81,7 +84,14 @@ public class CameraServiceImpl implements CameraService {
     public void unlink(CustomUserDetails actor, String id) {
         Camera camera = findCamera(id);
         access.requireElderAccess(actor, camera.getElder().getId());
+        String serial = camera.getSerialNumber();
         repository.delete(camera);
+        inventoryRepository.findBySerialNumber(serial).ifPresent(item -> {
+            item.setInventoryStatus(DeviceInventoryStatus.IN_STOCK);
+            item.setAssignedElder(null);
+            item.setAssignedAt(null);
+            inventoryRepository.save(item);
+        });
     }
 
     private Camera findCamera(String id) {

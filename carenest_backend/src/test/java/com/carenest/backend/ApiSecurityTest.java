@@ -1,5 +1,9 @@
 package com.carenest.backend;
 
+import com.carenest.backend.ai.CompanionResponseGuardrail;
+import com.carenest.backend.ai.CompanionSafetyClassifier;
+import com.carenest.backend.ai.FewShotDatasetLoader;
+import com.carenest.backend.ai.VoiceCareRequestParser;
 import com.carenest.backend.config.SecurityConfig;
 import com.carenest.backend.entity.*;
 import com.carenest.backend.enums.AccountStatus;
@@ -59,12 +63,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import({SecurityConfig.class, JwtTokenProvider.class, ApiAuthenticationEntryPoint.class, ApiAccessDeniedHandler.class,
         CustomUserDetailsService.class, UserDataAccess.class, AuthServiceImpl.class, AdminServiceImpl.class,
         StaffServiceImpl.class, MonitoringShiftServiceImpl.class, ManagerServiceImpl.class, FamilyMemberServiceImpl.class,
-        ElderServiceImpl.class, CameraServiceImpl.class, SmartwatchServiceImpl.class, VitalRecordServiceImpl.class,
+        ElderServiceImpl.class, CameraServiceImpl.class, SmartwatchServiceImpl.class, DevicePackageServiceImpl.class, VitalRecordServiceImpl.class,
         AlertStreamServiceImpl.class, EmergencyAlertServiceImpl.class, ProblemSolvingServiceImpl.class,
         VerificationTemplateServiceImpl.class, ShiftHandoverServiceImpl.class,
         ReminderServiceImpl.class, CaregiverServiceImpl.class, CaregiverProfileServiceImpl.class,
         CaregiverDocServiceImpl.class,
         ServiceRequestServiceImpl.class, ServerMaintenanceServiceImpl.class, FeedbackServiceImpl.class,
+        CompanionSafetyClassifier.class, FewShotDatasetLoader.class, CompanionResponseGuardrail.class,
+        VoiceCareRequestParser.class, WatchReminderDeliveryService.class,
         CompanionServiceImpl.class, AdminAiConfigServiceImpl.class})
 class ApiSecurityTest {
     private static final String ACCOUNT_ID = "96c79a18-9ced-4a6f-8826-d45a923dcfac";
@@ -93,6 +99,7 @@ class ApiSecurityTest {
     @MockitoBean CaregiverRepository caregivers;
     @MockitoBean CaregiverDocRepository caregiverDocs;
     @MockitoBean ElderRepository elders;
+    @MockitoBean DeviceInventoryRepository deviceInventory;
     @MockitoBean CameraRepository cameras;
     @MockitoBean SmartwatchRepository smartwatches;
     @MockitoBean VitalRecordRepository vitalRecords;
@@ -100,6 +107,7 @@ class ApiSecurityTest {
     @MockitoBean ProblemSolvingRepository problemSolvings;
     @MockitoBean VerificationQuestionTemplateRepository verificationTemplates;
     @MockitoBean EmergencyDispatchLogRepository dispatchLogs;
+    @MockitoBean ReminderRepository reminders;
     @MockitoBean ServiceRequestRepository serviceRequests;
     @MockitoBean FeedbackRepository feedbacks;
     @MockitoBean ServerMaintenanceRepository serverMaintenances;
@@ -137,6 +145,7 @@ class ApiSecurityTest {
                 "/elders", "/elders/{id}", "/elders/{id}/management",
                 "/cameras", "/cameras/{id}", "/cameras/{id}/status",
                 "/smartwatches", "/smartwatches/{id}", "/smartwatches/{id}/status", "/smartwatches/{id}/thresholds",
+                "/device-inventory", "/device-packages/purchase", "/device-packages/{elderId}",
                 "/vital-records", "/vital-records/sync",
                 "/emergency-alerts", "/emergency-alerts/stream",
                 "/emergency-alerts/watch/pending-verification", "/emergency-alerts/{id}",
@@ -144,6 +153,8 @@ class ApiSecurityTest {
                 "/emergency-alerts/{id}/verify-voice", "/emergency-alerts/{id}/verify-reply",
                 "/emergency-alerts/{id}/dispatch", "/emergency-alerts/{id}/resolve",
                 "/problem-solvings/{id}", "/reminders/{id}", "/reminders",
+                "/reminders/{id}/toggle", "/reminders/{id}/trigger-now",
+                "/watch/reminders", "/watch/reminders/due", "/watch/reminders/{id}/ack",
                 "/caregivers", "/caregivers/{id}", "/caregivers/{id}/recruitment",
                 "/caregiver-profiles/me", "/caregiver-profiles/{id}", "/caregiver-profiles/pending",
                 "/caregiver-profiles/me/documents/{type}", "/caregiver-profiles/{id}/documents/{type}",
@@ -751,7 +762,7 @@ class ApiSecurityTest {
         when(speechClient.textToSpeechBase64(any(), any(), org.mockito.ArgumentMatchers.anyDouble())).thenReturn("");
 
         mvc.perform(multipart("/api/v1/watch/companion/sessions/{sessionId}/turns/voice", SESSION_ID)
-                        .param("textOverride", "Tôi khó chịu")
+                        .param("textOverride", "Tôi đau ngực khó thở quá")
                         .header("Authorization", bearer()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.safetyEscalated").value(true))

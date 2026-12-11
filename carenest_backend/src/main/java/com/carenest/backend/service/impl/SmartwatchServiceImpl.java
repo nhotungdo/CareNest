@@ -6,9 +6,11 @@ import com.carenest.backend.dto.request.SmartwatchThresholdRequest;
 import com.carenest.backend.dto.response.PageResponse;
 import com.carenest.backend.dto.response.SmartwatchResponse;
 import com.carenest.backend.entity.Smartwatch;
+import com.carenest.backend.enums.DeviceInventoryStatus;
 import com.carenest.backend.exception.BadRequestException;
 import com.carenest.backend.exception.ConflictException;
 import com.carenest.backend.exception.ResourceNotFoundException;
+import com.carenest.backend.repository.DeviceInventoryRepository;
 import com.carenest.backend.repository.ElderRepository;
 import com.carenest.backend.repository.SmartwatchRepository;
 import com.carenest.backend.security.CustomUserDetails;
@@ -25,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class SmartwatchServiceImpl implements SmartwatchService {
     private final SmartwatchRepository repository;
     private final ElderRepository elders;
+    private final DeviceInventoryRepository inventoryRepository;
     private final UserDataAccess access;
 
     @Override
@@ -101,7 +104,14 @@ public class SmartwatchServiceImpl implements SmartwatchService {
     public void unlink(CustomUserDetails actor, String id) {
         Smartwatch watch = findWatch(id);
         access.requireElderAccess(actor, watch.getElder().getId());
+        String serial = watch.getSerialNumber();
         repository.delete(watch);
+        inventoryRepository.findBySerialNumber(serial).ifPresent(item -> {
+            item.setInventoryStatus(DeviceInventoryStatus.IN_STOCK);
+            item.setAssignedElder(null);
+            item.setAssignedAt(null);
+            inventoryRepository.save(item);
+        });
     }
 
     private Smartwatch findWatch(String id) {
