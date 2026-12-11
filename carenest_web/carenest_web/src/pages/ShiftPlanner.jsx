@@ -416,18 +416,78 @@ export function ShiftPlanner() {
     setForm((prev) => ({ ...prev, elderlyIds: freeIds }));
   };
 
-  // Mở Modal xem đầy đủ danh sách Người cao tuổi được gán cho 1 ca trực
+  // Mở Modal xem đầy đủ danh sách Người cao tuổi được gán cho 1 ca trực (bảng rộng, có cuộn, dễ quan sát)
   const openShiftEldersModal = (shift, staffObj) => {
-    const rows = shift.elderlyIds.map((eid, idx) => {
-      const el = families.find((f) => f.id === eid);
-      return [
-        `${idx + 1}. ${el ? el.name : eid}`,
-        el ? `${el.cam} · ${el.address} · Khẩn cấp: ${el.phone}` : 'Hồ sơ từ hệ thống',
-      ];
-    });
+    const shMeta = SHIFT_TYPES[shift.shiftType] || SHIFT_TYPES.AFTERNOON;
+    const maxCap = staffObj?.maxConcurrentElders || 10;
+    const items = shift.elderlyIds.map((eid, idx) => ({
+      idx: idx + 1,
+      id: eid,
+      elder: families.find((f) => f.id === eid) || null,
+    }));
+
     setModal({
-      title: `Hộ giám sát của ${staffObj?.fullName || shift.staffId} (${shift.shiftStart}–${shift.shiftEnd})`,
-      rows,
+      title: `Hộ giám sát của ${staffObj?.fullName || shift.staffId}`,
+      className: 'shift-elders-modal',
+      content: (
+        <>
+          <div className="shift-modal-summary">
+            <Badge tone={shMeta.tone}>{shMeta.label}</Badge>
+            <span><b>{shift.shiftStart} – {shift.shiftEnd}</b> · Ngày {shift.shiftDate}</span>
+            <Badge tone="teal">{items.length} / {maxCap} hộ</Badge>
+          </div>
+          <div className="shift-modal-scroll">
+            <table className="shift-modal-table">
+              <thead>
+                <tr>
+                  <th style={{ width: 38 }}>#</th>
+                  <th>Người cao tuổi & Địa chỉ</th>
+                  <th>Camera & Phòng</th>
+                  <th>Liên hệ khẩn cấp</th>
+                  <th style={{ width: 88 }}>Đồng hồ</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map(({ idx, id, elder }) => (
+                  <tr key={id}>
+                    <td className="muted-cell">{idx}</td>
+                    <td>
+                      <div className="row tight">
+                        <Avatar
+                          src={elder?.avatar}
+                          letter={elder?.letter || '?'}
+                          tone={elder?.tone || 'teal'}
+                          size={32}
+                        />
+                        <div className="shift-modal-cell-main">
+                          <b>
+                            {elder ? elder.name : id}
+                            {elder?.age ? <span className="elder-age"> · {elder.age}t</span> : null}
+                          </b>
+                          <small>{elder?.address || 'Hồ sơ từ hệ thống'}</small>
+                        </div>
+                      </div>
+                    </td>
+                    <td>
+                      <b>{elder?.cam || '—'}</b>
+                      <small>{elder?.room || 'Chưa rõ phòng'}</small>
+                    </td>
+                    <td>
+                      <b>{elder?.phone || '115'}</b>
+                      <small>{elder?.relative || 'Người giám hộ'}</small>
+                    </td>
+                    <td>
+                      <Badge tone={elder?.watchOnline ? 'green' : 'orange'}>
+                        {elder?.watchOnline ? 'Online' : 'Offline'}
+                      </Badge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      ),
     });
   };
 
@@ -857,7 +917,7 @@ export function ShiftPlanner() {
               <Button variant="ghost" icon="close" onClick={closeDrawer}>Đóng</Button>
             </div>
 
-            <form className="drawer-body split" id="shift-drawer-form" onSubmit={handleSubmit}>
+            <form className="drawer-body split form" id="shift-drawer-form" onSubmit={handleSubmit}>
               <div className="drawer-col info">
               <p>
                 Nhiều Staff có thể cùng giám sát 1 Người cao tuổi. Hệ thống tự động chặn nếu{' '}
@@ -1140,26 +1200,41 @@ export function ShiftPlanner() {
                             checked={checked}
                             onChange={() => toggleElderly(f.id)}
                           />
-                          <Avatar src={f.avatar} letter={f.letter} tone={f.tone} size={42} />
+                          <Avatar src={f.avatar} letter={f.letter} tone={f.tone} size={38} />
                           <div className="elder-info">
-                            <b>{f.name}{f.age ? ` · ${f.age} tuổi` : ''}</b>
-                            <small>{f.address}</small>
-                            <small>
-                              <Icon name="videocam" size={13} /> {f.cam}{f.room ? ` · ${f.room}` : ''}
-                              {' · '}
-                              <Icon name="call" size={13} /> {f.phone}
-                            </small>
-                            <span className="elder-tags">
+                            <div className="elder-card-top">
+                              <b className="elder-name">
+                                {f.name}
+                                {f.age ? <span className="elder-age"> · {f.age}t</span> : null}
+                              </b>
                               <Badge tone={f.watchOnline ? 'green' : 'orange'}>
-                                {f.watchOnline ? 'Đồng hồ online' : 'Đồng hồ offline'}
+                                {f.watchOnline ? 'Online' : 'Offline'}
                               </Badge>
-                              {otherStaffs.length > 0 && (
-                                <Badge tone="blue" title={otherStaffs.join(', ')}>
-                                  Đang có {otherStaffs.length} Staff trực giờ này
-                                </Badge>
-                              )}
-                              {checked && <Badge tone="teal">Đã chọn</Badge>}
-                            </span>
+                            </div>
+                            <div className="elder-meta-line" title={f.address}>
+                              <Icon name="location_on" size={14} />
+                              <span>{f.address}</span>
+                            </div>
+                            <div className="elder-meta-row">
+                              <span className="elder-meta-item">
+                                <Icon name="videocam" size={14} />
+                                {f.cam}{f.room ? ` · ${f.room}` : ''}
+                              </span>
+                              <span className="elder-meta-item">
+                                <Icon name="call" size={14} />
+                                {f.phone}
+                              </span>
+                            </div>
+                            {(otherStaffs.length > 0 || checked) && (
+                              <span className="elder-tags">
+                                {otherStaffs.length > 0 && (
+                                  <Badge tone="blue" title={otherStaffs.join(', ')}>
+                                    Đang có {otherStaffs.length} Staff trực giờ này
+                                  </Badge>
+                                )}
+                                {checked && <Badge tone="teal">Đã chọn</Badge>}
+                              </span>
+                            )}
                           </div>
                         </label>
                       );

@@ -617,7 +617,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
             }
         }
         List<VerificationQuestionTemplate> defaults = verificationTemplates
-                .findByTriggerSourceAndIsActiveTrueOrderBySortOrderAscCreatedAtAsc(alert.getTriggerSource());
+                .findByTriggerSourceAndIsActiveTrueOrderBySortOrderAscCreatedAtAsc(alert.getTriggerSource().name());
         if (!defaults.isEmpty()) {
             List<String> fromDefault = readQuestions(defaults.getFirst().getQuestionsJson());
             if (!fromDefault.isEmpty()) {

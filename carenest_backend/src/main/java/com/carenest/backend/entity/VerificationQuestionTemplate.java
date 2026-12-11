@@ -1,6 +1,5 @@
 package com.carenest.backend.entity;
 
-import com.carenest.backend.enums.AlertTriggerSource;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
@@ -27,10 +26,8 @@ public class VerificationQuestionTemplate {
     @Column(name = "id", nullable = false, length = 36)
     private String id;
 
-    @Enumerated(EnumType.STRING)
-    @JdbcTypeCode(SqlTypes.VARCHAR)
-    @Column(name = "trigger_source", nullable = false, length = 40)
-    private AlertTriggerSource triggerSource;
+    @Column(name = "trigger_source", nullable = false, length = 120)
+    private String triggerSource;
 
     @Column(name = "title", nullable = false, length = 150)
     private String title;
