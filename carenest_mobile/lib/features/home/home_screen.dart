@@ -809,7 +809,7 @@ class _HomeDashboardTabState extends State<_HomeDashboardTab> {
                         },
                         icon: const Icon(Icons.tune_rounded, size: 18),
                         label: const Text(
-                          'Cài đặt AI Bạn đồng hành (UC-21)',
+                          'Cài đặt AI Bạn đồng hành',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),

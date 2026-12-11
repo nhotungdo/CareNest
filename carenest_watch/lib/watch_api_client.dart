@@ -165,6 +165,30 @@ class WatchApiClient {
     await _send('POST', '/watch/reminders/$reminderId/ack');
   }
 
+  /// UC-23: Người cao tuổi chủ động yêu cầu hỗ trợ giọng nói từ Monitoring Staff.
+  Future<Map<String, dynamic>> requestVoiceSupport({String? reason}) async {
+    await ensurePairedSession();
+    final Map<String, dynamic> res = await _send(
+      'POST',
+      '/voice-support/request',
+      body: <String, dynamic>{
+        'elderId': elderId,
+        if (reason != null && reason.trim().isNotEmpty)
+          'requestReason': reason.trim(),
+      },
+    );
+    return (res['data'] as Map<String, dynamic>?) ?? <String, dynamic>{};
+  }
+
+  /// UC-23: Kiểm tra phiên hỗ trợ giọng nói đang mở với Staff trực.
+  Future<Map<String, dynamic>?> getActiveVoiceSupport() async {
+    await ensurePairedSession();
+    final Map<String, dynamic> res =
+        await _send('GET', '/voice-support/watch/active?elderId=$elderId');
+    final dynamic data = res['data'];
+    return data is Map<String, dynamic> ? data : null;
+  }
+
   Future<Map<String, dynamic>> _send(
     String method,
     String path, {

@@ -61,4 +61,20 @@ public class AlertStreamServiceImpl implements AlertStreamService {
             }
         }
     }
+
+    @Override
+    public void broadcastCustomEvent(String eventType, Object payload) {
+        Map<String, Object> envelope = Map.of(
+                "type", eventType,
+                "payload", payload,
+                "timestamp", Instant.now().toString());
+        for (SseEmitter emitter : emitters) {
+            try {
+                emitter.send(SseEmitter.event().name(eventType).data(envelope));
+            } catch (IOException ex) {
+                log.debug("Removing disconnected SSE subscriber");
+                emitters.remove(emitter);
+            }
+        }
+    }
 }

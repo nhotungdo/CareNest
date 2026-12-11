@@ -6,6 +6,7 @@ import { StaffAlerts, StaffFamilies } from './pages/Staff.jsx';
 import CameraWall from './pages/CameraWall.jsx';
 import { AlertDetail } from './pages/AlertDetail.jsx';
 import { StaffBriefing } from './pages/StaffBriefing.jsx';
+import { VoiceSupport } from './pages/VoiceSupport.jsx';
 import { ManagerHome, Approvals, Assignments, ElderlyManagement, Profiles, CaregiverFeedback } from './pages/Manager.jsx';
 import Devices from './pages/Devices.jsx';
 import Thresholds from './pages/Thresholds.jsx';
@@ -21,6 +22,7 @@ export default function App() {
       <Route path="/staff" element={<Layout role="staff" />}>
         <Route index element={<StaffAlerts />} />
         <Route path="briefing" element={<StaffBriefing />} />
+        <Route path="voice-support" element={<VoiceSupport />} />
         <Route path="cameras" element={<CameraWall />} />
         <Route path="alerts/:id" element={<AlertDetail />} />
         <Route path="families" element={<StaffFamilies />} />

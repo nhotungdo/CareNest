@@ -1,0 +1,296 @@
+package com.carenest.backend;
+
+import com.carenest.backend.config.SecurityConfig;
+import com.carenest.backend.controller.VoiceSupportController;
+import com.carenest.backend.dto.response.EmergencyAlertResponse;
+import com.carenest.backend.entity.Elder;
+import com.carenest.backend.entity.FamilyMember;
+import com.carenest.backend.entity.Staff;
+import com.carenest.backend.entity.VoiceSupportMessage;
+import com.carenest.backend.entity.VoiceSupportSession;
+import com.carenest.backend.enums.AccountStatus;
+import com.carenest.backend.enums.AlertSeverity;
+import com.carenest.backend.enums.AlertStatus;
+import com.carenest.backend.enums.AlertTriggerSource;
+import com.carenest.backend.enums.ElderProfileStatus;
+import com.carenest.backend.enums.Gender;
+import com.carenest.backend.enums.UserRole;
+import com.carenest.backend.enums.VoiceSupportStatus;
+import com.carenest.backend.enums.WorkShift;
+import com.carenest.backend.exception.GlobalExceptionHandler;
+import com.carenest.backend.repository.AdminRepository;
+import com.carenest.backend.repository.CaregiverRepository;
+import com.carenest.backend.repository.ElderRepository;
+import com.carenest.backend.repository.FamilyMemberRepository;
+import com.carenest.backend.repository.ManagerRepository;
+import com.carenest.backend.repository.StaffRepository;
+import com.carenest.backend.repository.VoiceSupportMessageRepository;
+import com.carenest.backend.repository.VoiceSupportSessionRepository;
+import com.carenest.backend.security.ApiAccessDeniedHandler;
+import com.carenest.backend.security.ApiAuthenticationEntryPoint;
+import com.carenest.backend.security.CustomUserDetails;
+import com.carenest.backend.security.CustomUserDetailsService;
+import com.carenest.backend.security.JwtTokenProvider;
+import com.carenest.backend.security.UserDataAccess;
+import com.carenest.backend.service.AlertStreamService;
+import com.carenest.backend.service.EmergencyAlertService;
+import com.carenest.backend.service.MonitoringShiftService;
+import com.carenest.backend.service.impl.VoiceSupportServiceImpl;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@WebMvcTest(controllers = VoiceSupportController.class, properties = {
+        "carenest.jwt.secret=dGVzdC1vbmx5LWtleS10ZXN0LW9ubHkta2V5LXRlc3Q=",
+        "carenest.jwt.expiration-ms=900000"
+})
+@Import({
+        SecurityConfig.class,
+        GlobalExceptionHandler.class,
+        JwtTokenProvider.class,
+        ApiAuthenticationEntryPoint.class,
+        ApiAccessDeniedHandler.class,
+        CustomUserDetailsService.class,
+        UserDataAccess.class,
+        VoiceSupportServiceImpl.class
+})
+class VoiceSupportBackendTest {
+    private static final String FAMILY_ID = "d0000000-0000-0000-0000-000000000001";
+    private static final String ELDER_ID = "e0000000-0000-0000-0000-000000000001";
+    private static final String STAFF1_ID = "b0000000-0000-0000-0000-000000000001";
+    private static final String STAFF2_ID = "b0000000-0000-0000-0000-000000000002";
+    private static final String SESSION_ID = "60000000-0000-0000-0000-000000000001";
+    private static final String ALERT_ID = "70000000-0000-0000-0000-000000000001";
+
+    @Autowired MockMvc mvc;
+    @Autowired JwtTokenProvider tokens;
+
+    @MockitoBean AdminRepository admins;
+    @MockitoBean StaffRepository staffs;
+    @MockitoBean ManagerRepository managers;
+    @MockitoBean FamilyMemberRepository families;
+    @MockitoBean CaregiverRepository caregivers;
+    @MockitoBean ElderRepository elders;
+    @MockitoBean VoiceSupportSessionRepository sessions;
+    @MockitoBean VoiceSupportMessageRepository messages;
+    @MockitoBean MonitoringShiftService shiftService;
+    @MockitoBean EmergencyAlertService emergencyAlertService;
+    @MockitoBean AlertStreamService streamService;
+
+    private FamilyMember family;
+    private Elder elder;
+    private Staff staff1;
+    private Staff staff2;
+
+    @BeforeEach
+    void setUp() {
+        family = new FamilyMember();
+        family.setId(FAMILY_ID);
+        family.setFullName("Nguyen Gia Dinh");
+        family.setPhone("0912345678");
+        family.setPasswordHash("$2a$10$dummy");
+        family.setAccountStatus(AccountStatus.ACTIVE);
+
+        elder = new Elder();
+        elder.setId(ELDER_ID);
+        elder.setFamilyMember(family);
+        elder.setFullName("Nguyen Van An");
+        elder.setDateOfBirth(LocalDate.of(1945, 5, 10));
+        elder.setGender(Gender.MALE);
+        elder.setHomeAddress("123 Le Loi, Q1");
+        elder.setProfileStatus(ElderProfileStatus.ACTIVE);
+
+        staff1 = makeStaff(STAFF1_ID, "STF-01", "Tran Minh Truc", "0902000222");
+        staff2 = makeStaff(STAFF2_ID, "STF-02", "Nguyen Thu Ha", "0902000223");
+
+        when(families.findById(FAMILY_ID)).thenReturn(Optional.of(family));
+        when(families.findByIdAndAccountStatus(FAMILY_ID, AccountStatus.ACTIVE)).thenReturn(Optional.of(family));
+        when(staffs.findById(STAFF1_ID)).thenReturn(Optional.of(staff1));
+        when(staffs.findById(STAFF2_ID)).thenReturn(Optional.of(staff2));
+        when(staffs.findByIdAndAccountStatus(STAFF1_ID, AccountStatus.ACTIVE)).thenReturn(Optional.of(staff1));
+        when(staffs.findByIdAndAccountStatus(STAFF2_ID, AccountStatus.ACTIVE)).thenReturn(Optional.of(staff2));
+        when(elders.findById(ELDER_ID)).thenReturn(Optional.of(elder));
+        when(elders.existsByIdAndFamilyMember_Id(ELDER_ID, FAMILY_ID)).thenReturn(true);
+    }
+
+    @Test
+    void uc23_requestAcceptTwoWayMessagesAndEndSession() throws Exception {
+        String familyAuth = bearer(FAMILY_ID, UserRole.FAMILY_MEMBER);
+        String staff1Auth = bearer(STAFF1_ID, UserRole.STAFF);
+        String staff2Auth = bearer(STAFF2_ID, UserRole.STAFF);
+
+        List<VoiceSupportMessage> savedMessages = new ArrayList<>();
+        when(shiftService.findResponsibleStaffForElder(ELDER_ID)).thenReturn(Optional.of(staff1));
+        when(sessions.findFirstByElder_IdAndSessionStatusInOrderByRequestedAtDesc(eq(ELDER_ID), any()))
+                .thenReturn(Optional.empty());
+        when(sessions.save(any(VoiceSupportSession.class))).thenAnswer(inv -> {
+            VoiceSupportSession s = inv.getArgument(0);
+            if (s.getId() == null) s.setId(SESSION_ID);
+            if (s.getRequestedAt() == null) s.setRequestedAt(LocalDateTime.now());
+            return s;
+        });
+        when(messages.save(any(VoiceSupportMessage.class))).thenAnswer(inv -> {
+            VoiceSupportMessage m = inv.getArgument(0);
+            if (m.getId() == null) m.setId(UUID.randomUUID().toString());
+            if (m.getCreatedAt() == null) m.setCreatedAt(LocalDateTime.now());
+            savedMessages.add(m);
+            return m;
+        });
+        when(messages.findBySession_IdOrderByCreatedAtAsc(SESSION_ID)).thenAnswer(inv -> List.copyOf(savedMessages));
+
+        // 1. Elder/Watch requests voice support -> 201 Created + SSE broadcast
+        mvc.perform(post("/api/v1/voice-support/request")
+                        .header("Authorization", familyAuth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "elderId": "e0000000-0000-0000-0000-000000000001",
+                                  "requestReason": "Bác hơi chóng mặt muốn nói chuyện với nhân viên trực"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.id").value(SESSION_ID))
+                .andExpect(jsonPath("$.data.sessionStatus").value("REQUESTED"))
+                .andExpect(jsonPath("$.data.assignedStaffId").value(STAFF1_ID))
+                .andExpect(jsonPath("$.data.deduplicated").value(false));
+
+        verify(streamService).broadcastCustomEvent(eq("voice.requested"), any());
+
+        VoiceSupportSession openSession = new VoiceSupportSession();
+        openSession.setId(SESSION_ID);
+        openSession.setElder(elder);
+        openSession.setAssignedStaff(staff1);
+        openSession.setSessionStatus(VoiceSupportStatus.REQUESTED);
+        openSession.setRequestReason("Bác hơi chóng mặt");
+        openSession.setRequestedAt(LocalDateTime.now());
+
+        when(sessions.findById(SESSION_ID)).thenReturn(Optional.of(openSession));
+
+        // 2. Staff 1 accepts -> 200 OK (CONNECTED)
+        mvc.perform(patch("/api/v1/voice-support/" + SESSION_ID + "/accept")
+                        .header("Authorization", staff1Auth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.sessionStatus").value("CONNECTED"))
+                .andExpect(jsonPath("$.data.handledByStaffId").value(STAFF1_ID));
+
+        // 3. Staff 2 tries to accept same session -> 409 Conflict
+        mvc.perform(patch("/api/v1/voice-support/" + SESSION_ID + "/accept")
+                        .header("Authorization", staff2Auth))
+                .andExpect(status().isConflict());
+
+        // 4. Staff 1 sends voice transcript message -> 200 OK
+        mvc.perform(post("/api/v1/voice-support/" + SESSION_ID + "/messages")
+                        .header("Authorization", staff1Auth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "messageText": "Cháu nghe rõ rồi ạ, bác ngồi yên nhé.",
+                                  "audioDurationSec": 4
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.messages[?(@.senderRole == 'STAFF')]").exists());
+
+        // 5. Watch polls active session -> 200 OK with messages
+        when(sessions.findFirstByElder_IdAndSessionStatusInOrderByRequestedAtDesc(eq(ELDER_ID), any()))
+                .thenReturn(Optional.of(openSession));
+        mvc.perform(get("/api/v1/voice-support/watch/active")
+                        .param("elderId", ELDER_ID)
+                        .header("Authorization", familyAuth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(SESSION_ID))
+                .andExpect(jsonPath("$.data.sessionStatus").value("CONNECTED"));
+
+        // 6. Staff 1 ends session -> 200 OK (COMPLETED)
+        mvc.perform(patch("/api/v1/voice-support/" + SESSION_ID + "/end")
+                        .header("Authorization", staff1Auth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "summaryNote": "Bác đã ổn định sau khi uống nước và nghỉ ngơi."
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.sessionStatus").value("COMPLETED"));
+    }
+
+    @Test
+    void uc23_staffCanEscalateVoiceSupportToEmergencyAlert() throws Exception {
+        String staff1Auth = bearer(STAFF1_ID, UserRole.STAFF);
+
+        VoiceSupportSession active = new VoiceSupportSession();
+        active.setId(SESSION_ID);
+        active.setElder(elder);
+        active.setHandledByStaff(staff1);
+        active.setSessionStatus(VoiceSupportStatus.CONNECTED);
+        active.setRequestReason("Bác khó thở");
+        active.setRequestedAt(LocalDateTime.now());
+
+        when(sessions.findById(SESSION_ID)).thenReturn(Optional.of(active));
+        when(sessions.save(any(VoiceSupportSession.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(messages.save(any(VoiceSupportMessage.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(messages.findBySession_IdOrderByCreatedAtAsc(SESSION_ID)).thenReturn(List.of());
+        when(emergencyAlertService.triggerSos(any(), any())).thenReturn(new EmergencyAlertResponse(
+                ALERT_ID, ELDER_ID, AlertTriggerSource.WATCH_SOS, AlertStatus.NEW,
+                LocalDateTime.now(), AlertSeverity.CRITICAL, STAFF1_ID, staff1.getFullName(),
+                null, null, 1, LocalDateTime.now(), false,
+                "Chuyển khẩn cấp", elder.getFullName(), false, null));
+
+        mvc.perform(post("/api/v1/voice-support/" + SESSION_ID + "/escalate")
+                        .header("Authorization", staff1Auth)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "summaryNote": "Bác có dấu hiệu khó thở, chuyển ngay sang cảnh báo SOS 115"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.sessionStatus").value("ESCALATED"))
+                .andExpect(jsonPath("$.data.escalatedAlertId").value(ALERT_ID));
+    }
+
+    @Test
+    void uc23_familyCannotAcceptVoiceSupportSession() throws Exception {
+        mvc.perform(patch("/api/v1/voice-support/" + SESSION_ID + "/accept")
+                        .header("Authorization", bearer(FAMILY_ID, UserRole.FAMILY_MEMBER)))
+                .andExpect(status().isForbidden());
+    }
+
+    private String bearer(String id, UserRole role) {
+        return "Bearer " + tokens.issue(new CustomUserDetails(id, "test", role, true, false, null));
+    }
+
+    private Staff makeStaff(String id, String code, String name, String phone) {
+        Staff s = new Staff();
+        s.setId(id);
+        s.setStaffCode(code);
+        s.setFullName(name);
+        s.setPhone(phone);
+        s.setPasswordHash("$2a$10$dummy");
+        s.setWorkShift(WorkShift.MORNING);
+        s.setIsOnlineOnDuty(true);
+        s.setAccountStatus(AccountStatus.ACTIVE);
+        return s;
+    }
+}

@@ -208,7 +208,7 @@ class _RegisterRoleScreenState extends State<RegisterRoleScreen> {
                                               Text(
                                                 isElderly
                                                     ? 'Người cao tuổi tự đăng ký chăm sóc (có thể thêm thành viên gia đình hoặc không), kết nối Camera AI & Đồng hồ AI.'
-                                                    : 'Bước 1 nhập số điện thoại 10 số & mật khẩu xác thực OTP (UC-01), sau đó chuyển sang màn hình nộp hồ sơ.',
+                                                    : 'Bước 1 nhập số điện thoại 10 số & mật khẩu xác thực OTP, sau đó chuyển sang màn hình nộp hồ sơ.',
                                                 style: AppTextStyles.subtitle,
                                               ),
                                             ],

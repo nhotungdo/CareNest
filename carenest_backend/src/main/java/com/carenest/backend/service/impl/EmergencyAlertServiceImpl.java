@@ -104,7 +104,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
             return PageResponse.from(alerts.map(a -> toResponse(a, false)));
         }
 
-        if (actor.role() == UserRole.FAMILY_MEMBER) {
+        if (actor.role() == UserRole.FAMILY_MEMBER || actor.role() == UserRole.ELDER) {
             throw new BadRequestException("elderId is required");
         }
         if (actor.role() != UserRole.STAFF && actor.role() != UserRole.MANAGER) {
@@ -132,7 +132,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
     public EmergencyAlertDetailResponse getDetail(CustomUserDetails actor, String id) {
         EmergencyAlert alert = repository.findById(id).orElseThrow(ResourceNotFoundException::new);
         Elder elder = alert.getElder();
-        if (actor.role() == UserRole.FAMILY_MEMBER) {
+        if (actor.role() == UserRole.FAMILY_MEMBER || actor.role() == UserRole.ELDER) {
             access.requireElderAccess(actor, elder.getId());
         } else if (actor.role() != UserRole.STAFF && actor.role() != UserRole.MANAGER) {
             throw new ForbiddenException();

@@ -27,17 +27,17 @@ const roleTone = {
 
 const PERMISSION_CATALOG = {
   MANAGER: [
-    'Quản lý, tạo mới & chỉnh sửa tài khoản/hồ sơ Người cao tuổi và Liên hệ khẩn cấp (UC-05)',
-    'Quản lý Monitoring Staff & Lập lịch ca trực 3 ca (UC-37)',
-    'Quản lý thiết bị Camera/Watch & cấu hình ngưỡng sinh hiệu (UC-08, UC-13)',
-    'Phê duyệt hồ sơ tuyển dụng Người chăm sóc (UC-07)',
+    'Quản lý, tạo mới & chỉnh sửa tài khoản/hồ sơ Người cao tuổi và Liên hệ khẩn cấp',
+    'Quản lý Monitoring Staff & Lập lịch ca trực 3 ca',
+    'Quản lý thiết bị Camera/Watch & cấu hình ngưỡng sinh hiệu',
+    'Phê duyệt hồ sơ tuyển dụng Người chăm sóc',
     'Phân công yêu cầu dịch vụ chăm sóc tại nhà',
     'Quản lý mẫu câu hỏi xác minh giọng nói AI',
     'Tiếp nhận Feedback về chất lượng Người chăm sóc',
   ],
   STAFF: [
-    'Giám sát luồng Camera & Cảnh báo SOS từ Đồng hồ AI theo ca trực (UC-16)',
-    'Xác minh giọng nói, điều phối 115 và ghi nhận Problem Solving (UC-17, UC-18, UC-19)',
+    'Giám sát luồng Camera & Cảnh báo SOS từ Đồng hồ AI theo ca trực',
+    'Xác minh giọng nói, điều phối 115 và ghi nhận Problem Solving',
     'Lập và xác nhận biên bản họp ca & bàn giao ca trực',
     'Xem danh sách hộ Người cao tuổi & SĐT khẩn cấp được phân công',
     'Kích hoạt đo lại sinh hiệu từ xa trên Đồng hồ AI',
@@ -549,7 +549,7 @@ export function AdminHome() {
       tag="Tổng quan quản trị Admin"
       tagTone="purple"
       title="Quản trị Tài khoản Staff/Manager, Phân quyền & Hạ tầng"
-      text="Admin quản lý tài khoản nhân sự vận hành (Manager & Staff trực camera), cấu hình ma trận Vai trò & Quyền hạn (UC-43), bảo trì Server/AI và tiếp nhận phản hồi hệ thống trực tiếp trên MySQL."
+      text="Admin quản lý tài khoản nhân sự vận hành (Manager & Staff trực camera), cấu hình ma trận Vai trò & Quyền hạn, bảo trì Server/AI và tiếp nhận phản hồi hệ thống trực tiếp trên MySQL."
       side={['Nhân sự Web vận hành', `${staffManagerTotal} tài khoản`, `${countBy('MANAGER')} Manager · ${countBy('STAFF')} Staff`, 'ok-text']}
       stats={[
         ['Staff & Manager', staffManagerTotal, `${countBy('MANAGER')} Manager · ${countBy('STAFF')} Staff`, 'manage_accounts', 'teal', '', 'ok-text'],
@@ -559,7 +559,7 @@ export function AdminHome() {
       ]}
       panels={[
         {
-          title: 'Quản lý Staff & Manager (UC-43)',
+          title: 'Quản lý Staff & Manager',
           icon: 'manage_accounts',
           badge: `${staffManagerTotal} nhân sự`,
           tone: 'teal',
@@ -572,14 +572,14 @@ export function AdminHome() {
           ],
         },
         {
-          title: 'Vai trò & Quyền hạn (UC-43)',
+          title: 'Vai trò & Quyền hạn',
           icon: 'verified_user',
           badge: 'RBAC MySQL',
           tone: 'purple',
           to: '/admin/roles',
           link: 'Chỉnh sửa Vai trò & Quyền',
           rows: [
-            ['Quyền Manager', 'Quản lý Elder/SĐT khẩn (UC-05), Staff & Ca trực'],
+            ['Quyền Manager', 'Quản lý Elder/SĐT khẩn, Staff & Ca trực'],
             ['Quyền Staff', 'Trực Camera AI, xác minh SOS & gọi 115'],
             ['Tùy biến quyền', 'Hỗ trợ sửa theo vai trò & từng tài khoản', 'ok-text'],
           ],
@@ -643,7 +643,7 @@ export function Accounts() {
 
   const openCreateModal = (initialRole = 'STAFF') => {
     setModal({
-      title: 'Tạo tài khoản Staff / Manager mới (UC-43)',
+      title: 'Tạo tài khoản Staff / Manager mới',
       className: 'modal-wide',
       content: (
         <StaffManagerAccountModal
@@ -692,7 +692,7 @@ export function Accounts() {
   return (
     <>
       <PageHead
-        title="Quản lý Tài khoản Staff & Manager (UC-43)"
+        title="Quản lý Tài khoản Staff & Manager"
         sub="Tạo mới, chỉnh sửa thông tin, chuyển đổi vai trò (Staff ↔ Manager), tùy biến quyền hạn và khóa/mở khóa tài khoản trực tiếp trên MySQL"
       >
         <div className="row wrap">
@@ -894,7 +894,7 @@ export function RolesPermissions() {
   return (
     <>
       <PageHead
-        title="Quản lý Vai trò & Phân quyền Hệ thống (UC-43)"
+        title="Quản lý Vai trò & Phân quyền Hệ thống"
         sub="Xem và chỉnh sửa bộ quyền hạn chuẩn của Manager, Monitoring Staff và các vai trò hệ thống lưu trực tiếp trong bảng role_permissions"
       >
         <div className="row wrap">

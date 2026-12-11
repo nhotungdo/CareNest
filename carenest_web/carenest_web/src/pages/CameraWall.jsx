@@ -174,7 +174,7 @@ function CameraTile({
           <div className="cam-wall-locked">
             <Icon name={tile.status === 'MAINTENANCE' ? 'build' : 'videocam_off'} size={28} />
             <b>{tile.status === 'MAINTENANCE' ? 'Camera đang bảo trì' : 'Luồng Web đang tắt / Ngoại tuyến'}</b>
-            <small>Trạng thái đồng bộ từ Quản lý thiết bị (UC-08)</small>
+            <small>Trạng thái đồng bộ từ Quản lý thiết bị</small>
           </div>
         ) : sourceMode === 'WEBCAM' ? (
           <>
@@ -237,7 +237,7 @@ function CameraTile({
             <small className={aiConfidence >= 80 ? 'danger-text' : 'muted'}>
               {sourceMode === 'WEBCAM'
                 ? `${aiStatusText}${aiEnabled ? ` (${aiConfidence}%)` : ''}`
-                : 'Sẵn sàng phát hiện bất thường (UC-11)'}
+                : 'Sẵn sàng phát hiện bất thường'}
             </small>
             <div className="row tight wrap">
               {sourceMode === 'WEBCAM' && (
@@ -378,7 +378,7 @@ export default function CameraWall() {
   return (
     <>
       <PageHead
-        title="Camera Wall & Phát hiện Bất thường (UC-10, UC-11)"
+        title="Camera Wall & Phát hiện Bất thường"
         sub="Giám sát nhiều Camera trực tiếp (hỗ trợ Android DroidCam / IP Webcam), phát hiện ngã/đột quỵ và đẩy thẳng sang luồng cảnh báo Staff"
       >
         <div className="row tight wrap">

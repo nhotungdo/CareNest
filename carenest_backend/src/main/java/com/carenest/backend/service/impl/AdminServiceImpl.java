@@ -652,10 +652,10 @@ public class AdminServiceImpl implements AdminService {
                 UserRole.ADMIN,
                 "Admin · Quản trị hệ thống",
                 "Web Portal",
-                "Quản lý tài khoản Staff & Manager cùng toàn hệ thống, cấu hình phân quyền vai trò (UC-43), bảo trì Server & API AI, tiếp nhận Feedback hệ thống/AI.",
+                "Quản lý tài khoản Staff & Manager cùng toàn hệ thống, cấu hình phân quyền vai trò, bảo trì Server & API AI, tiếp nhận Feedback hệ thống/AI.",
                 List.of(
-                        "Tạo, chỉnh sửa, đổi vai trò và khóa/mở khóa tài khoản Staff & Manager (UC-43)",
-                        "Chỉnh sửa ma trận quyền hạn Vai trò & Quyền hạn tài khoản (UC-43)",
+                        "Tạo, chỉnh sửa, đổi vai trò và khóa/mở khóa tài khoản Staff & Manager",
+                        "Chỉnh sửa ma trận quyền hạn Vai trò & Quyền hạn tài khoản",
                         "Bảo trì Server & Cụm API AI",
                         "Tiếp nhận Feedback về AI & Hệ thống"
                 ),
@@ -670,12 +670,12 @@ public class AdminServiceImpl implements AdminService {
                 UserRole.MANAGER,
                 "Manager · Quản lý hồ sơ & Điều phối",
                 "Web Portal",
-                "Quản lý & chỉnh sửa hồ sơ/tài khoản Người cao tuổi và liên hệ khẩn cấp (UC-05), điều phối Staff & ca trực, quản lý thiết bị & ngưỡng sinh hiệu, xét duyệt Người chăm sóc.",
+                "Quản lý & chỉnh sửa hồ sơ/tài khoản Người cao tuổi và liên hệ khẩn cấp, điều phối Staff & ca trực, quản lý thiết bị & ngưỡng sinh hiệu, xét duyệt Người chăm sóc.",
                 List.of(
-                        "Quản lý, tạo mới & chỉnh sửa tài khoản/hồ sơ Người cao tuổi và Liên hệ khẩn cấp (UC-05)",
-                        "Quản lý Monitoring Staff & Lập lịch ca trực 3 ca (UC-37)",
-                        "Quản lý thiết bị Camera/Watch & cấu hình ngưỡng sinh hiệu (UC-08, UC-13)",
-                        "Phê duyệt hồ sơ tuyển dụng Người chăm sóc (UC-07)",
+                        "Quản lý, tạo mới & chỉnh sửa tài khoản/hồ sơ Người cao tuổi và Liên hệ khẩn cấp",
+                        "Quản lý Monitoring Staff & Lập lịch ca trực 3 ca",
+                        "Quản lý thiết bị Camera/Watch & cấu hình ngưỡng sinh hiệu",
+                        "Phê duyệt hồ sơ tuyển dụng Người chăm sóc",
                         "Tiếp nhận Feedback về chất lượng Người chăm sóc"
                 ),
                 List.of(
@@ -691,8 +691,8 @@ public class AdminServiceImpl implements AdminService {
                 "Web Portal",
                 "Chuyên trách giám sát Camera & Đồng hồ AI, xử lý sự cố SOS/xác minh giọng nói/gọi 115 và bàn giao biên bản họp ca.",
                 List.of(
-                        "Giám sát luồng Camera & Cảnh báo SOS từ Đồng hồ AI theo ca trực (UC-16)",
-                        "Xác minh giọng nói, điều phối 115 và ghi nhận Problem Solving (UC-17, UC-18, UC-19)",
+                        "Giám sát luồng Camera & Cảnh báo SOS từ Đồng hồ AI theo ca trực",
+                        "Xác minh giọng nói, điều phối 115 và ghi nhận Problem Solving",
                         "Lập và xác nhận biên bản họp ca & bàn giao ca trực"
                 ),
                 List.of(
@@ -708,8 +708,8 @@ public class AdminServiceImpl implements AdminService {
                 "Mobile App",
                 "Hỗ trợ cả Người cao tuổi sống độc lập tự đăng ký bằng SĐT và Gia đình đăng ký theo dõi cùng Người cao tuổi.",
                 List.of(
-                        "Đăng ký tài khoản qua SĐT 10 số & xác thực OTP ngẫu nhiên (UC-01)",
-                        "Tạo mới & chỉnh sửa hồ sơ Người cao tuổi và SĐT khẩn cấp (UC-05)",
+                        "Đăng ký tài khoản qua SĐT 10 số & xác thực OTP ngẫu nhiên",
+                        "Tạo mới & chỉnh sửa hồ sơ Người cao tuổi và SĐT khẩn cấp",
                         "Theo dõi chỉ số sinh tồn, cài đặt AI Companion và đặt lịch Người chăm sóc"
                 ),
                 List.of(
@@ -725,8 +725,8 @@ public class AdminServiceImpl implements AdminService {
                 "Mobile App",
                 "Đăng ký đối tác Người chăm sóc tại nhà qua Mobile, nộp hồ sơ xác minh và nhận ca dịch vụ.",
                 List.of(
-                        "Đăng ký tài khoản Người chăm sóc qua SĐT 10 số & OTP ngẫu nhiên (UC-01)",
-                        "Nộp hồ sơ chuyên môn và giấy tờ xác minh để Manager xét duyệt (UC-06)",
+                        "Đăng ký tài khoản Người chăm sóc qua SĐT 10 số & OTP ngẫu nhiên",
+                        "Nộp hồ sơ chuyên môn và giấy tờ xác minh để Manager xét duyệt",
                         "Nhận và thực hiện yêu cầu dịch vụ chăm sóc tại nhà"
                 ),
                 List.of(

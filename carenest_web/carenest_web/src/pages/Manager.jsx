@@ -157,7 +157,7 @@ export function ManagerHome() {
       tag="Tổng quan điều hành Manager"
       tagTone="teal"
       title="Quản lý Hồ sơ Người cao tuổi, Staff & Điều phối dịch vụ"
-      text="Manager quản lý & chỉnh sửa tài khoản/hồ sơ Người cao tuổi cùng danh bạ liên hệ khẩn cấp (UC-05), điều phối Monitoring Staff & lịch ca trực Camera AI, cấu hình thiết bị/ngưỡng sinh hiệu và xét duyệt Người chăm sóc trực tiếp từ MySQL."
+      text="Manager quản lý & chỉnh sửa tài khoản/hồ sơ Người cao tuổi cùng danh bạ liên hệ khẩn cấp, điều phối Monitoring Staff & lịch ca trực Camera AI, cấu hình thiết bị/ngưỡng sinh hiệu và xét duyệt Người chăm sóc trực tiếp từ MySQL."
       side={['Trạng thái CSDL', `${elders.length} hồ sơ Người cao tuổi`, `${onlineStaffs}/${staffs.length} Staff đang trực · ${shifts.length} ca`, 'ok-text']}
       stats={[
         ['Hồ sơ Người cao tuổi', elders.length, `${soloElders} độc lập · ${elders.length - soloElders} có gia đình`, 'elderly', 'teal', '', 'ok-text'],
@@ -167,7 +167,7 @@ export function ManagerHome() {
       ]}
       panels={[
         {
-          title: 'Người cao tuổi & SĐT Khẩn (UC-05)',
+          title: 'Người cao tuổi & SĐT Khẩn',
           icon: 'elderly',
           badge: `${elders.length} hồ sơ`,
           tone: 'teal',
@@ -1144,8 +1144,8 @@ export function ElderlyManagement() {
   const openCreateOrEdit = (existing = null) => {
     setModal({
       title: existing
-        ? `Chỉnh sửa Tài khoản & Hồ sơ: ${existing.fullName} (UC-05)`
-        : 'Tạo mới Hồ sơ & Tài khoản Người cao tuổi (UC-05)',
+        ? `Chỉnh sửa Tài khoản & Hồ sơ: ${existing.fullName}`
+        : 'Tạo mới Hồ sơ & Tài khoản Người cao tuổi',
       className: 'modal-xl',
       content: (
         <ElderProfileModal
@@ -1199,7 +1199,7 @@ export function ElderlyManagement() {
   return (
     <>
       <PageHead
-        title="Quản lý Hồ sơ & Tài khoản Người cao tuổi & Liên hệ khẩn cấp (UC-05)"
+        title="Quản lý Hồ sơ & Tài khoản Người cao tuổi & Liên hệ khẩn cấp"
         sub="Manager quản lý thông tin tài khoản đăng nhập, hồ sơ bệnh lý, phân công Staff trực Camera và danh bạ Liên hệ khẩn cấp của Người cao tuổi"
       >
         <Button variant="primary" icon="person_add" className="lg" onClick={() => openCreateOrEdit(null)}>
@@ -1381,7 +1381,7 @@ export function Profiles() {
 
   const openEditElder = (elder) => {
     setModal({
-      title: `Chỉnh sửa Tài khoản & Hồ sơ: ${elder.fullName} (UC-05)`,
+      title: `Chỉnh sửa Tài khoản & Hồ sơ: ${elder.fullName}`,
       className: 'modal-xl',
       content: (
         <ElderProfileModal

@@ -6,6 +6,7 @@ import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/constants/app_text_styles.dart';
 import 'package:carenest_mobile/core/network/api_client.dart';
 import 'package:carenest_mobile/features/emergency/emergency_service.dart';
+import 'package:carenest_mobile/features/emergency/incident_report_screen.dart';
 import 'package:carenest_mobile/shared/widgets/sos_button.dart';
 
 /// Màn hình cảnh báo và hỗ trợ khẩn cấp SOS dành cho Người giám hộ & Người cao tuổi trên điện thoại.
@@ -232,6 +233,21 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
         backgroundColor: AppColors.background,
         title: const Text('Cảnh báo khẩn cấp', style: AppTextStyles.heading2),
         actions: [
+          if (_selectedElder != null)
+            IconButton(
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => IncidentReportScreen(
+                      elder: _selectedElder!,
+                      emergencyService: _service,
+                    ),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.history_rounded),
+              tooltip: 'Báo cáo & Lịch sử sự cố',
+            ),
           IconButton(
             onPressed: _refreshLatest,
             icon: const Icon(Icons.refresh_rounded),
@@ -471,8 +487,42 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
                     ' · Lần kích hoạt: ×${_lastAlert!.occurrenceCount}'
                     '${_lastAlert!.acknowledgedByStaffName != null ? '\nStaff xử lý: ${_lastAlert!.acknowledgedByStaffName}' : (_lastAlert!.assignedStaffName != null ? '\nStaff phụ trách: ${_lastAlert!.assignedStaffName}' : '')}',
                   ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: _selectedElder == null
+                      ? null
+                      : () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => IncidentReportScreen(
+                                elder: _selectedElder!,
+                                emergencyService: _service,
+                              ),
+                            ),
+                          );
+                        },
                 ),
               ),
+              if (_selectedElder != null) ...[
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  height: 44,
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => IncidentReportScreen(
+                            elder: _selectedElder!,
+                            emergencyService: _service,
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.assignment_outlined),
+                    label: const Text('Xem báo cáo & Lịch sử sự cố'),
+                  ),
+                ),
+              ],
             ],
           ],
         ),

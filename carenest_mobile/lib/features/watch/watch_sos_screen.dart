@@ -44,6 +44,7 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
   bool _sendingSos = false;
   bool _refreshing = false;
   bool _replyingVerification = false;
+  bool _callingVoiceSupport = false;
   String? _errorText;
   String? _infoText;
 
@@ -51,6 +52,7 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
   ElderSummary? _selectedElder;
   EmergencyAlertResult? _lastAlert;
   PendingVerification? _pendingVerification;
+  VoiceSupportSessionModel? _activeVoiceSupport;
 
   late final WatchVitalController _vitalController = WatchVitalController(
     onViolationAlertCreated: () => unawaited(_refreshStatus()),
@@ -98,9 +100,14 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
           await _emergencyService.fetchPendingVerification(elder.id);
       final EmergencyAlertResult? latest =
           await _emergencyService.fetchLatestAlert(elder.id);
+      VoiceSupportSessionModel? voiceSession;
+      try {
+        voiceSession = await _emergencyService.fetchActiveVoiceSupport(elder.id);
+      } catch (_) {}
       if (!mounted) return;
       setState(() {
         _pendingVerification = pending;
+        _activeVoiceSupport = voiceSession;
         if (latest != null) _lastAlert = latest;
       });
       if (pending != null && _pageIndex != 2) {
@@ -282,6 +289,90 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
       setState(() => _errorText = 'Không tải được trạng thái.');
     } finally {
       if (mounted) setState(() => _refreshing = false);
+    }
+  }
+
+  /// UC-23: Người cao tuổi chủ động gọi hỗ trợ giọng nói tới nhân viên trực.
+  Future<void> _requestVoiceSupport() async {
+    final ElderSummary? elder = _selectedElder;
+    if (elder == null || _callingVoiceSupport) return;
+    setState(() {
+      _callingVoiceSupport = true;
+      _errorText = null;
+    });
+    try {
+      final VoiceSupportSessionModel session =
+          await _emergencyService.requestVoiceSupport(
+        elderId: elder.id,
+        requestReason: 'Bác cần nói chuyện hỗ trợ với nhân viên trực từ Đồng hồ.',
+      );
+      if (!mounted) return;
+      setState(() {
+        _activeVoiceSupport = session;
+        _infoText = session.statusLabelVi;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _errorText = e.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _errorText = 'Không gọi được hỗ trợ giọng nói.');
+    } finally {
+      if (mounted) setState(() => _callingVoiceSupport = false);
+    }
+  }
+
+  Future<void> _sendWatchVoiceReply(String text) async {
+    final VoiceSupportSessionModel? session = _activeVoiceSupport;
+    if (session == null || _callingVoiceSupport) return;
+    setState(() {
+      _callingVoiceSupport = true;
+      _errorText = null;
+    });
+    try {
+      final VoiceSupportSessionModel updated =
+          await _emergencyService.sendVoiceSupportMessage(
+        sessionId: session.id,
+        messageText: text,
+      );
+      if (!mounted) return;
+      setState(() {
+        _activeVoiceSupport = updated;
+        _infoText = 'Đã gửi lời thoại tới Staff.';
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _errorText = 'Không gửi được lời thoại.');
+    } finally {
+      if (mounted) setState(() => _callingVoiceSupport = false);
+    }
+  }
+
+  Future<void> _endWatchVoiceSupport() async {
+    final VoiceSupportSessionModel? session = _activeVoiceSupport;
+    if (session == null || _callingVoiceSupport) return;
+    setState(() {
+      _callingVoiceSupport = true;
+      _errorText = null;
+    });
+    try {
+      await _emergencyService.endVoiceSupport(
+        sessionId: session.id,
+        cancelled: session.isRequested,
+        summaryNote: session.isRequested
+            ? 'Người cao tuổi hủy gọi từ Đồng hồ.'
+            : 'Người cao tuổi kết thúc cuộc gọi hỗ trợ.',
+      );
+      if (!mounted) return;
+      setState(() {
+        _activeVoiceSupport = null;
+        _infoText = 'Đã kết thúc gọi hỗ trợ Staff.';
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _errorText = 'Không kết thúc được phiên hỗ trợ.');
+    } finally {
+      if (mounted) setState(() => _callingVoiceSupport = false);
     }
   }
 
@@ -740,6 +831,8 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
         // Ưu tiên 1: Staff gửi câu hỏi xác minh 1 lần tới đồng hồ
         if (pending != null) ...[
           _buildVerificationPrompt(pending, compact),
+        ] else if (_activeVoiceSupport != null) ...[
+          _buildVoiceSupportCard(_activeVoiceSupport!, compact),
         ] else if (_checkSecondsLeft != null) ...[
           Text(
             'Bạn ổn không? (${_checkSecondsLeft}s)',
@@ -919,6 +1012,30 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
           width: double.infinity,
           height: 28,
           child: OutlinedButton.icon(
+            onPressed: _callingVoiceSupport || _activeVoiceSupport != null
+                ? null
+                : _requestVoiceSupport,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: const Color(0xFF93C5FD),
+              side: const BorderSide(color: Color(0xFF3B82F6)),
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              shape: const StadiumBorder(),
+            ),
+            icon: const Icon(Icons.support_agent_rounded, size: 12),
+            label: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                _callingVoiceSupport ? 'Đang kết nối...' : 'Gọi Staff hỗ trợ',
+                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 5),
+        SizedBox(
+          width: double.infinity,
+          height: 28,
+          child: OutlinedButton.icon(
             onPressed:
                 _checkSecondsLeft != null ? null : _startVoiceCheckCountdown,
             style: OutlinedButton.styleFrom(
@@ -995,6 +1112,101 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  /// UC-23: Thẻ phiên hỗ trợ giọng nói đang mở trên mặt đồng hồ Wear OS.
+  Widget _buildVoiceSupportCard(VoiceSupportSessionModel session, bool compact) {
+    final Iterable<VoiceSupportMessageModel> staffMsgs = session.messages
+        .where((VoiceSupportMessageModel m) => m.senderRole == 'STAFF');
+    final String latestStaffText = staffMsgs.isNotEmpty
+        ? staffMsgs.last.messageText
+        : (session.isConnected
+            ? 'Staff đã nối máy, bác có thể nhắn hoặc nói.'
+            : 'Đang chờ Staff trực nghe máy...');
+
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.all(compact ? 6 : 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFF172554),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFF3B82F6), width: 1.4),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            session.statusLabelVi,
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: const Color(0xFF93C5FD),
+              fontSize: compact ? 9 : 10,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            latestStaffText,
+            textAlign: TextAlign.center,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: compact ? 9.5 : 10.5,
+              height: 1.25,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 26,
+                  child: ElevatedButton(
+                    onPressed: _callingVoiceSupport
+                        ? null
+                        : () => _sendWatchVoiceReply('Bác cần hỗ trợ thêm ạ.'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF2563EB),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      shape: const StadiumBorder(),
+                    ),
+                    child: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('Cần hỗ trợ', style: TextStyle(fontSize: 9)),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: SizedBox(
+                  height: 26,
+                  child: ElevatedButton(
+                    onPressed: _callingVoiceSupport
+                        ? null
+                        : _endWatchVoiceSupport,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF475569),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      shape: const StadiumBorder(),
+                    ),
+                    child: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('Kết thúc', style: TextStyle(fontSize: 9)),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

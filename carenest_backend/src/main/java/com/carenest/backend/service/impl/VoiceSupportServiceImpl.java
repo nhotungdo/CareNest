@@ -1,0 +1,337 @@
+package com.carenest.backend.service.impl;
+
+import com.carenest.backend.dto.request.EndVoiceSupportRequest;
+import com.carenest.backend.dto.request.RequestVoiceSupportRequest;
+import com.carenest.backend.dto.request.SendVoiceSupportMessageRequest;
+import com.carenest.backend.dto.request.SosTriggerRequest;
+import com.carenest.backend.dto.response.EmergencyAlertResponse;
+import com.carenest.backend.dto.response.VoiceSupportMessageResponse;
+import com.carenest.backend.dto.response.VoiceSupportSessionResponse;
+import com.carenest.backend.entity.Elder;
+import com.carenest.backend.entity.FamilyMember;
+import com.carenest.backend.entity.Staff;
+import com.carenest.backend.entity.VoiceSupportMessage;
+import com.carenest.backend.entity.VoiceSupportSession;
+import com.carenest.backend.enums.AlertTriggerSource;
+import com.carenest.backend.enums.UserRole;
+import com.carenest.backend.enums.VoiceMessageSenderRole;
+import com.carenest.backend.enums.VoiceSupportStatus;
+import com.carenest.backend.exception.BadRequestException;
+import com.carenest.backend.exception.ConflictException;
+import com.carenest.backend.exception.ForbiddenException;
+import com.carenest.backend.exception.ResourceNotFoundException;
+import com.carenest.backend.repository.ElderRepository;
+import com.carenest.backend.repository.StaffRepository;
+import com.carenest.backend.repository.VoiceSupportMessageRepository;
+import com.carenest.backend.repository.VoiceSupportSessionRepository;
+import com.carenest.backend.security.CustomUserDetails;
+import com.carenest.backend.security.UserDataAccess;
+import com.carenest.backend.service.AlertStreamService;
+import com.carenest.backend.service.EmergencyAlertService;
+import com.carenest.backend.service.MonitoringShiftService;
+import com.carenest.backend.service.VoiceSupportService;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class VoiceSupportServiceImpl implements VoiceSupportService {
+    private static final List<VoiceSupportStatus> OPEN_STATUSES =
+            List.of(VoiceSupportStatus.REQUESTED, VoiceSupportStatus.CONNECTED);
+
+    private final VoiceSupportSessionRepository sessions;
+    private final VoiceSupportMessageRepository messages;
+    private final ElderRepository elders;
+    private final StaffRepository staffs;
+    private final UserDataAccess access;
+    private final MonitoringShiftService shiftService;
+    private final EmergencyAlertService emergencyAlertService;
+    private final AlertStreamService streamService;
+
+    @Override
+    public List<VoiceSupportSessionResponse> list(
+            CustomUserDetails actor, String elderId, VoiceSupportStatus status) {
+        if (elderId != null) {
+            access.requireElderAccess(actor, elderId);
+            List<VoiceSupportSession> rows = status == null
+                    ? sessions.findByElder_IdOrderByRequestedAtDesc(elderId)
+                    : sessions.findByElder_IdAndSessionStatusOrderByRequestedAtDesc(elderId, status);
+            return rows.stream().map(s -> toResponse(s, false, false)).toList();
+        }
+        if (actor.role() == UserRole.FAMILY_MEMBER || actor.role() == UserRole.ELDER) {
+            throw new BadRequestException("elderId is required");
+        }
+        if (actor.role() != UserRole.STAFF && actor.role() != UserRole.MANAGER) {
+            throw new ForbiddenException();
+        }
+        List<VoiceSupportSession> rows = status == null
+                ? sessions.findAllByOrderByRequestedAtDesc()
+                : sessions.findBySessionStatusOrderByRequestedAtDesc(status);
+        return rows.stream().map(s -> toResponse(s, false, false)).toList();
+    }
+
+    @Override
+    public VoiceSupportSessionResponse getActiveForElder(CustomUserDetails actor, String elderId) {
+        access.requireElderAccess(actor, elderId);
+        return sessions.findFirstByElder_IdAndSessionStatusInOrderByRequestedAtDesc(elderId, OPEN_STATUSES)
+                .map(s -> toResponse(s, false, true))
+                .orElse(null);
+    }
+
+    @Override
+    public VoiceSupportSessionResponse getDetail(CustomUserDetails actor, String id) {
+        VoiceSupportSession session = sessions.findById(id).orElseThrow(ResourceNotFoundException::new);
+        requireSessionAccess(actor, session);
+        return toResponse(session, false, true);
+    }
+
+    @Override
+    @Transactional
+    public VoiceSupportSessionResponse requestSupport(
+            CustomUserDetails actor, RequestVoiceSupportRequest request) {
+        access.requireElderAccess(actor, request.elderId());
+        Elder elder = elders.findById(request.elderId()).orElseThrow(ResourceNotFoundException::new);
+
+        Optional<VoiceSupportSession> existing =
+                sessions.findFirstByElder_IdAndSessionStatusInOrderByRequestedAtDesc(elder.getId(), OPEN_STATUSES);
+        if (existing.isPresent()) {
+            return toResponse(existing.get(), true, true);
+        }
+
+        VoiceSupportSession session = new VoiceSupportSession();
+        session.setElder(elder);
+        session.setSessionStatus(VoiceSupportStatus.REQUESTED);
+        String reason = request.requestReason() == null || request.requestReason().isBlank()
+                ? "Người cao tuổi yêu cầu kết nối giọng nói với nhân viên trực từ Đồng hồ CareNest."
+                : request.requestReason().trim();
+        session.setRequestReason(reason);
+        shiftService.findResponsibleStaffForElder(elder.getId()).ifPresent(session::setAssignedStaff);
+        VoiceSupportSession saved = sessions.save(session);
+
+        VoiceSupportMessage initialMsg = new VoiceSupportMessage();
+        initialMsg.setSession(saved);
+        initialMsg.setSenderRole(VoiceMessageSenderRole.ELDER);
+        initialMsg.setSenderName(elder.getFullName());
+        initialMsg.setMessageText(reason);
+        messages.save(initialMsg);
+
+        VoiceSupportSessionResponse dto = toResponse(saved, false, true);
+        streamService.broadcastCustomEvent("voice.requested", dto);
+        return dto;
+    }
+
+    @Override
+    @Transactional
+    public VoiceSupportSessionResponse accept(CustomUserDetails actor, String id) {
+        if (actor.role() != UserRole.STAFF) {
+            throw new ForbiddenException();
+        }
+        VoiceSupportSession session = sessions.findById(id).orElseThrow(ResourceNotFoundException::new);
+        if (!OPEN_STATUSES.contains(session.getSessionStatus())) {
+            throw new ConflictException("Phiên hỗ trợ giọng nói đã kết thúc.");
+        }
+        Staff staff = staffs.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
+        if (session.getHandledByStaff() != null && !session.getHandledByStaff().getId().equals(staff.getId())) {
+            throw new ConflictException("Phiên hỗ trợ đã được nhân viên "
+                    + session.getHandledByStaff().getFullName() + " tiếp nhận.");
+        }
+
+        session.setHandledByStaff(staff);
+        session.setSessionStatus(VoiceSupportStatus.CONNECTED);
+        if (session.getAcceptedAt() == null) {
+            session.setAcceptedAt(LocalDateTime.now());
+        }
+        VoiceSupportSession saved = sessions.save(session);
+
+        VoiceSupportMessage sysMsg = new VoiceSupportMessage();
+        sysMsg.setSession(saved);
+        sysMsg.setSenderRole(VoiceMessageSenderRole.SYSTEM);
+        sysMsg.setSenderName(staff.getFullName());
+        sysMsg.setMessageText("Nhân viên " + staff.getFullName() + " đã kết nối kênh giọng nói hỗ trợ.");
+        messages.save(sysMsg);
+
+        VoiceSupportSessionResponse dto = toResponse(saved, false, true);
+        streamService.broadcastCustomEvent("voice.accepted", dto);
+        return dto;
+    }
+
+    @Override
+    @Transactional
+    public VoiceSupportSessionResponse sendMessage(
+            CustomUserDetails actor, String id, SendVoiceSupportMessageRequest request) {
+        VoiceSupportSession session = sessions.findById(id).orElseThrow(ResourceNotFoundException::new);
+        requireSessionAccess(actor, session);
+        if (!OPEN_STATUSES.contains(session.getSessionStatus())) {
+            throw new ConflictException("Phiên hỗ trợ giọng nói đã kết thúc, không thể gửi thêm lời thoại.");
+        }
+
+        VoiceMessageSenderRole senderRole;
+        String senderName;
+        if (actor.role() == UserRole.STAFF) {
+            Staff staff = staffs.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
+            if (session.getHandledByStaff() != null && !session.getHandledByStaff().getId().equals(staff.getId())) {
+                throw new ConflictException("Phiên hỗ trợ đang do nhân viên khác phụ trách.");
+            }
+            if (session.getHandledByStaff() == null) {
+                session.setHandledByStaff(staff);
+                session.setSessionStatus(VoiceSupportStatus.CONNECTED);
+                session.setAcceptedAt(LocalDateTime.now());
+                sessions.save(session);
+            }
+            senderRole = VoiceMessageSenderRole.STAFF;
+            senderName = staff.getFullName();
+        } else {
+            senderRole = VoiceMessageSenderRole.ELDER;
+            senderName = session.getElder().getFullName();
+        }
+
+        VoiceSupportMessage msg = new VoiceSupportMessage();
+        msg.setSession(session);
+        msg.setSenderRole(senderRole);
+        msg.setSenderName(senderName);
+        msg.setMessageText(request.messageText().trim());
+        msg.setAudioDurationSec(request.audioDurationSec());
+        messages.save(msg);
+
+        VoiceSupportSessionResponse dto = toResponse(session, false, true);
+        streamService.broadcastCustomEvent("voice.message", dto);
+        return dto;
+    }
+
+    @Override
+    @Transactional
+    public VoiceSupportSessionResponse endSession(
+            CustomUserDetails actor, String id, EndVoiceSupportRequest request) {
+        VoiceSupportSession session = sessions.findById(id).orElseThrow(ResourceNotFoundException::new);
+        requireSessionAccess(actor, session);
+        if (!OPEN_STATUSES.contains(session.getSessionStatus())) {
+            throw new ConflictException("Phiên hỗ trợ giọng nói đã đóng trước đó.");
+        }
+        if (actor.role() == UserRole.STAFF
+                && session.getHandledByStaff() != null
+                && !session.getHandledByStaff().getId().equals(actor.id())) {
+            throw new ConflictException("Chỉ nhân viên đang phụ trách phiên mới có thể kết thúc.");
+        }
+
+        boolean cancelled = request != null && Boolean.TRUE.equals(request.cancelled());
+        String note = request != null && request.summaryNote() != null && !request.summaryNote().isBlank()
+                ? request.summaryNote().trim()
+                : (cancelled ? "Người cao tuổi hủy yêu cầu hỗ trợ giọng nói." : "Đã hỗ trợ xong và kết thúc phiên.");
+
+        session.setSessionStatus(cancelled ? VoiceSupportStatus.CANCELLED : VoiceSupportStatus.COMPLETED);
+        session.setSummaryNote(note);
+        session.setEndedAt(LocalDateTime.now());
+        VoiceSupportSession saved = sessions.save(session);
+
+        VoiceSupportMessage sysMsg = new VoiceSupportMessage();
+        sysMsg.setSession(saved);
+        sysMsg.setSenderRole(VoiceMessageSenderRole.SYSTEM);
+        sysMsg.setSenderName(actor.role() == UserRole.STAFF ? "Nhân viên trực" : session.getElder().getFullName());
+        sysMsg.setMessageText(note);
+        messages.save(sysMsg);
+
+        VoiceSupportSessionResponse dto = toResponse(saved, false, true);
+        streamService.broadcastCustomEvent("voice.ended", dto);
+        return dto;
+    }
+
+    @Override
+    @Transactional
+    public VoiceSupportSessionResponse escalateToAlert(
+            CustomUserDetails actor, String id, EndVoiceSupportRequest request) {
+        if (actor.role() != UserRole.STAFF) {
+            throw new ForbiddenException();
+        }
+        VoiceSupportSession session = sessions.findById(id).orElseThrow(ResourceNotFoundException::new);
+        if (!OPEN_STATUSES.contains(session.getSessionStatus())) {
+            throw new ConflictException("Phiên hỗ trợ đã kết thúc, không thể chuyển khẩn cấp.");
+        }
+        Staff staff = staffs.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
+        if (session.getHandledByStaff() != null && !session.getHandledByStaff().getId().equals(staff.getId())) {
+            throw new ConflictException("Phiên hỗ trợ đang do nhân viên khác phụ trách.");
+        }
+
+        String note = request != null && request.summaryNote() != null && !request.summaryNote().isBlank()
+                ? request.summaryNote().trim()
+                : "Chuyển khẩn cấp từ phiên hỗ trợ giọng nói: " + session.getRequestReason();
+
+        EmergencyAlertResponse createdAlert = emergencyAlertService.triggerSos(
+                actor,
+                new SosTriggerRequest(
+                        session.getElder().getId(),
+                        AlertTriggerSource.WATCH_SOS,
+                        false,
+                        true,
+                        true,
+                        note));
+
+        session.setHandledByStaff(staff);
+        session.setSessionStatus(VoiceSupportStatus.ESCALATED);
+        session.setSummaryNote(note);
+        session.setEscalatedAlertId(createdAlert.id());
+        session.setEndedAt(LocalDateTime.now());
+        VoiceSupportSession saved = sessions.save(session);
+
+        VoiceSupportMessage sysMsg = new VoiceSupportMessage();
+        sysMsg.setSession(saved);
+        sysMsg.setSenderRole(VoiceMessageSenderRole.SYSTEM);
+        sysMsg.setSenderName(staff.getFullName());
+        sysMsg.setMessageText("Đã chuyển thành Cảnh báo khẩn cấp SOS để điều phối 115.");
+        messages.save(sysMsg);
+
+        VoiceSupportSessionResponse dto = toResponse(saved, false, true);
+        streamService.broadcastCustomEvent("voice.ended", dto);
+        return dto;
+    }
+
+    private void requireSessionAccess(CustomUserDetails actor, VoiceSupportSession session) {
+        if (actor.role() == UserRole.STAFF || actor.role() == UserRole.MANAGER) {
+            return;
+        }
+        access.requireElderAccess(actor, session.getElder().getId());
+    }
+
+    private VoiceSupportSessionResponse toResponse(
+            VoiceSupportSession s, boolean deduplicated, boolean includeMessages) {
+        Elder elder = s.getElder();
+        FamilyMember family = elder.getFamilyMember();
+        List<VoiceSupportMessageResponse> msgDtos = includeMessages
+                ? messages.findBySession_IdOrderByCreatedAtAsc(s.getId()).stream()
+                        .map(m -> new VoiceSupportMessageResponse(
+                                m.getId(),
+                                s.getId(),
+                                m.getSenderRole(),
+                                m.getSenderName(),
+                                m.getMessageText(),
+                                m.getAudioDurationSec(),
+                                m.getCreatedAt()))
+                        .toList()
+                : List.of();
+        return new VoiceSupportSessionResponse(
+                s.getId(),
+                elder.getId(),
+                elder.getFullName(),
+                elder.getHomeAddress(),
+                elder.getMedicalHistoryNotes(),
+                family != null ? family.getFullName() : null,
+                family != null ? family.getPhone() : null,
+                s.getAssignedStaff() != null ? s.getAssignedStaff().getId() : null,
+                s.getAssignedStaff() != null ? s.getAssignedStaff().getFullName() : null,
+                s.getHandledByStaff() != null ? s.getHandledByStaff().getId() : null,
+                s.getHandledByStaff() != null ? s.getHandledByStaff().getFullName() : null,
+                s.getSessionStatus(),
+                s.getRequestReason(),
+                s.getSummaryNote(),
+                s.getEscalatedAlertId(),
+                deduplicated,
+                s.getRequestedAt(),
+                s.getAcceptedAt(),
+                s.getEndedAt(),
+                msgDtos);
+    }
+}

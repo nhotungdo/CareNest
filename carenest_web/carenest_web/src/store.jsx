@@ -4,6 +4,7 @@ import { apiRequest, clearAuthSession, getAuthSession, getAuthToken } from './se
 import * as staffService from './services/staffService.js';
 import * as shiftService from './services/shiftService.js';
 import * as alertService from './services/alertService.js';
+import * as voiceSupportService from './services/voiceSupportService.js';
 
 const Store = createContext(null);
 // eslint-disable-next-line react-refresh/only-export-components
@@ -26,6 +27,8 @@ export function StoreProvider({ children }) {
   const [currentStaffId, setCurrentStaffId] = useState('');
   const [liveConnected, setLiveConnected] = useState(false);
   const [lastAlertEvent, setLastAlertEvent] = useState(null);
+  const [voiceSessions, setVoiceSessions] = useState([]);
+  const [lastVoiceEvent, setLastVoiceEvent] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [authSession, setAuthSessionState] = useState(() => getAuthSession());
@@ -104,7 +107,8 @@ export function StoreProvider({ children }) {
         tasks.push(
           shiftService.listElders().then((data) => ({ key: 'families', data })),
           apiRequest('/elders?page=0&size=50').then((page) => ({ key: 'elders', data: page?.items || [] })),
-          alertService.listAlerts().then((data) => ({ key: 'alerts', data }))
+          alertService.listAlerts().then((data) => ({ key: 'alerts', data })),
+          voiceSupportService.listVoiceSupportSessions().then((data) => ({ key: 'voiceSessions', data }))
         );
       }
 
@@ -139,6 +143,8 @@ export function StoreProvider({ children }) {
             setRolePermissions(data);
           } else if (key === 'maintenances') {
             setMaintenances(data);
+          } else if (key === 'voiceSessions') {
+            setVoiceSessions(data);
           }
         } else if (item.reason?.status === 401) {
           unauthorized = true;
@@ -182,6 +188,8 @@ export function StoreProvider({ children }) {
     setAccounts([]);
     setRolePermissions([]);
     setMaintenances([]);
+    setVoiceSessions([]);
+    setLastVoiceEvent(null);
     setCurrentStaffId('');
     setError('');
   }, [setSession]);
@@ -209,6 +217,31 @@ export function StoreProvider({ children }) {
     if (!canStreamAlerts) return undefined;
     const unsub = alertService.subscribeLiveAlerts(
       (evt) => {
+        if (evt?.type?.startsWith('voice.') && evt?.payload) {
+          const sessionItem = evt.payload;
+          setVoiceSessions((prev) => {
+            const exists = prev.some((s) => s.id === sessionItem.id);
+            return exists
+              ? prev.map((s) => (s.id === sessionItem.id ? { ...s, ...sessionItem } : s))
+              : [sessionItem, ...prev];
+          });
+          setLastVoiceEvent({
+            type: evt.type,
+            sessionId: sessionItem.id,
+            payload: sessionItem,
+            at: Date.now(),
+          });
+          if (evt.type === 'voice.requested') {
+            notify(`Yêu cầu hỗ trợ giọng nói mới từ ${sessionItem.elderFullName || 'Người cao tuổi'}!`);
+          } else if (evt.type === 'voice.message') {
+            const msgs = sessionItem.messages || [];
+            const last = msgs[msgs.length - 1];
+            if (last?.senderRole === 'ELDER') {
+              notify(`${sessionItem.elderFullName}: "${last.messageText}"`);
+            }
+          }
+          return;
+        }
         if (!evt?.alert) return;
         setAlerts((prev) => {
           const exists = prev.some((a) => a.id === evt.alert.id);
@@ -540,6 +573,9 @@ export function StoreProvider({ children }) {
     currentStaff,
     liveConnected: canStreamAlerts && liveConnected,
     lastAlertEvent,
+    voiceSessions,
+    setVoiceSessions,
+    lastVoiceEvent,
     loading,
     error,
     lastSyncedAt,

@@ -65,7 +65,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         StaffServiceImpl.class, MonitoringShiftServiceImpl.class, ManagerServiceImpl.class, FamilyMemberServiceImpl.class,
         ElderServiceImpl.class, CameraServiceImpl.class, SmartwatchServiceImpl.class, DevicePackageServiceImpl.class, VitalRecordServiceImpl.class,
         AlertStreamServiceImpl.class, EmergencyAlertServiceImpl.class, ProblemSolvingServiceImpl.class,
-        VerificationTemplateServiceImpl.class, ShiftHandoverServiceImpl.class,
+        VerificationTemplateServiceImpl.class, ShiftHandoverServiceImpl.class, VoiceSupportServiceImpl.class,
         ReminderServiceImpl.class, CaregiverServiceImpl.class, CaregiverProfileServiceImpl.class,
         CaregiverDocServiceImpl.class,
         ServiceRequestServiceImpl.class, ServerMaintenanceServiceImpl.class, FeedbackServiceImpl.class,
@@ -94,6 +94,8 @@ class ApiSecurityTest {
     @MockitoBean StaffRepository staff;
     @MockitoBean MonitoringShiftRepository monitoringShifts;
     @MockitoBean ShiftHandoverRepository shiftHandovers;
+    @MockitoBean VoiceSupportSessionRepository voiceSupportSessions;
+    @MockitoBean VoiceSupportMessageRepository voiceSupportMessages;
     @MockitoBean ManagerRepository managers;
     @MockitoBean FamilyMemberRepository families;
     @MockitoBean CaregiverRepository caregivers;
@@ -152,6 +154,10 @@ class ApiSecurityTest {
                 "/emergency-alerts/sos", "/emergency-alerts/{id}/acknowledge",
                 "/emergency-alerts/{id}/verify-voice", "/emergency-alerts/{id}/verify-reply",
                 "/emergency-alerts/{id}/dispatch", "/emergency-alerts/{id}/resolve",
+                "/voice-support", "/voice-support/watch/active", "/voice-support/{id}",
+                "/voice-support/request", "/voice-support/{id}/accept",
+                "/voice-support/{id}/messages", "/voice-support/{id}/end",
+                "/voice-support/{id}/escalate",
                 "/problem-solvings/{id}", "/reminders/{id}", "/reminders",
                 "/reminders/{id}/toggle", "/reminders/{id}/trigger-now",
                 "/watch/reminders", "/watch/reminders/due", "/watch/reminders/{id}/ack",

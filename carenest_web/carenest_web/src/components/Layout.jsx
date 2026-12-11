@@ -14,6 +14,7 @@ const config = {
     user: ['S', 'Staff trực Camera', 'Staff · Trực Camera AI'],
     nav: (s) => [
       ['/staff', 'notifications_active', 'Cảnh báo AI & SOS', s.alerts.filter((a) => a.status === 'NEW' || a.status === 'ACKNOWLEDGED').length, 'red', true],
+      ['/staff/voice-support', 'support_agent', 'Hỗ trợ giọng nói', (s.voiceSessions || []).filter((v) => v.sessionStatus === 'REQUESTED' || v.sessionStatus === 'CONNECTED').length, 'orange', true],
       ['/staff/cameras', 'grid_view', 'Camera Wall', 0, 'teal', true],
       ['/staff/briefing', 'groups', 'Họp ca & Bàn giao', 0, 'purple', true],
       ['/staff/families', 'family_restroom', 'Hộ được phân công', getAssignedElderlyForStaff(s.currentStaff?.id, s.shifts, s.families).length, 'teal', true],
@@ -21,6 +22,7 @@ const config = {
     search: {
       '': 'Tìm mã cảnh báo, người cao tuổi, nguồn AI, SĐT người thân...',
       briefing: 'Tìm người cao tuổi, người giao ca, nội dung biên bản họp ca...',
+      'voice-support': 'Tìm người cao tuổi, lý do gọi hỗ trợ, nhân viên phụ trách...',
       alerts: 'Tìm trong chi tiết cảnh báo...',
       families: 'Tìm tên người cao tuổi, mã Camera, địa chỉ, SĐT...',
     },

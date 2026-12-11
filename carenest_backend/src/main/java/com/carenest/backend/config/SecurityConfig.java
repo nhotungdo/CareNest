@@ -148,6 +148,18 @@ public class SecurityConfig {
                             .hasRole("STAFF")
                             .requestMatchers(HttpMethod.PATCH, "/api/v1/emergency-alerts/{id}/resolve")
                             .hasAnyRole("STAFF", "MANAGER")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/voice-support", "/api/v1/voice-support/watch/active",
+                                    "/api/v1/voice-support/{id}")
+                            .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER")
+                            .requestMatchers(HttpMethod.POST, "/api/v1/voice-support/request",
+                                    "/api/v1/voice-support/{id}/messages")
+                            .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER")
+                            .requestMatchers(HttpMethod.PATCH, "/api/v1/voice-support/{id}/accept")
+                            .hasRole("STAFF")
+                            .requestMatchers(HttpMethod.POST, "/api/v1/voice-support/{id}/escalate")
+                            .hasRole("STAFF")
+                            .requestMatchers(HttpMethod.PATCH, "/api/v1/voice-support/{id}/end")
+                            .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/service-requests")
                             .hasAnyRole("FAMILY_MEMBER", "ELDER", "MANAGER", "CAREGIVER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/feedbacks")
