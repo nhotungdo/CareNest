@@ -2,6 +2,7 @@ package com.carenest.backend;
 
 import com.carenest.backend.config.SecurityConfig;
 import com.carenest.backend.entity.Camera;
+import com.carenest.backend.entity.DeviceInventory;
 import com.carenest.backend.entity.Elder;
 import com.carenest.backend.entity.EmergencyAlert;
 import com.carenest.backend.entity.Manager;
@@ -9,6 +10,8 @@ import com.carenest.backend.entity.Smartwatch;
 import com.carenest.backend.entity.VitalRecord;
 import com.carenest.backend.enums.AccountStatus;
 import com.carenest.backend.enums.CameraStatus;
+import com.carenest.backend.enums.DeviceInventoryStatus;
+import com.carenest.backend.enums.DeviceInventoryType;
 import com.carenest.backend.enums.UserRole;
 import com.carenest.backend.integration.gemini.GeminiClient;
 import com.carenest.backend.integration.googlecloud.GoogleCloudSpeechClient;
@@ -38,7 +41,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import({SecurityConfig.class, JwtTokenProvider.class, ApiAuthenticationEntryPoint.class, ApiAccessDeniedHandler.class,
         CustomUserDetailsService.class, UserDataAccess.class, AuthServiceImpl.class, AdminServiceImpl.class,
         StaffServiceImpl.class, MonitoringShiftServiceImpl.class, ManagerServiceImpl.class, FamilyMemberServiceImpl.class,
-        ElderServiceImpl.class, CameraServiceImpl.class, SmartwatchServiceImpl.class, VitalRecordServiceImpl.class,
+        ElderServiceImpl.class, CameraServiceImpl.class, SmartwatchServiceImpl.class, DevicePackageServiceImpl.class, VitalRecordServiceImpl.class,
         AlertStreamServiceImpl.class, EmergencyAlertServiceImpl.class, ProblemSolvingServiceImpl.class,
         VerificationTemplateServiceImpl.class, ShiftHandoverServiceImpl.class,
         ReminderServiceImpl.class, CaregiverServiceImpl.class, CaregiverProfileServiceImpl.class,
@@ -65,6 +68,7 @@ class DeviceAndVitalIntegrationTest {
     @MockitoBean ElderRepository elders;
     @MockitoBean CameraRepository cameras;
     @MockitoBean SmartwatchRepository smartwatches;
+    @MockitoBean DeviceInventoryRepository deviceInventory;
     @MockitoBean VitalRecordRepository vitalRecords;
     @MockitoBean EmergencyAlertRepository alerts;
     @MockitoBean ProblemSolvingRepository problemSolvings;
@@ -239,6 +243,83 @@ class DeviceAndVitalIntegrationTest {
                                 """))
                 .andExpect(status().isForbidden());
         verifyNoInteractions(smartwatches);
+    }
+
+    @Test
+    void managerViewsInventoryAndPurchasesPackageAutoLinkingRandomDevices() throws Exception {
+        activeManager();
+        var elder = elder();
+        when(elders.existsByIdAndManagedByManager_Id(ELDER_ID, MANAGER_ID)).thenReturn(true);
+        when(elders.findById(ELDER_ID)).thenReturn(Optional.of(elder));
+        when(smartwatches.existsByElder_Id(ELDER_ID)).thenReturn(false);
+
+        var invCam = new DeviceInventory();
+        invCam.setId("inv-cam-1");
+        invCam.setDeviceType(DeviceInventoryType.CAMERA);
+        invCam.setSerialNumber("CAM-AI-007");
+        invCam.setModelName("CareNest Cam Pro 2K");
+        invCam.setInventoryStatus(DeviceInventoryStatus.IN_STOCK);
+
+        var invWatch = new DeviceInventory();
+        invWatch.setId("inv-watch-1");
+        invWatch.setDeviceType(DeviceInventoryType.SMARTWATCH);
+        invWatch.setSerialNumber("WATCH-AI-014");
+        invWatch.setModelName("CareNest Watch S2");
+        invWatch.setInventoryStatus(DeviceInventoryStatus.IN_STOCK);
+
+        when(deviceInventory.findAllByOrderByDeviceTypeAscSerialNumberAsc())
+                .thenReturn(java.util.List.of(invCam, invWatch));
+        when(deviceInventory.findByDeviceTypeAndInventoryStatusOrderBySerialNumberAsc(
+                DeviceInventoryType.CAMERA, DeviceInventoryStatus.IN_STOCK))
+                .thenReturn(java.util.List.of(invCam));
+        when(deviceInventory.findByDeviceTypeAndInventoryStatusOrderBySerialNumberAsc(
+                DeviceInventoryType.SMARTWATCH, DeviceInventoryStatus.IN_STOCK))
+                .thenReturn(java.util.List.of(invWatch));
+        when(deviceInventory.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(cameras.existsBySerialNumber("CAM-AI-007")).thenReturn(false);
+        when(cameras.save(any())).thenAnswer(inv -> {
+            Camera c = inv.getArgument(0);
+            c.setId(CAMERA_ID);
+            return c;
+        });
+        when(smartwatches.existsBySerialNumber("WATCH-AI-014")).thenReturn(false);
+        when(smartwatches.save(any())).thenAnswer(inv -> {
+            Smartwatch w = inv.getArgument(0);
+            w.setId(WATCH_ID);
+            return w;
+        });
+
+        mvc.perform(get("/api/v1/device-inventory")
+                        .header("Authorization", bearer(MANAGER_ID, UserRole.MANAGER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.inStockCameras").value(1))
+                .andExpect(jsonPath("$.data.inStockSmartwatches").value(1));
+
+        mvc.perform(post("/api/v1/device-packages/purchase")
+                        .header("Authorization", bearer(MANAGER_ID, UserRole.MANAGER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"elderId":"%s","cameraCount":1,"includeSmartwatch":true}
+                                """.formatted(ELDER_ID)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.cameras[0].serialNumber").value("CAM-AI-007"))
+                .andExpect(jsonPath("$.data.smartwatch.serialNumber").value("WATCH-AI-014"));
+
+        var camEntity = new Camera();
+        camEntity.setId(CAMERA_ID);
+        camEntity.setElder(elder);
+        camEntity.setSerialNumber("CAM-AI-007");
+        var watchEntity = watch(true);
+        watchEntity.setSerialNumber("WATCH-AI-014");
+        when(cameras.findByElder_Id(org.mockito.ArgumentMatchers.eq(ELDER_ID), any()))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(java.util.List.of(camEntity)));
+        when(smartwatches.findByElder_Id(ELDER_ID)).thenReturn(Optional.of(watchEntity));
+        when(deviceInventory.findBySerialNumber("CAM-AI-007")).thenReturn(Optional.of(invCam));
+        when(deviceInventory.findBySerialNumber("WATCH-AI-014")).thenReturn(Optional.of(invWatch));
+
+        mvc.perform(delete("/api/v1/device-packages/{elderId}", ELDER_ID)
+                        .header("Authorization", bearer(MANAGER_ID, UserRole.MANAGER)))
+                .andExpect(status().isOk());
     }
 
     private void activeManager() {

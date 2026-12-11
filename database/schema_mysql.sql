@@ -22,6 +22,7 @@ DROP TABLE IF EXISTS feedbacks;
 DROP TABLE IF EXISTS server_maintenances;
 DROP TABLE IF EXISTS service_requests;
 DROP TABLE IF EXISTS caregiver_docs;
+DROP TABLE IF EXISTS device_inventory;
 DROP TABLE IF EXISTS caregivers;
 DROP TABLE IF EXISTS reminders;
 DROP TABLE IF EXISTS problem_solvings;
@@ -245,7 +246,7 @@ CREATE TABLE smartwatches (
 -- =============================================================================
 CREATE TABLE vital_records (
     id CHAR(36) NOT NULL DEFAULT (UUID()),
-    smartwatch_id CHAR(36) NOT NULL,
+    smartwatch_id CHAR(36) NULL,
     elder_id CHAR(36) NOT NULL,
     heart_rate INT NOT NULL,
     spo2 INT NOT NULL,
@@ -254,7 +255,7 @@ CREATE TABLE vital_records (
     PRIMARY KEY (id),
     KEY idx_vital_records_elder_time (elder_id, measured_at DESC),
     CONSTRAINT fk_vital_records_watch
-        FOREIGN KEY (smartwatch_id) REFERENCES smartwatches(id) ON DELETE CASCADE,
+        FOREIGN KEY (smartwatch_id) REFERENCES smartwatches(id) ON DELETE SET NULL,
     CONSTRAINT fk_vital_records_elder
         FOREIGN KEY (elder_id) REFERENCES elders(id) ON DELETE CASCADE,
     CONSTRAINT chk_vital_hr CHECK (heart_rate BETWEEN 0 AND 300),
@@ -690,3 +691,67 @@ VALUES
     ('30000000-0000-0000-0000-000000000001', 'e0000000-0000-0000-0000-000000000001',
      '40000000-0000-0000-0000-000000000001', '50000000-0000-0000-0000-000000000001',
      'An Nhiên', 'Bố', 'Con', 'Nhắc bố uống thuốc huyết áp lúc 8h sáng và uống đủ nước ấm.', 'd0000000-0000-0000-0000-000000000001');
+
+-- =============================================================================
+-- 22. BẢNG DEVICE_INVENTORY (Kho 20 Camera + 20 Smartwatch cấp phát tự động)
+-- =============================================================================
+CREATE TABLE device_inventory (
+    id CHAR(36) NOT NULL DEFAULT (UUID()),
+    device_type VARCHAR(20) NOT NULL,
+    serial_number VARCHAR(80) NOT NULL,
+    model_name VARCHAR(80) NOT NULL DEFAULT 'CareNest Standard',
+    inventory_status VARCHAR(20) NOT NULL DEFAULT 'IN_STOCK',
+    assigned_elder_id CHAR(36) NULL,
+    assigned_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_device_inventory_serial (serial_number),
+    KEY idx_device_inventory_type_status (device_type, inventory_status),
+    CONSTRAINT fk_device_inventory_elder
+        FOREIGN KEY (assigned_elder_id) REFERENCES elders(id) ON DELETE SET NULL,
+    CONSTRAINT chk_device_inventory_type CHECK (device_type IN ('CAMERA', 'SMARTWATCH')),
+    CONSTRAINT chk_device_inventory_status CHECK (inventory_status IN ('IN_STOCK', 'ASSIGNED', 'MAINTENANCE'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO device_inventory (id, device_type, serial_number, model_name, inventory_status)
+VALUES
+    (UUID(), 'CAMERA', 'CAM-AI-001', 'CareNest Cam Pro 2K', 'IN_STOCK'),
+    (UUID(), 'CAMERA', 'CAM-AI-002', 'CareNest Cam Pro 2K', 'IN_STOCK'),
+    (UUID(), 'CAMERA', 'CAM-AI-003', 'CareNest Cam Pro 2K', 'IN_STOCK'),
+    (UUID(), 'CAMERA', 'CAM-AI-004', 'CareNest Cam Pro 2K', 'IN_STOCK'),
+    (UUID(), 'CAMERA', 'CAM-AI-005', 'CareNest Cam Pro 2K', 'IN_STOCK'),
+    (UUID(), 'CAMERA', 'CAM-AI-006', 'CareNest Cam Pro 2K', 'IN_STOCK'),
+    (UUID(), 'CAMERA', 'CAM-AI-007', 'CareNest Cam Pro 2K', 'IN_STOCK'),
+    (UUID(), 'CAMERA', 'CAM-AI-008', 'CareNest Cam Pro 2K', 'IN_STOCK'),
+    (UUID(), 'CAMERA', 'CAM-AI-009', 'CareNest Cam Pro 2K', 'IN_STOCK'),
+    (UUID(), 'CAMERA', 'CAM-AI-010', 'CareNest Cam Pro 2K', 'IN_STOCK'),
+    (UUID(), 'CAMERA', 'CAM-AI-011', 'CareNest Cam Pro 2K', 'IN_STOCK'),
+    (UUID(), 'CAMERA', 'CAM-AI-012', 'CareNest Cam Pro 2K', 'IN_STOCK'),
+    (UUID(), 'CAMERA', 'CAM-AI-013', 'CareNest Cam Pro 2K', 'IN_STOCK'),
+    (UUID(), 'CAMERA', 'CAM-AI-014', 'CareNest Cam Pro 2K', 'IN_STOCK'),
+    (UUID(), 'CAMERA', 'CAM-AI-015', 'CareNest Cam Pro 2K', 'IN_STOCK'),
+    (UUID(), 'CAMERA', 'CAM-AI-016', 'CareNest Cam Pro 2K', 'IN_STOCK'),
+    (UUID(), 'CAMERA', 'CAM-AI-017', 'CareNest Cam Pro 2K', 'IN_STOCK'),
+    (UUID(), 'CAMERA', 'CAM-AI-018', 'CareNest Cam Pro 2K', 'IN_STOCK'),
+    (UUID(), 'CAMERA', 'CAM-AI-019', 'CareNest Cam Pro 2K', 'IN_STOCK'),
+    (UUID(), 'CAMERA', 'CAM-AI-020', 'CareNest Cam Pro 2K', 'IN_STOCK'),
+    (UUID(), 'SMARTWATCH', 'WATCH-AI-001', 'CareNest Watch S2', 'IN_STOCK'),
+    (UUID(), 'SMARTWATCH', 'WATCH-AI-002', 'CareNest Watch S2', 'IN_STOCK'),
+    (UUID(), 'SMARTWATCH', 'WATCH-AI-003', 'CareNest Watch S2', 'IN_STOCK'),
+    (UUID(), 'SMARTWATCH', 'WATCH-AI-004', 'CareNest Watch S2', 'IN_STOCK'),
+    (UUID(), 'SMARTWATCH', 'WATCH-AI-005', 'CareNest Watch S2', 'IN_STOCK'),
+    (UUID(), 'SMARTWATCH', 'WATCH-AI-006', 'CareNest Watch S2', 'IN_STOCK'),
+    (UUID(), 'SMARTWATCH', 'WATCH-AI-007', 'CareNest Watch S2', 'IN_STOCK'),
+    (UUID(), 'SMARTWATCH', 'WATCH-AI-008', 'CareNest Watch S2', 'IN_STOCK'),
+    (UUID(), 'SMARTWATCH', 'WATCH-AI-009', 'CareNest Watch S2', 'IN_STOCK'),
+    (UUID(), 'SMARTWATCH', 'WATCH-AI-010', 'CareNest Watch S2', 'IN_STOCK'),
+    (UUID(), 'SMARTWATCH', 'WATCH-AI-011', 'CareNest Watch S2', 'IN_STOCK'),
+    (UUID(), 'SMARTWATCH', 'WATCH-AI-012', 'CareNest Watch S2', 'IN_STOCK'),
+    (UUID(), 'SMARTWATCH', 'WATCH-AI-013', 'CareNest Watch S2', 'IN_STOCK'),
+    (UUID(), 'SMARTWATCH', 'WATCH-AI-014', 'CareNest Watch S2', 'IN_STOCK'),
+    (UUID(), 'SMARTWATCH', 'WATCH-AI-015', 'CareNest Watch S2', 'IN_STOCK'),
+    (UUID(), 'SMARTWATCH', 'WATCH-AI-016', 'CareNest Watch S2', 'IN_STOCK'),
+    (UUID(), 'SMARTWATCH', 'WATCH-AI-017', 'CareNest Watch S2', 'IN_STOCK'),
+    (UUID(), 'SMARTWATCH', 'WATCH-AI-018', 'CareNest Watch S2', 'IN_STOCK'),
+    (UUID(), 'SMARTWATCH', 'WATCH-AI-019', 'CareNest Watch S2', 'IN_STOCK'),
+    (UUID(), 'SMARTWATCH', 'WATCH-AI-020', 'CareNest Watch S2', 'IN_STOCK');

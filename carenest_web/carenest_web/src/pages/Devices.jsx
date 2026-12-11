@@ -6,39 +6,65 @@ import { useStore } from '../store.jsx';
 
 const CAM_STATUS_TONE = { ONLINE: 'green', OFFLINE: 'red', MAINTENANCE: 'orange' };
 
-function LinkDeviceModal({ elderId, elderName, hasWatch, onLinkCamera, onLinkWatch }) {
-  const [kind, setKind] = useState(hasWatch ? 'camera' : 'smartwatch');
-  const [serial, setSerial] = useState('');
-  const [roomName, setRoomName] = useState('Phòng ngủ');
-  const [streamUrl, setStreamUrl] = useState('webrtc://stream.eldercare.vn/live/cam-new');
-  const [sendMobile, setSendMobile] = useState(true);
-  const [sendWeb, setSendWeb] = useState(true);
-  const [error, setError] = useState('');
+const DEFAULT_ROOM_SUGGESTIONS = ['Phòng khách', 'Phòng ngủ', 'Phòng bếp', 'Hành lang', 'Phòng sinh hoạt', 'Phòng ngủ 2', 'Ban công', 'Cổng trước'];
+
+const SERVICE_PACKAGES = [
+  {
+    id: 'STANDARD',
+    name: 'Gói Tiêu Chuẩn (1 Camera + 1 Smartwatch)',
+    cameraCount: 1,
+    includeSmartwatch: true,
+    desc: 'Phù hợp căn hộ nhỏ / 1 phòng chính · Kèm 1 đồng hồ AI theo dõi nhịp tim, SpO2 & SOS.',
+  },
+  {
+    id: 'FAMILY',
+    name: 'Gói Gia Đình (2 Camera + 1 Smartwatch)',
+    cameraCount: 2,
+    includeSmartwatch: true,
+    desc: 'Giám sát cả Phòng khách & Phòng ngủ · Kèm 1 đồng hồ AI theo dõi liên tục.',
+  },
+];
+
+function PurchasePackageModal({ mode, elderId, elderName, hasWatch, inventory, onPurchase, onClose }) {
+  const isPackageMode = mode === 'package';
+  const [selectedPkgId, setSelectedPkgId] = useState('STANDARD');
+  const [cameraCount, setCameraCount] = useState(1);
+  const [includeWatch, setIncludeWatch] = useState(!hasWatch);
+  const [rooms, setRooms] = useState(DEFAULT_ROOM_SUGGESTIONS);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState(null);
+
+  const chosenPkg = SERVICE_PACKAGES.find((p) => p.id === selectedPkgId) || SERVICE_PACKAGES[0];
+  const safeCamCount = isPackageMode
+    ? chosenPkg.cameraCount
+    : Math.max(0, Math.min(8, Number(cameraCount) || 0));
+  const willIncludeWatch = isPackageMode ? (!hasWatch && chosenPkg.includeSmartwatch) : (!hasWatch && includeWatch);
+
+  const updateRoom = (idx, value) => {
+    setRooms((prev) => prev.map((r, i) => (i === idx ? value : r)));
+  };
 
   const submit = async (e) => {
     e.preventDefault();
     setError('');
-    if (!serial.trim()) return setError('Vui lòng nhập mã Serial thiết bị.');
+    if (safeCamCount === 0 && !willIncludeWatch) {
+      return setError('Vui lòng chọn ít nhất 1 Camera hoặc 1 Smartwatch.');
+    }
     setBusy(true);
     try {
-      if (kind === 'camera') {
-        await onLinkCamera({
-          elderId,
-          serialNumber: serial.trim(),
-          roomName: roomName.trim(),
-          streamRtspOrWebrtcUrl: streamUrl.trim(),
-          sendToMobileEnabled: sendMobile,
-          sendToWebEnabled: sendWeb,
-        });
-      } else {
-        await onLinkWatch({
-          elderId,
-          serialNumber: serial.trim(),
-          batteryPercent: 100,
-          isConnected: true,
-        });
-      }
+      const selectedRooms = Array.from({ length: safeCamCount }, (_, i) => (rooms[i] || DEFAULT_ROOM_SUGGESTIONS[i] || `Phòng ${i + 1}`).trim());
+      const packageName = isPackageMode
+        ? chosenPkg.name
+        : `Gắn thêm (${safeCamCount} Camera${willIncludeWatch ? ' + 1 Smartwatch' : ''})`;
+      const res = await onPurchase({
+        elderId,
+        packageName,
+        cameraCount: safeCamCount,
+        includeSmartwatch: willIncludeWatch,
+        roomNames: selectedRooms,
+      });
+      setResult(res);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -46,79 +72,186 @@ function LinkDeviceModal({ elderId, elderName, hasWatch, onLinkCamera, onLinkWat
     }
   };
 
+  if (result) {
+    return (
+      <div className="form">
+        <div className="badge green" style={{ alignSelf: 'flex-start' }}>Đã cấp phát tự động từ kho</div>
+        <p style={{ margin: 0 }}>
+          <b>{result.packageName}</b> — Hệ thống đã random từ kho và tự liên kết cho <b>{result.elderName || elderName}</b>.
+          Kỹ thuật viên mang đúng các mã thiết bị sau tới lắp đặt:
+        </p>
+        <div className="card" style={{ padding: 12, background: '#f8fafc' }}>
+          {(result.cameras || []).map((c) => (
+            <div className="kv" key={c.id}>
+              <span>Camera ({c.roomName})</span>
+              <b>{c.serialNumber}</b>
+            </div>
+          ))}
+          {result.smartwatch && (
+            <div className="kv">
+              <span>Smartwatch</span>
+              <b>{result.smartwatch.serialNumber}</b>
+            </div>
+          )}
+        </div>
+        <button type="button" className="btn primary block big" onClick={onClose}>Hoàn tất</button>
+      </div>
+    );
+  }
+
   return (
     <form className="form" onSubmit={submit}>
-      <small>Hồ sơ người cao tuổi: <b>{elderName}</b></small>
-      <div className="segment method">
-        <button type="button" className={kind === 'camera' ? 'on' : ''} onClick={() => { setKind('camera'); setError(''); }}>Camera</button>
-        <button type="button" className={kind === 'smartwatch' ? 'on' : ''} onClick={() => { setKind('smartwatch'); setError(''); }}>Smartwatch</button>
-      </div>
-      <label>Mã Serial thiết bị
-        <input required value={serial} onChange={(e) => setSerial(e.target.value)} placeholder={kind === 'camera' ? 'VD: CAM-AI-HN-002' : 'VD: WATCH-AI-HN-002'} />
-      </label>
-      {kind === 'camera' && (
+      <small>
+        Hồ sơ: <b>{elderName}</b>
+        {inventory ? ` · Kho sẵn: ${inventory.inStockCameras}/${inventory.totalCameras} Cam, ${inventory.inStockSmartwatches}/${inventory.totalSmartwatches} Watch` : ''}
+      </small>
+
+      {isPackageMode ? (
         <>
-          <label>Phòng lắp đặt<input required value={roomName} onChange={(e) => setRoomName(e.target.value)} /></label>
-          <label>URL luồng RTSP / WebRTC (lưu bảo mật nội bộ)<input required value={streamUrl} onChange={(e) => setStreamUrl(e.target.value)} /></label>
-          <div className="row between">
-            <label className="check"><input type="checkbox" checked={sendMobile} onChange={(e) => setSendMobile(e.target.checked)} />Phát về App Gia đình</label>
-            <label className="check"><input type="checkbox" checked={sendWeb} onChange={(e) => setSendWeb(e.target.checked)} />Phát về Web Trực cam</label>
-          </div>
+          <label>Chọn Gói dịch vụ (đã bao gồm sẵn Camera + Smartwatch)
+            <select value={selectedPkgId} onChange={(e) => { setSelectedPkgId(e.target.value); setError(''); }}>
+              {SERVICE_PACKAGES.map((pkg) => (
+                <option key={pkg.id} value={pkg.id}>{pkg.name}</option>
+              ))}
+            </select>
+          </label>
+          <small className="muted">{chosenPkg.desc}</small>
         </>
+      ) : (
+        <div className="row between wrap" style={{ gap: 12 }}>
+          <label style={{ flex: 1 }}>Số lượng Camera gắn thêm (0–8)
+            <input
+              type="number"
+              min={0}
+              max={8}
+              value={cameraCount}
+              onChange={(e) => { setCameraCount(e.target.value); setError(''); }}
+            />
+          </label>
+          <label className="check" style={{ paddingTop: 18 }}>
+            <input
+              type="checkbox"
+              checked={!hasWatch && includeWatch}
+              disabled={hasWatch}
+              onChange={(e) => { setIncludeWatch(e.target.checked); setError(''); }}
+            />
+            {hasWatch ? 'Đã có Smartwatch' : 'Gắn kèm 1 Smartwatch'}
+          </label>
+        </div>
       )}
+
+      {safeCamCount > 0 && (
+        <div className="stack" style={{ gap: 6, maxHeight: 180, overflowY: 'auto' }}>
+          {Array.from({ length: safeCamCount }, (_, idx) => (
+            <label key={idx}>Vị trí lắp đặt Camera {idx + 1}
+              <input
+                required
+                value={rooms[idx] || ''}
+                onChange={(e) => updateRoom(idx, e.target.value)}
+              />
+            </label>
+          ))}
+        </div>
+      )}
+
       {error && <div className="form-msg">{error}</div>}
       <button type="submit" className="btn primary block big" disabled={busy}>
-        {busy ? 'Đang lưu...' : `Gắn ${kind === 'camera' ? 'Camera' : 'Smartwatch'}`}
+        {busy ? 'Đang random từ kho & liên kết...' : isPackageMode ? 'Kích hoạt Gói dịch vụ' : 'Xác nhận gắn thêm thiết bị'}
       </button>
     </form>
   );
 }
 
 export default function Devices() {
-  const { match, setModal } = useStore();
+  const { match, setModal, notify } = useStore();
   const {
     isLive, elders, selectedElderId, setSelectedElderId, activeElder, activeWatch,
-    cameras, loading, refreshLive, linkCamera, linkSmartwatch,
-    toggleCameraStatus, unlinkCamera, toggleWatchConnection, unlinkSmartwatch,
+    cameras, inventory, loading, refreshLive, purchasePackage, cancelPackage,
+    toggleCameraStatus, unlinkCamera, unlinkSmartwatch,
   } = useDeviceScope();
 
   const filteredCams = cameras.filter((c) => match(c.serialNumber, c.roomName, c.status, CAM_STATUS_LABEL[c.status]));
+  const hasAnyDevice = Boolean(activeWatch) || cameras.length > 0;
 
-  const handleLinkCamera = async (payload) => {
-    await linkCamera(payload);
-    setModal(null);
-  };
-
-  const handleLinkWatch = async (payload) => {
-    await linkSmartwatch(payload);
-    setModal(null);
+  const handleCancelPackage = async () => {
+    if (!window.confirm(`Hủy gói dịch vụ của ${activeElder?.fullName || 'hồ sơ này'} và thu hồi toàn bộ thiết bị về kho?`)) {
+      return;
+    }
+    try {
+      await cancelPackage(selectedElderId);
+    } catch (err) {
+      notify(err.message);
+    }
   };
 
   return (
     <>
       <PageHead
         title="Quản lý & Liên kết Thiết bị"
-        sub="Theo dõi danh sách Camera, Smartwatch theo hồ sơ người cao tuổi, trạng thái kết nối và mức pin"
+        sub="Theo dõi kho 20 Camera / 20 Smartwatch cấp phát tự động theo gói, trạng thái lắp đặt và bảo trì"
       >
-        <Button
-          variant="primary"
-          icon="add_link"
-          className="lg"
-          onClick={() => setModal({
-            title: 'Gắn Thiết bị mới',
-            content: (
-              <LinkDeviceModal
-                elderId={selectedElderId}
-                elderName={activeElder?.fullName || selectedElderId}
-                hasWatch={Boolean(activeWatch)}
-                onLinkCamera={handleLinkCamera}
-                onLinkWatch={handleLinkWatch}
-              />
-            ),
-          })}
-        >
-          Gắn thiết bị mới
-        </Button>
+        <div className="row tight wrap">
+          {inventory && (
+            <Badge tone="teal">
+              Kho sẵn: {inventory.inStockCameras}/{inventory.totalCameras} Cam · {inventory.inStockSmartwatches}/{inventory.totalSmartwatches} Watch
+            </Badge>
+          )}
+          {hasAnyDevice ? (
+            <>
+              <Button
+                variant="danger-soft"
+                icon="cancel"
+                className="lg"
+                onClick={handleCancelPackage}
+              >
+                Hủy gói dịch vụ
+              </Button>
+              <Button
+                variant="primary"
+                icon="add_link"
+                className="lg"
+                onClick={() => setModal({
+                  title: 'Gắn thêm thiết bị',
+                  content: (
+                    <PurchasePackageModal
+                      mode="add"
+                      elderId={selectedElderId}
+                      elderName={activeElder?.fullName || selectedElderId}
+                      hasWatch={Boolean(activeWatch)}
+                      inventory={inventory}
+                      onPurchase={purchasePackage}
+                      onClose={() => setModal(null)}
+                    />
+                  ),
+                })}
+              >
+                Gắn thêm thiết bị
+              </Button>
+            </>
+          ) : (
+            <Button
+              variant="primary"
+              icon="inventory_2"
+              className="lg"
+              onClick={() => setModal({
+                title: 'Gói dịch vụ (Camera + Smartwatch)',
+                content: (
+                  <PurchasePackageModal
+                    mode="package"
+                    elderId={selectedElderId}
+                    elderName={activeElder?.fullName || selectedElderId}
+                    hasWatch={Boolean(activeWatch)}
+                    inventory={inventory}
+                    onPurchase={purchasePackage}
+                    onClose={() => setModal(null)}
+                  />
+                ),
+              })}
+            >
+              Gói dịch vụ
+            </Button>
+          )}
+        </div>
       </PageHead>
 
       <ElderSelectorBar
@@ -175,9 +308,11 @@ export default function Devices() {
                   <td>
                     <div className="row tight right">
                       <Button variant="outline" onClick={() => toggleCameraStatus(cam)}>
-                        {CAM_ACTION_LABEL[cam.status] || 'Chuyển bảo trì'}
+                        {CAM_ACTION_LABEL[cam.status] || 'Bảo trì'}
                       </Button>
-                      <Button variant="danger-soft" onClick={() => unlinkCamera(cam)}>Gỡ</Button>
+                      {cam.status === 'MAINTENANCE' && (
+                        <Button variant="danger-soft" onClick={() => unlinkCamera(cam)}>Gỡ</Button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -198,10 +333,7 @@ export default function Devices() {
               <div className="kv"><span>Người cao tuổi sử dụng</span><b>{activeElder?.fullName}</b></div>
               <div className="kv"><span>Mức pin hiện tại</span><b><Badge tone={activeWatch.batteryPercent <= 20 ? 'red' : 'teal'}>{activeWatch.batteryPercent}%</Badge></b></div>
               <div className="kv"><span>Lần đồng bộ gần nhất</span><b>{fmtTime(activeWatch.lastSyncAt)}</b></div>
-              <div className="row between wrap">
-                <Button variant={activeWatch.isConnected ? 'warn' : 'primary'} className="lg" onClick={() => toggleWatchConnection(activeWatch)}>
-                  {activeWatch.isConnected ? 'Ngắt kết nối' : 'Kết nối lại thiết bị'}
-                </Button>
+              <div className="row right wrap">
                 <Button variant="danger-soft" className="lg" onClick={() => unlinkSmartwatch(activeWatch)}>Gỡ liên kết Smartwatch</Button>
               </div>
             </div>

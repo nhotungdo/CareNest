@@ -65,7 +65,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class EmergencyAlertServiceImpl implements EmergencyAlertService {
     private static final long DEDUP_WINDOW_SECONDS = 120L;
     private static final Set<AlertTriggerSource> DEDUP_SOURCES =
-            Set.of(AlertTriggerSource.WATCH_SOS, AlertTriggerSource.NO_RESPONSE);
+            Set.of(AlertTriggerSource.WATCH_SOS, AlertTriggerSource.NO_RESPONSE, AlertTriggerSource.CAMERA_STROKE);
     private static final List<AlertStatus> OPEN_STATUSES = List.of(AlertStatus.NEW, AlertStatus.PROCESSING);
 
     private final EmergencyAlertRepository repository;

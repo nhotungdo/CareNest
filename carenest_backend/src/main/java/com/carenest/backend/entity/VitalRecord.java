@@ -23,8 +23,8 @@ public class VitalRecord {
     @Column(name = "id", nullable = false, length = 36)
     private String id;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "smartwatch_id", nullable = false, columnDefinition = "CHAR(36)", foreignKey = @ForeignKey(name = "fk_vital_records_watch"))
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "smartwatch_id", columnDefinition = "CHAR(36)", foreignKey = @ForeignKey(name = "fk_vital_records_watch"))
     private Smartwatch smartwatch;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)

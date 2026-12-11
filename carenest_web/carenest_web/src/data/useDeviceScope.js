@@ -6,7 +6,7 @@ import { useStore } from '../store.jsx';
 export const CAM_NEXT_STATUS = { ONLINE: 'MAINTENANCE', MAINTENANCE: 'ONLINE', OFFLINE: 'ONLINE' };
 export const CAM_STATUS_LABEL = { ONLINE: 'ONLINE', OFFLINE: 'OFFLINE', MAINTENANCE: 'Bảo trì' };
 export const CAM_ACTION_LABEL = {
-  ONLINE: 'Chuyển bảo trì',
+  ONLINE: 'Bảo trì',
   MAINTENANCE: 'Kết thúc bảo trì',
   OFFLINE: 'Đặt lại ONLINE',
 };
@@ -30,6 +30,7 @@ export function useDeviceScope() {
   const [watches, setWatches] = useState([]);
   const [vitals, setVitals] = useState([]);
   const [vitalAlerts, setVitalAlerts] = useState([]);
+  const [inventory, setInventory] = useState(null);
   const [loading, setLoading] = useState(false);
 
   const activeWatch = watches[0] || null;
@@ -51,16 +52,18 @@ export function useDeviceScope() {
       const targetId = elderItems.some((e) => e.id === elderId) ? elderId : (elderItems[0]?.id || elderId);
       setSelectedElderId(targetId);
 
-      const [camRes, watchRes, vitalRes, alertRes] = await Promise.all([
+      const [camRes, watchRes, vitalRes, alertRes, invRes] = await Promise.all([
         carenestApi.listCameras(targetId, 0, 50),
         carenestApi.listSmartwatches(targetId, 0, 10),
         carenestApi.listVitalRecords(targetId, 0, 20),
         carenestApi.listEmergencyAlerts(targetId, 0, 20),
+        carenestApi.getDeviceInventory().catch(() => null),
       ]);
       setCameras(camRes?.items || []);
       setWatches(watchRes?.items || []);
       setVitals(vitalRes?.items || []);
       setVitalAlerts(alertRes?.items || []);
+      if (invRes) setInventory(invRes);
     } catch (err) {
       notify(`Lỗi tải dữ liệu API: ${err.message}`);
     } finally {
@@ -218,10 +221,31 @@ export function useDeviceScope() {
     return { isViolated: violated, alertTriggered: violated, emergencyAlertId: alertId };
   };
 
+  const purchasePackage = async (payload) => {
+    if (isLive) {
+      const res = await carenestApi.purchaseDevicePackage(payload);
+      await refreshLive(payload.elderId || selectedElderId);
+      const camSerials = (res?.cameras || []).map((c) => c.serialNumber).join(', ');
+      const watchSerial = res?.smartwatch?.serialNumber;
+      notify(`Đã cấp gói thiết bị (${[camSerials, watchSerial].filter(Boolean).join(' · ')})`);
+      return res;
+    }
+    throw new Error('Cần kết nối Backend Spring Boot để cấp phát từ kho thiết bị.');
+  };
+
+  const cancelPackage = async (elderId = selectedElderId) => {
+    if (!isLive) {
+      throw new Error('Cần kết nối Backend Spring Boot để hủy gói và thu hồi thiết bị.');
+    }
+    await carenestApi.cancelDevicePackage(elderId);
+    await refreshLive(elderId);
+    notify('Đã hủy gói dịch vụ và thu hồi toàn bộ thiết bị về kho.');
+  };
+
   return {
     isLive, elders, selectedElderId, setSelectedElderId, activeElder, activeWatch,
-    cameras, watches, mockWatches, vitals, vitalAlerts, loading, refreshLive,
-    linkCamera, linkSmartwatch, toggleCameraStatus, unlinkCamera,
+    cameras, watches, mockWatches, vitals, vitalAlerts, inventory, loading, refreshLive,
+    linkCamera, linkSmartwatch, purchasePackage, cancelPackage, toggleCameraStatus, unlinkCamera,
     toggleWatchConnection, unlinkSmartwatch, updateThresholds, syncVitalSigns,
   };
 }

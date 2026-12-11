@@ -13,6 +13,7 @@ import com.carenest.backend.enums.UserRole;
 import com.carenest.backend.exception.BadRequestException;
 import com.carenest.backend.exception.ForbiddenException;
 import com.carenest.backend.repository.CameraRepository;
+import com.carenest.backend.repository.DeviceInventoryRepository;
 import com.carenest.backend.repository.ElderRepository;
 import com.carenest.backend.repository.EmergencyAlertRepository;
 import com.carenest.backend.repository.SmartwatchRepository;
@@ -64,7 +65,8 @@ class MapperAndServiceTest {
         }
         var cameras = mock(CameraRepository.class);
         var elders = mock(ElderRepository.class);
-        var cameraService = new CameraServiceImpl(cameras, elders, new UserDataAccess(elders));
+        var inventory = mock(DeviceInventoryRepository.class);
+        var cameraService = new CameraServiceImpl(cameras, elders, inventory, new UserDataAccess(elders));
         assertThatThrownBy(() -> cameraService.list(actor(UserRole.STAFF), ELDER, 0, 10))
                 .isInstanceOf(ForbiddenException.class);
     }
@@ -103,11 +105,17 @@ class MapperAndServiceTest {
             return a;
         });
 
-        var watchService = new SmartwatchServiceImpl(watches, elders, access);
+        var watchService = new SmartwatchServiceImpl(watches, elders, mock(DeviceInventoryRepository.class), access);
         assertThatThrownBy(() -> watchService.updateThresholds(manager, WATCH, new SmartwatchThresholdRequest(115, 90, 94)))
                 .isInstanceOf(BadRequestException.class);
 
-        var vitalService = new VitalRecordServiceImpl(vitals, watches, alerts, access);
+        var vitalService = new VitalRecordServiceImpl(
+                vitals,
+                watches,
+                alerts,
+                mock(com.carenest.backend.service.MonitoringShiftService.class),
+                mock(com.carenest.backend.service.AlertStreamService.class),
+                access);
         var res = vitalService.sync(manager, new VitalSyncRequest(WATCH, 128, 91, 82));
         assertThat(res.isViolated()).isTrue();
         assertThat(res.alertTriggered()).isTrue();

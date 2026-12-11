@@ -432,3 +432,19 @@ td.result { max-width: 320px; }
 @media (max-width: 640px) {
   .preset-grid, .action-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Camera Wall IT2 (UC-10, UC-11) */
+.cam-wall-grid { display: grid; gap: 16px; }
+.cam-wall-grid.cols-1 { grid-template-columns: minmax(0, 1fr); }
+.cam-wall-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cam-wall-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.cam-wall-tile { display: flex; flex-direction: column; gap: 12px; }
+.cam-wall-tile.alert-active { border: 2px solid #dc2626; box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.12); }
+.cam-wall-frame { position: relative; aspect-ratio: 16 / 9; background: #0f172a; border-radius: 12px; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.cam-wall-media { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cam-wall-locked { color: #e2e8f0; text-align: center; padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.cam-wall-hud { position: absolute; left: 10px; right: 10px; bottom: 8px; display: flex; justify-content: space-between; font-size: 11px; font-weight: 600; color: #f8fafc; background: rgba(15, 23, 42, 0.65); padding: 4px 8px; border-radius: 8px; }
+.cam-wall-overlay-err { position: absolute; inset: 12px; background: rgba(127, 29, 29, 0.85); color: #fff; padding: 12px; border-radius: 10px; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 13px; }
+@media (max-width: 1024px) {
+  .cam-wall-grid.cols-2, .cam-wall-grid.cols-3 { grid-template-columns: minmax(0, 1fr); }
+}

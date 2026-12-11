@@ -34,6 +34,7 @@ class JpaMappingsTest {
             ShiftHandover.class,
             Camera.class,
             Smartwatch.class,
+            DeviceInventory.class,
             VitalRecord.class,
             EmergencyAlert.class,
             ProblemSolving.class,
@@ -61,6 +62,7 @@ class JpaMappingsTest {
             ShiftHandoverRepository.class,
             CameraRepository.class,
             SmartwatchRepository.class,
+            DeviceInventoryRepository.class,
             VitalRecordRepository.class,
             EmergencyAlertRepository.class,
             ProblemSolvingRepository.class,
@@ -92,7 +94,7 @@ class JpaMappingsTest {
             try (var factory = sources.buildMetadata().buildSessionFactory();
                  var entityManager = factory.createEntityManager()) {
                 var repositories = new JpaRepositoryFactory(entityManager);
-                assertThat(factory.getMetamodel().getEntities()).hasSize(26);
+                assertThat(factory.getMetamodel().getEntities()).hasSize(27);
                 REPOSITORIES.forEach(type -> assertThat(repositories.getRepository(type)).isNotNull());
                 var metamodel = factory.unwrap(SessionFactoryImplementor.class)
                         .getRuntimeMetamodels().getMappingMetamodel();
