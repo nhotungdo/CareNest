@@ -14,10 +14,11 @@ public record CaregiverResponse(
         JsonNode desiredJobs,
         RecruitmentStatus recruitmentStatus,
         AccountStatus accountStatus,
-        LocalDateTime createdAt) {
+        LocalDateTime createdAt,
+        String preferredWorkArea) {
 
     public CaregiverResponse(String id, String phone, String fullName,
             RecruitmentStatus recruitmentStatus, AccountStatus accountStatus, LocalDateTime createdAt) {
-        this(id, phone, fullName, null, null, null, recruitmentStatus, accountStatus, createdAt);
+        this(id, phone, fullName, null, null, null, recruitmentStatus, accountStatus, createdAt, null);
     }
 }

@@ -1,5 +1,9 @@
 package com.carenest.backend;
 
+import com.carenest.backend.ai.CompanionResponseGuardrail;
+import com.carenest.backend.ai.CompanionSafetyClassifier;
+import com.carenest.backend.ai.FewShotDatasetLoader;
+import com.carenest.backend.ai.VoiceCareRequestParser;
 import com.carenest.backend.dto.request.UpdateCompanionSettingRequest;
 import com.carenest.backend.entity.*;
 import com.carenest.backend.enums.AlertStatus;
@@ -48,6 +52,7 @@ class CompanionServiceTest {
     private SmartwatchRepository smartwatches;
     private VitalRecordRepository vitalRecords;
     private EmergencyAlertRepository alerts;
+    private ServiceRequestRepository serviceRequests;
     private GeminiClient geminiClient;
     private GoogleCloudSpeechClient speechClient;
     private CompanionServiceImpl service;
@@ -63,14 +68,19 @@ class CompanionServiceTest {
         smartwatches = mock(SmartwatchRepository.class);
         vitalRecords = mock(VitalRecordRepository.class);
         alerts = mock(EmergencyAlertRepository.class);
+        serviceRequests = mock(ServiceRequestRepository.class);
         geminiClient = mock(GeminiClient.class);
         speechClient = mock(GoogleCloudSpeechClient.class);
 
         var access = new UserDataAccess(elders);
         service = new CompanionServiceImpl(
                 settings, templates, voices, sessions, turns,
-                elders, smartwatches, vitalRecords, alerts,
-                access, geminiClient, speechClient);
+                elders, smartwatches, vitalRecords, alerts, serviceRequests,
+                access, geminiClient, speechClient,
+                new CompanionSafetyClassifier(),
+                new FewShotDatasetLoader(),
+                new CompanionResponseGuardrail(),
+                new VoiceCareRequestParser());
 
         when(elders.existsByIdAndFamilyMember_Id(ELDER_ID, FAMILY_ID)).thenReturn(true);
         when(speechClient.textToSpeechBase64(any(), any(), anyDouble())).thenReturn("");
@@ -117,7 +127,7 @@ class CompanionServiceTest {
             return alert;
         });
 
-        var res = service.processVoiceTurn(familyActor(), SESSION_ID, new byte[0], "Tôi khó chịu", false);
+        var res = service.processVoiceTurn(familyActor(), SESSION_ID, new byte[0], "Tôi đau tức ngực, khó thở", false);
 
         assertThat(res.safetyEscalated()).isTrue();
         assertThat(res.emergencyAlertId()).isEqualTo("99000000-0000-0000-0000-000000000001");
@@ -144,7 +154,7 @@ class CompanionServiceTest {
         when(vitalRecords.findByElder_IdOrderByMeasuredAtDesc(eq(ELDER_ID), any()))
                 .thenReturn(new PageImpl<>(List.of(vital)));
         when(smartwatches.findByElder_Id(ELDER_ID)).thenReturn(Optional.of(watch));
-        when(geminiClient.generateReply(any(), eq("Hôm nay tôi thấy khỏe"), eq("gemini-2.5-flash")))
+        when(geminiClient.generateReply(any(), eq("Hôm nay tôi thấy khỏe"), eq("gemini-3.5-flash-lite")))
                 .thenReturn("Dạ con mừng quá ạ!");
 
         var res = service.processVoiceTurn(familyActor(), SESSION_ID, new byte[0], "Hôm nay tôi thấy khỏe", false);
@@ -153,7 +163,30 @@ class CompanionServiceTest {
         assertThat(res.replyText()).isEqualTo("Dạ con mừng quá ạ!");
         assertThat(watch.getLastConversationNote()).contains("Hôm nay tôi thấy khỏe").contains("Dạ con mừng quá ạ!");
         verify(geminiClient).generateReply(argThat(prompt -> prompt.contains("Nhịp tim 78 bpm, SpO2 98%")),
-                eq("Hôm nay tôi thấy khỏe"), eq("gemini-2.5-flash"));
+                eq("Hôm nay tôi thấy khỏe"), eq("gemini-3.5-flash-lite"));
+    }
+
+    @Test
+    void fallbackReplyUsesRealChildNameFromFamilyMember() {
+        var setting = defaultSetting();
+        var session = activeSession();
+        var familyMember = new FamilyMember();
+        familyMember.setFullName("Nguyễn Văn Minh");
+        var elder = new Elder();
+        elder.setId(ELDER_ID);
+        elder.setFamilyMember(familyMember);
+
+        when(sessions.findById(SESSION_ID)).thenReturn(Optional.of(session));
+        when(settings.findByElderId(ELDER_ID)).thenReturn(Optional.of(setting));
+        when(voices.findById(VOICE_ID)).thenReturn(Optional.of(defaultVoice()));
+        when(templates.findById(TEMPLATE_ID)).thenReturn(Optional.of(defaultTemplate()));
+        when(elders.findById(ELDER_ID)).thenReturn(Optional.of(elder));
+        when(geminiClient.generateReply(any(), any(), any())).thenReturn(GeminiClient.FALLBACK_UNAVAILABLE);
+
+        var res = service.processVoiceTurn(familyActor(), SESSION_ID, new byte[0], "Nhớ con trai quá con ơi", false);
+
+        assertThat(res.safetyEscalated()).isFalse();
+        assertThat(res.replyText()).contains("Minh");
     }
 
     @Test

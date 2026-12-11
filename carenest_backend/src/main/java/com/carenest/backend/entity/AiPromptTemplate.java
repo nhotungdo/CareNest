@@ -45,7 +45,7 @@ public class AiPromptTemplate {
     private String sampleGreeting;
 
     @Column(name = "model_name", nullable = false, length = 80)
-    private String modelName = "gemini-2.5-flash";
+    private String modelName = "gemini-3.5-flash-lite";
 
     @Column(name = "temperature", nullable = false, precision = 3, scale = 2)
     private BigDecimal temperature = new BigDecimal("0.60");

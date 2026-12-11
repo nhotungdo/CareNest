@@ -61,6 +61,7 @@ flutter:
   uses-material-design: true
 
   assets:
+    - assets/vietnam_work_areas.json
     - assets/images/carenest_logo.png
     - assets/images/carenest_watch_icon.png
 

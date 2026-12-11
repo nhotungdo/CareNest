@@ -31,6 +31,8 @@ Hibernate generates lowercase UUID strings for entity primary keys. IDs and fore
 
 Connect to a pre-provisioned, authorized schema that matches the SQL. The supplied SQL includes destructive statements and sample inserts. The application validates mappings at startup with `ddl-auto=validate`, keeps SQL initialization disabled and uses `open-in-view=false`. Legacy migrations apply to the old database.
 
+For an existing `elder_care_db` without the caregiver preferred work area column, apply [V7__caregiver_preferred_work_area.sql](../database/migrations/V7__caregiver_preferred_work_area.sql) before starting the updated backend.
+
 ## Environment and commands
 
 | Variable | Requirement or default |

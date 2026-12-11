@@ -71,6 +71,7 @@ public class CaregiverServiceImpl implements CaregiverService {
                 entity.getDesiredJobs(),
                 entity.getRecruitmentStatus(),
                 entity.getAccountStatus(),
-                entity.getCreatedAt());
+                entity.getCreatedAt(),
+                entity.getSubmittedAt() == null ? null : entity.getPreferredWorkArea());
     }
 }

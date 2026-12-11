@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/network/api_client.dart';
@@ -27,6 +29,8 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen> {
     'HOUSE_CLEANING': 'Dọn dẹp nhà cửa',
     'MEAL_ASSISTANCE': 'Hỗ trợ ăn uống',
     'MEDICAL_ESCORT': 'Đưa đi khám bệnh',
+    'COMPANIONSHIP': 'Tâm sự',
+    'TRAVEL_COMPANION': 'Đưa đi du lịch',
   };
   static const _documents = {
     'CERTIFICATE': 'Chứng chỉ chuyên môn',
@@ -34,10 +38,13 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen> {
     'CV': 'CV',
     'LABOR_CONTRACT': 'Hợp đồng lao động',
   };
-  final _name = TextEditingController();
   final _bio = TextEditingController();
   final _years = TextEditingController();
   final _skills = TextEditingController();
+  Map<String, List<String>> _workAreas = const {};
+  String? _province;
+  String? _ward;
+  String _previousWorkArea = '';
   final _desiredJobs = <String>{};
   Map<String, dynamic>? _profile;
   bool _busy = false;
@@ -57,7 +64,6 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen> {
 
   @override
   void dispose() {
-    _name.dispose();
     _reviewTimer?.cancel();
     _bio.dispose();
     _years.dispose();
@@ -113,11 +119,25 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen> {
 
   Future<void> _load() => _run(() async {
     final result = await widget.client.get(_path);
+    final catalog = await rootBundle.load('assets/vietnam_work_areas.json');
     if (!mounted) return;
     final data = _unwrapProfile(result);
-    _name.text = data['fullName'] as String? ?? '';
     _bio.text = data['personalBio'] as String? ?? '';
     _years.text = data['experienceYears']?.toString() ?? '';
+    final catalogJson = utf8.decode(catalog.buffer.asUint8List(
+      catalog.offsetInBytes,
+      catalog.lengthInBytes,
+    ));
+    _workAreas = (jsonDecode(catalogJson) as Map<String, dynamic>).map(
+      (province, wards) => MapEntry(province, List<String>.from(wards as List)),
+    );
+    _previousWorkArea = data['preferredWorkArea'] as String? ?? '';
+    final parts = _previousWorkArea.split(', ');
+    if (parts.length == 2 && (_workAreas[parts.last]?.contains(parts.first) ?? false)) {
+      _province = parts.last;
+      _ward = parts.first;
+      _previousWorkArea = '';
+    }
     final skills = data['skills'];
     _skills.text = skills is List ? skills.whereType<String>().join('\n') : '';
     final jobs = data['desiredJobs'];
@@ -128,6 +148,10 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen> {
   });
 
   Future<void> _submit() => _run(() async {
+    if (_province == null || _ward == null) {
+      _message = 'Chọn đủ tỉnh/thành phố và phường/xã muốn nhận việc.';
+      return;
+    }
     final years = int.tryParse(_years.text.trim());
     final skills = _skills.text
         .split('\n')
@@ -135,14 +159,13 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen> {
         .where((skill) => skill.isNotEmpty)
         .toSet()
         .toList();
-    if (_name.text.trim().isEmpty ||
-        years == null ||
+    if (years == null ||
         years < 0 ||
         years > 100 ||
         skills.isEmpty ||
         skills.length > 50 ||
         skills.any((skill) => skill.length > 120)) {
-      _message = 'Nhập họ tên, số năm kinh nghiệm từ 0 đến 100 và từ 1 đến 50 kỹ năng (tối đa 120 ký tự mỗi kỹ năng).';
+      _message = 'Nhập số năm kinh nghiệm từ 0 đến 100 và từ 1 đến 50 kỹ năng (tối đa 120 ký tự mỗi kỹ năng).';
       return;
     }
     final uploaded = _profile?['documents'] as List? ?? [];
@@ -150,19 +173,17 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen> {
       _message = 'Tải đủ bốn loại giấy tờ trước khi nộp.';
       return;
     }
-    final result = await widget.client.put(
-      _path,
+    final submission = await widget.client.post(
+      '$_path/submit',
       body: {
-        'fullName': _name.text.trim(),
+        'fullName': _profile?['fullName'],
         'personalBio': _bio.text.trim(),
         'experienceYears': years,
         'skills': skills,
         'desiredJobs': _jobs.keys.where(_desiredJobs.contains).toList(),
+        'preferredWorkArea': '$_ward, $_province',
       },
     );
-    if (!mounted) return;
-    _profile = _unwrapProfile(result);
-    final submission = await widget.client.post('$_path/submit');
     if (!mounted) return;
     _profile = _unwrapProfile(submission);
     _message = 'Đã nộp hồ sơ.';
@@ -335,21 +356,6 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen> {
               ),
             const SizedBox(height: 12),
             _section([
-              TextField(
-                controller: _name,
-                maxLength: 120,
-                enabled: canEdit,
-                decoration: _field(
-                  'Họ và tên',
-                  Icons.badge_outlined,
-                ).copyWith(counterText: ''),
-              ),
-              InputDecorator(
-                decoration: _field('Số điện thoại', Icons.call_outlined),
-                child: Text(profile['phone'] as String? ?? 'Chưa có thông tin'),
-              ),
-            ]),
-            _section([
               Text('Kỹ năng và kinh nghiệm', style: heading),
               TextField(
                 controller: _years,
@@ -380,6 +386,53 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen> {
             _section([
               Text('Chọn công việc muốn nhận', style: heading),
               _jobChoices(canEdit),
+            ]),
+            _section([
+              Text('Khu vực muốn nhận việc (bắt buộc)', style: heading),
+              if (_previousWorkArea.isNotEmpty)
+                Text('Khu vực đã lưu: $_previousWorkArea'),
+              InputDecorator(
+                decoration: _field('Tỉnh/thành phố', Icons.location_city),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    key: const ValueKey('work-area-province'),
+                    value: _province,
+                    hint: const Text('Chọn tỉnh/thành phố'),
+                    isExpanded: true,
+                    items: [
+                      for (final province in _workAreas.keys)
+                        DropdownMenuItem(value: province, child: Text(province)),
+                    ],
+                    onChanged: canEdit
+                        ? (value) => setState(() {
+                            _province = value;
+                            _ward = null;
+                            _previousWorkArea = '';
+                          })
+                        : null,
+                  ),
+                ),
+              ),
+              InputDecorator(
+                decoration: _field('Phường/xã', Icons.location_on_outlined),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    key: const ValueKey('work-area-ward'),
+                    value: _ward,
+                    hint: Text(_province == null
+                        ? 'Chọn tỉnh/thành phố trước'
+                        : 'Chọn phường/xã'),
+                    isExpanded: true,
+                    items: [
+                      for (final ward in _workAreas[_province] ?? const <String>[])
+                        DropdownMenuItem(value: ward, child: Text(ward)),
+                    ],
+                    onChanged: canEdit && _province != null
+                        ? (value) => setState(() => _ward = value)
+                        : null,
+                  ),
+                ),
+              ),
             ]),
             _section([
               Text('Giấy tờ xác minh bắt buộc', style: heading),

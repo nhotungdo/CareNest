@@ -1,5 +1,6 @@
 package com.carenest.backend;
 
+import com.carenest.backend.dto.request.CaregiverProfileRequest;
 import com.carenest.backend.dto.request.CaregiverReviewRequest;
 import com.carenest.backend.entity.Caregiver;
 import com.carenest.backend.entity.Manager;
@@ -39,6 +40,7 @@ class CaregiverReviewTest {
         var original = LocalDateTime.of(2025, 1, 1, 0, 0);
         caregiver.setSubmittedAt(original);
         when(caregivers.findForUpdate("caregiver")).thenReturn(Optional.of(caregiver));
+        when(caregivers.findById("caregiver")).thenReturn(Optional.of(caregiver));
         when(docs.uploadedTypes("caregiver")).thenReturn(List.of(CaregiverDocType.values()));
         var manager = new Manager();
         when(managers.getReferenceById("manager")).thenReturn(manager);
@@ -53,8 +55,14 @@ class CaregiverReviewTest {
         assertThat(rejection.rejectionReason()).isEqualTo("Replace the CV");
         assertThat(rejection.recruitmentStatus()).isEqualTo(RecruitmentStatus.REJECTED);
 
-        var resubmission = service.submit(owner);
+        assertThatThrownBy(() -> service.submit(owner, null)).isInstanceOf(BadRequestException.class);
+        var request = new CaregiverProfileRequest("Caregiver", null, 2,
+                List.of("Personal care"), null, " Phường Bến Thành, Thành phố Hồ Chí Minh ");
+        var resubmission = service.submit(owner, request);
+        assertThatThrownBy(() -> service.save(owner, request)).isInstanceOf(ConflictException.class);
         assertThat(resubmission.recruitmentStatus()).isEqualTo(RecruitmentStatus.PENDING);
+        assertThat(service.read(reviewer, "caregiver").preferredWorkArea())
+                .isEqualTo("Phường Bến Thành, Thành phố Hồ Chí Minh");
         assertThat(resubmission.submittedAt()).isNotEqualTo(original);
         assertThatThrownBy(() -> service.review(reviewer, "caregiver",
                 new CaregiverReviewRequest(RecruitmentStatus.APPROVED, original, null)))

@@ -68,8 +68,9 @@ public class CaregiverProfileController {
 
     @PostMapping("/me/submit")
     @Operation(summary = "Submit a complete caregiver profile for review")
-    public ApiResponse<CaregiverProfileResponse> submit(@AuthenticationPrincipal CustomUserDetails actor) {
-        return ApiResponse.ok(profiles.submit(actor));
+    public ApiResponse<CaregiverProfileResponse> submit(@AuthenticationPrincipal CustomUserDetails actor,
+            @Valid @RequestBody(required = false) CaregiverProfileRequest request) {
+        return ApiResponse.ok(profiles.submit(actor, request));
     }
 
     @GetMapping("/{id}/documents/{type}")
