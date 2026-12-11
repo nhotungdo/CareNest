@@ -152,14 +152,14 @@ class Iteration2BackendTest {
 
     @Test
     void verificationTemplateCrudReorderAndRbacWork() throws Exception {
-        VerificationQuestionTemplate tpl1 = makeTemplate(TPL1_ID, AlertTriggerSource.WATCH_SOS, "Xac minh SOS 1", 1,
+        VerificationQuestionTemplate tpl1 = makeTemplate(TPL1_ID, "WATCH_SOS", "Xac minh SOS 1", 1,
                 List.of("Bac co bi te nga khong?", "Bac co can goi 115 khong?"));
-        VerificationQuestionTemplate tpl2 = makeTemplate(TPL2_ID, AlertTriggerSource.WATCH_SOS, "Xac minh SOS 2", 2,
+        VerificationQuestionTemplate tpl2 = makeTemplate(TPL2_ID, "CAMERA_STROKE", "Xac minh Camera", 2,
                 List.of("Bac co dau nguc khong?"));
 
-        when(verificationTemplates.findByTriggerSourceAndIsActiveTrueOrderBySortOrderAscCreatedAtAsc(AlertTriggerSource.WATCH_SOS))
-                .thenReturn(List.of(tpl1, tpl2));
-        when(verificationTemplates.findByTriggerSourceOrderBySortOrderAscCreatedAtAsc(AlertTriggerSource.WATCH_SOS))
+        when(verificationTemplates.findByTriggerSourceAndIsActiveTrueOrderBySortOrderAscCreatedAtAsc("WATCH_SOS"))
+                .thenReturn(List.of(tpl1));
+        when(verificationTemplates.findAllByOrderBySortOrderAscCreatedAtAsc())
                 .thenReturn(List.of(tpl1, tpl2));
         when(verificationTemplates.findById(TPL2_ID)).thenReturn(Optional.of(tpl2));
         when(verificationTemplates.save(any(VerificationQuestionTemplate.class))).thenAnswer(inv -> {
@@ -187,18 +187,19 @@ class Iteration2BackendTest {
                                 """))
                 .andExpect(status().isForbidden());
 
-        // Manager creates template -> 201 Created
+        // Manager creates template with custom alert situation text -> 201 Created
         mvc.perform(post("/api/v1/verification-templates")
                         .header("Authorization", bearer(MANAGER_ID, UserRole.MANAGER))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"triggerSource":"WATCH_SOS","title":"Mau moi","questions":["Bac co on khong?"]}
+                                {"triggerSource":"Phat hien nga trong phong tam","title":"Mau moi","questions":["Bac co on khong?"]}
                                 """))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.triggerSource").value("Phat hien nga trong phong tam"))
                 .andExpect(jsonPath("$.data.title").value("Mau moi"))
                 .andExpect(jsonPath("$.data.sortOrder").value(3));
 
-        // Manager reorders tpl2 UP -> swaps sortOrder with tpl1
+        // Manager reorders tpl2 UP -> swaps sortOrder globally with tpl1
         mvc.perform(patch("/api/v1/verification-templates/{id}/reorder", TPL2_ID)
                         .header("Authorization", bearer(MANAGER_ID, UserRole.MANAGER))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -216,7 +217,7 @@ class Iteration2BackendTest {
     void voiceVerificationConfirm1xEnforcesSingleSendAndAcceptsWatchReply() throws Exception {
         EmergencyAlert alert = makeAlert(ALERT_ID, AlertStatus.PROCESSING);
         ProblemSolving ps = makeLock(PS_ID, alert, staff1);
-        VerificationQuestionTemplate tpl = makeTemplate(TPL1_ID, AlertTriggerSource.WATCH_SOS, "Xac minh SOS", 1,
+        VerificationQuestionTemplate tpl = makeTemplate(TPL1_ID, "WATCH_SOS", "Xac minh SOS", 1,
                 List.of("Bac co bi nga khong?", "Bac co can ho tro ngay khong?"));
 
         when(alerts.findById(ALERT_ID)).thenReturn(Optional.of(alert));
@@ -408,7 +409,7 @@ class Iteration2BackendTest {
     }
 
     private VerificationQuestionTemplate makeTemplate(
-            String id, AlertTriggerSource source, String title, int order, List<String> questions) {
+            String id, String source, String title, int order, List<String> questions) {
         VerificationQuestionTemplate t = new VerificationQuestionTemplate();
         t.setId(id);
         t.setTriggerSource(source);

@@ -4,7 +4,7 @@
 -- 1. Bảng verification_question_templates (UC-38)
 CREATE TABLE IF NOT EXISTS verification_question_templates (
     id CHAR(36) NOT NULL DEFAULT (UUID()),
-    trigger_source VARCHAR(40) NOT NULL,
+    trigger_source VARCHAR(120) NOT NULL,
     title VARCHAR(150) NOT NULL,
     questions_json JSON NOT NULL,
     sort_order INT NOT NULL DEFAULT 1,
@@ -15,9 +15,7 @@ CREATE TABLE IF NOT EXISTS verification_question_templates (
     PRIMARY KEY (id),
     KEY idx_vqt_source_order (trigger_source, sort_order),
     CONSTRAINT fk_vqt_manager
-        FOREIGN KEY (created_by_manager_id) REFERENCES managers(id) ON DELETE SET NULL,
-    CONSTRAINT chk_vqt_source
-        CHECK (trigger_source IN ('CAMERA_STROKE', 'WATCH_VITAL_VIOLATION', 'WATCH_SOS', 'NO_RESPONSE'))
+        FOREIGN KEY (created_by_manager_id) REFERENCES managers(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 2. Bảng emergency_dispatch_logs (UC-18)
@@ -64,11 +62,11 @@ VALUES
      1, TRUE, 'c0000000-0000-0000-0000-000000000001'),
     ('f1000000-0000-0000-0000-000000000002', 'CAMERA_STROKE', 'Xác minh dấu hiệu đột quỵ / té ngã từ Camera AI',
      JSON_ARRAY('Bác ơi, Camera phát hiện bác vừa ngã hoặc bất động. Bác có nghe rõ cháu nói không?', 'Bác có cử động được tay chân và thở bình thường không?'),
-     1, TRUE, 'c0000000-0000-0000-0000-000000000001'),
+     2, TRUE, 'c0000000-0000-0000-0000-000000000001'),
     ('f1000000-0000-0000-0000-000000000003', 'WATCH_VITAL_VIOLATION', 'Xác minh chỉ số nhịp tim / SpO2 vượt ngưỡng',
      JSON_ARRAY('Bác ơi, đồng hồ báo nhịp tim hoặc SpO2 đang bất thường. Bác có thấy chóng mặt hay khó thở không?', 'Đồng hồ có đang đeo lỏng cổ tay không, bác thử ngồi nghỉ và đo lại nhé?'),
-     1, TRUE, 'c0000000-0000-0000-0000-000000000001'),
+     3, TRUE, 'c0000000-0000-0000-0000-000000000001'),
     ('f1000000-0000-0000-0000-000000000004', 'NO_RESPONSE', 'Xác minh lại 1 lần khi không phản hồi Camera Check',
      JSON_ARRAY('Bác ơi, cháu gọi từ trung tâm CareNest, bác có nghe thấy tiếng từ đồng hồ không?', 'Nếu bác vẫn ổn, bác bấm nút TÔI ỔN màu xanh trên mặt đồng hồ giúp cháu nhé.'),
-     1, TRUE, 'c0000000-0000-0000-0000-000000000001')
+     4, TRUE, 'c0000000-0000-0000-0000-000000000001')
 ON DUPLICATE KEY UPDATE title = VALUES(title);
