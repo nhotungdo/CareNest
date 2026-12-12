@@ -7,6 +7,7 @@ import com.carenest.backend.dto.request.LoginRequest;
 import com.carenest.backend.dto.request.OtpSendRequest;
 import com.carenest.backend.dto.request.OtpVerifyRequest;
 import com.carenest.backend.dto.request.RegisterRequest;
+import com.carenest.backend.dto.request.WatchLoginRequest;
 import com.carenest.backend.dto.response.AuthResponse;
 import com.carenest.backend.dto.response.CurrentAccountResponse;
 import com.carenest.backend.dto.response.OtpSendResponse;
@@ -136,6 +137,31 @@ public class AuthServiceImpl implements AuthService {
             recordFailedLogin(attemptKey);
             throw ex;
         }
+    }
+
+    /** Đăng nhập nhanh trên đồng hồ Wear OS chỉ bằng SĐT Người cao tuổi (chỉ chấp nhận vai trò ELDER). */
+    @Override
+    @Transactional(readOnly = true)
+    public AuthResponse watchLogin(WatchLoginRequest request) {
+        String phone = validateStrictPhone(request.phone());
+        String attemptKey = attemptKey("WATCH_ELDER", phone);
+        assertNotRateLimited(attemptKey);
+        Elder elder = elders.findByPhone(phone).orElse(null);
+        if (elder == null || elder.getAccountStatus() != AccountStatus.ACTIVE) {
+            recordFailedLogin(attemptKey);
+            throw new UnauthorizedException();
+        }
+        CustomUserDetails user = new CustomUserDetails(
+                elder.getId(),
+                elder.getPhone(),
+                UserRole.ELDER,
+                true,
+                false,
+                "",
+                elder.getFullName());
+        user.eraseCredentials();
+        failedLogins.remove(attemptKey);
+        return issueAuthResponse(user, PERSISTENT_SESSION_EXPIRATION_MS);
     }
 
     @Override

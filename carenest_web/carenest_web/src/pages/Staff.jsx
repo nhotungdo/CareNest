@@ -72,6 +72,7 @@ export function StaffAlerts() {
 
   const [sourceTab, setSourceTab] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('OPEN');
+  const [ackingId, setAckingId] = useState(null);
 
   const myElderly = useMemo(
     () => getAssignedElderlyForStaff(currentStaff?.id, shifts, families),
@@ -106,10 +107,16 @@ export function StaffAlerts() {
   });
 
   const handleAck = async (alertId) => {
+    if (ackingId) return;
+    setAckingId(alertId);
     try {
       await acknowledgeAlert(alertId);
+      navigate(`/staff/alerts/${alertId}`);
     } catch (err) {
-      notify(err.message);
+      notify(err?.message || 'Không thể tiếp nhận xử lý cảnh báo.');
+      await refreshFromApi();
+    } finally {
+      setAckingId(null);
     }
   };
 
@@ -323,11 +330,17 @@ export function StaffAlerts() {
                 <div className="card-actions between">
                   <div className="row tight wrap">
                     {a.status === 'NEW' ? (
-                      <Button variant="primary" icon="how_to_reg" className="lg" onClick={() => handleAck(a.id)}>
-                        Tiếp nhận xử lý
+                      <Button
+                        variant="primary"
+                        icon="how_to_reg"
+                        className="lg"
+                        disabled={ackingId === a.id}
+                        onClick={() => handleAck(a.id)}
+                      >
+                        {ackingId === a.id ? 'Đang tiếp nhận...' : 'Tiếp nhận xử lý'}
                       </Button>
                     ) : lockedByOther ? (
-                      <Button variant="ghost" icon="lock" className="lg" onClick={() => handleAck(a.id)}>
+                      <Button variant="ghost" icon="lock" className="lg" disabled>
                         Đã khóa bởi {a.acknowledgedBy}
                       </Button>
                     ) : (

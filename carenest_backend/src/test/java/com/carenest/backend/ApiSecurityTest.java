@@ -131,7 +131,7 @@ class ApiSecurityTest {
                 .distinct()
                 .toList();
         assertThat(paths).containsExactlyInAnyOrder(
-                "/auth/login", "/auth/auto-login",
+                "/auth/login", "/auth/auto-login", "/auth/watch-login",
                 "/auth/login/send-otp", "/auth/login/verify-otp",
                 "/auth/send-otp", "/auth/verify-otp",
                 "/auth/register", "/auth/me", "/auth/logout",

@@ -47,6 +47,7 @@ export function AlertDetail() {
   // Bước 1: Xác minh 1 lần qua Đồng hồ + Nói trực tiếp giọng thật khi nguy cấp (UC-23)
   const [templates, setTemplates] = useState([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
+  const [acking, setAcking] = useState(false);
   const [sendingVerify, setSendingVerify] = useState(false);
   const [voiceSession, setVoiceSession] = useState(null);
   const [voiceRecording, setVoiceRecording] = useState(false);
@@ -139,14 +140,22 @@ export function AlertDetail() {
   }, [lastVoiceEvent, detailAlert?.elderlyId]);
 
   const storeAlert = alerts.find((a) => a.id === id);
+  const statusRank = { NEW: 0, ACKNOWLEDGED: 1, FALSE_ALARM: 2, RESOLVED: 3 };
+  const mergedStatus = (() => {
+    const dSt = detailAlert?.status;
+    const sSt = storeAlert?.status;
+    if (!dSt) return sSt;
+    if (!sSt) return dSt;
+    return (statusRank[sSt] ?? 0) > (statusRank[dSt] ?? 0) ? sSt : dSt;
+  })();
   const alert = detailAlert
     ? {
         ...storeAlert,
         ...detailAlert,
-        status: storeAlert?.status || detailAlert.status,
+        status: mergedStatus,
         occurrenceCount: Math.max(storeAlert?.occurrenceCount || 1, detailAlert.occurrenceCount || 1),
-        acknowledgedBy: storeAlert?.acknowledgedBy || detailAlert.acknowledgedBy,
-        acknowledgedById: storeAlert?.acknowledgedById || detailAlert.acknowledgedById,
+        acknowledgedBy: detailAlert.acknowledgedBy || storeAlert?.acknowledgedBy,
+        acknowledgedById: detailAlert.acknowledgedById || storeAlert?.acknowledgedById,
         timeline: [...(detailAlert.timeline || []), ...localNotes],
       }
     : storeAlert;
@@ -212,13 +221,18 @@ export function AlertDetail() {
   const dispatchLogs = Array.isArray(alert.dispatchLogs) ? alert.dispatchLogs : [];
 
   const handleAck = async () => {
+    if (acking) return;
     setErrMsg('');
+    setAcking(true);
     try {
       await acknowledgeAlert(alert.id);
       await loadDetail();
     } catch (err) {
-      setErrMsg(err.message);
-      notify(err.message);
+      setErrMsg(err?.message || 'Không thể tiếp nhận xử lý cảnh báo.');
+      notify(err?.message || 'Không thể tiếp nhận xử lý cảnh báo.');
+      await loadDetail();
+    } finally {
+      setAcking(false);
     }
   };
 
@@ -477,8 +491,8 @@ export function AlertDetail() {
             Danh sách cảnh báo
           </Button>
           {alert.status === 'NEW' && (
-            <Button variant="primary" icon="how_to_reg" className="lg" onClick={handleAck}>
-              Tiếp nhận xử lý (Acknowledge)
+            <Button variant="primary" icon="how_to_reg" className="lg" disabled={acking} onClick={handleAck}>
+              {acking ? 'Đang tiếp nhận...' : 'Tiếp nhận xử lý'}
             </Button>
           )}
         </div>
@@ -946,8 +960,8 @@ export function AlertDetail() {
             </div>
 
             {alert.status === 'NEW' && (
-              <Button variant="primary" icon="how_to_reg" className="big block" onClick={handleAck}>
-                Tiếp nhận & Khóa xử lý (Acknowledge)
+              <Button variant="primary" icon="how_to_reg" className="big block" disabled={acking} onClick={handleAck}>
+                {acking ? 'Đang tiếp nhận...' : 'Tiếp nhận & Khóa xử lý'}
               </Button>
             )}
 

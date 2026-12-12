@@ -78,7 +78,7 @@ public class CustomUserDetailsService implements UserDetailsService {
             case FAMILY_MEMBER -> familyMembers.findByIdAndAccountStatus(id, AccountStatus.ACTIVE)
                     .map(this::principal);
             case ELDER -> elders.findByIdAndAccountStatus(id, AccountStatus.ACTIVE)
-                    .filter(e -> e.getPhone() != null && e.getPasswordHash() != null)
+                    .filter(e -> e.getPhone() != null && !e.getPhone().isBlank())
                     .map(this::principal);
             case CAREGIVER -> caregivers.findByIdAndAccountStatus(id, AccountStatus.ACTIVE)
                     .map(this::principal);

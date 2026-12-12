@@ -54,6 +54,7 @@ public class SecurityConfig {
                     routes.requestMatchers(HttpMethod.POST,
                                     "/api/v1/auth/login",
                                     "/api/v1/auth/auto-login",
+                                    "/api/v1/auth/watch-login",
                                     "/api/v1/auth/login/send-otp",
                                     "/api/v1/auth/login/verify-otp",
                                     "/api/v1/auth/send-otp",

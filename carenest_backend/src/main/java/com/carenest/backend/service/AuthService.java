@@ -7,6 +7,7 @@ import com.carenest.backend.dto.request.LoginRequest;
 import com.carenest.backend.dto.request.OtpSendRequest;
 import com.carenest.backend.dto.request.OtpVerifyRequest;
 import com.carenest.backend.dto.request.RegisterRequest;
+import com.carenest.backend.dto.request.WatchLoginRequest;
 import com.carenest.backend.dto.response.AuthResponse;
 import com.carenest.backend.dto.response.CurrentAccountResponse;
 import com.carenest.backend.dto.response.OtpSendResponse;
@@ -16,6 +17,8 @@ public interface AuthService {
     AuthResponse login(LoginRequest request);
 
     AuthResponse autoLogin(AutoLoginRequest request);
+
+    AuthResponse watchLogin(WatchLoginRequest request);
 
     OtpSendResponse sendLoginOtp(LoginOtpSendRequest request);
 

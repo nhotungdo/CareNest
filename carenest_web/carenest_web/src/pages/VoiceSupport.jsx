@@ -17,6 +17,48 @@ import {
 import { startWavVoiceRecorder } from '../services/voiceRecorder.js';
 import { useStore } from '../store.jsx';
 
+const WEEKDAYS_VI = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+
+function toLocalDateKey(value) {
+  if (!value) return 'UNKNOWN';
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) {
+    const raw = String(value);
+    const match = raw.match(/^(\d{4}-\d{2}-\d{2})/);
+    return match ? match[1] : 'UNKNOWN';
+  }
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function shiftDateKey(offsetDays) {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  return toLocalDateKey(d);
+}
+
+function formatDateKeyVi(dateKey) {
+  if (!dateKey || dateKey === 'UNKNOWN') return 'Chưa rõ ngày';
+  const [y, m, d] = dateKey.split('-').map(Number);
+  if (!y || !m || !d) return dateKey;
+  const dt = new Date(y, m - 1, d);
+  const ddmm = `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y}`;
+  const todayKey = shiftDateKey(0);
+  const yesterdayKey = shiftDateKey(-1);
+  if (dateKey === todayKey) return `Hôm nay · ${ddmm}`;
+  if (dateKey === yesterdayKey) return `Hôm qua · ${ddmm}`;
+  return `${WEEKDAYS_VI[dt.getDay()]}, ${ddmm}`;
+}
+
+function formatShortDateVi(iso) {
+  const key = toLocalDateKey(iso);
+  if (key === 'UNKNOWN') return '';
+  const [y, m, d] = key.split('-');
+  return `${d}/${m}/${y}`;
+}
+
 export function VoiceSupport() {
   const navigate = useNavigate();
   const {
@@ -33,6 +75,7 @@ export function VoiceSupport() {
   const [selectedId, setSelectedId] = useState('');
   const [detail, setDetail] = useState(null);
   const [statusFilter, setStatusFilter] = useState('OPEN'); // OPEN | CLOSED | ALL
+  const [selectedDate, setSelectedDate] = useState(''); // '' = Tất cả ngày | YYYY-MM-DD
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
@@ -128,19 +171,43 @@ export function VoiceSupport() {
     }
   }, [detail, ttsEnabled]);
 
+  const todayKey = shiftDateKey(0);
+  const yesterdayKey = shiftDateKey(-1);
+
   const filteredSessions = useMemo(() => {
-    return sessions.filter((s) => {
-      if (statusFilter === 'OPEN' && !['REQUESTED', 'CONNECTED'].includes(s.sessionStatus)) return false;
-      if (statusFilter === 'CLOSED' && ['REQUESTED', 'CONNECTED'].includes(s.sessionStatus)) return false;
-      return match(
-        s.elderFullName,
-        s.requestReason,
-        s.handledByStaffName,
-        s.assignedStaffName,
-        s.guardianPhone
-      );
-    });
-  }, [sessions, statusFilter, match]);
+    return sessions
+      .filter((s) => {
+        if (statusFilter === 'OPEN' && !['REQUESTED', 'CONNECTED'].includes(s.sessionStatus)) return false;
+        if (statusFilter === 'CLOSED' && ['REQUESTED', 'CONNECTED'].includes(s.sessionStatus)) return false;
+        if (selectedDate && toLocalDateKey(s.requestedAt) !== selectedDate) return false;
+        return match(
+          s.elderFullName,
+          s.requestReason,
+          s.handledByStaffName,
+          s.assignedStaffName,
+          s.guardianPhone
+        );
+      })
+      .sort((a, b) => new Date(b.requestedAt || 0).getTime() - new Date(a.requestedAt || 0).getTime());
+  }, [sessions, statusFilter, selectedDate, match]);
+
+  const groupedSessions = useMemo(() => {
+    const groups = new Map();
+    for (const s of filteredSessions) {
+      const key = toLocalDateKey(s.requestedAt);
+      if (!groups.has(key)) {
+        groups.set(key, []);
+      }
+      groups.get(key).push(s);
+    }
+    return Array.from(groups.entries())
+      .sort(([a], [b]) => (a === 'UNKNOWN' ? 1 : b === 'UNKNOWN' ? -1 : b.localeCompare(a)))
+      .map(([dateKey, items]) => ({
+        dateKey,
+        label: formatDateKeyVi(dateKey),
+        items,
+      }));
+  }, [filteredSessions]);
 
   const openCount = sessions.filter((s) => s.sessionStatus === 'REQUESTED' || s.sessionStatus === 'CONNECTED').length;
   const waitingCount = sessions.filter((s) => s.sessionStatus === 'REQUESTED').length;
@@ -420,42 +487,94 @@ export function VoiceSupport() {
             />
           </div>
 
+          <div className="voice-date-bar">
+            <div className="row tight wrap">
+              <button
+                type="button"
+                className={`voice-date-chip ${selectedDate === '' ? 'active' : ''}`}
+                onClick={() => setSelectedDate('')}
+              >
+                Tất cả ngày
+              </button>
+              <button
+                type="button"
+                className={`voice-date-chip ${selectedDate === todayKey ? 'active' : ''}`}
+                onClick={() => setSelectedDate(todayKey)}
+              >
+                Hôm nay
+              </button>
+              <button
+                type="button"
+                className={`voice-date-chip ${selectedDate === yesterdayKey ? 'active' : ''}`}
+                onClick={() => setSelectedDate(yesterdayKey)}
+              >
+                Hôm qua
+              </button>
+            </div>
+            <input
+              type="date"
+              className="voice-date-input"
+              aria-label="Lọc phiên thoại theo ngày"
+              value={selectedDate}
+              onChange={(e) => setSelectedDate(e.target.value)}
+            />
+          </div>
+
           {loading ? (
             <div className="empty">Đang tải danh sách phiên hỗ trợ...</div>
-          ) : !filteredSessions.length ? (
-            <div className="empty">Chưa có phiên hỗ trợ giọng nói nào trong mục này.</div>
+          ) : !groupedSessions.length ? (
+            <div className="empty">
+              {selectedDate
+                ? `Chưa có phiên hỗ trợ giọng nói nào trong ngày ${formatDateKeyVi(selectedDate)}.`
+                : 'Chưa có phiên hỗ trợ giọng nói nào trong mục này.'}
+            </div>
           ) : (
             <div className="voice-queue-list">
-              {filteredSessions.map((s) => {
-                const meta = VOICE_STATUS_META[s.sessionStatus] || VOICE_STATUS_META.REQUESTED;
-                const active = s.id === selectedId;
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    className={`voice-queue-item ${active ? 'active' : ''} ${s.sessionStatus === 'REQUESTED' ? 'waiting' : ''}`}
-                    onClick={() => setSelectedId(s.id)}
-                  >
-                    <div className="row between">
-                      <div className="row tight">
-                        <Avatar letter={getInitial(s.elderFullName)} tone={active ? 'teal' : 'blue'} />
-                        <div>
-                          <b style={{ display: 'block', fontSize: 13.5 }}>{s.elderFullName}</b>
-                          <small>{formatRelativeTime(s.requestedAt)}</small>
-                        </div>
-                      </div>
-                      <Badge tone={meta.tone}>{meta.label}</Badge>
-                    </div>
-                    <div className="voice-queue-reason">
-                      {s.requestReason || 'Kênh hỗ trợ giọng nói trực tiếp'}
-                    </div>
-                    <div className="row between">
-                      <small>Phụ trách: {s.handledByStaffName || s.assignedStaffName || 'Chưa gán'}</small>
-                      {s.escalatedAlertId && <Badge tone="red">SOS</Badge>}
-                    </div>
-                  </button>
-                );
-              })}
+              {groupedSessions.map((group) => (
+                <div key={group.dateKey} className="voice-date-group">
+                  <div className="voice-date-group-head">
+                    <span>
+                      <Icon name="calendar_today" size={14} />
+                      {group.label}
+                    </span>
+                    <Badge tone="teal">{group.items.length} phiên</Badge>
+                  </div>
+                  <div className="voice-date-group-items">
+                    {group.items.map((s) => {
+                      const meta = VOICE_STATUS_META[s.sessionStatus] || VOICE_STATUS_META.REQUESTED;
+                      const active = s.id === selectedId;
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          className={`voice-queue-item ${active ? 'active' : ''} ${s.sessionStatus === 'REQUESTED' ? 'waiting' : ''}`}
+                          onClick={() => setSelectedId(s.id)}
+                        >
+                          <div className="row between">
+                            <div className="row tight">
+                              <Avatar letter={getInitial(s.elderFullName)} tone={active ? 'teal' : 'blue'} />
+                              <div>
+                                <b style={{ display: 'block', fontSize: 13.5 }}>{s.elderFullName}</b>
+                                <small>
+                                  {formatTimeHHMM(s.requestedAt)} · {formatRelativeTime(s.requestedAt)}
+                                </small>
+                              </div>
+                            </div>
+                            <Badge tone={meta.tone}>{meta.label}</Badge>
+                          </div>
+                          <div className="voice-queue-reason">
+                            {s.requestReason || 'Kênh hỗ trợ giọng nói trực tiếp'}
+                          </div>
+                          <div className="row between">
+                            <small>Phụ trách: {s.handledByStaffName || s.assignedStaffName || 'Chưa gán'}</small>
+                            {s.escalatedAlertId && <Badge tone="red">SOS</Badge>}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </section>
@@ -484,7 +603,8 @@ export function VoiceSupport() {
                       </Badge>
                     </div>
                     <small>
-                      Mở lúc {formatTimeHHMM(detail.requestedAt)} · Phụ trách:{' '}
+                      Mở lúc {formatTimeHHMM(detail.requestedAt)}
+                      {formatShortDateVi(detail.requestedAt) ? ` · ${formatShortDateVi(detail.requestedAt)}` : ''} · Phụ trách:{' '}
                       <b>{detail.handledByStaffName || detail.assignedStaffName || 'Chưa nhận'}</b>
                     </small>
                   </div>
