@@ -62,6 +62,10 @@ class DeviceAndVitalIntegrationTest {
     @MockitoBean FamilyMemberRepository families;
     @MockitoBean CaregiverRepository caregivers;
     @MockitoBean CaregiverDocRepository caregiverDocs;
+    @MockitoBean com.carenest.backend.service.impl.CaregiverDocumentStorage caregiverDocumentStorage;
+    @MockitoBean com.carenest.backend.service.CaregiverWorkSettingsService caregiverWorkSettings;
+    @MockitoBean com.carenest.backend.service.ServiceCoordinationService serviceCoordination;
+    @MockitoBean com.carenest.backend.service.AutomaticAssignmentService automaticAssignment;
     @MockitoBean ElderRepository elders;
     @MockitoBean CameraRepository cameras;
     @MockitoBean SmartwatchRepository smartwatches;

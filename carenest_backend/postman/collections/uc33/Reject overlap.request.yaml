@@ -1,0 +1,15 @@
+$kind: http-request
+order: 5000
+method: POST
+url: '{{base_url}}/api/v1/caregiver-work-settings/me/availability'
+headers:
+  Authorization: 'Bearer {{caregiver_token}}'
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {"startsAt":"{{work_day}}T10:00:00","endsAt":"{{work_day}}T12:00:00"}
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('HTTP status 409', () => pm.response.to.have.status(409));

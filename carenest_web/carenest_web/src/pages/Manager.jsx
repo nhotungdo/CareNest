@@ -3,6 +3,7 @@ import { Badge, Button, Icon, PageHead, Table, Tabs } from '../components/ui.jsx
 import { useStore } from '../store.jsx';
 import { Overview } from './shared.jsx';
 import { managerRequest } from '../managerApi.js';
+import { CaregiverCoordination } from './ServiceCoordination.jsx';
 
 const APPROVALS_PAGE_SIZE = 10;
 
@@ -12,7 +13,18 @@ const desiredJobLabels = {
   MEAL_ASSISTANCE: 'Hỗ trợ ăn uống',
   MEDICAL_ESCORT: 'Đưa đi khám bệnh',
   COMPANIONSHIP: 'Tâm sự',
-  TRAVEL_COMPANION: 'Đưa đi du lịch',
+  TRAVEL_COMPANION: 'Đồng hành đi dạo và đi chơi',
+  MOBILITY_ASSISTANCE: 'Hỗ trợ vận động và di chuyển',
+  MEDICATION_REMINDER: 'Nhắc nhở uống thuốc',
+  MEAL_PREPARATION: 'Chuẩn bị bữa ăn',
+  GROCERY_SHOPPING: 'Đi chợ và mua nhu yếu phẩm',
+};
+
+const specialtyGroupLabels = {
+  PERSONAL_CARE: 'Chăm sóc cá nhân',
+  DAILY_LIVING: 'Hỗ trợ sinh hoạt',
+  EMOTIONAL_SUPPORT: 'Chăm sóc tinh thần',
+  OUTSIDE_SUPPORT: 'Hỗ trợ bên ngoài',
 };
 
 const documentLabels = {
@@ -111,14 +123,6 @@ const recruitmentMeta = {
   PENDING: { label: 'Chờ duyệt', tone: 'orange' },
   APPROVED: { label: 'Đã duyệt', tone: 'green' },
   REJECTED: { label: 'Đã từ chối', tone: 'red' },
-};
-
-const serviceStatusMeta = {
-  DRAFT_WAITING_FAMILY: { label: 'Chờ gia đình duyệt', tone: 'orange' },
-  FAMILY_APPROVED: { label: 'Gia đình đã duyệt', tone: 'blue' },
-  FAMILY_REJECTED: { label: 'Gia đình từ chối', tone: 'red' },
-  ASSIGNED: { label: 'Đã phân công', tone: 'teal' },
-  COMPLETED: { label: 'Đã hoàn thành', tone: 'green' },
 };
 
 const shiftText = {
@@ -309,6 +313,7 @@ export function Approvals() {
           ['SĐT', profile.phone || item.phone || '—'],
           ['Giới thiệu', profile.personalBio || '—'],
           ['Kinh nghiệm', profile.experienceYears != null ? `${profile.experienceYears} năm kinh nghiệm` : '—'],
+          ['Nhóm chuyên môn', profile.specialtyGroups?.map((group) => specialtyGroupLabels[group] ?? group).join(', ') || '—'],
           ['Kỹ năng', Array.isArray(profile.skills) && profile.skills.length ? profile.skills.join(', ') : '—'],
           [
             'Công việc muốn nhận',
@@ -498,7 +503,6 @@ export function Approvals() {
 export function Assignments() {
   const { staffs, serviceRequests, elders, match } = useStore();
   const staffList = staffs.filter((s) => match(s.fullName, s.staffCode, s.phone, getStaffShift(s)));
-  const reqList = serviceRequests.filter((r) => match(r.serviceName, r.elderName, r.caregiverName, r.status));
 
   return (
     <>
@@ -534,30 +538,7 @@ export function Assignments() {
           })}
         </section>
 
-        <section className="card">
-          <div className="card-head">
-            <h2><Icon name="auto_awesome" size={20} />Yêu cầu dịch vụ Caregiver ({reqList.length})</h2>
-            <Badge>Đồng bộ CSDL</Badge>
-          </div>
-          {!reqList.length && <p className="foot-note">Chưa có yêu cầu dịch vụ Caregiver nào được ghi nhận.</p>}
-          {reqList.map((r) => {
-            const meta = serviceStatusMeta[r.status] || { label: r.status, tone: 'blue' };
-            return (
-              <div className="slot" key={r.id}>
-                <div className="row between">
-                  <div>
-                    <b>{r.serviceName} · {r.elderName || 'Người cao tuổi'}</b>
-                    <small>
-                      Caregiver: {r.caregiverName || 'Chưa phân công'} · Gia đình: {r.familyMemberName || '—'} ·{' '}
-                      {formatDateTime(r.requestedTime)}
-                    </small>
-                  </div>
-                  <Badge tone={meta.tone}>{meta.label}</Badge>
-                </div>
-              </div>
-            );
-          })}
-        </section>
+        <CaregiverCoordination />
       </div>
     </>
   );

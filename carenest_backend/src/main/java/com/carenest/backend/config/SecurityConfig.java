@@ -105,6 +105,7 @@ public class SecurityConfig {
                                     "/api/v1/caregiver-profiles/me/documents/{type}").hasRole("CAREGIVER")
                             .requestMatchers(HttpMethod.POST, "/api/v1/caregiver-profiles/me/submit").hasRole("CAREGIVER")
                             .requestMatchers(HttpMethod.POST, "/api/v1/caregiver-profiles/{id}/review").hasRole("MANAGER")
+                            .requestMatchers("/api/v1/caregiver-work-settings/me/**").hasRole("CAREGIVER")
                             .requestMatchers(HttpMethod.GET,
                                     "/api/v1/elders", "/api/v1/elders/{id}", "/api/v1/vital-records",
                                     "/api/v1/cameras", "/api/v1/cameras/{id}",
@@ -164,6 +165,7 @@ public class SecurityConfig {
                             .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER")
                             .requestMatchers("/api/v1/admin/ai/**")
                             .hasRole("ADMIN")
+                            .requestMatchers("/api/v1/manager/service-coordination/**").hasRole("MANAGER")
                             .anyRequest().denyAll();
                 })
                 .addFilterBefore(new JwtAuthenticationFilter(tokens, users, entryPoint),

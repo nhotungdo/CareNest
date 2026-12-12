@@ -9,4 +9,4 @@ import java.util.List;
 public record CaregiverProfileResponse(String id, String fullName, String personalBio,
         Integer experienceYears, JsonNode skills, JsonNode desiredJobs, RecruitmentStatus recruitmentStatus,
         LocalDateTime submittedAt, LocalDateTime reviewedAt, String rejectionReason,
-        List<CaregiverDocType> documents, String phone, String preferredWorkArea) {}
+        List<CaregiverDocType> documents, String phone, String preferredWorkArea, JsonNode specialtyGroups) {}

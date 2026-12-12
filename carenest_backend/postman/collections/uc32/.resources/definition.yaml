@@ -1,0 +1,14 @@
+$kind: collection
+name: CareNest UC-32
+description: Run against a test backend with the fresh seed_uc32_coordination.sql fixture and its demo Manager. The run assigns the fixture booking and retires the catalog item it creates.
+variables:
+  - key: base_url
+    value: 'http://127.0.0.1:8080'
+  - key: paid_job_id
+    value: '32000000-0000-0000-0000-000000000005'
+  - key: unpaid_job_id
+    value: '32000000-0000-0000-0000-000000000006'
+  - key: caregiver_id
+    value: '32000000-0000-0000-0000-000000000002'
+auth:
+  type: noauth

@@ -14,9 +14,14 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.Optional;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 @Service
@@ -29,6 +34,7 @@ public class CaregiverProfileServiceImpl implements CaregiverProfileService {
     private final CaregiverDocRepository documents;
     private final ManagerRepository managers;
     private final ObjectMapper mapper;
+    private final CaregiverDocumentStorage storage;
 
     @Override
     public org.springframework.data.domain.Page<CaregiverProfileResponse> pending(
@@ -59,6 +65,9 @@ public class CaregiverProfileServiceImpl implements CaregiverProfileService {
         caregiver.setPersonalBio(request.personalBio());
         caregiver.setExperienceYears(request.experienceYears());
         caregiver.setSkills(mapper.valueToTree(request.skills().stream().map(String::trim).distinct().toList()));
+        if (request.specialtyGroups() != null) {
+            caregiver.setSpecialtyGroups(mapper.valueToTree(request.specialtyGroups().stream().distinct().toList()));
+        }
         if (request.desiredJobs() != null) {
             caregiver.setDesiredJobs(mapper.valueToTree(request.desiredJobs().stream().distinct().toList()));
         }
@@ -74,13 +83,26 @@ public class CaregiverProfileServiceImpl implements CaregiverProfileService {
         Caregiver caregiver = lockOwn(actor);
         requireEditable(caregiver);
         byte[] bytes = validFile(file);
-        CaregiverDoc doc = documents.findFirstByCaregiver_IdAndDocTypeAndFileContentIsNotNullOrderByUploadedAtDesc(
-                caregiver.getId(), type).orElseGet(CaregiverDoc::new);
+        CaregiverDoc doc = uploadedDocument(caregiver.getId(), type).orElseGet(CaregiverDoc::new);
+        String previousKey = doc.getStorageObjectKey();
+        String objectKey = "caregivers/" + caregiver.getId() + "/" + type + "/" + UUID.randomUUID();
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status == STATUS_ROLLED_BACK) {
+                    storage.deleteIfPresent(objectKey);
+                } else if (status == STATUS_COMMITTED && previousKey != null) {
+                    storage.deleteIfPresent(previousKey);
+                }
+            }
+        });
+        storage.upload(objectKey, bytes);
         doc.setCaregiver(caregiver);
         doc.setDocType(type);
         doc.setVerifyStatus(VerificationStatus.PENDING);
         doc.setFileUrl("/api/v1/caregiver-profiles/" + caregiver.getId() + "/documents/" + type);
-        doc.setFileContent(bytes);
+        doc.setStorageObjectKey(objectKey);
+        doc.setFileContent(null);
         documents.save(doc);
         return response(caregiver);
     }
@@ -103,6 +125,9 @@ public class CaregiverProfileServiceImpl implements CaregiverProfileService {
             throw new BadRequestException("Complete your experience, skills and all four documents before submitting.");
         }
         caregiver.setPreferredWorkArea(area);
+        if (caregiver.getRegistrationWorkAddress() == null) {
+            caregiver.setRegistrationWorkAddress(area);
+        }
         caregiver.setSubmittedAt(LocalDateTime.now().truncatedTo(ChronoUnit.MICROS));
         caregiver.setRecruitmentStatus(RecruitmentStatus.PENDING);
         caregiver.setReviewedAt(null);
@@ -143,8 +168,13 @@ public class CaregiverProfileServiceImpl implements CaregiverProfileService {
     @Override
     public byte[] download(CustomUserDetails actor, String id, CaregiverDocType type) {
         readable(actor, id);
-        return documents.findFirstByCaregiver_IdAndDocTypeAndFileContentIsNotNullOrderByUploadedAtDesc(id, type)
-                .map(CaregiverDoc::getFileContent).orElseThrow(ResourceNotFoundException::new);
+        CaregiverDoc doc = uploadedDocument(id, type).orElseThrow(ResourceNotFoundException::new);
+        String objectKey = doc.getStorageObjectKey();
+        return objectKey == null ? doc.getFileContent() : storage.download(objectKey);
+    }
+
+    private Optional<CaregiverDoc> uploadedDocument(String id, CaregiverDocType type) {
+        return documents.findUploaded(id, type, PageRequest.of(0, 1)).stream().findFirst();
     }
 
     private Caregiver readable(CustomUserDetails actor, String id) {
@@ -189,7 +219,8 @@ public class CaregiverProfileServiceImpl implements CaregiverProfileService {
                 caregiver.getDesiredJobs() == null ? mapper.createArrayNode() : caregiver.getDesiredJobs(),
                 caregiver.getRecruitmentStatus(),
                 caregiver.getSubmittedAt(), caregiver.getReviewedAt(), caregiver.getRejectionReason(),
-                documents.uploadedTypes(caregiver.getId()), caregiver.getPhone(), caregiver.getPreferredWorkArea());
+                documents.uploadedTypes(caregiver.getId()), caregiver.getPhone(), caregiver.getPreferredWorkArea(),
+                caregiver.getSpecialtyGroups() == null ? mapper.createArrayNode() : caregiver.getSpecialtyGroups());
     }
 
     private byte[] validFile(MultipartFile file) {

@@ -92,6 +92,10 @@ class ApiSecurityTest {
     @MockitoBean FamilyMemberRepository families;
     @MockitoBean CaregiverRepository caregivers;
     @MockitoBean CaregiverDocRepository caregiverDocs;
+    @MockitoBean com.carenest.backend.service.impl.CaregiverDocumentStorage caregiverDocumentStorage;
+    @MockitoBean com.carenest.backend.service.CaregiverWorkSettingsService caregiverWorkSettings;
+    @MockitoBean com.carenest.backend.service.ServiceCoordinationService serviceCoordination;
+    @MockitoBean com.carenest.backend.service.AutomaticAssignmentService automaticAssignment;
     @MockitoBean ElderRepository elders;
     @MockitoBean CameraRepository cameras;
     @MockitoBean SmartwatchRepository smartwatches;
@@ -146,6 +150,14 @@ class ApiSecurityTest {
                 "/caregiver-profiles/me", "/caregiver-profiles/{id}", "/caregiver-profiles/pending",
                 "/caregiver-profiles/me/documents/{type}", "/caregiver-profiles/{id}/documents/{type}",
                 "/caregiver-profiles/me/submit", "/caregiver-profiles/{id}/review",
+                "/caregiver-work-settings/me/availability", "/caregiver-work-settings/me/availability/{id}",
+                "/caregiver-work-settings/me/preferred-jobs",
+                "/caregiver-work-settings/me/assignment-offers", "/caregiver-work-settings/me/assignment-offers/{id}/response",
+                "/manager/service-coordination/jobs/{id}/matching",
+                "/manager/service-coordination/catalog", "/manager/service-coordination/catalog/{id}",
+                "/manager/service-coordination/catalog/{id}/status",
+                "/manager/service-coordination/jobs", "/manager/service-coordination/jobs/{id}/candidates",
+                "/manager/service-coordination/jobs/{id}/assignment",
                 "/caregiver-docs/{id}", "/service-requests",
                 "/server-maintenances", "/server-maintenances/{id}",
                 "/feedbacks", "/feedbacks/{id}/acknowledge", "/feedbacks/{id}",

@@ -53,6 +53,42 @@ public class ServiceRequest {
     @Column(name = "requested_time", nullable = false)
     private LocalDateTime requestedTime;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "catalog_service_id", columnDefinition = "CHAR(36)",
+            foreignKey = @ForeignKey(name = "fk_service_request_catalog"))
+    private CatalogService catalogService;
+
+    @Column(name = "scheduled_end")
+    private LocalDateTime scheduledEnd;
+
+    @Column(name = "booked_price_vnd")
+    private Long bookedPriceVnd;
+
+    @Column(name = "paid_at")
+    private LocalDateTime paidAt;
+
+    public enum MatchingState { NOT_STARTED, INVITING, NEEDS_MANAGER, CONFIRMED }
+
+    @Column(name = "service_address", columnDefinition = "TEXT")
+    private String serviceAddress;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "matching_state", nullable = false, length = 24)
+    private MatchingState matchingState = MatchingState.NOT_STARTED;
+
+    @Column(name = "matching_round", nullable = false)
+    private int matchingRound;
+
+    @Column(name = "matching_failures", nullable = false)
+    private int matchingFailures;
+
+    @Column(name = "matching_reason", length = 100)
+    private String matchingReason;
+
+    @Column(name = "assigned_at")
+    private LocalDateTime assignedAt;
+
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "status", nullable = false, length = 30)

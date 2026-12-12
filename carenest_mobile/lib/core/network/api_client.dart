@@ -45,9 +45,11 @@ class ApiClient {
 
   static const String _envBaseUrl =
       String.fromEnvironment('API_BASE_URL', defaultValue: '');
+  static const String _careNestApiUrl = String.fromEnvironment('CARENEST_API_URL');
 
   static String _resolveDefaultBaseUrl() {
     if (_envBaseUrl.isNotEmpty) return _envBaseUrl;
+    if (_careNestApiUrl.isNotEmpty) return _careNestApiUrl;
     if (Platform.isAndroid) {
       // 10.0.2.2 trỏ thẳng về localhost:8080 trên máy tính chạy Android / Wear OS Emulator.
       return 'http://10.0.2.2:8080/api/v1';

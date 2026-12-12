@@ -41,6 +41,9 @@ public class CaregiverDoc {
     @Column(name = "file_content", columnDefinition = "LONGBLOB")
     private byte[] fileContent;
 
+    @Column(name = "storage_object_key", length = 255)
+    private String storageObjectKey;
+
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "verify_status", nullable = false, length = 20)

@@ -47,26 +47,33 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _loginCaregiver(String phone, String password) async {
     if (_signingIn) return;
     setState(() => _signingIn = true);
-    const String configuredApiUrl = String.fromEnvironment('CARENEST_API_URL');
-    final client = ApiClient(
-      baseUrl: configuredApiUrl.isNotEmpty ? configuredApiUrl : null,
-    );
+    final session = CareNestSession.instance;
+    final client = session.apiClient;
     try {
       await AuthService(apiClient: client).authenticate(
         identifier: phone,
         password: password,
         accountType: 'CAREGIVER',
       );
+      await session.signInCaregiver(token: client.authToken!, identifier: phone);
       if (!mounted) return;
+      if (!session.isAuthenticated) {
+        throw const ApiException(message: 'Phiên đăng nhập không hợp lệ.');
+      }
       _passwordController.clear();
       const previewRegistration =
           kDebugMode && bool.fromEnvironment('CARENEST_TEST_UC06_REGISTRATION');
-      await Navigator.of(context).pushNamed<void>(
-        previewRegistration
-            ? AppRoutes.caregiverRegistrationDocuments
-            : AppRoutes.caregiverProfile,
-        arguments: client,
-      );
+      if (previewRegistration && !session.isApprovedCaregiver) {
+        await Navigator.of(context).pushNamed<void>(
+          AppRoutes.caregiverRegistrationDocuments,
+          arguments: client,
+        );
+      } else {
+        Navigator.of(context).pushNamedAndRemoveUntil(
+          AppRoutes.caregiverEntry(session),
+          (_) => false,
+        );
+      }
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -132,7 +139,7 @@ class _LoginScreenState extends State<LoginScreen> {
               if (!pinContext.mounted) return;
               final CareNestSession s = CareNestSession.instance;
               final String targetRoute = s.isCaregiver
-                  ? AppRoutes.caregiverSubmitProfile
+                  ? AppRoutes.caregiverEntry(s)
                   : s.isSoloElder
                       ? AppRoutes.soloElderHome
                       : AppRoutes.home;

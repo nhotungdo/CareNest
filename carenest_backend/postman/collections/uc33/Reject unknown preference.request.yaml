@@ -1,0 +1,15 @@
+$kind: http-request
+order: 12000
+method: PUT
+url: '{{base_url}}/api/v1/caregiver-work-settings/me/preferred-jobs'
+headers:
+  Authorization: 'Bearer {{caregiver_token}}'
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {"desiredJobs":["UNKNOWN"]}
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('HTTP status 400', () => pm.response.to.have.status(400));

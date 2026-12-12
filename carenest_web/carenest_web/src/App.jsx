@@ -6,6 +6,7 @@ import { StaffAlerts, StaffFamilies } from './pages/Staff.jsx';
 import { AlertDetail } from './pages/AlertDetail.jsx';
 import { StaffBriefing } from './pages/StaffBriefing.jsx';
 import { ManagerHome, Approvals, Assignments, Profiles, CaregiverFeedback } from './pages/Manager.jsx';
+import { ServiceCatalog } from './pages/ServiceCoordination.jsx';
 import Devices from './pages/Devices.jsx';
 import Thresholds from './pages/Thresholds.jsx';
 import { StaffList, StaffProfile } from './pages/StaffManagement.jsx';
@@ -31,6 +32,7 @@ export default function App() {
         <Route path="templates" element={<VerificationTemplates />} />
         <Route path="approvals" element={<Approvals />} />
         <Route path="assignments" element={<Assignments />} />
+        <Route path="service-catalog" element={<ServiceCatalog />} />
         <Route path="devices" element={<Devices />} />
         <Route path="thresholds" element={<Thresholds />} />
         <Route path="profiles" element={<Profiles />} />
