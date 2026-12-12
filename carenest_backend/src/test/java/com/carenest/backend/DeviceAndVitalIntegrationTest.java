@@ -1,5 +1,9 @@
 package com.carenest.backend;
 
+import com.carenest.backend.ai.CompanionResponseGuardrail;
+import com.carenest.backend.ai.CompanionSafetyClassifier;
+import com.carenest.backend.ai.FewShotDatasetLoader;
+import com.carenest.backend.ai.VoiceCareRequestParser;
 import com.carenest.backend.config.SecurityConfig;
 import com.carenest.backend.entity.Camera;
 import com.carenest.backend.entity.DeviceInventory;
@@ -43,10 +47,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         StaffServiceImpl.class, MonitoringShiftServiceImpl.class, ManagerServiceImpl.class, FamilyMemberServiceImpl.class,
         ElderServiceImpl.class, CameraServiceImpl.class, SmartwatchServiceImpl.class, DevicePackageServiceImpl.class, VitalRecordServiceImpl.class,
         AlertStreamServiceImpl.class, EmergencyAlertServiceImpl.class, ProblemSolvingServiceImpl.class,
-        VerificationTemplateServiceImpl.class, ShiftHandoverServiceImpl.class,
+        VerificationTemplateServiceImpl.class, ShiftHandoverServiceImpl.class, VoiceSupportServiceImpl.class,
         ReminderServiceImpl.class, CaregiverServiceImpl.class, CaregiverProfileServiceImpl.class,
         CaregiverDocServiceImpl.class,
         ServiceRequestServiceImpl.class, ServerMaintenanceServiceImpl.class, FeedbackServiceImpl.class,
+        CompanionSafetyClassifier.class, FewShotDatasetLoader.class, CompanionResponseGuardrail.class,
+        VoiceCareRequestParser.class, WatchReminderDeliveryService.class,
         CompanionServiceImpl.class, AdminAiConfigServiceImpl.class})
 class DeviceAndVitalIntegrationTest {
     private static final String MANAGER_ID = "c0000000-0000-0000-0000-000000000001";
@@ -61,10 +67,16 @@ class DeviceAndVitalIntegrationTest {
     @MockitoBean StaffRepository staff;
     @MockitoBean MonitoringShiftRepository monitoringShifts;
     @MockitoBean ShiftHandoverRepository shiftHandovers;
+    @MockitoBean VoiceSupportSessionRepository voiceSupportSessions;
+    @MockitoBean VoiceSupportMessageRepository voiceSupportMessages;
     @MockitoBean ManagerRepository managers;
     @MockitoBean FamilyMemberRepository families;
     @MockitoBean CaregiverRepository caregivers;
     @MockitoBean CaregiverDocRepository caregiverDocs;
+    @MockitoBean com.carenest.backend.service.impl.CaregiverDocumentStorage caregiverDocumentStorage;
+    @MockitoBean com.carenest.backend.service.CaregiverWorkSettingsService caregiverWorkSettings;
+    @MockitoBean com.carenest.backend.service.ServiceCoordinationService serviceCoordination;
+    @MockitoBean com.carenest.backend.service.AutomaticAssignmentService automaticAssignment;
     @MockitoBean ElderRepository elders;
     @MockitoBean CameraRepository cameras;
     @MockitoBean SmartwatchRepository smartwatches;
@@ -74,6 +86,7 @@ class DeviceAndVitalIntegrationTest {
     @MockitoBean ProblemSolvingRepository problemSolvings;
     @MockitoBean VerificationQuestionTemplateRepository verificationTemplates;
     @MockitoBean EmergencyDispatchLogRepository dispatchLogs;
+    @MockitoBean ReminderRepository reminders;
     @MockitoBean ServiceRequestRepository serviceRequests;
     @MockitoBean FeedbackRepository feedbacks;
     @MockitoBean ServerMaintenanceRepository serverMaintenances;
@@ -82,6 +95,7 @@ class DeviceAndVitalIntegrationTest {
     @MockitoBean AiCompanionSettingRepository companionSettings;
     @MockitoBean AiCompanionSessionRepository companionSessions;
     @MockitoBean AiConversationTurnRepository conversationTurns;
+    @MockitoBean RolePermissionRepository rolePermissions;
     @MockitoBean GeminiClient geminiClient;
     @MockitoBean GoogleCloudSpeechClient speechClient;
 

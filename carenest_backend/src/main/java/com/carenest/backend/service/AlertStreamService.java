@@ -7,5 +7,6 @@ public interface AlertStreamService {
     SseEmitter subscribe();
     void broadcast(String eventType, EmergencyAlertResponse alert);
     void broadcastEvent(String eventType, EmergencyAlertResponse alert, Object detail);
+    void broadcastCustomEvent(String eventType, Object payload);
 }
 

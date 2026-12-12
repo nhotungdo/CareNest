@@ -248,6 +248,12 @@ export function subscribeLiveAlerts(listener, onStatusChange = null) {
           alert: mapBackendAlert(parsed.alert),
           detail: parsed.detail || null,
         });
+      } else if (parsed?.payload) {
+        listener({
+          ...parsed,
+          type: eventName || parsed.type,
+          payload: parsed.payload,
+        });
       }
     } catch {
       // bỏ qua gói JSON không hợp lệ

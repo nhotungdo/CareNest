@@ -7,6 +7,7 @@ import com.carenest.backend.dto.request.LoginRequest;
 import com.carenest.backend.dto.request.OtpSendRequest;
 import com.carenest.backend.dto.request.OtpVerifyRequest;
 import com.carenest.backend.dto.request.RegisterRequest;
+import com.carenest.backend.dto.request.WatchLoginRequest;
 import com.carenest.backend.dto.response.ApiResponse;
 import com.carenest.backend.dto.response.AuthResponse;
 import com.carenest.backend.dto.response.CurrentAccountResponse;
@@ -47,6 +48,13 @@ public class AuthController {
     public ApiResponse<AuthResponse> autoLogin(
             @Valid @RequestBody AutoLoginRequest request) {
         return ApiResponse.ok(service.autoLogin(request));
+    }
+
+    @PostMapping("/watch-login")
+    @Operation(summary = "Sign in on Wear OS smartwatch using elderly phone number only")
+    public ApiResponse<AuthResponse> watchLogin(
+            @Valid @RequestBody WatchLoginRequest request) {
+        return ApiResponse.ok(service.watchLogin(request));
     }
 
     @PostMapping("/login/send-otp")

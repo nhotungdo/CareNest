@@ -4,6 +4,7 @@ import { apiRequest, clearAuthSession, getAuthSession, getAuthToken } from './se
 import * as staffService from './services/staffService.js';
 import * as shiftService from './services/shiftService.js';
 import * as alertService from './services/alertService.js';
+import * as voiceSupportService from './services/voiceSupportService.js';
 
 const Store = createContext(null);
 // eslint-disable-next-line react-refresh/only-export-components
@@ -20,11 +21,14 @@ export function StoreProvider({ children }) {
   const [serviceRequests, setServiceRequests] = useState([]);
   const [feedbacks, setFeedbacks] = useState([]);
   const [accounts, setAccounts] = useState([]);
+  const [rolePermissions, setRolePermissions] = useState([]);
   const [maintenances, setMaintenances] = useState([]);
 
   const [currentStaffId, setCurrentStaffId] = useState('');
   const [liveConnected, setLiveConnected] = useState(false);
   const [lastAlertEvent, setLastAlertEvent] = useState(null);
+  const [voiceSessions, setVoiceSessions] = useState([]);
+  const [lastVoiceEvent, setLastVoiceEvent] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [authSession, setAuthSessionState] = useState(() => getAuthSession());
@@ -89,6 +93,7 @@ export function StoreProvider({ children }) {
       if (activeRole === 'admin') {
         tasks.push(
           apiRequest('/admins/accounts?page=0&size=100').then((page) => ({ key: 'accounts', data: page?.items || [] })),
+          apiRequest('/admins/roles-permissions').then((data) => ({ key: 'rolePermissions', data: Array.isArray(data) ? data : [] })),
           apiRequest('/server-maintenances?page=0&size=50').then((page) => ({ key: 'maintenances', data: page?.items || [] }))
         );
       }
@@ -102,7 +107,8 @@ export function StoreProvider({ children }) {
         tasks.push(
           shiftService.listElders().then((data) => ({ key: 'families', data })),
           apiRequest('/elders?page=0&size=50').then((page) => ({ key: 'elders', data: page?.items || [] })),
-          alertService.listAlerts().then((data) => ({ key: 'alerts', data }))
+          alertService.listAlerts().then((data) => ({ key: 'alerts', data })),
+          voiceSupportService.listVoiceSupportSessions().then((data) => ({ key: 'voiceSessions', data }))
         );
       }
 
@@ -133,8 +139,12 @@ export function StoreProvider({ children }) {
             setFeedbacks(data);
           } else if (key === 'accounts') {
             setAccounts(data);
+          } else if (key === 'rolePermissions') {
+            setRolePermissions(data);
           } else if (key === 'maintenances') {
             setMaintenances(data);
+          } else if (key === 'voiceSessions') {
+            setVoiceSessions(data);
           }
         } else if (item.reason?.status === 401) {
           unauthorized = true;
@@ -176,7 +186,10 @@ export function StoreProvider({ children }) {
     setServiceRequests([]);
     setFeedbacks([]);
     setAccounts([]);
+    setRolePermissions([]);
     setMaintenances([]);
+    setVoiceSessions([]);
+    setLastVoiceEvent(null);
     setCurrentStaffId('');
     setError('');
   }, [setSession]);
@@ -204,6 +217,31 @@ export function StoreProvider({ children }) {
     if (!canStreamAlerts) return undefined;
     const unsub = alertService.subscribeLiveAlerts(
       (evt) => {
+        if (evt?.type?.startsWith('voice.') && evt?.payload) {
+          const sessionItem = evt.payload;
+          setVoiceSessions((prev) => {
+            const exists = prev.some((s) => s.id === sessionItem.id);
+            return exists
+              ? prev.map((s) => (s.id === sessionItem.id ? { ...s, ...sessionItem } : s))
+              : [sessionItem, ...prev];
+          });
+          setLastVoiceEvent({
+            type: evt.type,
+            sessionId: sessionItem.id,
+            payload: sessionItem,
+            at: Date.now(),
+          });
+          if (evt.type === 'voice.requested') {
+            notify(`Yêu cầu hỗ trợ giọng nói mới từ ${sessionItem.elderFullName || 'Người cao tuổi'}!`);
+          } else if (evt.type === 'voice.message') {
+            const msgs = sessionItem.messages || [];
+            const last = msgs[msgs.length - 1];
+            if (last?.senderRole === 'ELDER') {
+              notify(`${sessionItem.elderFullName}: "${last.messageText}"`);
+            }
+          }
+          return;
+        }
         if (!evt?.alert) return;
         setAlerts((prev) => {
           const exists = prev.some((a) => a.id === evt.alert.id);
@@ -365,15 +403,117 @@ export function StoreProvider({ children }) {
 
   const toggleAccountStatus = useCallback(
     async (acc) => {
-      const nextStatus = acc.status === 'ACTIVE' ? 'LOCKED' : 'ACTIVE';
-      const updated = await apiRequest(`/admins/accounts/${acc.accountType}/${acc.id}/status`, {
+      const roleKey = acc.role || acc.accountType;
+      const isCurrentlyLocked = acc.locked || acc.status === 'LOCKED' || acc.status === 'INACTIVE';
+      const nextLocked = !isCurrentlyLocked;
+      const updated = await apiRequest(`/admins/accounts/${roleKey}/${acc.id}/status`, {
         method: 'PATCH',
-        body: { status: nextStatus },
+        body: { locked: nextLocked, status: nextLocked ? 'LOCKED' : 'ACTIVE' },
       });
       setAccounts((prev) =>
-        prev.map((item) => (item.id === acc.id && item.accountType === acc.accountType ? updated : item))
+        prev.map((item) => (item.id === acc.id && (item.role || item.accountType) === roleKey ? updated : item))
       );
-      notify(`${nextStatus === 'LOCKED' ? 'Đã tạm khóa' : 'Đã mở khóa'} tài khoản ${acc.identifier}.`);
+      notify(`${nextLocked ? 'Đã tạm khóa' : 'Đã mở khóa'} tài khoản ${acc.fullName || acc.identifier}.`);
+      return updated;
+    },
+    [notify]
+  );
+
+  const createAdminAccount = useCallback(
+    async (payload) => {
+      const created = await apiRequest('/admins/accounts', {
+        method: 'POST',
+        body: payload,
+      });
+      setAccounts((prev) => [created, ...prev]);
+      if (created.accountType === 'STAFF') {
+        staffService.listStaffs().then(setStaffs).catch(() => {});
+      }
+      notify(`Đã tạo tài khoản ${created.fullName} (${created.accountType}).`);
+      return created;
+    },
+    [notify]
+  );
+
+  const updateAdminAccount = useCallback(
+    async (currentRole, id, payload) => {
+      const updated = await apiRequest(`/admins/accounts/${currentRole}/${id}`, {
+        method: 'PUT',
+        body: payload,
+      });
+      setAccounts((prev) =>
+        prev.map((item) =>
+          item.id === id && (item.role || item.accountType) === currentRole ? updated : item
+        )
+      );
+      if (currentRole === 'STAFF' || updated.accountType === 'STAFF') {
+        staffService.listStaffs().then(setStaffs).catch(() => {});
+      }
+      const switched = payload?.newRole && payload.newRole !== currentRole;
+      notify(
+        switched
+          ? `Đã cập nhật và chuyển vai trò ${updated.fullName} sang ${updated.accountType}.`
+          : `Đã cập nhật tài khoản ${updated.fullName}.`
+      );
+      return updated;
+    },
+    [notify]
+  );
+
+  const updateRolePermissionMatrix = useCallback(
+    async (roleCode, payload) => {
+      const updated = await apiRequest(`/admins/roles-permissions/${roleCode}`, {
+        method: 'PUT',
+        body: payload,
+      });
+      setRolePermissions((prev) => {
+        const exists = prev.some((r) => r.role === roleCode);
+        return exists ? prev.map((r) => (r.role === roleCode ? updated : r)) : [...prev, updated];
+      });
+      notify(`Đã lưu cấu hình quyền hạn cho vai trò ${updated.displayName}.`);
+      return updated;
+    },
+    [notify]
+  );
+
+  // --- UC-05: Manager quản lý Hồ sơ & Tài khoản Người cao tuổi + Liên hệ khẩn cấp ---
+  const createElderProfile = useCallback(
+    async (payload) => {
+      const created = await apiRequest('/elders', {
+        method: 'POST',
+        body: payload,
+      });
+      setElders((prev) => [created, ...prev]);
+      shiftService.listElders().then((rows) => setFamilies(Array.isArray(rows) ? rows : [])).catch(() => {});
+      notify(`Đã tạo hồ sơ ${created.fullName} thành công.`);
+      return created;
+    },
+    [notify]
+  );
+
+  const updateElderProfile = useCallback(
+    async (id, payload) => {
+      const updated = await apiRequest(`/elders/${id}`, {
+        method: 'PUT',
+        body: payload,
+      });
+      setElders((prev) => prev.map((e) => (e.id === id ? updated : e)));
+      shiftService.listElders().then((rows) => setFamilies(Array.isArray(rows) ? rows : [])).catch(() => {});
+      notify(`Đã cập nhật hồ sơ & liên hệ khẩn cấp của ${updated.fullName}.`);
+      return updated;
+    },
+    [notify]
+  );
+
+  const patchElderManagement = useCallback(
+    async (id, payload) => {
+      const updated = await apiRequest(`/elders/${id}/management`, {
+        method: 'PATCH',
+        body: payload,
+      });
+      setElders((prev) => prev.map((e) => (e.id === id ? updated : e)));
+      shiftService.listElders().then((rows) => setFamilies(Array.isArray(rows) ? rows : [])).catch(() => {});
+      notify(`Đã cập nhật thông tin quản lý của ${updated.fullName}.`);
       return updated;
     },
     [notify]
@@ -425,12 +565,17 @@ export function StoreProvider({ children }) {
     feedbacks,
     accounts,
     setAccounts,
+    rolePermissions,
+    setRolePermissions,
     maintenances,
     currentStaffId,
     setCurrentStaffId,
     currentStaff,
     liveConnected: canStreamAlerts && liveConnected,
     lastAlertEvent,
+    voiceSessions,
+    setVoiceSessions,
+    lastVoiceEvent,
     loading,
     error,
     lastSyncedAt,
@@ -451,6 +596,12 @@ export function StoreProvider({ children }) {
     triggerEmergencyEvent,
     decideCaregiver,
     toggleAccountStatus,
+    createAdminAccount,
+    updateAdminAccount,
+    updateRolePermissionMatrix,
+    createElderProfile,
+    updateElderProfile,
+    patchElderManagement,
     acknowledgeFb,
     runMaintenance,
     imported,

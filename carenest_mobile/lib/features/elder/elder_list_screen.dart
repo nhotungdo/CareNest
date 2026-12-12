@@ -137,7 +137,14 @@ class _ElderListScreenState extends State<ElderListScreen> {
           _infoRow(
             Icons.emergency_rounded,
             'SĐT Khẩn cấp',
-            elder.localEmergencyPhone ?? 'Chưa cập nhật',
+            elder.emergencyContacts.isNotEmpty
+                ? elder.emergencyContacts
+                    .map(
+                      (EmergencyContactModel c) =>
+                          '${c.phone} (${c.name}${c.relationship != null && c.relationship!.isNotEmpty ? ' · ${c.relationship}' : ''})',
+                    )
+                    .join('\n')
+                : (elder.localEmergencyPhone ?? 'Chưa cập nhật'),
             highlightDanger: true,
           ),
           const SizedBox(height: 8),

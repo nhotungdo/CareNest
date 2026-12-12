@@ -42,7 +42,10 @@ class JpaMappingsTest {
             EmergencyDispatchLog.class,
             Reminder.class,
             Caregiver.class,
+            CaregiverAvailability.class,
             CaregiverDoc.class,
+            CatalogService.class,
+            AssignmentOffer.class,
             ServiceRequest.class,
             ServerMaintenance.class,
             Feedback.class,
@@ -50,7 +53,8 @@ class JpaMappingsTest {
             AiPromptTemplate.class,
             AiCompanionSetting.class,
             AiCompanionSession.class,
-            AiConversationTurn.class);
+            AiConversationTurn.class,
+            RolePermission.class);
     private static final List<Class<?>> REPOSITORIES = List.of(
             AdminRepository.class,
             StaffRepository.class,
@@ -70,7 +74,10 @@ class JpaMappingsTest {
             EmergencyDispatchLogRepository.class,
             ReminderRepository.class,
             CaregiverRepository.class,
+            CaregiverAvailabilityRepository.class,
             CaregiverDocRepository.class,
+            CatalogServiceRepository.class,
+            AssignmentOfferRepository.class,
             ServiceRequestRepository.class,
             ServerMaintenanceRepository.class,
             FeedbackRepository.class,
@@ -78,7 +85,8 @@ class JpaMappingsTest {
             AiPromptTemplateRepository.class,
             AiCompanionSettingRepository.class,
             AiCompanionSessionRepository.class,
-            AiConversationTurnRepository.class);
+            AiConversationTurnRepository.class,
+            RolePermissionRepository.class);
 
     @Test
     void hibernateAndSpringDataBuildMappingsAndQueriesWithoutAConnection() throws Exception {
@@ -94,7 +102,7 @@ class JpaMappingsTest {
             try (var factory = sources.buildMetadata().buildSessionFactory();
                  var entityManager = factory.createEntityManager()) {
                 var repositories = new JpaRepositoryFactory(entityManager);
-                assertThat(factory.getMetamodel().getEntities()).hasSize(27);
+                assertThat(factory.getMetamodel().getEntities()).hasSize(ENTITIES.size());
                 REPOSITORIES.forEach(type -> assertThat(repositories.getRepository(type)).isNotNull());
                 var metamodel = factory.unwrap(SessionFactoryImplementor.class)
                         .getRuntimeMetamodels().getMappingMetamodel();
@@ -133,6 +141,11 @@ class JpaMappingsTest {
         assertJson(ShiftHandover.class, "checklistJson");
         assertJson(Caregiver.class, "skills");
         assertJson(Caregiver.class, "desiredJobs");
+        assertJson(Staff.class, "permissions");
+        assertJson(Manager.class, "permissions");
+        assertJson(Elder.class, "emergencyContacts");
+        assertJson(RolePermission.class, "allowedPermissions");
+        assertJson(RolePermission.class, "restrictedPermissions");
         assertThat(Feedback.class.getDeclaredField("senderId").isAnnotationPresent(JoinColumn.class)).isFalse();
     }
 

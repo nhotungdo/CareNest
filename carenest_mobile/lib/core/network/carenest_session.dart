@@ -26,6 +26,7 @@ class CareNestSession extends ChangeNotifier {
   bool get isFamilyMember => role == 'FAMILY_MEMBER';
   bool get isSoloElder => role == 'ELDER';
   bool get isCaregiver => role == 'CAREGIVER';
+  bool get isApprovedCaregiver => isCaregiver && recruitmentStatus == 'APPROVED';
 
   /// Khôi phục thông tin tài khoản đã lưu từ Cache khi mở lại ứng dụng Mobile.
   Future<void> restoreFromCache({bool verifyWithServer = true}) async {
@@ -45,8 +46,30 @@ class CareNestSession extends ChangeNotifier {
     notifyListeners();
 
     if (verifyWithServer) {
+      if (isCaregiver) recruitmentStatus = null;
       await refreshCurrentAccount(clearOnUnauthorized: true);
     }
+  }
+
+  Future<void> signInCaregiver({
+    required String token,
+    required String identifier,
+  }) async {
+    recruitmentStatus = null;
+    await _applyAuthData({
+      'accessToken': token,
+      'identifier': identifier,
+      'role': 'CAREGIVER',
+    });
+    await refreshCurrentAccount(clearOnUnauthorized: true);
+  }
+
+  Future<void> confirmCaregiverApproval(Map<String, dynamic> profile) async {
+    if (!isCaregiver || profile['recruitmentStatus'] != 'APPROVED') return;
+    recruitmentStatus = 'APPROVED';
+    fullName = (profile['fullName'] as String?) ?? fullName;
+    await _persistToCache();
+    notifyListeners();
   }
 
   /// Bước 1 Đăng nhập Mobile: Kiểm tra SĐT 10 số + mật khẩu và gửi OTP 6 số ngẫu nhiên về Terminal VS Code.

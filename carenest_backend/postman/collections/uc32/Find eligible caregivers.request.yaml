@@ -1,0 +1,14 @@
+$kind: http-request
+order: 8000
+method: GET
+url: '{{base_url}}/api/v1/manager/service-coordination/jobs/{{paid_job_id}}/candidates'
+headers:
+  Authorization: 'Bearer {{manager_token}}'
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('HTTP status 200', () => pm.response.to.have.status(200));
+      pm.test('Response matches UC-32 contract', () => {
+        const candidate = pm.response.json().data.find(item => item.id === pm.collectionVariables.get('caregiver_id'));
+        pm.expect(candidate.prefersService).to.equal(true);
+      });

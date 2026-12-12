@@ -5,7 +5,7 @@ import 'package:carenest_mobile/core/network/carenest_session.dart';
 import 'package:carenest_mobile/core/routes/app_routes.dart';
 
 /// Root widget cấu hình theme và tự động điều hướng theo vai trò phiên tài khoản trong Cache:
-/// - CAREGIVER -> Màn hình chỉ có nút "Nộp hồ sơ"
+/// - CAREGIVER -> Trang chủ sau duyệt hoặc hồ sơ tuyển dụng
 /// - ELDER (Người già cô đơn, không có family member) -> Giao diện riêng của Người cao tuổi
 /// - FAMILY_MEMBER (Có thành viên gia đình) -> Giao diện Gia đình chuẩn Figma cũ
 class CareNestApp extends StatelessWidget {
@@ -17,7 +17,7 @@ class CareNestApp extends StatelessWidget {
     final String startRoute = !session.isAuthenticated
         ? AppRoutes.login
         : session.isCaregiver
-            ? AppRoutes.caregiverSubmitProfile
+            ? AppRoutes.caregiverEntry(session)
             : session.isSoloElder
                 ? AppRoutes.soloElderHome
                 : AppRoutes.home;

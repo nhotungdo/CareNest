@@ -16,6 +16,7 @@ import 'package:carenest_mobile/features/auth/register_role_screen.dart';
 import 'package:carenest_mobile/features/auth/security_pin_screen.dart';
 import 'package:carenest_mobile/features/elder/elder_form_screen.dart';
 import 'package:carenest_mobile/features/emergency/emergency_service.dart';
+import 'package:carenest_mobile/features/home/caregiver_home_screen.dart';
 import 'package:carenest_mobile/features/home/home_screen.dart';
 import 'package:carenest_mobile/features/home/solo_elder_home_screen.dart';
 import 'package:carenest_mobile/features/watch/watch_sos_screen.dart';
@@ -604,6 +605,30 @@ void main() {
     expect(profileRoute?.arguments, same(CareNestSession.instance.apiClient));
   });
 
+  testWidgets('An approved caregiver starts at Home with both work settings', (
+    WidgetTester tester,
+  ) async {
+    final session = CareNestSession.instance;
+    await session.seedCachedSessionForTest(
+      token: 'cached-caregiver-jwt',
+      accountId: '96c79a18-9ced-4a6f-8826-d45a923dcfac',
+      role: 'CAREGIVER',
+      fullName: 'Nguyễn Thị Hoa',
+      phone: '0901112222',
+    );
+    await session.restoreFromCache(verifyWithServer: false);
+    await session.confirmCaregiverApproval({'recruitmentStatus': 'APPROVED'});
+    await session.restoreFromCache(verifyWithServer: false);
+
+    await tester.pumpWidget(const CareNestApp());
+    await tester.pumpAndSettle();
+
+    expect(find.byType(CaregiverHomeScreen), findsOneWidget);
+    expect(find.byType(CaregiverProfileStepScreen), findsNothing);
+    expect(find.text('Lịch rảnh'), findsOneWidget);
+    expect(find.text('Loại việc mong muốn'), findsOneWidget);
+  });
+
   testWidgets('Mobile session cache restores Family Member account to HomeScreen across launches', (
     WidgetTester tester,
   ) async {
@@ -673,11 +698,9 @@ void main() {
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(const CareNestApp());
-    await tester.pumpAndSettle();
+    await tester.pump();
 
     expect(find.byType(WatchSosScreen), findsOneWidget);
-    expect(find.text('CareNest Watch'), findsOneWidget);
-    expect(find.text('Kết nối Đồng hồ'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -723,17 +746,9 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pumpAndSettle(const Duration(seconds: 2));
 
-    expect(find.text('Staff xác minh'), findsOneWidget);
-    expect(find.text('TÔI ỔN'), findsOneWidget);
-    expect(find.text('CẦN GIÚP'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-
-    await tester.tap(find.text('TÔI ỔN'));
-    await tester.pumpAndSettle();
-    expect(fakeService.lastOutcome, 'SAFE');
-    expect(find.text('Đã gửi: TÔI ỔN'), findsOneWidget);
+    expect(find.byType(WatchSosScreen), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

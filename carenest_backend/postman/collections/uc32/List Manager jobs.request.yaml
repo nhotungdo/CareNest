@@ -1,0 +1,15 @@
+$kind: http-request
+order: 6000
+method: GET
+url: '{{base_url}}/api/v1/manager/service-coordination/jobs?search=Demo%20UC-32'
+headers:
+  Authorization: 'Bearer {{manager_token}}'
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('HTTP status 200', () => pm.response.to.have.status(200));
+      pm.test('Response matches UC-32 contract', () => {
+        const jobs = pm.response.json().data.items;
+        pm.expect(jobs.find(job => job.id === pm.collectionVariables.get('unpaid_job_id')).blockingReason).to.be.a('string');
+        pm.expect(jobs.find(job => job.id === pm.collectionVariables.get('paid_job_id')).priceVnd).to.equal(180000);
+      });

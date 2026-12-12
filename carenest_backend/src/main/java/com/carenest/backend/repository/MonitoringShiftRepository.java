@@ -18,6 +18,7 @@ public interface MonitoringShiftRepository extends JpaRepository<MonitoringShift
     Page<MonitoringShift> findByShiftDate(LocalDate shiftDate, Pageable page);
     Page<MonitoringShift> findByShiftDateAndWorkShift(LocalDate shiftDate, WorkShift workShift, Pageable page);
     Page<MonitoringShift> findByStaff_Id(String staffId, Pageable page);
+    List<MonitoringShift> findByStaff_Id(String staffId);
 
     @Query("""
             SELECT DISTINCT s FROM MonitoringShift s

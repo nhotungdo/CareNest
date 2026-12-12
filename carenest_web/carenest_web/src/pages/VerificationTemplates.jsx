@@ -4,6 +4,7 @@ import {
   TEMPLATE_TRIGGER_SOURCES,
   createTemplate,
   deleteTemplate,
+  getTriggerSourceMeta,
   listTemplates,
   reorderTemplate,
   toggleTemplate,
@@ -12,7 +13,7 @@ import {
 import { useStore } from '../store.jsx';
 
 const EMPTY_FORM = {
-  triggerSource: 'WATCH_SOS',
+  triggerSource: '',
   title: '',
   questions: [''],
   isActive: true,
@@ -31,6 +32,9 @@ export function VerificationTemplates() {
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+  const [reorderingId, setReorderingId] = useState(null);
+  const [draggingId, setDraggingId] = useState(null);
+  const [dragOverId, setDragOverId] = useState(null);
   const [errMsg, setErrMsg] = useState('');
 
   const loadTemplates = useCallback(async () => {
@@ -52,14 +56,24 @@ export function VerificationTemplates() {
     return () => clearTimeout(timer);
   }, [loadTemplates]);
 
+  const customCount = useMemo(
+    () => templates.filter((t) => !TEMPLATE_TRIGGER_SOURCES[t.triggerSource]).length,
+    [templates]
+  );
+
   const filtered = useMemo(() => {
     return templates.filter((tpl) => {
-      if (sourceFilter !== 'ALL' && tpl.triggerSource !== sourceFilter) return false;
+      if (sourceFilter === 'CUSTOM') {
+        if (TEMPLATE_TRIGGER_SOURCES[tpl.triggerSource]) return false;
+      } else if (sourceFilter !== 'ALL' && tpl.triggerSource !== sourceFilter) {
+        return false;
+      }
       if (activeFilter === 'ACTIVE' && !tpl.isActive) return false;
       if (activeFilter === 'INACTIVE' && tpl.isActive) return false;
       return match(
         tpl.title,
-        TEMPLATE_TRIGGER_SOURCES[tpl.triggerSource]?.label,
+        tpl.triggerSource,
+        getTriggerSourceMeta(tpl.triggerSource).label,
         ...(tpl.questions || [])
       );
     });
@@ -76,7 +90,7 @@ export function VerificationTemplates() {
     setEditingId(null);
     setForm({
       ...EMPTY_FORM,
-      triggerSource: sourceFilter === 'ALL' ? 'WATCH_SOS' : sourceFilter,
+      triggerSource: sourceFilter === 'ALL' || sourceFilter === 'CUSTOM' ? '' : sourceFilter,
     });
     setErrMsg('');
     setDrawerOpen(true);
@@ -136,12 +150,56 @@ export function VerificationTemplates() {
     }
   };
 
-  const handleReorder = async (tpl, direction) => {
+  const handleDragStart = (e, tplId) => {
+    if (reorderingId) {
+      e.preventDefault();
+      return;
+    }
+    setDraggingId(tplId);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', tplId);
+  };
+
+  const handleDragOver = (e, tplId) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (dragOverId !== tplId) {
+      setDragOverId(tplId);
+    }
+  };
+
+  const handleDragEnd = () => {
+    setDraggingId(null);
+    setDragOverId(null);
+  };
+
+  const handleDrop = async (e, targetId) => {
+    e.preventDefault();
+    const sourceId = draggingId || e.dataTransfer.getData('text/plain');
+    setDraggingId(null);
+    setDragOverId(null);
+    if (!sourceId || sourceId === targetId || reorderingId) return;
+
+    const fromIndex = templates.findIndex((t) => t.id === sourceId);
+    const toIndex = templates.findIndex((t) => t.id === targetId);
+    if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return;
+
+    const previous = templates;
+    const optimistic = [...templates];
+    const [moved] = optimistic.splice(fromIndex, 1);
+    optimistic.splice(toIndex, 0, moved);
+    setTemplates(optimistic.map((item, idx) => ({ ...item, sortOrder: idx + 1 })));
+
+    setReorderingId(sourceId);
     try {
-      await reorderTemplate(tpl.id, direction);
+      await reorderTemplate(sourceId, { sortOrder: toIndex + 1 });
       await loadTemplates();
+      notify(`Đã chuyển "${moved.title}" sang vị trí #${toIndex + 1}.`);
     } catch (err) {
+      setTemplates(previous);
       notify(err.message || 'Không thay đổi được thứ tự.');
+    } finally {
+      setReorderingId(null);
     }
   };
 
@@ -218,6 +276,7 @@ export function VerificationTemplates() {
               ['CAMERA_STROKE', 'Camera AI'],
               ['WATCH_VITAL_VIOLATION', 'Sinh tồn vượt ngưỡng'],
               ['NO_RESPONSE', 'Không phản hồi'],
+              ...(customCount > 0 ? [['CUSTOM', `Tình huống khác (${customCount})`]] : []),
             ]}
           />
           <select
@@ -235,29 +294,33 @@ export function VerificationTemplates() {
           </select>
         </div>
 
+        <small style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--muted)', marginBottom: 10 }}>
+          <Icon name="drag_indicator" size={16} />
+          Kéo thả từng dòng để sắp xếp thứ tự ưu tiên hiển thị cho nhân viên trực ca.
+        </small>
+
         <Table
           head={['Thứ tự', 'Bộ câu hỏi xác minh', 'Loại tình huống', 'Trạng thái', 'Thao tác']}
           empty={loading ? 'Đang tải danh sách mẫu câu hỏi...' : 'Chưa có mẫu câu hỏi nào phù hợp bộ lọc.'}
         >
           {pagedTemplates.map((tpl) => {
-            const src = TEMPLATE_TRIGGER_SOURCES[tpl.triggerSource] || TEMPLATE_TRIGGER_SOURCES.WATCH_SOS;
+            const src = getTriggerSourceMeta(tpl.triggerSource);
+            const isDragging = draggingId === tpl.id;
+            const isDragOver = dragOverId === tpl.id && draggingId && draggingId !== tpl.id;
             return (
-              <tr key={tpl.id}>
+              <tr
+                key={tpl.id}
+                draggable={!reorderingId}
+                onDragStart={(e) => handleDragStart(e, tpl.id)}
+                onDragOver={(e) => handleDragOver(e, tpl.id)}
+                onDrop={(e) => handleDrop(e, tpl.id)}
+                onDragEnd={handleDragEnd}
+                className={`drag-row ${isDragging ? 'row-dragging' : ''} ${isDragOver ? 'row-drag-over' : ''}`}
+              >
                 <td>
-                  <div className="row tight">
+                  <div className="row tight drag-handle" title="Giữ và kéo để đổi thứ tự">
+                    <Icon name="drag_indicator" size={18} />
                     <Badge tone="teal">#{tpl.sortOrder}</Badge>
-                    <Button
-                      variant="outline"
-                      icon="arrow_upward"
-                      title="Đưa lên trên"
-                      onClick={() => handleReorder(tpl, 'UP')}
-                    />
-                    <Button
-                      variant="outline"
-                      icon="arrow_downward"
-                      title="Đưa xuống dưới"
-                      onClick={() => handleReorder(tpl, 'DOWN')}
-                    />
                   </div>
                 </td>
                 <td>
@@ -335,17 +398,31 @@ export function VerificationTemplates() {
                 </div>
               )}
 
-              <label>
-                Loại tình huống cảnh báo
-                <select
-                  value={form.triggerSource}
-                  onChange={(e) => setForm((p) => ({ ...p, triggerSource: e.target.value }))}
-                >
+              <div>
+                <label>
+                  Loại tình huống cảnh báo *
+                  <input
+                    required
+                    maxLength={120}
+                    placeholder="Nhập tình huống (VD: Phát hiện ngã trong phòng tắm, Đi ra ngoài ban đêm...)"
+                    value={form.triggerSource}
+                    onChange={(e) => setForm((p) => ({ ...p, triggerSource: e.target.value }))}
+                  />
+                </label>
+                <div className="row tight wrap" style={{ marginTop: 6 }}>
+                  <small style={{ color: 'var(--muted)' }}>Chọn nhanh:</small>
                   {Object.entries(TEMPLATE_TRIGGER_SOURCES).map(([key, meta]) => (
-                    <option key={key} value={key}>{meta.label}</option>
+                    <button
+                      key={key}
+                      type="button"
+                      className={`chip-more ${form.triggerSource === key ? 'active-chip' : ''}`}
+                      onClick={() => setForm((p) => ({ ...p, triggerSource: key }))}
+                    >
+                      {meta.short}
+                    </button>
                   ))}
-                </select>
-              </label>
+                </div>
+              </div>
 
               <label>
                 Tiêu đề bộ câu hỏi

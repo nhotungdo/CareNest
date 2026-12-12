@@ -1,3 +1,6 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:carenest_mobile/core/network/api_client.dart';
 
 /// Hồ sơ người cao tuổi thật tải từ `GET /api/v1/elders`.
@@ -131,6 +134,9 @@ class EmergencyAlertResult {
     this.acknowledgedByStaffName,
     this.latestActionTaken,
     this.description,
+    this.createdAt,
+    this.lastTriggeredAt,
+    this.resolvedAt,
   });
 
   final String id;
@@ -146,6 +152,9 @@ class EmergencyAlertResult {
   final String? acknowledgedByStaffName;
   final String? latestActionTaken;
   final String? description;
+  final String? createdAt;
+  final String? lastTriggeredAt;
+  final String? resolvedAt;
 
   bool get isDispatched115 => latestActionTaken == 'DISPATCH_AMBULANCE';
 
@@ -189,6 +198,185 @@ class EmergencyAlertResult {
       acknowledgedByStaffName: json['acknowledgedByStaffName'] as String?,
       latestActionTaken: json['latestActionTaken'] as String?,
       description: json['description'] as String?,
+      createdAt: json['createdAt'] as String?,
+      lastTriggeredAt: json['lastTriggeredAt'] as String?,
+      resolvedAt: json['resolvedAt'] as String?,
+    );
+  }
+}
+
+/// Một mốc xử lý sự cố của Staff (`ProblemSolvingResponse`).
+class ProblemSolvingEntry {
+  const ProblemSolvingEntry({
+    required this.id,
+    this.staffName,
+    this.actionTaken,
+    this.resolutionStatus,
+    this.verificationStatus,
+    this.elderConfirmReply,
+    this.falseAlarmReason,
+    this.resolutionNotes,
+    this.solvedAt,
+  });
+
+  final String id;
+  final String? staffName;
+  final String? actionTaken;
+  final String? resolutionStatus;
+  final String? verificationStatus;
+  final String? elderConfirmReply;
+  final String? falseAlarmReason;
+  final String? resolutionNotes;
+  final String? solvedAt;
+
+  factory ProblemSolvingEntry.fromJson(Map<String, dynamic> json) {
+    return ProblemSolvingEntry(
+      id: (json['id'] as String?) ?? '',
+      staffName: json['staffName'] as String?,
+      actionTaken: json['actionTaken'] as String?,
+      resolutionStatus: json['resolutionStatus'] as String?,
+      verificationStatus: json['verificationStatus'] as String?,
+      elderConfirmReply: json['elderConfirmReply'] as String?,
+      falseAlarmReason: json['falseAlarmReason'] as String?,
+      resolutionNotes: json['resolutionNotes'] as String?,
+      solvedAt: json['solvedAt'] as String?,
+    );
+  }
+}
+
+/// Báo cáo chi tiết sự cố dành cho Người thân (UC-20 Mobile Incident Report).
+class IncidentReportDetail {
+  const IncidentReportDetail({
+    required this.alert,
+    required this.problemSolvings,
+    required this.dispatchLogs,
+  });
+
+  final EmergencyAlertResult alert;
+  final List<ProblemSolvingEntry> problemSolvings;
+  final List<EmergencyDispatchSummary> dispatchLogs;
+
+  factory IncidentReportDetail.fromJson(Map<String, dynamic> json) {
+    final Map<String, dynamic> alertJson =
+        (json['alert'] as Map<String, dynamic>?) ?? json;
+    final List<dynamic> rawPs =
+        (json['problemSolvings'] as List<dynamic>?) ?? <dynamic>[];
+    final List<dynamic> rawDl =
+        (json['dispatchLogs'] as List<dynamic>?) ?? <dynamic>[];
+    return IncidentReportDetail(
+      alert: EmergencyAlertResult.fromJson(alertJson),
+      problemSolvings: rawPs
+          .whereType<Map<String, dynamic>>()
+          .map(ProblemSolvingEntry.fromJson)
+          .toList(),
+      dispatchLogs: rawDl
+          .whereType<Map<String, dynamic>>()
+          .map(EmergencyDispatchSummary.fromJson)
+          .toList(),
+    );
+  }
+}
+
+/// Tin nhắn trong phiên hỗ trợ giọng nói (UC-23).
+class VoiceSupportMessageModel {
+  const VoiceSupportMessageModel({
+    required this.id,
+    required this.senderRole,
+    required this.messageText,
+    this.senderName,
+    this.audioDurationSec,
+    this.hasAudio = false,
+    this.audioMimeType,
+    this.audioUrl,
+    this.createdAt,
+  });
+
+  final String id;
+  final String senderRole;
+  final String? senderName;
+  final String messageText;
+  final int? audioDurationSec;
+  final bool hasAudio;
+  final String? audioMimeType;
+  final String? audioUrl;
+  final String? createdAt;
+
+  factory VoiceSupportMessageModel.fromJson(Map<String, dynamic> json) {
+    return VoiceSupportMessageModel(
+      id: (json['id'] as String?) ?? '',
+      senderRole: (json['senderRole'] as String?) ?? 'SYSTEM',
+      senderName: json['senderName'] as String?,
+      messageText: (json['messageText'] as String?) ?? '',
+      audioDurationSec: (json['audioDurationSec'] as num?)?.toInt(),
+      hasAudio: (json['hasAudio'] as bool?) ?? false,
+      audioMimeType: json['audioMimeType'] as String?,
+      audioUrl: json['audioUrl'] as String?,
+      createdAt: json['createdAt'] as String?,
+    );
+  }
+}
+
+/// Phiên hỗ trợ giọng nói giữa Người cao tuổi và Monitoring Staff (UC-23).
+class VoiceSupportSessionModel {
+  const VoiceSupportSessionModel({
+    required this.id,
+    required this.elderId,
+    required this.sessionStatus,
+    this.elderFullName,
+    this.assignedStaffName,
+    this.handledByStaffName,
+    this.requestReason,
+    this.summaryNote,
+    this.escalatedAlertId,
+    this.messages = const <VoiceSupportMessageModel>[],
+  });
+
+  final String id;
+  final String elderId;
+  final String? elderFullName;
+  final String? assignedStaffName;
+  final String? handledByStaffName;
+  final String sessionStatus;
+  final String? requestReason;
+  final String? summaryNote;
+  final String? escalatedAlertId;
+  final List<VoiceSupportMessageModel> messages;
+
+  bool get isConnected => sessionStatus == 'CONNECTED';
+  bool get isRequested => sessionStatus == 'REQUESTED';
+
+  String get statusLabelVi {
+    switch (sessionStatus) {
+      case 'REQUESTED':
+        return 'Đang chờ Staff nghe máy...';
+      case 'CONNECTED':
+        return 'Đã nối máy: ${handledByStaffName ?? 'Staff trực'}';
+      case 'ESCALATED':
+        return 'Đã chuyển Cảnh báo SOS';
+      case 'CANCELLED':
+        return 'Đã hủy yêu cầu';
+      default:
+        return 'Đã kết thúc hỗ trợ';
+    }
+  }
+
+  factory VoiceSupportSessionModel.fromJson(Map<String, dynamic> json) {
+    final List<dynamic> rawMsgs =
+        (json['messages'] as List<dynamic>?) ?? <dynamic>[];
+    return VoiceSupportSessionModel(
+      id: (json['id'] as String?) ?? '',
+      elderId: (json['elderId'] as String?) ?? '',
+      elderFullName: json['elderFullName'] as String?,
+      assignedStaffName: json['assignedStaffName'] as String?,
+      handledByStaffName: json['handledByStaffName'] as String?,
+      sessionStatus: (json['sessionStatus'] as String?) ?? 'REQUESTED',
+      requestReason: json['requestReason'] as String?,
+      summaryNote: json['summaryNote'] as String?,
+      escalatedAlertId: json['escalatedAlertId'] as String?,
+      messages: rawMsgs
+          .whereType<Map<String, dynamic>>()
+          .map(VoiceSupportMessageModel.fromJson)
+          .toList(),
     );
   }
 }
@@ -300,5 +488,130 @@ class EmergencyService {
         .whereType<Map<String, dynamic>>()
         .map(EmergencyDispatchSummary.fromJson)
         .toList();
+  }
+
+  /// UC-20: Tải danh sách lịch sử sự cố của người cao tuổi (`GET /api/v1/emergency-alerts?elderId=...`).
+  Future<List<EmergencyAlertResult>> fetchIncidentHistory(
+    String elderId, {
+    String? status,
+    int size = 30,
+  }) async {
+    final String statusParam =
+        (status != null && status.isNotEmpty) ? '&status=$status' : '';
+    final ApiHttpResult res = await _apiClient.getResult(
+      '/emergency-alerts?elderId=$elderId$statusParam&page=0&size=$size',
+    );
+    final Map<String, dynamic> page =
+        (res.data as Map<String, dynamic>?) ?? <String, dynamic>{};
+    final List<dynamic> items = (page['items'] as List<dynamic>?) ?? <dynamic>[];
+    return items
+        .whereType<Map<String, dynamic>>()
+        .map((Map<String, dynamic> m) =>
+            EmergencyAlertResult.fromJson(m, httpStatusCode: res.statusCode))
+        .toList();
+  }
+
+  /// UC-20: Tải báo cáo chi tiết một sự cố gồm lịch sử xử lý và điều phối 115 (`GET /api/v1/emergency-alerts/{id}`).
+  Future<IncidentReportDetail> fetchIncidentDetail(String alertId) async {
+    final ApiHttpResult res = await _apiClient.getResult('/emergency-alerts/$alertId');
+    final Map<String, dynamic> dto =
+        (res.data as Map<String, dynamic>?) ?? <String, dynamic>{};
+    return IncidentReportDetail.fromJson(dto);
+  }
+
+  /// UC-23: Người cao tuổi yêu cầu kết nối hỗ trợ giọng nói với nhân viên trực (`POST /api/v1/voice-support/request`).
+  Future<VoiceSupportSessionModel> requestVoiceSupport({
+    required String elderId,
+    String? requestReason,
+  }) async {
+    final ApiHttpResult res = await _apiClient.postResult(
+      '/voice-support/request',
+      body: <String, dynamic>{
+        'elderId': elderId,
+        if (requestReason != null && requestReason.trim().isNotEmpty)
+          'requestReason': requestReason.trim(),
+      },
+    );
+    final Map<String, dynamic> dto =
+        (res.data as Map<String, dynamic>?) ?? <String, dynamic>{};
+    return VoiceSupportSessionModel.fromJson(dto);
+  }
+
+  /// UC-23: Kiểm tra phiên hỗ trợ giọng nói đang mở của người cao tuổi (`GET /api/v1/voice-support/watch/active`).
+  Future<VoiceSupportSessionModel?> fetchActiveVoiceSupport(String elderId) async {
+    final ApiHttpResult res = await _apiClient.getResult(
+      '/voice-support/watch/active?elderId=$elderId',
+    );
+    if (res.data == null || res.data is! Map<String, dynamic>) {
+      return null;
+    }
+    final VoiceSupportSessionModel item =
+        VoiceSupportSessionModel.fromJson(res.data as Map<String, dynamic>);
+    return item.id.isEmpty ? null : item;
+  }
+
+  /// UC-23: Gửi lời thoại từ Đồng hồ / Mobile tới Staff trong phiên hỗ trợ giọng nói.
+  Future<VoiceSupportSessionModel> sendVoiceSupportMessage({
+    required String sessionId,
+    required String messageText,
+    int? audioDurationSec,
+  }) async {
+    final ApiHttpResult res = await _apiClient.postResult(
+      '/voice-support/$sessionId/messages',
+      body: <String, dynamic>{
+        'messageText': messageText.trim(),
+        'audioDurationSec': ?audioDurationSec,
+      },
+    );
+    final Map<String, dynamic> dto =
+        (res.data as Map<String, dynamic>?) ?? <String, dynamic>{};
+    return VoiceSupportSessionModel.fromJson(dto);
+  }
+
+  /// UC-23: Tải tệp âm thanh giọng nói thật của Staff (`GET /api/v1/voice-support/messages/{id}/audio`).
+  Future<Uint8List?> downloadVoiceMessageAudio(String messageId) async {
+    if (messageId.isEmpty) return null;
+    final HttpClient client = HttpClient();
+    try {
+      final Uri uri = Uri.parse(
+        '${_apiClient.baseUrl}/voice-support/messages/$messageId/audio',
+      );
+      final HttpClientRequest request = await client.getUrl(uri);
+      final String? token = _apiClient.authToken;
+      if (token != null && token.isNotEmpty) {
+        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      }
+      final HttpClientResponse response = await request.close();
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        return null;
+      }
+      final BytesBuilder builder = BytesBuilder(copy: false);
+      await for (final List<int> chunk in response) {
+        builder.add(chunk);
+      }
+      final Uint8List bytes = builder.takeBytes();
+      return bytes.isEmpty ? null : bytes;
+    } catch (_) {
+      return null;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// UC-23: Kết thúc hoặc hủy phiên hỗ trợ giọng nói từ Đồng hồ / Mobile.
+  Future<VoiceSupportSessionModel> endVoiceSupport({
+    required String sessionId,
+    String? summaryNote,
+    bool cancelled = false,
+  }) async {
+    final Map<String, dynamic> dto = await _apiClient.patch(
+      '/voice-support/$sessionId/end',
+      body: <String, dynamic>{
+        if (summaryNote != null && summaryNote.trim().isNotEmpty)
+          'summaryNote': summaryNote.trim(),
+        'cancelled': cancelled,
+      },
+    );
+    return VoiceSupportSessionModel.fromJson(dto);
   }
 }

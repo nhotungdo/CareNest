@@ -21,6 +21,7 @@ import com.carenest.backend.entity.Smartwatch;
 import com.carenest.backend.entity.Staff;
 import com.carenest.backend.entity.VerificationQuestionTemplate;
 import com.carenest.backend.entity.VitalRecord;
+import com.carenest.backend.enums.AccountStatus;
 import com.carenest.backend.enums.AlertSeverity;
 import com.carenest.backend.enums.AlertStatus;
 import com.carenest.backend.enums.AlertTriggerSource;
@@ -104,7 +105,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
             return PageResponse.from(alerts.map(a -> toResponse(a, false)));
         }
 
-        if (actor.role() == UserRole.FAMILY_MEMBER) {
+        if (actor.role() == UserRole.FAMILY_MEMBER || actor.role() == UserRole.ELDER) {
             throw new BadRequestException("elderId is required");
         }
         if (actor.role() != UserRole.STAFF && actor.role() != UserRole.MANAGER) {
@@ -132,7 +133,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
     public EmergencyAlertDetailResponse getDetail(CustomUserDetails actor, String id) {
         EmergencyAlert alert = repository.findById(id).orElseThrow(ResourceNotFoundException::new);
         Elder elder = alert.getElder();
-        if (actor.role() == UserRole.FAMILY_MEMBER) {
+        if (actor.role() == UserRole.FAMILY_MEMBER || actor.role() == UserRole.ELDER) {
             access.requireElderAccess(actor, elder.getId());
         } else if (actor.role() != UserRole.STAFF && actor.role() != UserRole.MANAGER) {
             throw new ForbiddenException();
@@ -300,26 +301,33 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
         if (actor.role() != UserRole.STAFF) {
             throw new ForbiddenException();
         }
-        EmergencyAlert alert = repository.findById(id).orElseThrow(ResourceNotFoundException::new);
+        EmergencyAlert alert = loadAlertForUpdate(id);
 
         if (alert.getAlertStatus() == AlertStatus.RESOLVED) {
             throw new ConflictException("Alert is already resolved");
+        }
+
+        Staff staff = staffs.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
+        if (staff.getAccountStatus() != null && staff.getAccountStatus() != AccountStatus.ACTIVE) {
+            throw new ForbiddenException();
         }
 
         Optional<ProblemSolving> existingLock = problemSolvings.findFirstByAlert_IdOrderBySolvedAtDesc(alert.getId());
         if (existingLock.isPresent()) {
             Staff owner = existingLock.get().getStaff();
             if (!owner.getId().equals(actor.id())) {
-                throw new ConflictException("Alert already acknowledged by " + owner.getFullName());
+                throw new ConflictException("Cảnh báo đã được tiếp nhận bởi " + owner.getFullName());
+            }
+            if (alert.getAlertStatus() == AlertStatus.NEW) {
+                alert.setAlertStatus(AlertStatus.PROCESSING);
+                alert.setAssignedStaff(staff);
+                alert = repository.save(alert);
             }
             return toResponse(alert, false, owner, existingLock.get().getActionTaken());
         }
 
-        Staff staff = staffs.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
         alert.setAlertStatus(AlertStatus.PROCESSING);
-        if (alert.getAssignedStaff() == null) {
-            alert.setAssignedStaff(staff);
-        }
+        alert.setAssignedStaff(staff);
         EmergencyAlert savedAlert = repository.save(alert);
 
         ProblemSolving lock = new ProblemSolving();
@@ -333,6 +341,12 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
         EmergencyAlertResponse response = toResponse(savedAlert, false, staff, lock.getActionTaken());
         streamService.broadcast("alert.acknowledged", response);
         return response;
+    }
+
+    private EmergencyAlert loadAlertForUpdate(String id) {
+        return repository.findByIdForUpdate(id)
+                .or(() -> repository.findById(id))
+                .orElseThrow(ResourceNotFoundException::new);
     }
 
     /**
@@ -571,19 +585,20 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
      * Đảm bảo nhân viên hiện tại đang giữ khóa xử lý sự cố (tự động tiếp nhận nếu sự cố đang NEW).
      */
     private ProblemSolving ensureStaffLock(CustomUserDetails actor, EmergencyAlert alert) {
+        Staff staff = staffs.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
+        if (staff.getAccountStatus() != null && staff.getAccountStatus() != AccountStatus.ACTIVE) {
+            throw new ForbiddenException();
+        }
         Optional<ProblemSolving> existingLock = problemSolvings.findFirstByAlert_IdOrderBySolvedAtDesc(alert.getId());
         if (existingLock.isPresent()) {
             Staff owner = existingLock.get().getStaff();
             if (!owner.getId().equals(actor.id())) {
-                throw new ConflictException("Alert is locked by " + owner.getFullName());
+                throw new ConflictException("Cảnh báo đang được khóa xử lý bởi " + owner.getFullName());
             }
             return existingLock.get();
         }
-        Staff staff = staffs.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
         alert.setAlertStatus(AlertStatus.PROCESSING);
-        if (alert.getAssignedStaff() == null) {
-            alert.setAssignedStaff(staff);
-        }
+        alert.setAssignedStaff(staff);
         EmergencyAlert savedAlert = repository.save(alert);
 
         ProblemSolving lock = new ProblemSolving();
@@ -617,7 +632,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
             }
         }
         List<VerificationQuestionTemplate> defaults = verificationTemplates
-                .findByTriggerSourceAndIsActiveTrueOrderBySortOrderAscCreatedAtAsc(alert.getTriggerSource());
+                .findByTriggerSourceAndIsActiveTrueOrderBySortOrderAscCreatedAtAsc(alert.getTriggerSource().name());
         if (!defaults.isEmpty()) {
             List<String> fromDefault = readQuestions(defaults.getFirst().getQuestionsJson());
             if (!fromDefault.isEmpty()) {

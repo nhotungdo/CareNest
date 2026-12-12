@@ -19,7 +19,8 @@ class _ProfileClient extends ApiClient {
       'phone': '0900000000',
       'experienceYears': 2,
       'skills': ['Chăm sóc'],
-      'recruitmentStatus': firstSubmission || awaitingReview || submittedPath != null
+      'recruitmentStatus':
+          firstSubmission || awaitingReview || submittedPath != null
           ? 'PENDING'
           : 'REJECTED',
       'submittedAt': firstSubmission && submittedPath == null
@@ -75,11 +76,12 @@ void main() {
       expect(find.text('0900000000'), findsNothing);
       expect(find.textContaining('Cập nhật CV'), findsOneWidget);
 
-      final bathing = find.text('Tắm rửa người già');
+      final bathing = find.text('Chăm sóc cá nhân');
       await tester.scrollUntilVisible(bathing, 180, scrollable: scrollable);
       await tester.tap(bathing);
       await tester.pumpAndSettle();
-      final cleaning = find.text('Dọn dẹp nhà cửa');
+      final cleaning = find.text('Hỗ trợ sinh hoạt');
+      await tester.scrollUntilVisible(cleaning, 100, scrollable: scrollable);
       await tester.tap(cleaning);
       await tester.pumpAndSettle();
 
@@ -99,7 +101,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(ward, 150, scrollable: scrollable);
-      tester.widget<DropdownButton<String>>(ward).onChanged!('Phường Bến Thành');
+      tester.widget<DropdownButton<String>>(ward).onChanged!(
+        'Phường Bến Thành',
+      );
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(save, 220, scrollable: scrollable);
       await tester.ensureVisible(save);
@@ -114,13 +118,16 @@ void main() {
           'personalBio',
           'experienceYears',
           'skills',
-          'desiredJobs',
+          'specialtyGroups',
           'preferredWorkArea',
         ]),
       );
       expect(client.saved?['experienceYears'], 2);
       expect(client.saved?['skills'], ['Chăm sóc']);
-      expect(client.saved?['desiredJobs'], ['BATHING', 'HOUSE_CLEANING']);
+      expect(client.saved?['specialtyGroups'], [
+        'PERSONAL_CARE',
+        'DAILY_LIVING',
+      ]);
       expect(client.submittedPath, '/caregiver-profiles/me/submit');
       await tester.pumpWidget(const SizedBox.shrink());
     },
@@ -152,13 +159,19 @@ void main() {
     expect(find.text('Họ và tên'), findsNothing);
     expect(find.text('Số điện thoại'), findsNothing);
     final scrollable = find.byType(Scrollable).first;
-    final companionship = find.text('Tâm sự');
+    final companionship = find.text('Chăm sóc tinh thần');
     await tester.scrollUntilVisible(companionship, 180, scrollable: scrollable);
     await tester.ensureVisible(companionship);
     await tester.pumpAndSettle();
     await tester.tap(companionship);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Đưa đi du lịch'));
+    final outsideSupport = find.text('Hỗ trợ bên ngoài');
+    await tester.scrollUntilVisible(
+      outsideSupport,
+      100,
+      scrollable: scrollable,
+    );
+    await tester.tap(outsideSupport);
     await tester.pumpAndSettle();
     final province = find.byKey(const ValueKey('work-area-province'));
     final ward = find.byKey(const ValueKey('work-area-ward'));
@@ -169,7 +182,10 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(
-      tester.widget<DropdownButton<String>>(ward).items!.map((item) => item.value),
+      tester
+          .widget<DropdownButton<String>>(ward)
+          .items!
+          .map((item) => item.value),
       isNot(contains('Phường Bến Thành')),
     );
     tester.widget<DropdownButton<String>>(ward).onChanged!('Phường Ba Đình');
@@ -192,7 +208,10 @@ void main() {
     await tester.tap(send);
     await tester.pumpAndSettle();
     expect(client.saved?['fullName'], 'Caregiver Test');
-    expect(client.saved?['desiredJobs'], ['COMPANIONSHIP', 'TRAVEL_COMPANION']);
+    expect(client.saved?['specialtyGroups'], [
+      'EMOTIONAL_SUPPORT',
+      'OUTSIDE_SUPPORT',
+    ]);
     expect(
       client.saved?['preferredWorkArea'],
       'Phường Bến Thành, Thành phố Hồ Chí Minh',

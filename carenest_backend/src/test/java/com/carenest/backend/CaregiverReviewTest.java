@@ -5,6 +5,7 @@ import com.carenest.backend.dto.request.CaregiverReviewRequest;
 import com.carenest.backend.entity.Caregiver;
 import com.carenest.backend.entity.Manager;
 import com.carenest.backend.enums.CaregiverDocType;
+import com.carenest.backend.enums.CaregiverSpecialtyGroup;
 import com.carenest.backend.enums.RecruitmentStatus;
 import com.carenest.backend.enums.UserRole;
 import com.carenest.backend.exception.BadRequestException;
@@ -13,6 +14,7 @@ import com.carenest.backend.repository.CaregiverDocRepository;
 import com.carenest.backend.repository.CaregiverRepository;
 import com.carenest.backend.repository.ManagerRepository;
 import com.carenest.backend.security.CustomUserDetails;
+import com.carenest.backend.service.impl.CaregiverDocumentStorage;
 import com.carenest.backend.service.impl.CaregiverProfileServiceImpl;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDateTime;
@@ -32,7 +34,8 @@ class CaregiverReviewTest {
         var docs = mock(CaregiverDocRepository.class);
         var managers = mock(ManagerRepository.class);
         var mapper = new ObjectMapper();
-        var service = new CaregiverProfileServiceImpl(caregivers, docs, managers, mapper);
+        var service = new CaregiverProfileServiceImpl(caregivers, docs, managers, mapper,
+                mock(CaregiverDocumentStorage.class));
         var caregiver = new Caregiver();
         caregiver.setId("caregiver");
         caregiver.setExperienceYears(2);
@@ -57,7 +60,8 @@ class CaregiverReviewTest {
 
         assertThatThrownBy(() -> service.submit(owner, null)).isInstanceOf(BadRequestException.class);
         var request = new CaregiverProfileRequest("Caregiver", null, 2,
-                List.of("Personal care"), null, " Phường Bến Thành, Thành phố Hồ Chí Minh ");
+                List.of("Personal care"), null, " Phường Bến Thành, Thành phố Hồ Chí Minh ",
+                List.of(CaregiverSpecialtyGroup.PERSONAL_CARE, CaregiverSpecialtyGroup.DAILY_LIVING));
         var resubmission = service.submit(owner, request);
         assertThatThrownBy(() -> service.save(owner, request)).isInstanceOf(ConflictException.class);
         assertThat(resubmission.recruitmentStatus()).isEqualTo(RecruitmentStatus.PENDING);
@@ -69,6 +73,8 @@ class CaregiverReviewTest {
                 .isInstanceOf(ConflictException.class);
         var approval = service.review(reviewer, "caregiver",
                 new CaregiverReviewRequest(RecruitmentStatus.APPROVED, resubmission.submittedAt(), null));
+        assertThat(approval.specialtyGroups()).isEqualTo(new ObjectMapper().valueToTree(
+                List.of("PERSONAL_CARE", "DAILY_LIVING")));
         assertThat(approval.recruitmentStatus()).isEqualTo(RecruitmentStatus.APPROVED);
         assertThat(caregiver.getApprovedByManager()).isSameAs(manager);
     }

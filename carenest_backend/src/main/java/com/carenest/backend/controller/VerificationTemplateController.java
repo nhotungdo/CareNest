@@ -4,7 +4,6 @@ import com.carenest.backend.dto.request.ReorderTemplateRequest;
 import com.carenest.backend.dto.request.VerificationTemplateRequest;
 import com.carenest.backend.dto.response.ApiResponse;
 import com.carenest.backend.dto.response.VerificationTemplateResponse;
-import com.carenest.backend.enums.AlertTriggerSource;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.VerificationTemplateService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -43,7 +42,7 @@ public class VerificationTemplateController {
     @GetMapping
     @Operation(summary = "List verification templates")
     public ApiResponse<List<VerificationTemplateResponse>> list(
-            @RequestParam(required = false) AlertTriggerSource triggerSource,
+            @RequestParam(required = false) String triggerSource,
             @RequestParam(required = false) Boolean activeOnly) {
         return ApiResponse.ok(service.list(triggerSource, activeOnly));
     }

@@ -1,0 +1,13 @@
+$kind: http-request
+order: 15000
+method: GET
+url: '{{base_url}}/api/v1/manager/service-coordination/jobs/{{matching_booking_id}}/matching'
+headers:
+  Authorization: 'Bearer {{manager_token}}'
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Manager can read matching progress', () => {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.json().data.history).to.be.an('array');
+      });

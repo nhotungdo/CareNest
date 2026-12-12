@@ -3,6 +3,7 @@ package com.carenest.backend.entity;
 import com.carenest.backend.enums.AccountStatus;
 import com.carenest.backend.enums.ElderProfileStatus;
 import com.carenest.backend.enums.Gender;
+import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.persistence.*;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -76,6 +77,10 @@ public class Elder {
 
     @Column(name = "local_emergency_phone", length = 20)
     private String localEmergencyPhone;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "emergency_contacts")
+    private JsonNode emergencyContacts;
 
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)

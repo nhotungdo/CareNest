@@ -58,7 +58,7 @@ public class ElderController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary = "Create an elderly profile (FAMILY_MEMBER only)")
+    @Operation(summary = "Create an elderly profile (FAMILY_MEMBER or MANAGER)")
     public ApiResponse<ElderResponse> create(
             @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
             @Valid @RequestBody ElderUpsertRequest request) {
@@ -66,7 +66,7 @@ public class ElderController {
     }
 
     @PutMapping("/{id}")
-    @Operation(summary = "Update an elderly profile (FAMILY_MEMBER owner only)")
+    @Operation(summary = "Update an elderly profile, account status, and emergency contacts (FAMILY_MEMBER, ELDER, or MANAGER)")
     public ApiResponse<ElderResponse> updateByFamily(
             @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
             @PathVariable @Pattern(regexp = UUID_REGEX) String id,

@@ -1,0 +1,15 @@
+$kind: http-request
+order: 7000
+method: PUT
+url: '{{base_url}}/api/v1/manager/service-coordination/jobs/{{unpaid_job_id}}/assignment'
+headers:
+  Authorization: 'Bearer {{manager_token}}'
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {"caregiverId":"{{caregiver_id}}"}
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('HTTP status 409', () => pm.response.to.have.status(409));

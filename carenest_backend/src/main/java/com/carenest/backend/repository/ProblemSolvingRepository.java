@@ -17,4 +17,5 @@ public interface ProblemSolvingRepository extends JpaRepository<ProblemSolving, 
             String elderId, VerificationStatus verificationStatus);
     List<ProblemSolving> findByRemeasureRequestedTrueAndSolvedAtBetweenOrderBySolvedAtDesc(
             LocalDateTime start, LocalDateTime end);
+    boolean existsByStaff_Id(String staffId);
 }

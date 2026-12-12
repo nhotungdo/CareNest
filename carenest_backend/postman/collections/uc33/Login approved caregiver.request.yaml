@@ -1,0 +1,21 @@
+$kind: http-request
+order: 2000
+method: POST
+url: '{{base_url}}/api/v1/auth/login'
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {"identifier":"{{caregiver_phone}}","password":"{{caregiver_password}}","accountType":"CAREGIVER"}
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('HTTP status 200', () => pm.response.to.have.status(200));
+      pm.test('Response matches UC-33 contract', () => {
+        pm.collectionVariables.set('caregiver_token', pm.response.json().data.accessToken);
+        const date = new Date(Date.now() + 7 * 3600000 + 86400000);
+        pm.collectionVariables.set('work_day', date.toISOString().slice(0, 10));
+        date.setUTCDate(date.getUTCDate() + 1);
+        pm.collectionVariables.set('next_day', date.toISOString().slice(0, 10));
+      });

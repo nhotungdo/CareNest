@@ -7,31 +7,29 @@ import 'package:flutter/services.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/network/api_client.dart';
+import 'package:carenest_mobile/core/network/carenest_session.dart';
+import 'package:carenest_mobile/core/routes/app_routes.dart';
+import 'package:carenest_mobile/features/caregiver_work/caregiver_job_labels.dart';
 
 class CaregiverProfileScreen extends StatefulWidget {
   const CaregiverProfileScreen({
     super.key,
     required this.client,
     this.fromRegistration = false,
+    this.redirectApprovedToHome = true,
   });
 
   final ApiClient client;
   final bool fromRegistration;
+  final bool redirectApprovedToHome;
 
   @override
   State<CaregiverProfileScreen> createState() => _CaregiverProfileScreenState();
 }
 
-class _CaregiverProfileScreenState extends State<CaregiverProfileScreen> {
+class _CaregiverProfileScreenState extends State<CaregiverProfileScreen>
+    with WidgetsBindingObserver {
   static const _path = '/caregiver-profiles/me';
-  static const _jobs = {
-    'BATHING': 'Tắm rửa người già',
-    'HOUSE_CLEANING': 'Dọn dẹp nhà cửa',
-    'MEAL_ASSISTANCE': 'Hỗ trợ ăn uống',
-    'MEDICAL_ESCORT': 'Đưa đi khám bệnh',
-    'COMPANIONSHIP': 'Tâm sự',
-    'TRAVEL_COMPANION': 'Đưa đi du lịch',
-  };
   static const _documents = {
     'CERTIFICATE': 'Chứng chỉ chuyên môn',
     'CRIMINAL_RECORD': 'Lý lịch tư pháp',
@@ -45,16 +43,18 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen> {
   String? _province;
   String? _ward;
   String _previousWorkArea = '';
-  final _desiredJobs = <String>{};
+  final _specialtyGroups = <String>{};
   Map<String, dynamic>? _profile;
   bool _busy = false;
   String? _message;
   Timer? _reviewTimer;
   bool _checkingReview = false;
+  bool _openingHome = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
     _reviewTimer = Timer.periodic(
       const Duration(seconds: 30),
@@ -64,11 +64,36 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _reviewTimer?.cancel();
     _bio.dispose();
     _years.dispose();
     _skills.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _checkReview();
+  }
+
+  Future<bool> _openHomeIfApproved(Map<String, dynamic> profile) async {
+    final session = CareNestSession.instance;
+    if (!widget.redirectApprovedToHome ||
+        profile['recruitmentStatus'] != 'APPROVED' ||
+        !session.isCaregiver ||
+        !identical(widget.client, session.apiClient)) {
+      return false;
+    }
+    if (_openingHome) return true;
+    _openingHome = true;
+    await session.confirmCaregiverApproval(profile);
+    if (mounted && session.isAuthenticated) {
+      Navigator.of(
+        context,
+      ).pushNamedAndRemoveUntil(AppRoutes.caregiverHome, (_) => false);
+    }
+    return true;
   }
 
   Map<String, dynamic> _unwrapProfile(Map<String, dynamic> result) {
@@ -89,6 +114,7 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen> {
       final result = await widget.client.get(_path);
       if (!mounted || _busy || _profile != previous) return;
       final profile = _unwrapProfile(result);
+      if (await _openHomeIfApproved(profile) || !mounted) return;
       setState(() => _profile = profile);
     } catch (_) {
       // Leave the displayed status in place and retry at the next check.
@@ -119,31 +145,33 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen> {
 
   Future<void> _load() => _run(() async {
     final result = await widget.client.get(_path);
-    final catalog = await rootBundle.load('assets/vietnam_work_areas.json');
     if (!mounted) return;
     final data = _unwrapProfile(result);
+    if (await _openHomeIfApproved(data) || !mounted) return;
+    final catalog = await rootBundle.load('assets/vietnam_work_areas.json');
+    if (!mounted) return;
     _bio.text = data['personalBio'] as String? ?? '';
     _years.text = data['experienceYears']?.toString() ?? '';
-    final catalogJson = utf8.decode(catalog.buffer.asUint8List(
-      catalog.offsetInBytes,
-      catalog.lengthInBytes,
-    ));
+    final catalogJson = utf8.decode(
+      catalog.buffer.asUint8List(catalog.offsetInBytes, catalog.lengthInBytes),
+    );
     _workAreas = (jsonDecode(catalogJson) as Map<String, dynamic>).map(
       (province, wards) => MapEntry(province, List<String>.from(wards as List)),
     );
     _previousWorkArea = data['preferredWorkArea'] as String? ?? '';
     final parts = _previousWorkArea.split(', ');
-    if (parts.length == 2 && (_workAreas[parts.last]?.contains(parts.first) ?? false)) {
+    if (parts.length == 2 &&
+        (_workAreas[parts.last]?.contains(parts.first) ?? false)) {
       _province = parts.last;
       _ward = parts.first;
       _previousWorkArea = '';
     }
     final skills = data['skills'];
     _skills.text = skills is List ? skills.whereType<String>().join('\n') : '';
-    final jobs = data['desiredJobs'];
-    _desiredJobs
+    final groups = data['specialtyGroups'];
+    _specialtyGroups
       ..clear()
-      ..addAll(jobs is List ? _jobs.keys.where(jobs.contains) : const []);
+      ..addAll(groups is List ? groups.whereType<String>() : const []);
     _profile = data;
   });
 
@@ -165,7 +193,8 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen> {
         skills.isEmpty ||
         skills.length > 50 ||
         skills.any((skill) => skill.length > 120)) {
-      _message = 'Nhập số năm kinh nghiệm từ 0 đến 100 và từ 1 đến 50 kỹ năng (tối đa 120 ký tự mỗi kỹ năng).';
+      _message =
+          'Nhập số năm kinh nghiệm từ 0 đến 100 và từ 1 đến 50 kỹ năng (tối đa 120 ký tự mỗi kỹ năng).';
       return;
     }
     final uploaded = _profile?['documents'] as List? ?? [];
@@ -180,7 +209,7 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen> {
         'personalBio': _bio.text.trim(),
         'experienceYears': years,
         'skills': skills,
-        'desiredJobs': _jobs.keys.where(_desiredJobs.contains).toList(),
+        'specialtyGroups': _specialtyGroups.toList(),
         'preferredWorkArea': '$_ward, $_province',
       },
     );
@@ -232,64 +261,6 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen> {
     ),
   );
 
-  Widget _jobChoices(bool canEdit) => LayoutBuilder(
-    builder: (context, constraints) {
-      const spacing = 8.0;
-      final buttonWidth = (constraints.maxWidth - spacing) / 2;
-      return Wrap(
-        spacing: spacing,
-        runSpacing: spacing,
-        children: [
-          for (final job in _jobs.entries)
-            SizedBox(
-              width: buttonWidth,
-              child: Semantics(
-                selected: _desiredJobs.contains(job.key),
-                child: OutlinedButton(
-                  onPressed: canEdit
-                      ? () => setState(() {
-                          if (!_desiredJobs.remove(job.key)) {
-                            _desiredJobs.add(job.key);
-                          }
-                        })
-                      : null,
-                  style: OutlinedButton.styleFrom(
-                    visualDensity: VisualDensity.standard,
-                    minimumSize: const Size(0, 56),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 12,
-                    ),
-                    foregroundColor: _desiredJobs.contains(job.key)
-                        ? Colors.white
-                        : AppColors.textPrimary,
-                    disabledForegroundColor: _desiredJobs.contains(job.key)
-                        ? Colors.white
-                        : AppColors.textSecondary,
-                    backgroundColor: _desiredJobs.contains(job.key)
-                        ? AppColors.primary
-                        : AppColors.background,
-                    disabledBackgroundColor: _desiredJobs.contains(job.key)
-                        ? AppColors.primary
-                        : AppColors.background,
-                    side: BorderSide(
-                      color: _desiredJobs.contains(job.key)
-                          ? AppColors.primary
-                          : AppColors.inputBorder,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                  ),
-                  child: Text(job.value, textAlign: TextAlign.center),
-                ),
-              ),
-            ),
-        ],
-      );
-    },
-  );
-
   @override
   Widget build(BuildContext context) {
     final profile = _profile;
@@ -313,6 +284,20 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen> {
       appBar: AppBar(
         backgroundColor: AppColors.background,
         centerTitle: true,
+        actions: [
+          if (CareNestSession.instance.isCaregiver)
+            IconButton(
+              tooltip: 'Đăng xuất',
+              icon: const Icon(Icons.logout_rounded),
+              onPressed: () async {
+                await CareNestSession.instance.logout();
+                if (!context.mounted) return;
+                Navigator.of(
+                  context,
+                ).pushNamedAndRemoveUntil(AppRoutes.login, (_) => false);
+              },
+            ),
+        ],
         title: DecoratedBox(
           decoration: BoxDecoration(
             color: AppColors.card,
@@ -344,7 +329,15 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen> {
           if (profile != null) ...[
             Text(label, style: Theme.of(context).textTheme.titleMedium),
             if (firstSubmission && !widget.fromRegistration)
-              const Text('Hoàn tất hồ sơ ở bước giấy tờ của luồng đăng ký.'),
+              OutlinedButton(
+                onPressed: _busy
+                    ? null
+                    : () => Navigator.of(context).pushReplacementNamed(
+                        AppRoutes.caregiverRegistrationDocuments,
+                        arguments: widget.client,
+                      ),
+                child: const Text('Hoàn tất hồ sơ'),
+              ),
             if (rejectionReason != null)
               Semantics(
                 liveRegion: true,
@@ -384,8 +377,29 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen> {
               ),
             ]),
             _section([
-              Text('Chọn công việc muốn nhận', style: heading),
-              _jobChoices(canEdit),
+              Material(
+                type: MaterialType.transparency,
+                child: Column(
+                  children: [
+                    Text('Nhóm chuyên môn', style: heading),
+                    for (final group in caregiverSpecialtyGroups)
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(group.label),
+                        value: _specialtyGroups.contains(group.code),
+                        onChanged: canEdit
+                            ? (selected) => setState(() {
+                                if (selected == true) {
+                                  _specialtyGroups.add(group.code);
+                                } else {
+                                  _specialtyGroups.remove(group.code);
+                                }
+                              })
+                            : null,
+                      ),
+                  ],
+                ),
+              ),
             ]),
             _section([
               Text('Khu vực muốn nhận việc (bắt buộc)', style: heading),
@@ -401,7 +415,10 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen> {
                     isExpanded: true,
                     items: [
                       for (final province in _workAreas.keys)
-                        DropdownMenuItem(value: province, child: Text(province)),
+                        DropdownMenuItem(
+                          value: province,
+                          child: Text(province),
+                        ),
                     ],
                     onChanged: canEdit
                         ? (value) => setState(() {
@@ -419,12 +436,15 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen> {
                   child: DropdownButton<String>(
                     key: const ValueKey('work-area-ward'),
                     value: _ward,
-                    hint: Text(_province == null
-                        ? 'Chọn tỉnh/thành phố trước'
-                        : 'Chọn phường/xã'),
+                    hint: Text(
+                      _province == null
+                          ? 'Chọn tỉnh/thành phố trước'
+                          : 'Chọn phường/xã',
+                    ),
                     isExpanded: true,
                     items: [
-                      for (final ward in _workAreas[_province] ?? const <String>[])
+                      for (final ward
+                          in _workAreas[_province] ?? const <String>[])
                         DropdownMenuItem(value: ward, child: Text(ward)),
                     ],
                     onChanged: canEdit && _province != null

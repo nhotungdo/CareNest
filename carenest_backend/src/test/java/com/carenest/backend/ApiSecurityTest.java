@@ -1,5 +1,9 @@
 package com.carenest.backend;
 
+import com.carenest.backend.ai.CompanionResponseGuardrail;
+import com.carenest.backend.ai.CompanionSafetyClassifier;
+import com.carenest.backend.ai.FewShotDatasetLoader;
+import com.carenest.backend.ai.VoiceCareRequestParser;
 import com.carenest.backend.config.SecurityConfig;
 import com.carenest.backend.entity.*;
 import com.carenest.backend.enums.AccountStatus;
@@ -61,10 +65,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         StaffServiceImpl.class, MonitoringShiftServiceImpl.class, ManagerServiceImpl.class, FamilyMemberServiceImpl.class,
         ElderServiceImpl.class, CameraServiceImpl.class, SmartwatchServiceImpl.class, DevicePackageServiceImpl.class, VitalRecordServiceImpl.class,
         AlertStreamServiceImpl.class, EmergencyAlertServiceImpl.class, ProblemSolvingServiceImpl.class,
-        VerificationTemplateServiceImpl.class, ShiftHandoverServiceImpl.class,
+        VerificationTemplateServiceImpl.class, ShiftHandoverServiceImpl.class, VoiceSupportServiceImpl.class,
         ReminderServiceImpl.class, CaregiverServiceImpl.class, CaregiverProfileServiceImpl.class,
         CaregiverDocServiceImpl.class,
         ServiceRequestServiceImpl.class, ServerMaintenanceServiceImpl.class, FeedbackServiceImpl.class,
+        CompanionSafetyClassifier.class, FewShotDatasetLoader.class, CompanionResponseGuardrail.class,
+        VoiceCareRequestParser.class, WatchReminderDeliveryService.class,
         CompanionServiceImpl.class, AdminAiConfigServiceImpl.class})
 class ApiSecurityTest {
     private static final String ACCOUNT_ID = "96c79a18-9ced-4a6f-8826-d45a923dcfac";
@@ -88,10 +94,16 @@ class ApiSecurityTest {
     @MockitoBean StaffRepository staff;
     @MockitoBean MonitoringShiftRepository monitoringShifts;
     @MockitoBean ShiftHandoverRepository shiftHandovers;
+    @MockitoBean VoiceSupportSessionRepository voiceSupportSessions;
+    @MockitoBean VoiceSupportMessageRepository voiceSupportMessages;
     @MockitoBean ManagerRepository managers;
     @MockitoBean FamilyMemberRepository families;
     @MockitoBean CaregiverRepository caregivers;
     @MockitoBean CaregiverDocRepository caregiverDocs;
+    @MockitoBean com.carenest.backend.service.impl.CaregiverDocumentStorage caregiverDocumentStorage;
+    @MockitoBean com.carenest.backend.service.CaregiverWorkSettingsService caregiverWorkSettings;
+    @MockitoBean com.carenest.backend.service.ServiceCoordinationService serviceCoordination;
+    @MockitoBean com.carenest.backend.service.AutomaticAssignmentService automaticAssignment;
     @MockitoBean ElderRepository elders;
     @MockitoBean DeviceInventoryRepository deviceInventory;
     @MockitoBean CameraRepository cameras;
@@ -101,6 +113,7 @@ class ApiSecurityTest {
     @MockitoBean ProblemSolvingRepository problemSolvings;
     @MockitoBean VerificationQuestionTemplateRepository verificationTemplates;
     @MockitoBean EmergencyDispatchLogRepository dispatchLogs;
+    @MockitoBean ReminderRepository reminders;
     @MockitoBean ServiceRequestRepository serviceRequests;
     @MockitoBean FeedbackRepository feedbacks;
     @MockitoBean ServerMaintenanceRepository serverMaintenances;
@@ -109,6 +122,7 @@ class ApiSecurityTest {
     @MockitoBean AiCompanionSettingRepository companionSettings;
     @MockitoBean AiCompanionSessionRepository companionSessions;
     @MockitoBean AiConversationTurnRepository conversationTurns;
+    @MockitoBean RolePermissionRepository rolePermissions;
     @MockitoBean GeminiClient geminiClient;
     @MockitoBean GoogleCloudSpeechClient speechClient;
 
@@ -121,12 +135,13 @@ class ApiSecurityTest {
                 .distinct()
                 .toList();
         assertThat(paths).containsExactlyInAnyOrder(
-                "/auth/login", "/auth/auto-login",
+                "/auth/login", "/auth/auto-login", "/auth/watch-login",
                 "/auth/login/send-otp", "/auth/login/verify-otp",
                 "/auth/send-otp", "/auth/verify-otp",
                 "/auth/register", "/auth/me", "/auth/logout",
                 "/admins/accounts", "/admins/accounts/{role}/{id}",
-                "/admins/accounts/{role}/{id}/status", "/admins/roles-permissions", "/admins/{id}",
+                "/admins/accounts/{role}/{id}/status", "/admins/roles-permissions",
+                "/admins/roles-permissions/{role}", "/admins/{id}",
                 "/staffs", "/staffs/me/elders", "/staffs/{id}", "/staffs/{id}/duty-status", "/staffs/{id}/account-status",
                 "/shifts", "/shifts/{id}",
                 "/shift-handovers", "/shift-handovers/briefing", "/shift-handovers/{id}/acknowledge",
@@ -143,11 +158,26 @@ class ApiSecurityTest {
                 "/emergency-alerts/sos", "/emergency-alerts/{id}/acknowledge",
                 "/emergency-alerts/{id}/verify-voice", "/emergency-alerts/{id}/verify-reply",
                 "/emergency-alerts/{id}/dispatch", "/emergency-alerts/{id}/resolve",
+                "/voice-support", "/voice-support/watch/active", "/voice-support/{id}",
+                "/voice-support/request", "/voice-support/{id}/accept",
+                "/voice-support/{id}/messages", "/voice-support/{id}/voice",
+                "/voice-support/messages/{messageId}/audio", "/voice-support/{id}/end",
+                "/voice-support/{id}/escalate",
                 "/problem-solvings/{id}", "/reminders/{id}", "/reminders",
+                "/reminders/{id}/toggle", "/reminders/{id}/trigger-now",
+                "/watch/reminders", "/watch/reminders/due", "/watch/reminders/{id}/ack",
                 "/caregivers", "/caregivers/{id}", "/caregivers/{id}/recruitment",
                 "/caregiver-profiles/me", "/caregiver-profiles/{id}", "/caregiver-profiles/pending",
                 "/caregiver-profiles/me/documents/{type}", "/caregiver-profiles/{id}/documents/{type}",
                 "/caregiver-profiles/me/submit", "/caregiver-profiles/{id}/review",
+                "/caregiver-work-settings/me/availability", "/caregiver-work-settings/me/availability/{id}",
+                "/caregiver-work-settings/me/preferred-jobs",
+                "/caregiver-work-settings/me/assignment-offers", "/caregiver-work-settings/me/assignment-offers/{id}/response",
+                "/manager/service-coordination/jobs/{id}/matching",
+                "/manager/service-coordination/catalog", "/manager/service-coordination/catalog/{id}",
+                "/manager/service-coordination/catalog/{id}/status",
+                "/manager/service-coordination/jobs", "/manager/service-coordination/jobs/{id}/candidates",
+                "/manager/service-coordination/jobs/{id}/assignment",
                 "/caregiver-docs/{id}", "/service-requests",
                 "/server-maintenances", "/server-maintenances/{id}",
                 "/feedbacks", "/feedbacks/{id}/acknowledge", "/feedbacks/{id}",
@@ -513,6 +543,89 @@ class ApiSecurityTest {
                 .andReturn().getResponse().getContentAsString();
         assertThat(matrixBody.toLowerCase()).doesNotContain("hộ lý");
         assertThat(matrixBody).contains("Người chăm sóc");
+
+        // UC-43: Admin creates Staff with custom permissions, switches Staff -> Manager, and edits Role Permissions
+        when(staff.existsByPhone("0904445555")).thenReturn(false);
+        when(staff.save(any(Staff.class))).thenAnswer(inv -> {
+            Staff saved = inv.getArgument(0);
+            saved.setId(STAFF_ID);
+            return saved;
+        });
+        mvc.perform(post("/api/v1/admins/accounts")
+                        .header("Authorization", bearerFor(ADMIN_ID, UserRole.ADMIN))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "role":"STAFF",
+                                  "fullName":"Đỗ Hoàng Long",
+                                  "phone":"0904445555",
+                                  "password":"test-password",
+                                  "workShift":"AFTERNOON",
+                                  "permissions":["Giám sát Camera AI theo ca","Điều phối cấp cứu 115"]
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.role").value("STAFF"))
+                .andExpect(jsonPath("$.data.permissions.length()").value(2));
+
+        Staff existingStaff = new Staff();
+        existingStaff.setId(STAFF_ID);
+        existingStaff.setFullName("Đỗ Hoàng Long");
+        existingStaff.setPhone("0904445555");
+        existingStaff.setPasswordHash(encoder.encode("test-password"));
+        existingStaff.setAccountStatus(AccountStatus.ACTIVE);
+        when(staff.findById(STAFF_ID)).thenReturn(Optional.of(existingStaff));
+        when(managers.existsByPhone("0904445555")).thenReturn(false);
+        when(managers.save(any(Manager.class))).thenAnswer(inv -> {
+            Manager saved = inv.getArgument(0);
+            saved.setId(MANAGER_ID);
+            return saved;
+        });
+
+        mvc.perform(put("/api/v1/admins/accounts/STAFF/{id}", STAFF_ID)
+                        .header("Authorization", bearerFor(ADMIN_ID, UserRole.ADMIN))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName":"Đỗ Hoàng Long",
+                                  "phone":"0904445555",
+                                  "newRole":"MANAGER",
+                                  "permissions":["Quản lý Người cao tuổi & SĐT Khẩn cấp (UC-05)"]
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.role").value("MANAGER"))
+                .andExpect(jsonPath("$.data.permissions[0]").value("Quản lý Người cao tuổi & SĐT Khẩn cấp (UC-05)"));
+
+        when(rolePermissions.save(any(RolePermission.class))).thenAnswer(inv -> inv.getArgument(0));
+        mvc.perform(put("/api/v1/admins/roles-permissions/MANAGER")
+                        .header("Authorization", bearerFor(ADMIN_ID, UserRole.ADMIN))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "displayName":"Manager · Điều phối & Hồ sơ",
+                                  "portal":"Web Portal",
+                                  "summary":"Quản lý hồ sơ Người cao tuổi, Staff và thiết bị.",
+                                  "allowedPermissions":["Quản lý hồ sơ Người cao tuổi & SĐT khẩn (UC-05)","Lập lịch ca trực Staff (UC-37)"],
+                                  "restrictedPermissions":["Không khóa tài khoản Admin"]
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.displayName").value("Manager · Điều phối & Hồ sơ"))
+                .andExpect(jsonPath("$.data.allowedPermissions.length()").value(2));
+
+        mvc.perform(put("/api/v1/admins/roles-permissions/ADMIN")
+                        .header("Authorization", bearerFor(ADMIN_ID, UserRole.ADMIN))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "displayName":"Admin",
+                                  "summary":"Invalid edit",
+                                  "allowedPermissions":["Some perm"],
+                                  "restrictedPermissions":[]
+                                }
+                                """))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
@@ -570,6 +683,40 @@ class ApiSecurityTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.localEmergencyPhone").value("0988777666"))
                 .andExpect(jsonPath("$.data.assignedStaffId").value(STAFF_ID));
+
+        // UC-05: Manager edits full elder profile, account status, and multi-entry emergency contacts via PUT /elders/{id}
+        mvc.perform(put("/api/v1/elders/{id}", ELDER_ID)
+                        .header("Authorization", bearerFor(MANAGER_ID, UserRole.MANAGER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName":"Nguyễn Thị Lan",
+                                  "dateOfBirth":"1950-05-10",
+                                  "gender":"FEMALE",
+                                  "relationshipWithFamily":"Mẹ ruột",
+                                  "homeAddress":"128 Võ Văn Tần, Quận 3",
+                                  "medicalHistoryNotes":"Tăng huyết áp, cần theo dõi sáng",
+                                  "accountStatus":"LOCKED",
+                                  "assignedStaffId":"%s",
+                                  "emergencyContacts":[
+                                    {"name":"Nguyễn Minh Anh","relationship":"Con gái","phone":"0919888777","isPrimary":true,"note":"Gọi đầu tiên"},
+                                    {"name":"Trạm Y tế Quận 3","relationship":"Y tế khu vực","phone":"0283930115","isPrimary":false}
+                                  ]
+                                }
+                                """.formatted(STAFF_ID)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.fullName").value("Bà Nguyễn Thị Lan"))
+                .andExpect(jsonPath("$.data.accountStatus").value("LOCKED"))
+                .andExpect(jsonPath("$.data.localEmergencyPhone").value("0919888777"))
+                .andExpect(jsonPath("$.data.emergencyContacts.length()").value(2));
+
+        // STAFF cannot edit elder profiles via PUT /elders/{id}
+        activeStaff();
+        mvc.perform(put("/api/v1/elders/{id}", ELDER_ID)
+                        .header("Authorization", bearerFor(STAFF_ID, UserRole.STAFF))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(upsertPayload))
+                .andExpect(status().isForbidden());
     }
 
     @Test
@@ -634,7 +781,7 @@ class ApiSecurityTest {
         when(speechClient.textToSpeechBase64(any(), any(), org.mockito.ArgumentMatchers.anyDouble())).thenReturn("");
 
         mvc.perform(multipart("/api/v1/watch/companion/sessions/{sessionId}/turns/voice", SESSION_ID)
-                        .param("textOverride", "Tôi khó chịu")
+                        .param("textOverride", "Tôi đau ngực khó thở quá")
                         .header("Authorization", bearer()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.safetyEscalated").value(true))

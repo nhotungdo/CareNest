@@ -1,6 +1,7 @@
 package com.carenest.backend.entity;
 
 import com.carenest.backend.enums.AccountStatus;
+import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 import lombok.Getter;
@@ -36,6 +37,10 @@ public class Manager {
 
     @Column(name = "phone", nullable = false, length = 20)
     private String phone;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "permissions")
+    private JsonNode permissions;
 
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)

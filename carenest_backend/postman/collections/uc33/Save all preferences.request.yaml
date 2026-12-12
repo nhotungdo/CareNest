@@ -1,0 +1,18 @@
+$kind: http-request
+order: 11500
+method: PUT
+url: '{{base_url}}/api/v1/caregiver-work-settings/me/preferred-jobs'
+headers:
+  Authorization: 'Bearer {{caregiver_token}}'
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {"desiredJobs":{{active_jobs}}}
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('All active services are selectable', () => {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.json().data.desiredJobs).to.have.members(JSON.parse(pm.collectionVariables.get('active_jobs')));
+      });
