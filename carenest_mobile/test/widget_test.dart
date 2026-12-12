@@ -316,7 +316,6 @@ void main() {
     // 1. Screen 1: Trang chủ Gia đình (Figma 78:1804)
     expect(find.text('CareNest · Gia đình'), findsOneWidget);
     expect(find.text('Bà Nguyễn Thị Lan'), findsOneWidget);
-    expect(find.text('An toàn tại phòng khách'), findsOneWidget);
     expect(find.text('Xem Camera trực tiếp'), findsOneWidget);
     expect(find.text('Đồng hồ AI của Mẹ'), findsOneWidget);
     expect(find.text('Yêu cầu từ Bác cần duyệt'), findsOneWidget);

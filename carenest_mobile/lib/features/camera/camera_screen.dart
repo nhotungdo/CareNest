@@ -1,16 +1,24 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/constants/app_text_styles.dart';
+import 'package:carenest_mobile/core/network/api_client.dart';
+import 'package:carenest_mobile/features/emergency/emergency_service.dart';
 
-/// Màn hình Camera AI & Sự cố chuẩn Figma gốc (79:2710).
+/// Màn hình Camera & Sự cố chuẩn Figma gốc (79:2710) + kết nối API thật (UC-10).
 class CameraScreen extends StatefulWidget {
   const CameraScreen({
     super.key,
+    this.elderId,
     this.elderName = 'Bà Nguyễn Thị Lan',
     this.isSoloElder = false,
   });
 
+  final String? elderId;
   final String elderName;
   final bool isSoloElder;
 
@@ -20,6 +28,228 @@ class CameraScreen extends StatefulWidget {
 
 class _CameraScreenState extends State<CameraScreen> {
   int _scenarioIndex = 0; // 0: Bình thường, 1: Nghi đột quỵ, 2: SOS Không phản hồi
+  bool _loadingLive = false;
+  List<Map<String, dynamic>> _liveCameras = <Map<String, dynamic>>[];
+  int _selectedCameraIndex = 0;
+  HttpClient? _frameClient;
+  Uint8List? _liveFrameBytes;
+  final ValueNotifier<Uint8List?> _liveFrameNotifier =
+      ValueNotifier<Uint8List?>(null);
+  int _lastFrameSeq = 0;
+  bool _streamLoopActive = false;
+
+  Map<String, dynamic>? get _activeCamera =>
+      _liveCameras.isNotEmpty && _selectedCameraIndex < _liveCameras.length
+          ? _liveCameras[_selectedCameraIndex]
+          : null;
+
+  String? get _liveSerial => _activeCamera?['serialNumber'] as String?;
+  String? get _liveRoom => _activeCamera?['roomName'] as String?;
+  String get _liveStatus => (_activeCamera?['status'] as String?) ?? 'ONLINE';
+  bool get _sendToMobileEnabled =>
+      (_activeCamera?['sendToMobileEnabled'] as bool?) ?? true;
+
+  @override
+  void initState() {
+    super.initState();
+    if (ApiClient.instance.isAuthenticated) {
+      _frameClient = HttpClient()..connectionTimeout = const Duration(seconds: 4);
+      _streamLoopActive = true;
+      _loadLiveCameraData();
+      _runLiveFrameLoop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _streamLoopActive = false;
+    _frameClient?.close(force: true);
+    _liveFrameNotifier.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadLiveCameraData() async {
+    setState(() => _loadingLive = true);
+    try {
+      String? targetElderId = widget.elderId;
+      if (targetElderId == null || targetElderId.isEmpty) {
+        final List<ElderSummary> elders = await EmergencyService().fetchMyElders();
+        if (elders.isNotEmpty) {
+          targetElderId = elders.first.id;
+        }
+      }
+      if (targetElderId == null || targetElderId.isEmpty) return;
+
+      final Map<String, dynamic> camRes = await ApiClient.instance
+          .get('/cameras?elderId=$targetElderId&page=0&size=20');
+      final List<Map<String, dynamic>> camItems =
+          _extractList(camRes).whereType<Map<String, dynamic>>().toList();
+
+      if (!mounted) return;
+      setState(() {
+        _liveCameras = camItems;
+        if (_selectedCameraIndex >= _liveCameras.length) {
+          _selectedCameraIndex = 0;
+        }
+      });
+    } catch (_) {
+      // Fallback safely when offline or unauthenticated
+    } finally {
+      if (mounted) setState(() => _loadingLive = false);
+    }
+  }
+
+  Future<void> _runLiveFrameLoop() async {
+    while (_streamLoopActive && mounted) {
+      final String? serial = _liveSerial;
+      final String? token = ApiClient.instance.authToken;
+      if (!ApiClient.instance.isAuthenticated ||
+          token == null ||
+          token.isEmpty ||
+          serial == null ||
+          serial.isEmpty ||
+          _liveStatus != 'ONLINE' ||
+          !_sendToMobileEnabled) {
+        if (_liveFrameBytes != null && mounted) {
+          _liveFrameNotifier.value = null;
+          setState(() {
+            _liveFrameBytes = null;
+            _lastFrameSeq = 0;
+          });
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        continue;
+      }
+
+      try {
+        final HttpClient client = _frameClient ?? HttpClient();
+        final Uri uri = Uri.parse(
+          '${ApiClient.instance.baseUrl}/camera-streams/${Uri.encodeComponent(serial)}/frame?afterSeq=$_lastFrameSeq',
+        );
+        final HttpClientRequest req = await client.getUrl(uri);
+        req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+        final HttpClientResponse res =
+            await req.close().timeout(const Duration(seconds: 3));
+        if (res.statusCode == 200) {
+          final Uint8List bytes = await consolidateHttpClientResponseBytes(res);
+          final String? seqHeader = res.headers.value('X-Frame-Seq');
+          final int nextSeq = int.tryParse(seqHeader ?? '') ?? _lastFrameSeq;
+          if (!mounted || !_streamLoopActive) break;
+          if (bytes.isNotEmpty) {
+            _liveFrameNotifier.value = bytes;
+            setState(() {
+              _liveFrameBytes = bytes;
+              _lastFrameSeq = nextSeq;
+            });
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 30));
+        } else {
+          await res.drain<void>();
+          await Future<void>.delayed(const Duration(milliseconds: 80));
+        }
+      } catch (_) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+    }
+  }
+
+  List<dynamic> _extractList(Map<String, dynamic> res) {
+    if (res['items'] is List<dynamic>) return res['items'] as List<dynamic>;
+    if (res['data'] is Map<String, dynamic>) {
+      final Map<String, dynamic> inner = res['data'] as Map<String, dynamic>;
+      if (inner['items'] is List<dynamic>) return inner['items'] as List<dynamic>;
+    }
+    return const <dynamic>[];
+  }
+
+  void _openFullscreenZoom() {
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black,
+      builder: (BuildContext ctx) {
+        return Dialog.fullscreen(
+          backgroundColor: Colors.black,
+          child: SafeArea(
+            child: Stack(
+              children: [
+                Center(
+                  child: InteractiveViewer(
+                    minScale: 1.0,
+                    maxScale: 4.0,
+                    child: ValueListenableBuilder<Uint8List?>(
+                      valueListenable: _liveFrameNotifier,
+                      builder: (_, Uint8List? bytes, __) {
+                        if (bytes != null &&
+                            _liveStatus == 'ONLINE' &&
+                            _sendToMobileEnabled) {
+                          return Image.memory(
+                            bytes,
+                            fit: BoxFit.contain,
+                            gaplessPlayback: true,
+                          );
+                        }
+                        return const Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.videocam_rounded,
+                              size: 64,
+                              color: Color(0x66FFFFFF),
+                            ),
+                            SizedBox(height: 12),
+                            Text(
+                              'Đang chờ tín hiệu Camera...',
+                              style: TextStyle(color: Colors.white70),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ),
+                Positioned(
+                  top: 12,
+                  left: 16,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0x88000000),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                    child: Text(
+                      '${_liveRoom ?? "Phòng khách"}${_liveSerial != null ? " ($_liveSerial)" : ""}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  top: 8,
+                  right: 12,
+                  child: IconButton(
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    icon: const Icon(
+                      Icons.fullscreen_exit_rounded,
+                      color: Colors.white,
+                      size: 30,
+                    ),
+                    style: IconButton.styleFrom(
+                      backgroundColor: const Color(0x88000000),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
 
   void _showActionFeedback(String text) {
     ScaffoldMessenger.of(context)
@@ -117,8 +347,8 @@ class _CameraScreenState extends State<CameraScreen> {
                       children: [
                         Text(
                           widget.isSoloElder
-                              ? 'Camera AI bảo vệ tại nhà'
-                              : 'Camera AI & Sự cố',
+                              ? 'Camera tại nhà'
+                              : 'Camera trực tiếp',
                           style: const TextStyle(
                             fontSize: 20,
                             fontWeight: FontWeight.w700,
@@ -147,7 +377,7 @@ class _CameraScreenState extends State<CameraScreen> {
                       borderRadius: BorderRadius.circular(99),
                     ),
                     child: const Text(
-                      'AI Đang bật',
+                      'Đang bật',
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
@@ -167,6 +397,40 @@ class _CameraScreenState extends State<CameraScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        if (_liveCameras.length > 1) ...[
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: List<Widget>.generate(
+                                _liveCameras.length,
+                                (int index) {
+                                  final Map<String, dynamic> cam =
+                                      _liveCameras[index];
+                                  final String label =
+                                      (cam['roomName'] as String?) ??
+                                          (cam['serialNumber'] as String?) ??
+                                          'Camera ${index + 1}';
+                                  return Padding(
+                                    padding: const EdgeInsets.only(right: 8),
+                                    child: ChoiceChip(
+                                      label: Text(label),
+                                      selected: _selectedCameraIndex == index,
+                                      onSelected: (bool selected) {
+                                        if (!selected) return;
+                                        setState(() {
+                                          _selectedCameraIndex = index;
+                                          _liveFrameBytes = null;
+                                          _lastFrameSeq = 0;
+                                        });
+                                      },
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
                         // 1. Live Camera Feed Card
                         Container(
                           clipBehavior: Clip.antiAlias,
@@ -192,11 +456,45 @@ class _CameraScreenState extends State<CameraScreen> {
                                 ),
                                 child: Stack(
                                   children: [
-                                    const Center(
-                                      child: Icon(
-                                        Icons.videocam_rounded,
-                                        size: 48,
-                                        color: Color(0x44FFFFFF),
+                                    Positioned.fill(
+                                      child: GestureDetector(
+                                        onTap: _openFullscreenZoom,
+                                        child: (_liveFrameBytes != null &&
+                                                _liveStatus == 'ONLINE' &&
+                                                _sendToMobileEnabled)
+                                            ? Image.memory(
+                                                _liveFrameBytes!,
+                                                fit: BoxFit.cover,
+                                                gaplessPlayback: true,
+                                              )
+                                            : const Center(
+                                                child: Icon(
+                                                  Icons.videocam_rounded,
+                                                  size: 48,
+                                                  color: Color(0x44FFFFFF),
+                                                ),
+                                              ),
+                                      ),
+                                    ),
+                                    Positioned(
+                                      top: 10,
+                                      right: 10,
+                                      child: InkWell(
+                                        onTap: _openFullscreenZoom,
+                                        borderRadius: BorderRadius.circular(10),
+                                        child: Container(
+                                          padding: const EdgeInsets.all(6),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0x88000000),
+                                            borderRadius:
+                                                BorderRadius.circular(10),
+                                          ),
+                                          child: const Icon(
+                                            Icons.fullscreen_rounded,
+                                            size: 20,
+                                            color: Colors.white,
+                                          ),
+                                        ),
                                       ),
                                     ),
                                     Positioned(
@@ -220,12 +518,12 @@ class _CameraScreenState extends State<CameraScreen> {
                                                   ),
                                                 ),
                                                 const SizedBox(width: 6),
-                                                const Flexible(
+                                                Flexible(
                                                   child: Text(
-                                                    'Phòng khách · Trực tiếp',
+                                                    '${_liveRoom ?? "Phòng khách"}${_liveSerial != null ? " ($_liveSerial)" : ""} · ${_liveStatus == "MAINTENANCE" ? "Đang bảo trì" : !_sendToMobileEnabled ? "Tắt luồng App" : _loadingLive ? "Đang tải..." : "Trực tiếp"}',
                                                     overflow:
                                                         TextOverflow.ellipsis,
-                                                    style: TextStyle(
+                                                    style: const TextStyle(
                                                       fontSize: 12.5,
                                                       fontWeight:
                                                           FontWeight.w600,
@@ -251,177 +549,12 @@ class _CameraScreenState extends State<CameraScreen> {
                                   ],
                                 ),
                               ),
-                              Padding(
-                                padding: const EdgeInsets.all(16),
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      width: 34,
-                                      height: 34,
-                                      decoration: BoxDecoration(
-                                        color: bannerBg,
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: Icon(
-                                        isNormal
-                                            ? Icons.check_circle_rounded
-                                            : Icons.warning_amber_rounded,
-                                        size: 20,
-                                        color: bannerColor,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            bannerTitle,
-                                            style: const TextStyle(
-                                              fontSize: 15,
-                                              fontWeight: FontWeight.w700,
-                                              color: AppColors.textPrimary,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 3),
-                                          Text(
-                                            bannerDesc,
-                                            style: AppTextStyles.subtitle,
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
                             ],
                           ),
                         ),
                         const SizedBox(height: 16),
 
-                        // 2. AI Simulation Switcher Card
-                        Container(
-                          padding: const EdgeInsets.all(17),
-                          decoration: BoxDecoration(
-                            color: AppColors.card,
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: AppColors.cardBorder),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              const Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      'Mô phỏng luồng xử lý AI',
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColors.textPrimary,
-                                      ),
-                                    ),
-                                  ),
-                                  SizedBox(width: 8),
-                                  Text(
-                                    'Thử nghiệm',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.textSecondary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 14),
-                              Row(
-                                children: [
-                                  _ScenarioTile(
-                                    label: 'Bình thường',
-                                    icon: Icons.check_circle_outline_rounded,
-                                    activeColor: AppColors.primary,
-                                    activeBg: const Color(0xFFEAFBF7),
-                                    selected: _scenarioIndex == 0,
-                                    onTap: () =>
-                                        setState(() => _scenarioIndex = 0),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  _ScenarioTile(
-                                    label: 'Nghi đột quỵ',
-                                    icon: Icons.warning_amber_rounded,
-                                    activeColor: const Color(0xFFD97706),
-                                    activeBg: const Color(0xFFFFF7ED),
-                                    selected: _scenarioIndex == 1,
-                                    onTap: () =>
-                                        setState(() => _scenarioIndex = 1),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  _ScenarioTile(
-                                    label: 'Không phản hồi',
-                                    badgeText: 'SOS',
-                                    activeColor: const Color(0xFFC82323),
-                                    activeBg: const Color(0xFFFEF2F2),
-                                    selected: _scenarioIndex == 2,
-                                    onTap: () =>
-                                        setState(() => _scenarioIndex = 2),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 14),
-                              Container(
-                                padding: const EdgeInsets.all(14),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFF1F4F3),
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                                child: Column(
-                                  children: steps.map((String step) {
-                                    return Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        vertical: 5,
-                                      ),
-                                      child: Row(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Container(
-                                            margin:
-                                                const EdgeInsets.only(top: 5),
-                                            width: 8,
-                                            height: 8,
-                                            decoration: BoxDecoration(
-                                              color: bannerColor,
-                                              shape: BoxShape.circle,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 10),
-                                          Expanded(
-                                            child: Text(
-                                              step,
-                                              style: const TextStyle(
-                                                fontSize: 13.5,
-                                                fontWeight: FontWeight.w500,
-                                                color: AppColors.textPrimary,
-                                                height: 1.35,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    );
-                                  }).toList(),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-
-                        // 3. Emergency Actions Card
+                        // 2. Emergency Actions Card
                         Container(
                           padding: const EdgeInsets.all(17),
                           decoration: BoxDecoration(

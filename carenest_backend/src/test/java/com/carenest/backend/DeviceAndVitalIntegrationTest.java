@@ -45,7 +45,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import({SecurityConfig.class, JwtTokenProvider.class, ApiAuthenticationEntryPoint.class, ApiAccessDeniedHandler.class,
         CustomUserDetailsService.class, UserDataAccess.class, AuthServiceImpl.class, AdminServiceImpl.class,
         StaffServiceImpl.class, MonitoringShiftServiceImpl.class, ManagerServiceImpl.class, FamilyMemberServiceImpl.class,
-        ElderServiceImpl.class, CameraServiceImpl.class, SmartwatchServiceImpl.class, DevicePackageServiceImpl.class, VitalRecordServiceImpl.class,
+        ElderServiceImpl.class, CameraServiceImpl.class, com.carenest.backend.service.CameraStreamService.class, SmartwatchServiceImpl.class, DevicePackageServiceImpl.class, VitalRecordServiceImpl.class,
         AlertStreamServiceImpl.class, EmergencyAlertServiceImpl.class, ProblemSolvingServiceImpl.class,
         VerificationTemplateServiceImpl.class, ShiftHandoverServiceImpl.class, VoiceSupportServiceImpl.class,
         ReminderServiceImpl.class, CaregiverServiceImpl.class, CaregiverProfileServiceImpl.class,
@@ -334,6 +334,26 @@ class DeviceAndVitalIntegrationTest {
         mvc.perform(delete("/api/v1/device-packages/{elderId}", ELDER_ID)
                         .header("Authorization", bearer(MANAGER_ID, UserRole.MANAGER)))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void cameraSnapshotRelayWorksForAuthorizedStaffAndFamily() throws Exception {
+        activeManager();
+        when(cameras.findFirstBySerialNumberIgnoreCase("CAM-AI-001")).thenReturn(Optional.empty());
+
+        mvc.perform(post("/api/v1/camera-streams/CAM-AI-001/snapshot")
+                        .header("Authorization", bearer(MANAGER_ID, UserRole.MANAGER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"imageBase64":"dGVzdC1mcmFtZQ==","publisherPeerId":"pub-1"}
+                                """))
+                .andExpect(status().isOk());
+
+        mvc.perform(get("/api/v1/camera-streams/CAM-AI-001/snapshot")
+                        .header("Authorization", bearer(MANAGER_ID, UserRole.MANAGER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.active").value(true))
+                .andExpect(jsonPath("$.data.imageBase64").value("dGVzdC1mcmFtZQ=="));
     }
 
     private void activeManager() {

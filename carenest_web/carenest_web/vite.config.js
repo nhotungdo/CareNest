@@ -18,6 +18,7 @@ export default defineConfig({
   plugins: [react()],
   // Gọi /api/... từ React sẽ được chuyển tới Spring Boot
   server: {
+    host: true,
     port: 5173,
     open: true,
     proxy: { '/api': 'http://localhost:8080' },

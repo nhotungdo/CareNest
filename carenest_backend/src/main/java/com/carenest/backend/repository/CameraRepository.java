@@ -10,5 +10,7 @@ public interface CameraRepository extends JpaRepository<Camera, String> {
 
     java.util.Optional<Camera> findFirstByElder_Id(String id);
 
+    java.util.Optional<Camera> findFirstBySerialNumberIgnoreCase(String serialNumber);
+
     boolean existsBySerialNumber(String serialNumber);
 }
