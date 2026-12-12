@@ -245,6 +245,56 @@ form.form { display: flex; flex-direction: column; gap: 12px; }
 .field { display: flex; align-items: center; gap: 10px; height: 38px; border: 1px solid #c3c9c8; border-radius: 10px; padding: 0 14px; }
 .field input { flex: 1; min-width: 0; border: 0; outline: 0; }
 .field:focus-within { border-color: var(--primary); }
+
+.service-catalog-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 12px;
+  margin: 0 0 16px;
+}
+.service-catalog-summary > div {
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--soft);
+}
+.service-catalog-summary dt { color: var(--muted); font-size: 12.5px; }
+.service-catalog-summary dd { margin: 4px 0 0; color: var(--primary); font-size: 20px; font-weight: 700; }
+.service-catalog-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
+.service-catalog-filters .field { flex: 1 1 220px; max-width: 360px; }
+.service-catalog-filters select { min-height: 38px; }
+.service-catalog-code { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.service-catalog-number { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.service-catalog-actions {
+  display: grid;
+  grid-template-columns: 32px 32px 84px;
+  justify-content: end;
+  gap: 6px;
+}
+.service-catalog-actions .btn { height: 32px; min-width: 0; padding: 0; border-radius: 8px; }
+.service-catalog th:nth-child(3) { min-width: 150px; }
+.service-catalog td { vertical-align: middle; }
+
+.coordination-form { display: grid; gap: 12px; }
+.coordination-form fieldset {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: 12px;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.coordination-form label { display: grid; gap: 5px; }
+.coordination-form .coordination-wide { grid-column: 1 / -1; }
+.coordination-form .coordination-checkbox { display: flex; align-items: center; }
+.coordination-form :is(input:not([type=checkbox]), select, textarea) {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #c3c9c8;
+  border-radius: 8px;
+  font: inherit;
+}
 .icon-btn { border: 0; background: none; padding: 0; display: flex; }
 .login-form .row.between { margin: 10px 0; }
 .check { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: var(--muted); }

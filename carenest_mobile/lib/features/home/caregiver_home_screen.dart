@@ -4,6 +4,7 @@ import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/constants/app_text_styles.dart';
 import 'package:carenest_mobile/core/network/carenest_session.dart';
 import 'package:carenest_mobile/core/routes/app_routes.dart';
+import 'package:carenest_mobile/features/caregiver_work/caregiver_work_home.dart';
 
 /// Trang chủ dành cho Đối tác Người chăm sóc (CAREGIVER) sau khi đăng nhập/đăng ký (Figma 78:928).
 class CaregiverHomeScreen extends StatelessWidget {
@@ -33,10 +34,9 @@ class CaregiverHomeScreen extends StatelessWidget {
     if (confirmed == true) {
       await CareNestSession.instance.logout();
       if (context.mounted) {
-        Navigator.of(context).pushNamedAndRemoveUntil(
-          AppRoutes.login,
-          (_) => false,
-        );
+        Navigator.of(
+          context,
+        ).pushNamedAndRemoveUntil(AppRoutes.login, (_) => false);
       }
     }
   }
@@ -45,7 +45,13 @@ class CaregiverHomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final CareNestSession session = CareNestSession.instance;
     final String status = session.recruitmentStatus ?? 'PENDING';
-    final bool isApproved = status == 'APPROVED';
+    if (status == 'APPROVED') {
+      return CaregiverWorkHome(
+        fullName: session.fullName,
+        phone: session.phone,
+        onLogout: () => _confirmLogout(context),
+      );
+    }
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -92,10 +98,7 @@ class CaregiverHomeScreen extends StatelessWidget {
                       session.fullName ?? 'Caregiver',
                       style: AppTextStyles.fieldLabel,
                     ),
-                    Text(
-                      session.phone ?? '',
-                      style: AppTextStyles.caption,
-                    ),
+                    Text(session.phone ?? '', style: AppTextStyles.caption),
                   ],
                 ),
               ),
@@ -104,7 +107,11 @@ class CaregiverHomeScreen extends StatelessWidget {
                 value: 'logout',
                 child: Row(
                   children: [
-                    Icon(Icons.logout_rounded, color: AppColors.danger, size: 19),
+                    Icon(
+                      Icons.logout_rounded,
+                      color: AppColors.danger,
+                      size: 19,
+                    ),
                     SizedBox(width: 8),
                     Text(
                       'Đăng xuất',
@@ -136,19 +143,11 @@ class CaregiverHomeScreen extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Icon(
-                      isApproved
-                          ? Icons.verified_rounded
-                          : Icons.hourglass_top_rounded,
-                      color:
-                          isApproved ? AppColors.success : AppColors.warning,
-                    ),
+                    Icon(Icons.hourglass_top_rounded, color: AppColors.warning),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        isApproved
-                            ? 'Hồ sơ đã được Manager phê duyệt'
-                            : 'Hồ sơ đang chờ Manager xét duyệt',
+                        'Hồ sơ đang chờ Manager xét duyệt',
                         style: AppTextStyles.heading2,
                       ),
                     ),
@@ -156,9 +155,7 @@ class CaregiverHomeScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  isApproved
-                      ? 'Bạn đã sẵn sàng nhận các ca hỗ trợ tắm rửa, dọn dẹp và chăm sóc tại nhà.'
-                      : 'Manager trên cổng Web CareNest sẽ kiểm tra giấy tờ xác minh và kích hoạt nhận ca cho bạn.',
+                  'Manager trên cổng Web CareNest sẽ kiểm tra giấy tờ xác minh và kích hoạt nhận ca cho bạn.',
                   style: AppTextStyles.subtitle,
                 ),
               ],
@@ -177,7 +174,10 @@ class CaregiverHomeScreen extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Tài khoản & Ca làm việc', style: AppTextStyles.heading2),
+                  const Text(
+                    'Tài khoản & Ca làm việc',
+                    style: AppTextStyles.heading2,
+                  ),
                   const SizedBox(height: 10),
                   ListTile(
                     contentPadding: EdgeInsets.zero,

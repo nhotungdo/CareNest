@@ -1,0 +1,17 @@
+$kind: http-request
+order: 3000
+method: GET
+url: '{{base_url}}/api/v1/caregiver-work-settings/me/preferred-jobs'
+headers:
+  Authorization: 'Bearer {{caregiver_token}}'
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('HTTP status 200', () => pm.response.to.have.status(200));
+      pm.test('Response matches UC-33 contract', () => {
+        const { desiredJobs: existing, services } = pm.response.json().data;
+        pm.expect(services).to.be.an('array').that.is.not.empty;
+        pm.collectionVariables.set('active_jobs', JSON.stringify(services.map(({ code }) => code)));
+        pm.expect(existing).to.be.an('array');
+        pm.collectionVariables.set('existing_jobs', JSON.stringify(existing));
+      });

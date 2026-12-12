@@ -1,0 +1,18 @@
+$kind: http-request
+order: 11000
+method: PUT
+url: '{{base_url}}/api/v1/caregiver-work-settings/me/preferred-jobs'
+headers:
+  Authorization: 'Bearer {{caregiver_token}}'
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {"desiredJobs":[]}
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('HTTP status 200', () => pm.response.to.have.status(200));
+      pm.test('Response matches UC-33 contract', () => {
+        pm.expect(pm.response.json().data.desiredJobs).to.deep.equal([]);
+      });

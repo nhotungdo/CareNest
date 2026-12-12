@@ -19,6 +19,48 @@ All paths are relative to `/api/v1`. Requests to protected or unopened routes re
 
 Only ACTIVE accounts authenticate. An identifier matching two different accounts within the selected table is rejected. The signed JWT contains the account UUID and account type. The server reloads the account from its corresponding table for each authenticated request.
 
+## Caregiver work settings (UC-33)
+
+Active caregivers with `APPROVED` recruitment status can manage their own work settings under `/caregiver-work-settings/me`. Missing authentication returns 401, and an ineligible account returns 403.
+
+| Method and suffix | Contract |
+| --- | --- |
+| `GET /availability?from=YYYY-MM-DD&to=YYYY-MM-DD` | Returns matching slots sorted by start time. The date range is inclusive at `from`, exclusive at `to`, and at most 62 days. |
+| `POST /availability`, `PUT /availability/{id}` | Accept `startsAt` and `endsAt` as ISO local date-times in Vietnam time, at minute precision. The end can be midnight at the end of the selected day. Return the saved slot with its ID. Invalid slots return 400 and overlaps return 409. Adjacent slots are valid. |
+| `DELETE /availability/{id}` | Deletes the slot. Update and delete return 404 for IDs outside the caregiver's schedule. |
+| `GET /preferred-jobs`, `PUT /preferred-jobs` | Read `desiredJobs` and the active `services` (code, name, group), or replace the active selections with catalog codes. An empty array clears active selections. Selections for inactive services are retained. Approved caregivers can select any active service. |
+
+The Manager catalog under `/api/v1/manager/service-coordination/catalog` supports:
+
+- `GET` lists services filtered by name (`search`), `serviceGroup`, and `active`. Pagination fields describe the filtered results. `activeCount` and `inactiveCount` describe the full catalog.
+- `GET /{id}` reads one service.
+- `POST` creates a service with `code`, `serviceGroup`, `active`, and `service` (name, description, durationMinutes, priceVnd).
+- `PUT /{id}` updates the fields in `service`. The code and group remain fixed.
+- `PUT /{id}/status` changes service availability with `{"active":true}` or `{"active":false}`.
+
+For automatic assignment, Managers can read progress with `GET /api/v1/manager/service-coordination/jobs/{id}/matching` and start or retry with `POST` on the same path. Both require the booking and elder to belong to the Manager. Progress includes the separate matching state, reason and offer history with score components. A retry starts a new round and keeps the previous history.
+
+Caregivers can list their pending offers with `GET /api/v1/caregiver-work-settings/me/assignment-offers` and respond to their own offer with `PUT /api/v1/caregiver-work-settings/me/assignment-offers/{id}/response` and `{"accept":true}` or `{"accept":false}`. The response contains the final state of that offer, including when it expired or could no longer be accepted. Replaying a response returns the existing outcome.
+
+UC06 profile requests accept optional `specialtyGroups` with up to four codes (`PERSONAL_CARE`, `DAILY_LIVING`, `EMOTIONAL_SUPPORT`, `OUTSIDE_SUPPORT`). Omission preserves saved groups and `[]` clears them. UC06 and UC07 profile responses include `specialtyGroups` as an array.
+
+UC-32 can query availability by caregiver and booking interval. It should require coverage of the entire booking, including across adjacent slots, check active assignments separately, and rank eligible caregivers by their preferences. UC-33 stores availability declarations independently of booked work.
+
+## Service catalog and coordination (UC-32)
+
+All routes under `/manager/service-coordination` require the Manager role. Job access requires both the request and its elder to be in scope. An out-of-scope job ID returns 404.
+
+| Method and suffix | Contract |
+| --- | --- |
+| `GET /catalog` | Paginated catalog, with optional `search` on code or name. |
+| `POST /catalog` | Create using `{code, service}`. The immutable code is unique. |
+| `PUT /catalog/{id}` | Update `{name, description, durationMinutes, priceVnd, requiredSkill, preferredJob, active}`. Setting `active` false retires the entry while keeping existing jobs. |
+| `GET /jobs` | Paginated Manager work queue. Includes `blockingReason` for jobs that cannot be assigned. |
+| `GET /jobs/{id}/candidates` | Eligible caregivers, with preference matches first. A blocked job returns 409. |
+| `PUT /jobs/{id}/assignment` | Assign using `{caregiverId}`. Eligibility is rechecked under row locks. Replay of the same active assignment returns its existing result. Competing or invalid assignments return 409. |
+
+UC-31 must persist the service link, scheduled end, booked price and trusted `paid_at` after verified payment. No UC-32 route can set the payment marker. The fixture sets it only for isolated tests. A legacy assigned job with no end time blocks later overlapping candidates until its schedule is reconciled. The current hold state is `ASSIGNED`. UC-34 must preserve the hold on acceptance and release it on decline when its state transitions are implemented.
+
 ## Implemented endpoints
 
 | Route | Required role and data scope |

@@ -16,6 +16,7 @@ import 'package:carenest_mobile/features/camera/camera_screen.dart';
 import 'package:carenest_mobile/features/elder/elder_list_screen.dart';
 import 'package:carenest_mobile/features/emergency/emergency_screen.dart';
 import 'package:carenest_mobile/features/health/health_screen.dart';
+import 'package:carenest_mobile/features/home/caregiver_home_screen.dart';
 import 'package:carenest_mobile/features/home/home_screen.dart';
 import 'package:carenest_mobile/features/home/solo_elder_home_screen.dart';
 import 'package:carenest_mobile/features/medication/medication_screen.dart';
@@ -32,6 +33,8 @@ abstract final class AppRoutes {
   static const String registerCaregiver = '/register-caregiver';
   static const String caregiverSubmitProfile = '/caregiver-submit-profile';
   static const String caregiverHome = '/caregiver-home';
+  static String caregiverEntry(CareNestSession session) =>
+      session.isApprovedCaregiver ? caregiverHome : caregiverProfile;
   static const String forgotPassword = '/forgot-password';
   static const String securityPin = '/security-pin';
   static const String newPassword = '/new-password';
@@ -79,13 +82,17 @@ abstract final class AppRoutes {
           settings: settings,
         );
       case caregiverSubmitProfile:
-      case caregiverHome:
         final CareNestSession session = CareNestSession.instance;
         return MaterialPageRoute<void>(
           builder: (_) => CaregiverProfileStepScreen(
             fullName: session.fullName ?? 'Người chăm sóc',
             phone: session.phone ?? '',
           ),
+          settings: settings,
+        );
+      case caregiverHome:
+        return MaterialPageRoute<void>(
+          builder: (_) => const CaregiverHomeScreen(),
           settings: settings,
         );
       case forgotPassword:
@@ -153,7 +160,7 @@ abstract final class AppRoutes {
         );
       case caregiverProfile:
       case caregiverRegistrationDocuments:
-        final client = settings.arguments;
+        final client = settings.arguments ?? CareNestSession.instance.apiClient;
         return MaterialPageRoute<void>(
           builder: (_) => client is ApiClient
               ? CaregiverProfileScreen(

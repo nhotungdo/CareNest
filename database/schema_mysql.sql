@@ -10,7 +10,7 @@ CREATE DATABASE IF NOT EXISTS elder_care_db
 
 USE elder_care_db;
 
-SET NAMES utf8mb4;
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
 SET FOREIGN_KEY_CHECKS = 0;
 
 DROP TABLE IF EXISTS ai_conversation_turns;
@@ -21,9 +21,13 @@ DROP TABLE IF EXISTS ai_voice_profiles;
 DROP TABLE IF EXISTS role_permissions;
 DROP TABLE IF EXISTS feedbacks;
 DROP TABLE IF EXISTS server_maintenances;
+DROP TABLE IF EXISTS assignment_offers;
+DROP TABLE IF EXISTS matching_locations;
 DROP TABLE IF EXISTS service_requests;
+DROP TABLE IF EXISTS service_catalog;
 DROP TABLE IF EXISTS caregiver_docs;
 DROP TABLE IF EXISTS device_inventory;
+DROP TABLE IF EXISTS caregiver_availability;
 DROP TABLE IF EXISTS caregivers;
 DROP TABLE IF EXISTS reminders;
 DROP TABLE IF EXISTS problem_solvings;
@@ -377,7 +381,9 @@ CREATE TABLE caregivers (
     rejection_reason VARCHAR(1000) NULL,
     skills JSON NULL,
     desired_jobs JSON NULL,
+    specialty_groups JSON NULL,
     preferred_work_area VARCHAR(255) NULL,
+    registration_work_address VARCHAR(255) NULL,
     recruitment_status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
     account_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -393,12 +399,24 @@ CREATE TABLE caregivers (
 -- =============================================================================
 -- 12. BẢNG CAREGIVER_DOCS (Chứng chỉ, Lý lịch tư pháp, CV, Hợp đồng lao động)
 -- =============================================================================
+CREATE TABLE caregiver_availability (
+    id CHAR(36) NOT NULL PRIMARY KEY,
+    caregiver_id CHAR(36) NOT NULL,
+    starts_at DATETIME NOT NULL,
+    ends_at DATETIME NOT NULL,
+    INDEX ix_caregiver_availability_start (caregiver_id, starts_at),
+    CONSTRAINT fk_caregiver_availability_owner FOREIGN KEY (caregiver_id)
+        REFERENCES caregivers (id) ON DELETE CASCADE,
+    CONSTRAINT ck_caregiver_availability_range CHECK (starts_at < ends_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE caregiver_docs (
     id CHAR(36) NOT NULL DEFAULT (UUID()),
     caregiver_id CHAR(36) NOT NULL,
     doc_type VARCHAR(30) NOT NULL,
     file_url TEXT NOT NULL,
     file_content LONGBLOB NULL,
+    storage_object_key VARCHAR(255) NULL,
     verify_status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
     uploaded_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
@@ -412,6 +430,45 @@ CREATE TABLE caregiver_docs (
 -- =============================================================================
 -- 13. BẢNG SERVICE_REQUESTS (Luồng phụ: Yêu cầu dịch vụ ngoài qua giọng nói)
 -- =============================================================================
+CREATE TABLE IF NOT EXISTS service_catalog (
+    id CHAR(36) NOT NULL PRIMARY KEY,
+    code VARCHAR(40) NOT NULL UNIQUE,
+    name VARCHAR(120) NOT NULL,
+    description VARCHAR(1000) NOT NULL,
+    duration_minutes INT NOT NULL,
+    price_vnd BIGINT NOT NULL,
+    required_skill VARCHAR(120) NOT NULL,
+    preferred_job VARCHAR(30) NULL,
+    active BOOLEAN NOT NULL,
+    service_group VARCHAR(30) NOT NULL,
+    CONSTRAINT uq_catalog_group_name UNIQUE (service_group, name),
+    CONSTRAINT ck_catalog_group CHECK (service_group IN ('PERSONAL_CARE', 'DAILY_LIVING', 'EMOTIONAL_SUPPORT', 'OUTSIDE_SUPPORT')),
+    CONSTRAINT ck_catalog_duration CHECK (duration_minutes BETWEEN 1 AND 1440),
+    CONSTRAINT ck_catalog_price CHECK (price_vnd >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO service_catalog
+    (id, code, service_group, name, price_vnd, duration_minutes, description, required_skill, preferred_job, active)
+SELECT UUID(), seed.code, seed.service_group, seed.name, seed.price_vnd, seed.duration_minutes,
+    seed.description, seed.name, seed.code, TRUE
+FROM (
+    SELECT 'BATHING' AS code, 'PERSONAL_CARE' AS service_group, 'Hỗ trợ vệ sinh cá nhân' AS name, 100000 AS price_vnd, 60 AS duration_minutes, 'Hỗ trợ tắm rửa, thay quần áo và vệ sinh cá nhân thông thường.' AS description
+    UNION ALL SELECT 'MEAL_ASSISTANCE', 'PERSONAL_CARE', 'Hỗ trợ ăn uống', 60000, 30, 'Hỗ trợ người cao tuổi ăn uống theo nhu cầu và hướng dẫn chăm sóc.'
+    UNION ALL SELECT 'MOBILITY_ASSISTANCE', 'PERSONAL_CARE', 'Hỗ trợ vận động và di chuyển', 100000, 60, 'Hỗ trợ đi lại, vận động nhẹ và di chuyển an toàn.'
+    UNION ALL SELECT 'MEDICATION_REMINDER', 'PERSONAL_CARE', 'Nhắc nhở uống thuốc', 50000, 30, 'Nhắc người cao tuổi uống thuốc theo lịch có sẵn, không tự kê đơn hoặc thay đổi liều lượng.'
+    UNION ALL SELECT 'HOUSE_CLEANING', 'DAILY_LIVING', 'Dọn dẹp không gian sinh hoạt', 150000, 120, 'Hỗ trợ vệ sinh phòng ở và khu vực sinh hoạt.'
+    UNION ALL SELECT 'MEAL_PREPARATION', 'DAILY_LIVING', 'Chuẩn bị bữa ăn', 90000, 60, 'Hỗ trợ chuẩn bị và nấu bữa ăn.'
+    UNION ALL SELECT 'GROCERY_SHOPPING', 'DAILY_LIVING', 'Đi chợ và mua nhu yếu phẩm', 80000, 60, 'Hỗ trợ mua thực phẩm và đồ dùng thiết yếu, không bao gồm tiền mua hàng.'
+    UNION ALL SELECT 'COMPANIONSHIP', 'EMOTIONAL_SUPPORT', 'Đồng hành và trò chuyện', 80000, 60, 'Trò chuyện, đọc sách và tham gia các hoạt động giải trí nhẹ nhàng.'
+    UNION ALL SELECT 'MEDICAL_ESCORT', 'OUTSIDE_SUPPORT', 'Hỗ trợ đi khám bệnh', 250000, 180, 'Đồng hành khi đi khám, không bao gồm viện phí, thuốc và chi phí phương tiện.'
+    UNION ALL SELECT 'TRAVEL_COMPANION', 'OUTSIDE_SUPPORT', 'Đồng hành đi dạo và đi chơi', 160000, 120, 'Hỗ trợ người cao tuổi tham gia các hoạt động bên ngoài phù hợp.'
+) AS seed
+WHERE NOT EXISTS (
+    SELECT 1 FROM service_catalog AS existing
+    WHERE existing.code = seed.code OR existing.preferred_job = seed.code
+       OR (existing.service_group = seed.service_group AND existing.name = seed.name)
+);
+
 CREATE TABLE service_requests (
     id CHAR(36) NOT NULL DEFAULT (UUID()),
     elder_id CHAR(36) NOT NULL,
@@ -422,10 +479,23 @@ CREATE TABLE service_requests (
     service_name VARCHAR(120) NOT NULL,
     elder_voice_transcript TEXT NULL,
     requested_time DATETIME NOT NULL,
+    catalog_service_id CHAR(36) NULL,
+    scheduled_end DATETIME NULL,
+    booked_price_vnd BIGINT NULL,
+    paid_at DATETIME NULL,
+    assigned_at DATETIME NULL,
     status VARCHAR(30) NOT NULL DEFAULT 'DRAFT_WAITING_FAMILY',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
+    service_address TEXT NULL,
+    matching_state VARCHAR(24) NOT NULL DEFAULT 'NOT_STARTED',
+    matching_round INT NOT NULL DEFAULT 0,
+    matching_failures INT NOT NULL DEFAULT 0,
+    matching_reason VARCHAR(100) NULL,
+    KEY ix_request_matching (matching_state, status, requested_time),
     KEY idx_service_requests_status (status),
+    KEY ix_service_request_caregiver_schedule (caregiver_id, status, requested_time),
+    CONSTRAINT fk_service_request_catalog FOREIGN KEY (catalog_service_id) REFERENCES service_catalog (id),
     CONSTRAINT fk_service_requests_elder
         FOREIGN KEY (elder_id) REFERENCES elders(id) ON DELETE CASCADE,
     CONSTRAINT fk_service_requests_watch
@@ -443,6 +513,37 @@ CREATE TABLE service_requests (
 -- =============================================================================
 -- 14. BẢNG SERVER_MAINTENANCES (Nhật ký Admin bảo trì Server & Hệ thống)
 -- =============================================================================
+CREATE TABLE matching_locations (
+    address_key VARCHAR(500) NOT NULL PRIMARY KEY,
+    latitude DOUBLE NOT NULL,
+    longitude DOUBLE NOT NULL,
+    approximate BOOLEAN NOT NULL DEFAULT FALSE,
+    CHECK (latitude BETWEEN -90 AND 90),
+    CHECK (longitude BETWEEN -180 AND 180)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE assignment_offers (
+    id CHAR(36) NOT NULL PRIMARY KEY,
+    request_id CHAR(36) NOT NULL,
+    caregiver_id CHAR(36) NOT NULL,
+    round INT NOT NULL,
+    state VARCHAR(20) NOT NULL,
+    offered_at DATETIME NOT NULL,
+    expires_at DATETIME NOT NULL,
+    responded_at DATETIME NULL,
+    preference_points INT NOT NULL,
+    specialty_points INT NOT NULL,
+    experience_points INT NOT NULL,
+    distance_points DOUBLE NOT NULL,
+    distance_km DOUBLE NULL,
+    estimated_distance BOOLEAN NOT NULL,
+    UNIQUE KEY uq_offer_round_caregiver (request_id, round, caregiver_id),
+    KEY ix_offer_expiry (state, expires_at),
+    KEY ix_offer_inbox (caregiver_id, state, expires_at),
+    CONSTRAINT fk_offer_request FOREIGN KEY (request_id) REFERENCES service_requests(id),
+    CONSTRAINT fk_offer_caregiver FOREIGN KEY (caregiver_id) REFERENCES caregivers(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE server_maintenances (
     id CHAR(36) NOT NULL DEFAULT (UUID()),
     admin_id CHAR(36) NOT NULL,

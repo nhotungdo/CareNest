@@ -1,0 +1,8 @@
+$kind: collection
+name: CareNest UC-33
+description: Run against a test backend with an approved caregiver fixture and no availability at 09:00–13:00 tomorrow.
+variables:
+  - key: base_url
+    value: 'http://127.0.0.1:8080'
+auth:
+  type: noauth

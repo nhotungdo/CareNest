@@ -33,6 +33,26 @@ Connect to a pre-provisioned, authorized schema that matches the SQL. The suppli
 
 For an existing `elder_care_db` without the caregiver preferred work area column, apply [V7__caregiver_preferred_work_area.sql](../database/migrations/V7__caregiver_preferred_work_area.sql) before starting the updated backend.
 
+For UC-32 Service Catalog Management on a database with V9, apply [V12__service_catalog_management.sql](../database/migrations/V12__service_catalog_management.sql) before restarting the backend. V12 reuses existing catalog IDs and seeds missing standard services. Inspect duplicate names in the same inferred group before applying V12 if your legacy catalog allowed duplicates. Use **Quản lý dịch vụ** in the Manager sidebar and reopen **Loại việc mong muốn** on the approved Caregiver dashboard to reload the active catalog.
+
+For automatic assignment, apply [V13__automatic_caregiver_assignment.sql](../database/migrations/V13__automatic_caregiver_assignment.sql) after V12. In the Manager coordination screen, open **Theo dõi phân công** and start matching for a future `FAMILY_APPROVED` booking with a payment timestamp, catalog service, booked price and end time. Set `CAREGIVER_AUTO_ASSIGNMENT_ENABLED=true` to let the scheduler start eligible bookings as they appear. Offer expiry continues to run when automatic start is disabled.
+
+The registration location is captured when the caregiver first submits their registration profile. Existing submitted profiles use the saved work area. Populate `matching_locations` with verified address-to-coordinate records (`address_key`, `latitude`, `longitude`, `approximate`). Mark area centroids as approximate. Lookup can use a known comma-delimited address suffix when there is no exact match. Missing coordinates give zero distance points. Set `service_requests.service_address` from the booking address for future UC31 integration. Existing fixtures fall back to the elder's recorded address.
+
+Offers use the authenticated caregiver inbox API. UC31 payment and UC34 mobile screens are separate integrations. For a local test, run the UC32 coordination fixture on a dedicated database, include a logged-in approved caregiver with overlapping work availability and use the offer response API to exercise acceptance and rejection.
+
+For UC-06 on an existing database without `caregivers.specialty_groups`, apply [V11__caregiver_specialty_groups.sql](../database/migrations/V11__caregiver_specialty_groups.sql) before restarting the backend.
+
+For UC-33 on an existing database, apply [V8__caregiver_availability.sql](../database/migrations/V8__caregiver_availability.sql) before restarting the backend.
+
+For UC-32 on an existing database, apply [V9__service_catalog_and_coordination.sql](../database/migrations/V9__service_catalog_and_coordination.sql) after V8. On an isolated test database with the standard demo accounts, [seed_uc32_coordination.sql](../database/seed_uc32_coordination.sql) adds a paid and an unpaid case for the Manager Web flow.
+
+For caregiver document uploads, apply [V10__caregiver_document_storage.sql](../database/migrations/V10__caregiver_document_storage.sql) to an existing database and set `CAREGIVER_DOCUMENTS_GCS_BUCKET` to the name of a private Google Cloud Storage bucket. Enable uniform bucket-level access and public access prevention. The backend uses Application Default Credentials. For local development, run `gcloud auth application-default login`. On Google Cloud, attach a service account. Grant the backend identity object create, read and delete permissions on that bucket, for example through the Storage Object User role.
+
+Keep the bucket name stable for the database. Existing documents stored in MySQL remain readable. Replacing one writes the new file to Cloud Storage and clears its MySQL file content.
+
+For local testing with a running fake-gcs-server, set `CAREGIVER_GCS_EMULATOR_URL=http://127.0.0.1:4443` and set `CAREGIVER_DOCUMENTS_GCS_BUCKET` to a bucket created on the emulator. The emulator connection uses no Google credentials.
+
 ## Environment and commands
 
 | Variable | Requirement or default |

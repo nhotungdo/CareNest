@@ -2,14 +2,56 @@ package com.carenest.backend.repository;
 
 import com.carenest.backend.entity.ServiceRequest;
 import com.carenest.backend.enums.ServiceRequestStatus;
+import jakarta.persistence.LockModeType;
+import java.time.LocalDateTime;
 import java.util.Collection;
-import java.util.Optional;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, String> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from ServiceRequest r where r.id = :id")
+    Optional<ServiceRequest> findForAssignment(@Param("id") String id);
+
+    @Query("""
+            select count(r) > 0 from ServiceRequest r
+            where r.caregiver.id = :id and r.status = :status
+            and r.requestedTime < :end and (r.scheduledEnd is null or r.scheduledEnd > :start)
+            """)
+    boolean hasAssignmentConflict(@Param("id") String id, @Param("status") ServiceRequestStatus status,
+            @Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
+
+    List<ServiceRequest> findByCaregiver_IdAndStatusAndScheduledEndGreaterThan(
+            String id, ServiceRequestStatus status, LocalDateTime time);
+
+    @Query("""
+            select r from ServiceRequest r left join r.caregiver c left join r.familyMember f
+            where r.manager.id = :id and r.elder.managedByManager.id = :id
+            and (:search = '' or locate(lower(:search), lower(r.serviceName)) > 0
+                or locate(lower(:search), lower(r.elder.fullName)) > 0
+                or locate(lower(:search), lower(c.fullName)) > 0
+                or locate(lower(:search), lower(f.fullName)) > 0
+                or locate(lower(:search), lower(cast(r.status as String))) > 0)
+            """)
+    Page<ServiceRequest> findCoordinationJobs(@Param("id") String id, @Param("search") String search, Pageable page);
+
+    @Query("""
+            select r.id from ServiceRequest r
+            where r.status = :status and r.matchingState = :matchingState and r.caregiver is null
+              and r.manager.id = r.elder.managedByManager.id and r.paidAt is not null
+              and r.catalogService is not null and r.bookedPriceVnd >= 0
+              and r.scheduledEnd > r.requestedTime and r.requestedTime > :now
+            order by r.requestedTime, r.id
+            """)
+    List<String> readyForMatching(ServiceRequestStatus status, ServiceRequest.MatchingState matchingState,
+            LocalDateTime now, Pageable page);
+
     Page<ServiceRequest> findByFamilyMember_IdAndElder_FamilyMember_Id(String id, String ownerId, Pageable page);
     Page<ServiceRequest> findByElder_Id(String elderId, Pageable page);
     Page<ServiceRequest> findByManager_IdAndElder_ManagedByManager_Id(String id, String managerId, Pageable page);

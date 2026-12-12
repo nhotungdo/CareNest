@@ -1,0 +1,20 @@
+$kind: http-request
+order: 4000
+method: POST
+url: '{{base_url}}/api/v1/caregiver-work-settings/me/availability'
+headers:
+  Authorization: 'Bearer {{caregiver_token}}'
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {"startsAt":"{{work_day}}T09:00:00","endsAt":"{{work_day}}T11:00:00"}
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('HTTP status 200', () => pm.response.to.have.status(200));
+      pm.test('Response matches UC-33 contract', () => {
+        const slot = pm.response.json().data;
+        pm.expect(slot.id).to.be.a('string');
+        pm.collectionVariables.set('slot_id', slot.id);
+      });
