@@ -152,6 +152,7 @@ class ApiSecurityTest {
                 "/elders", "/elders/{id}", "/elders/{id}/management",
                 "/cameras", "/cameras/{id}", "/cameras/{id}/status",
                 "/camera-streams/{serialNumber}/snapshot", "/camera-streams/{serialNumber}/frame",
+                "/camera-streams/{serialNumber}/mjpeg",
                 "/smartwatches", "/smartwatches/{id}", "/smartwatches/{id}/status", "/smartwatches/{id}/thresholds",
                 "/device-inventory", "/device-packages/purchase", "/device-packages/{elderId}",
                 "/vital-records", "/vital-records/sync",
