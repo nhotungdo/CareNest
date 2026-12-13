@@ -503,98 +503,37 @@ class _SoloElderDashboardTab extends StatelessWidget {
                     ),
                     const SizedBox(height: 18),
 
-                    // 4. Camera AI bảo vệ tại nhà của tôi
+                    // 4. Nút Kiểm tra Camera
                     Container(
-                      padding: const EdgeInsets.all(17),
+                      padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
                         color: AppColors.card,
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(color: AppColors.cardBorder),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Expanded(
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      Icons.verified_user_rounded,
-                                      size: 20,
-                                      color: Color(0xFF15803D),
-                                    ),
-                                    SizedBox(width: 8),
-                                    Flexible(
-                                      child: Text(
-                                        'Camera AI bảo vệ tại nhà',
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 15.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: AppColors.textPrimary,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
+                      child: SizedBox(
+                        height: 48,
+                        child: OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => CameraScreen(
+                                  elderName: elderName,
+                                  isSoloElder: true,
                                 ),
                               ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 9,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFDCFCE7),
-                                  borderRadius: BorderRadius.circular(99),
-                                ),
-                                child: const Text(
-                                  'Đang bảo vệ',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: Color(0xFF15803D),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          const Text(
-                            'Camera phòng khách tự động phát hiện té ngã hoặc choáng đột quỵ 24/7 để báo nhân viên trực hỗ trợ bạn kịp thời.',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              color: AppColors.textSecondary,
-                              height: 1.4,
+                            );
+                          },
+                          icon: const Icon(Icons.videocam_outlined, size: 20),
+                          label: const Text('Kiểm tra Camera'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.primary,
+                            side: const BorderSide(color: AppColors.primary),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
                             ),
                           ),
-                          const SizedBox(height: 12),
-                          SizedBox(
-                            height: 46,
-                            child: OutlinedButton.icon(
-                              onPressed: () {
-                                Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => CameraScreen(
-                                      elderName: elderName,
-                                      isSoloElder: true,
-                                    ),
-                                  ),
-                                );
-                              },
-                              icon: const Icon(Icons.videocam_outlined, size: 20),
-                              label: const Text('Kiểm tra Camera nhà tôi'),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: AppColors.primary,
-                                side: const BorderSide(color: AppColors.primary),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                     const SizedBox(height: 16),

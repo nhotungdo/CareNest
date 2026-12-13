@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Avatar, Badge, Button, Icon, PageHead, Tabs } from '../components/ui.jsx';
-import { carenestApi } from '../data/api.js';
+import { carenestApi, getStoredSession } from '../data/api.js';
+import { getAuthToken } from '../services/apiClient.js';
 import { getAssignedElderlyForStaff } from '../services/shiftService.js';
 import { useStore } from '../store.jsx';
 import cameraPlaceholder from '../assets/camera.jpg';
+
+const SIMULATED_SOURCE = '__SIMULATED__';
+const CAM_SOURCE_STORAGE_PREFIX = 'carenest.camWall.source.';
 
 function CameraTile({
   tile,
@@ -12,26 +16,51 @@ function CameraTile({
   openAlert,
   onTriggerAnomaly,
 }) {
-  const [sourceMode, setSourceMode] = useState('SIMULATED'); // SIMULATED | WEBCAM | IP_CAM
-  const [selectedDeviceId, setSelectedDeviceId] = useState('');
-  const [ipUrl, setIpUrl] = useState('http://192.168.1.100:8080/video');
-  const [aiEnabled, setAiEnabled] = useState(false);
-  const [aiConfidence, setAiConfidence] = useState(0);
-  const [aiStatusText, setAiStatusText] = useState('Chờ bật giám sát AI');
+  const usableDevices = useMemo(
+    () => videoDevices.filter((d) => !/obs/i.test(d.label || '')),
+    [videoDevices]
+  );
+
+  const defaultDroidCam = useMemo(() => {
+    const found = usableDevices.find((d) => /droidcam/i.test(d.label || ''));
+    return found ? found.deviceId : (usableDevices[0]?.deviceId || SIMULATED_SOURCE);
+  }, [usableDevices]);
+
+  const storageKey = `${CAM_SOURCE_STORAGE_PREFIX}${tile.serialNumber || tile.key}`;
+  const [selectedDeviceId, setSelectedDeviceId] = useState(() => {
+    try {
+      return localStorage.getItem(storageKey) || '';
+    } catch {
+      return '';
+    }
+  });
   const [streamError, setStreamError] = useState('');
   const [sending, setSending] = useState(false);
 
   const videoRef = useRef(null);
-  const canvasRef = useRef(null);
-  const prevFrameRef = useRef(null);
-  const spikeAtRef = useRef(0);
-  const lastAutoTriggerRef = useRef(0);
+  const simImgRef = useRef(null);
+  const activeDeviceId = useMemo(() => {
+    if (selectedDeviceId === SIMULATED_SOURCE) return SIMULATED_SOURCE;
+    if (selectedDeviceId && usableDevices.some((d) => d.deviceId === selectedDeviceId)) {
+      return selectedDeviceId;
+    }
+    return defaultDroidCam;
+  }, [selectedDeviceId, usableDevices, defaultDroidCam]);
 
+  const handleSelectDevice = (value) => {
+    setSelectedDeviceId(value);
+    try {
+      localStorage.setItem(storageKey, value);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const isSimulated = activeDeviceId === SIMULATED_SOURCE;
   const isAvailableOnWeb = tile.status === 'ONLINE' && tile.sendToWebEnabled !== false;
 
-  // Manage Webcam / DroidCam stream lifecycle
   useEffect(() => {
-    if (!isAvailableOnWeb || sourceMode !== 'WEBCAM') {
+    if (!isAvailableOnWeb) {
       if (videoRef.current?.srcObject) {
         videoRef.current.srcObject.getTracks().forEach((t) => t.stop());
         videoRef.current.srcObject = null;
@@ -41,12 +70,56 @@ function CameraTile({
 
     let cancelled = false;
     let activeStream = null;
+    let snapshotTimer = null;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 640;
+    canvas.height = 360;
+    const ctx = canvas.getContext('2d');
+
+    const pushCurrentFrame = async () => {
+      if (cancelled) return;
+      const sourceEl = isSimulated ? simImgRef.current : videoRef.current;
+      const ready = isSimulated
+        ? Boolean(sourceEl && sourceEl.complete && sourceEl.naturalWidth > 0)
+        : Boolean(sourceEl && sourceEl.readyState >= 2);
+      const token = getStoredSession()?.token || getAuthToken();
+      if (ready && ctx && tile.serialNumber && token) {
+        try {
+          ctx.drawImage(sourceEl, 0, 0, canvas.width, canvas.height);
+          const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.72));
+          if (blob && !cancelled) {
+            await fetch(`/api/v1/camera-streams/${encodeURIComponent(tile.serialNumber)}/frame`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'image/jpeg',
+                Authorization: `Bearer ${token}`,
+              },
+              body: blob,
+            });
+          }
+        } catch {
+          // Bỏ qua lỗi tạm thời khi đang đồng bộ frame sang mobile
+        }
+      }
+      if (!cancelled) {
+        snapshotTimer = window.setTimeout(pushCurrentFrame, isSimulated ? 450 : 75);
+      }
+    };
 
     async function startWebcam() {
       setStreamError('');
+      if (isSimulated) {
+        if (videoRef.current?.srcObject) {
+          videoRef.current.srcObject.getTracks().forEach((t) => t.stop());
+          videoRef.current.srcObject = null;
+        }
+        snapshotTimer = window.setTimeout(pushCurrentFrame, 120);
+        return;
+      }
       try {
         const constraints = {
-          video: selectedDeviceId ? { deviceId: { exact: selectedDeviceId } } : true,
+          video: activeDeviceId ? { deviceId: { exact: activeDeviceId } } : true,
           audio: false,
         };
         activeStream = await navigator.mediaDevices.getUserMedia(constraints);
@@ -57,6 +130,7 @@ function CameraTile({
         if (videoRef.current) {
           videoRef.current.srcObject = activeStream;
         }
+        snapshotTimer = window.setTimeout(pushCurrentFrame, 120);
       } catch (err) {
         if (!cancelled) {
           setStreamError(`Không mở được Camera (${err.message}). Hãy kiểm tra DroidCam / quyền trình duyệt.`);
@@ -67,88 +141,24 @@ function CameraTile({
     startWebcam();
     return () => {
       cancelled = true;
+      if (snapshotTimer) {
+        window.clearTimeout(snapshotTimer);
+      }
       if (activeStream) {
         activeStream.getTracks().forEach((t) => t.stop());
       }
     };
-  }, [isAvailableOnWeb, sourceMode, selectedDeviceId]);
+  }, [isAvailableOnWeb, activeDeviceId, isSimulated, tile.serialNumber]);
 
-  const handleTrigger = useCallback(async (reasonLabel, confidencePct, simulated) => {
+  const handleTrigger = async () => {
     if (sending) return;
     setSending(true);
     try {
-      await onTriggerAnomaly(tile, reasonLabel, confidencePct, simulated);
+      await onTriggerAnomaly(tile);
     } finally {
       setSending(false);
     }
-  }, [sending, tile, onTriggerAnomaly]);
-
-  // UC-11: Live frame motion/stillness AI analysis on Webcam / DroidCam stream
-  useEffect(() => {
-    if (!isAvailableOnWeb || sourceMode !== 'WEBCAM' || !aiEnabled) {
-      prevFrameRef.current = null;
-      spikeAtRef.current = 0;
-      return undefined;
-    }
-
-    const timer = setInterval(() => {
-      const video = videoRef.current;
-      const canvas = canvasRef.current;
-      if (!video || !canvas || video.readyState < 2) return;
-
-      const ctx = canvas.getContext('2d', { willReadFrequently: true });
-      if (!ctx) return;
-
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
-
-      let darkCount = 0;
-      for (let i = 0; i < data.length; i += 4) {
-        const lum = (data[i] + data[i + 1] + data[i + 2]) / 3;
-        if (lum < 18) darkCount++;
-      }
-      const darkRatio = darkCount / (data.length / 4);
-
-      if (prevFrameRef.current) {
-        let diffSum = 0;
-        const prev = prevFrameRef.current;
-        for (let i = 0; i < data.length; i += 4) {
-          diffSum += Math.abs(data[i] - prev[i]);
-        }
-        const motionScore = diffSum / ((data.length / 4) * 255);
-        const now = Date.now();
-
-        if (darkRatio > 0.92) {
-          const conf = 91;
-          setAiConfidence(conf);
-          setAiStatusText('Cảnh báo: Camera bị che khuất / tối đen!');
-          if (now - lastAutoTriggerRef.current > 15000) {
-            lastAutoTriggerRef.current = now;
-            handleTrigger('Camera bị che khuất / mất tầm nhìn bất thường', conf, false);
-          }
-        } else if (motionScore > 0.14) {
-          spikeAtRef.current = now;
-          setAiConfidence(64);
-          setAiStatusText('Phát hiện chuyển động đột ngột — đang theo dõi...');
-        } else if (spikeAtRef.current > 0 && now - spikeAtRef.current >= 4500 && motionScore < 0.025) {
-          const conf = 89;
-          setAiConfidence(conf);
-          setAiStatusText('Nghi té ngã / bất động sau chuyển động đột ngột!');
-          if (now - lastAutoTriggerRef.current > 15000) {
-            lastAutoTriggerRef.current = now;
-            spikeAtRef.current = 0;
-            handleTrigger('Phát hiện chuyển động đột ngột kèm nằm bất động', conf, false);
-          }
-        } else {
-          setAiConfidence((prevConf) => Math.max(12, Math.round(prevConf * 0.7)));
-          setAiStatusText('AI đang giám sát tư thế bình thường');
-        }
-      }
-      prevFrameRef.current = new Uint8ClampedArray(data);
-    }, 500);
-
-    return () => clearInterval(timer);
-  }, [isAvailableOnWeb, sourceMode, aiEnabled, handleTrigger]);
+  };
 
   const statusTone = tile.status === 'ONLINE' ? 'green' : tile.status === 'MAINTENANCE' ? 'orange' : 'red';
   const statusText = tile.status === 'ONLINE' ? 'ONLINE' : tile.status === 'MAINTENANCE' ? 'Bảo trì' : 'OFFLINE';
@@ -165,7 +175,7 @@ function CameraTile({
         </div>
         <div className="row tight">
           <Badge tone={statusTone}>{statusText}</Badge>
-          {openAlert && <Badge tone="red">Đột quỵ / Té ngã</Badge>}
+          {openAlert && <Badge tone="red">Cảnh báo khẩn cấp</Badge>}
         </div>
       </div>
 
@@ -176,116 +186,71 @@ function CameraTile({
             <b>{tile.status === 'MAINTENANCE' ? 'Camera đang bảo trì' : 'Luồng Web đang tắt / Ngoại tuyến'}</b>
             <small>Trạng thái đồng bộ từ Quản lý thiết bị</small>
           </div>
-        ) : sourceMode === 'WEBCAM' ? (
+        ) : isSimulated ? (
+          <img ref={simImgRef} src={cameraPlaceholder} alt="Camera mô phỏng" className="cam-wall-media" />
+        ) : (
           <>
             <video ref={videoRef} autoPlay playsInline muted className="cam-wall-media" />
-            <canvas ref={canvasRef} width={64} height={48} style={{ display: 'none' }} />
             {streamError && <div className="cam-wall-overlay-err">{streamError}</div>}
           </>
-        ) : sourceMode === 'IP_CAM' ? (
-          <img src={ipUrl} alt={`IP Cam ${tile.serialNumber}`} className="cam-wall-media" />
-        ) : (
-          <img src={cameraPlaceholder} alt={`Mô phỏng ${tile.serialNumber}`} className="cam-wall-media" />
         )}
-
-        <div className="cam-wall-hud">
-          <span>{tile.serialNumber}</span>
-          <span>{sourceMode === 'WEBCAM' ? 'LIVE DROIDCAM / WEBCAM' : sourceMode === 'IP_CAM' ? 'IP WEBCAM' : 'MÔ PHỎNG'}</span>
-        </div>
       </div>
 
-      <div className="stack" style={{ gap: 8 }}>
-        <div className="row tight wrap">
+      {isAvailableOnWeb && (
+        <div className="row between wrap" style={{ gap: 8 }}>
           <select
             className="compact-select"
-            value={sourceMode}
-            onChange={(e) => setSourceMode(e.target.value)}
-            disabled={!isAvailableOnWeb}
+            value={activeDeviceId}
+            onChange={(e) => handleSelectDevice(e.target.value)}
           >
-            <option value="SIMULATED">Nguồn: Mô phỏng</option>
-            <option value="WEBCAM">Nguồn: Android DroidCam / Webcam</option>
-            <option value="IP_CAM">Nguồn: Link IP Webcam</option>
+            {usableDevices.map((d, idx) => (
+              <option key={d.deviceId} value={d.deviceId}>
+                {d.label || `Camera ${idx + 1}`}
+              </option>
+            ))}
+            <option value={SIMULATED_SOURCE}>Mô phỏng</option>
           </select>
-
-          {sourceMode === 'WEBCAM' && isAvailableOnWeb && (
-            <select
-              className="compact-select"
-              value={selectedDeviceId}
-              onChange={(e) => setSelectedDeviceId(e.target.value)}
-            >
-              <option value="">Camera mặc định</option>
-              {videoDevices.map((d, idx) => (
-                <option key={d.deviceId} value={d.deviceId}>
-                  {d.label || `Camera ${idx + 1}`}
-                </option>
-              ))}
-            </select>
-          )}
+          <Button
+            variant="danger-soft"
+            icon="warning"
+            disabled={sending}
+            onClick={handleTrigger}
+          >
+            {sending ? 'Đang báo...' : 'Phát hiện Ngã / Đột quỵ'}
+          </Button>
         </div>
+      )}
 
-        {sourceMode === 'IP_CAM' && isAvailableOnWeb && (
-          <input
-            value={ipUrl}
-            onChange={(e) => setIpUrl(e.target.value)}
-            placeholder="http://192.168.1.x:8080/video"
-            style={{ width: '100%' }}
-          />
-        )}
-
-        {isAvailableOnWeb && (
-          <div className="row between wrap" style={{ gap: 6 }}>
-            <small className={aiConfidence >= 80 ? 'danger-text' : 'muted'}>
-              {sourceMode === 'WEBCAM'
-                ? `${aiStatusText}${aiEnabled ? ` (${aiConfidence}%)` : ''}`
-                : 'Sẵn sàng phát hiện bất thường'}
-            </small>
-            <div className="row tight wrap">
-              {sourceMode === 'WEBCAM' && (
-                <Button
-                  variant={aiEnabled ? 'primary' : 'outline'}
-                  icon={aiEnabled ? 'visibility' : 'visibility_off'}
-                  onClick={() => setAiEnabled((v) => !v)}
-                >
-                  {aiEnabled ? 'Đang bật AI' : 'Bật giám sát AI'}
-                </Button>
-              )}
-              <Button
-                variant="danger-soft"
-                icon="warning"
-                disabled={sending}
-                onClick={() => handleTrigger('Phát hiện dấu hiệu đột quỵ / té ngã qua Camera AI', 92, sourceMode === 'SIMULATED')}
-              >
-                {sending ? 'Đang báo...' : 'Phát hiện Ngã / Đột quỵ'}
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {openAlert && (
-          <div className="row between wrap" style={{ paddingTop: 4, borderTop: '1px solid #fee2e2' }}>
-            <small className="danger-text">Đã chuyển sang luồng xử lý cảnh báo Staff (×{openAlert.occurrenceCount || 1})</small>
-            <Link to={`/staff/alerts/${openAlert.id}`} className="link">Mở xử lý sự cố →</Link>
-          </div>
-        )}
-      </div>
+      {openAlert && (
+        <div className="row between" style={{ marginTop: 4, paddingTop: 8, borderTop: '1px solid var(--border-subtle)' }}>
+          <small style={{ color: '#dc2626', fontWeight: 600 }}>
+            Đã chuyển sang luồng xử lý cảnh báo Staff (x{openAlert.occurrenceCount || 1})
+          </small>
+          <Link className="link-inline" to={`/staff/alerts/${openAlert.id}`}>Mở xử lý sự cố →</Link>
+        </div>
+      )}
     </article>
   );
 }
 
 export default function CameraWall() {
-  const { families, shifts, currentStaff, alerts, refreshFromApi, notify } = useStore();
+  const { families, shifts, currentStaff, alerts, refreshFromApi, notify, match } = useStore();
   const [scopeTab, setScopeTab] = useState('all');
-  const [cols, setCols] = useState(2);
   const [cameraMap, setCameraMap] = useState({});
-  const [videoDevices, setVideoDevices] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [videoDevices, setVideoDevices] = useState([]);
 
-  const assignedElders = useMemo(
-    () => getAssignedElderlyForStaff(currentStaff?.id, shifts, families),
-    [currentStaff, shifts, families]
+  const assignedElders = useMemo(() => {
+    if (!currentStaff) return [];
+    const list = getAssignedElderlyForStaff(shifts, families, currentStaff.id);
+    if (list.length > 0) return list;
+    return families.filter((f) => f.assignedStaffId === currentStaff.id);
+  }, [shifts, families, currentStaff]);
+
+  const visibleElders = useMemo(
+    () => (scopeTab === 'mine' && assignedElders.length > 0 ? assignedElders : families),
+    [scopeTab, assignedElders, families]
   );
-
-  const visibleElders = scopeTab === 'mine' ? assignedElders : families;
 
   const loadCameras = useCallback(async () => {
     if (!families.length) return;
@@ -310,8 +275,8 @@ export default function CameraWall() {
   const scanVideoDevices = useCallback(async () => {
     if (!navigator.mediaDevices?.enumerateDevices) return;
     try {
-      const devs = await navigator.mediaDevices.enumerateDevices();
-      setVideoDevices(devs.filter((d) => d.kind === 'videoinput'));
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      setVideoDevices(devices.filter((d) => d.kind === 'videoinput'));
     } catch {
       // Ignore permission restrictions until user starts webcam
     }
@@ -355,31 +320,31 @@ export default function CameraWall() {
         });
       }
     }
-    return out;
-  }, [visibleElders, cameraMap]);
+    return out.filter((t) => match(t.elderName, t.serialNumber, t.roomName, t.status));
+  }, [visibleElders, cameraMap, match]);
 
-  const handleTriggerAnomaly = useCallback(async (tile, reasonLabel, confidencePct, simulated) => {
+  const handleTriggerAnomaly = useCallback(async (tile) => {
     try {
       await carenestApi.triggerSosAlert({
         elderId: tile.elderId,
         triggerSource: 'CAMERA_STROKE',
         watchVoiceAsked: true,
         elderRespondedOnWatch: false,
-        isSimulated: simulated,
-        description: `[${tile.serialNumber} · ${tile.roomName}] ${reasonLabel} (Độ tin cậy AI: ${confidencePct}%)`,
+        isSimulated: false,
+        description: `[${tile.serialNumber} · ${tile.roomName}] Camera phát hiện dấu hiệu té ngã / đột quỵ`,
       });
       await refreshFromApi();
       notify(`Đã bắn cảnh báo CAMERA_STROKE cho ${tile.elderName} sang luồng Staff!`);
     } catch (err) {
-      notify(`Lỗi gửi cảnh báo Camera AI: ${err.message}`);
+      notify(`Lỗi gửi cảnh báo Camera: ${err.message}`);
     }
   }, [refreshFromApi, notify]);
 
   return (
     <>
       <PageHead
-        title="Camera Wall & Phát hiện Bất thường"
-        sub="Giám sát nhiều Camera trực tiếp (hỗ trợ Android DroidCam / IP Webcam), phát hiện ngã/đột quỵ và đẩy thẳng sang luồng cảnh báo Staff"
+        title="Camera Wall — Giám sát Trực tiếp"
+        sub="Theo dõi luồng Camera các hộ gia đình theo lưới 2 cột và tự động đồng bộ sang App Gia đình"
       >
         <div className="row tight wrap">
           <Tabs
@@ -390,15 +355,12 @@ export default function CameraWall() {
               ['all', `Toàn bộ (${families.length})`],
             ]}
           />
-          <select className="compact-select" value={cols} onChange={(e) => setCols(Number(e.target.value))}>
-            <option value={1}>Phóng to (1 cột)</option>
-            <option value={2}>Lưới 2 cột</option>
-            <option value={3}>Lưới 3 cột</option>
-          </select>
-          <Button variant="outline" icon="videocam" onClick={scanVideoDevices}>
-            Quét Cam PC/Android ({videoDevices.length})
-          </Button>
-          <Button variant="outline" icon="refresh" onClick={loadCameras} disabled={loading}>
+          <Button
+            variant="outline"
+            icon="refresh"
+            onClick={() => { loadCameras(); scanVideoDevices(); }}
+            disabled={loading}
+          >
             {loading ? 'Đang tải...' : 'Làm mới'}
           </Button>
         </div>
@@ -411,7 +373,7 @@ export default function CameraWall() {
           </div>
         </section>
       ) : (
-        <div className={`cam-wall-grid cols-${cols}`}>
+        <div className="cam-wall-grid cols-2">
           {tiles.map((tile) => {
             const openAlert = alerts.find(
               (a) => a.elderlyId === tile.elderId

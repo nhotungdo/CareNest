@@ -112,7 +112,10 @@ public class SecurityConfig {
                             .requestMatchers(HttpMethod.GET,
                                     "/api/v1/elders", "/api/v1/elders/{id}", "/api/v1/vital-records",
                                     "/api/v1/cameras", "/api/v1/cameras/{id}",
+                                    "/api/v1/camera-streams/**",
                                     "/api/v1/smartwatches", "/api/v1/smartwatches/{id}")
+                            .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER")
+                            .requestMatchers(HttpMethod.POST, "/api/v1/camera-streams/**")
                             .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER")
                             .requestMatchers(HttpMethod.POST, "/api/v1/elders").hasAnyRole("FAMILY_MEMBER", "MANAGER")
                             .requestMatchers(HttpMethod.PUT, "/api/v1/elders/{id}")

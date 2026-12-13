@@ -23,6 +23,7 @@ import com.carenest.backend.integration.gemini.GeminiClient;
 import com.carenest.backend.integration.googlecloud.GoogleCloudSpeechClient;
 import com.carenest.backend.repository.*;
 import com.carenest.backend.security.*;
+import com.carenest.backend.service.CameraStreamService;
 import com.carenest.backend.service.impl.*;
 import java.time.LocalDate;
 import java.util.List;
@@ -63,7 +64,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import({SecurityConfig.class, JwtTokenProvider.class, ApiAuthenticationEntryPoint.class, ApiAccessDeniedHandler.class,
         CustomUserDetailsService.class, UserDataAccess.class, AuthServiceImpl.class, AdminServiceImpl.class,
         StaffServiceImpl.class, MonitoringShiftServiceImpl.class, ManagerServiceImpl.class, FamilyMemberServiceImpl.class,
-        ElderServiceImpl.class, CameraServiceImpl.class, SmartwatchServiceImpl.class, DevicePackageServiceImpl.class, VitalRecordServiceImpl.class,
+        ElderServiceImpl.class, CameraServiceImpl.class, CameraStreamService.class, SmartwatchServiceImpl.class, DevicePackageServiceImpl.class, VitalRecordServiceImpl.class,
         AlertStreamServiceImpl.class, EmergencyAlertServiceImpl.class, ProblemSolvingServiceImpl.class,
         VerificationTemplateServiceImpl.class, ShiftHandoverServiceImpl.class, VoiceSupportServiceImpl.class,
         ReminderServiceImpl.class, CaregiverServiceImpl.class, CaregiverProfileServiceImpl.class,
@@ -150,6 +151,7 @@ class ApiSecurityTest {
                 "/managers/{id}", "/family-members/{id}",
                 "/elders", "/elders/{id}", "/elders/{id}/management",
                 "/cameras", "/cameras/{id}", "/cameras/{id}/status",
+                "/camera-streams/{serialNumber}/snapshot", "/camera-streams/{serialNumber}/frame",
                 "/smartwatches", "/smartwatches/{id}", "/smartwatches/{id}/status", "/smartwatches/{id}/thresholds",
                 "/device-inventory", "/device-packages/purchase", "/device-packages/{elderId}",
                 "/vital-records", "/vital-records/sync",
