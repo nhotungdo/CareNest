@@ -15,10 +15,9 @@ import {
 import { listTemplates, normalizeTriggerSourceForApi } from '../services/templateService.js';
 import {
   endVoiceSupportSession,
-  fetchVoiceAudioBlobUrl,
   getActiveVoiceSupportForElder,
   requestVoiceSupportSession,
-  sendVoiceSupportAudio,
+  sendVoiceSupportMessage,
 } from '../services/voiceSupportService.js';
 import { startWavVoiceRecorder } from '../services/voiceRecorder.js';
 import { useStore } from '../store.jsx';
@@ -375,7 +374,12 @@ export function AlertDetail() {
 
       setVoiceSending(true);
       try {
-        const { blob, durationSec } = await activeRec.stop();
+        const { durationSec } = await activeRec.stop();
+        const transcript = (voiceSubtitleRef.current || '').trim();
+        if (!transcript) {
+          setErrMsg('Chưa nhận diện được lời nói — vui lòng nói rõ hơn.');
+          return;
+        }
         let activeSession = voiceSession;
         if (!activeSession || !['REQUESTED', 'CONNECTED'].includes(activeSession.sessionStatus)) {
           activeSession = await requestVoiceSupportSession({
@@ -383,20 +387,19 @@ export function AlertDetail() {
             requestReason: `Staff nói trực tiếp sau cảnh báo ${alert.sourceType} (${alert.id}).`,
           });
         }
-        const updated = await sendVoiceSupportAudio(activeSession.id, {
-          audioBlob: blob,
-          messageText: voiceSubtitleRef.current || undefined,
+        const updated = await sendVoiceSupportMessage(activeSession.id, {
+          messageText: transcript,
           audioDurationSec: durationSec,
         });
         setVoiceSession(updated);
         setVoiceSubtitle('');
         voiceSubtitleRef.current = '';
         await addLocalTimelineEntry(
-          `Đã nói trực tiếp tới Đồng hồ (${durationSec}s)${voiceSubtitleRef.current ? `: "${voiceSubtitleRef.current}"` : ''}.`
+          `Đã gửi lời thoại tới Đồng hồ: "${transcript}".`
         );
-        notify(`Đã truyền giọng nói trực tiếp (${durationSec}s) tới Đồng hồ!`);
+        notify('Đã gửi lời thoại tới Đồng hồ (lưu text trong MySQL)!');
       } catch (err) {
-        setErrMsg(err?.message || 'Không gửi được giọng nói tới Đồng hồ.');
+        setErrMsg(err?.message || 'Không gửi được lời thoại tới Đồng hồ.');
       } finally {
         setVoiceSending(false);
         setVoiceSeconds(0);
@@ -457,16 +460,6 @@ export function AlertDetail() {
       setErrMsg(err?.message || 'Không đóng được kênh nói trực tiếp.');
     } finally {
       setVoiceSending(false);
-    }
-  };
-
-  const handlePlayVoiceClip = async (messageId) => {
-    try {
-      const url = await fetchVoiceAudioBlobUrl(messageId);
-      const audio = new Audio(url);
-      await audio.play();
-    } catch (err) {
-      notify(err?.message || 'Không phát được bản ghi âm.');
     }
   };
 
@@ -806,14 +799,14 @@ export function AlertDetail() {
                       onClick={handleToggleDirectVoice}
                     >
                       {voiceSending ? (
-                        'Đang truyền giọng nói tới Đồng hồ...'
+                        'Đang gửi lời thoại tới Đồng hồ...'
                       ) : voiceRecording ? (
                         <>
                           <span className="voice-rec-dot" />
-                          Dừng &amp; Phát thẳng ra Đồng hồ ({voiceSeconds}s)
+                          Dừng &amp; Gửi tới Đồng hồ ({voiceSeconds}s)
                         </>
                       ) : (
-                        'Bấm để Nói trực tiếp tới Đồng hồ (Giọng thật)'
+                        'Bấm để Nói trực tiếp tới Đồng hồ'
                       )}
                     </Button>
 
@@ -841,16 +834,6 @@ export function AlertDetail() {
                               <span>
                                 <b>{m.senderRole === 'STAFF' ? 'Staff' : 'Bác'}:</b> {m.messageText}
                               </span>
-                              {m.hasAudio && (
-                                <button
-                                  type="button"
-                                  className="btn outline pill-btn"
-                                  style={{ color: 'var(--text)' }}
-                                  onClick={() => handlePlayVoiceClip(m.id)}
-                                >
-                                  <Icon name="play_arrow" size={15} />Nghe
-                                </button>
-                              )}
                             </div>
                           ))}
                       </div>

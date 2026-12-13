@@ -30,17 +30,12 @@ import com.carenest.backend.service.AlertStreamService;
 import com.carenest.backend.service.EmergencyAlertService;
 import com.carenest.backend.service.MonitoringShiftService;
 import com.carenest.backend.service.VoiceSupportService;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
-import org.springframework.core.io.FileSystemResource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -55,7 +50,6 @@ public class VoiceSupportServiceImpl implements VoiceSupportService {
     private static final Set<String> ALLOWED_AUDIO_MIMES = Set.of(
             "audio/wav", "audio/x-wav", "audio/wave", "audio/mpeg", "audio/mp3",
             "audio/mp4", "audio/m4a", "audio/aac", "audio/ogg", "audio/webm");
-    private static final Path VOICE_STORAGE_ROOT = Paths.get("uploads", "voice-support").toAbsolutePath().normalize();
 
     private final VoiceSupportSessionRepository sessions;
     private final VoiceSupportMessageRepository messages;
@@ -289,25 +283,13 @@ public class VoiceSupportServiceImpl implements VoiceSupportService {
         }
 
         String msgId = UUID.randomUUID().toString();
-        String ext = extensionForMime(rawMime);
-        Path sessionDir = VOICE_STORAGE_ROOT.resolve(session.getId()).normalize();
-        Path targetFile = sessionDir.resolve(msgId + ext).normalize();
-        if (!targetFile.startsWith(VOICE_STORAGE_ROOT)) {
-            throw new BadRequestException("Đường dẫn lưu âm thanh không hợp lệ.");
-        }
-        try {
-            Files.createDirectories(sessionDir);
-            Files.write(targetFile, audio.getBytes());
-        } catch (IOException ex) {
-            throw new IllegalStateException("Không thể lưu tệp âm thanh hỗ trợ giọng nói.", ex);
-        }
-
         String cleanText = (messageText != null && !messageText.isBlank())
                 ? messageText.trim()
                 : (senderRole == VoiceMessageSenderRole.STAFF
                         ? "Tin nhắn thoại trực tiếp từ nhân viên " + senderName
                         : "Tin nhắn thoại từ " + senderName);
 
+        // Chỉ lưu nội dung text lời nói vào MySQL (không lưu file âm thanh trên local hay Cloud Storage).
         VoiceSupportMessage msg = new VoiceSupportMessage();
         msg.setId(msgId);
         msg.setSession(session);
@@ -315,9 +297,9 @@ public class VoiceSupportServiceImpl implements VoiceSupportService {
         msg.setSenderName(senderName);
         msg.setMessageText(cleanText);
         msg.setAudioDurationSec(audioDurationSec);
-        msg.setAudioStoragePath(VOICE_STORAGE_ROOT.relativize(targetFile).toString().replace('\\', '/'));
-        msg.setAudioMimeType(rawMime);
-        msg.setAudioSizeBytes((int) audio.getSize());
+        msg.setAudioStoragePath(null);
+        msg.setAudioMimeType(null);
+        msg.setAudioSizeBytes(null);
         messages.save(msg);
 
         VoiceSupportSessionResponse dto = toResponse(session, false, true);
@@ -329,15 +311,7 @@ public class VoiceSupportServiceImpl implements VoiceSupportService {
     public VoiceAudioPayload getMessageAudio(CustomUserDetails actor, String messageId) {
         VoiceSupportMessage msg = messages.findById(messageId).orElseThrow(ResourceNotFoundException::new);
         requireSessionAccess(actor, msg.getSession());
-        if (msg.getAudioStoragePath() == null || msg.getAudioStoragePath().isBlank()) {
-            throw new ResourceNotFoundException();
-        }
-        Path filePath = VOICE_STORAGE_ROOT.resolve(msg.getAudioStoragePath()).normalize();
-        if (!filePath.startsWith(VOICE_STORAGE_ROOT) || !Files.exists(filePath)) {
-            throw new ResourceNotFoundException();
-        }
-        String mime = msg.getAudioMimeType() != null ? msg.getAudioMimeType() : "audio/wav";
-        return new VoiceAudioPayload(new FileSystemResource(filePath), mime, filePath.getFileName().toString());
+        throw new ResourceNotFoundException();
     }
 
     @Override

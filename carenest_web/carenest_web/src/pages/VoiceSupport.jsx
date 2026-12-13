@@ -8,10 +8,8 @@ import {
   acceptVoiceSupportSession,
   endVoiceSupportSession,
   escalateVoiceSupportSession,
-  fetchVoiceAudioBlobUrl,
   getVoiceSupportSession,
   listVoiceSupportSessions,
-  sendVoiceSupportAudio,
   sendVoiceSupportMessage,
 } from '../services/voiceSupportService.js';
 import { startWavVoiceRecorder } from '../services/voiceRecorder.js';
@@ -86,7 +84,6 @@ export function VoiceSupport() {
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [micLevel, setMicLevel] = useState(0);
   const [liveSubtitle, setLiveSubtitle] = useState('');
-  const [audioUrls, setAudioUrls] = useState({});
 
   const recorderRef = useRef(null);
   const recordTimerRef = useRef(null);
@@ -249,20 +246,6 @@ export function VoiceSupport() {
     }
   };
 
-  const handlePlayMessageAudio = async (messageId) => {
-    try {
-      let url = audioUrls[messageId];
-      if (!url) {
-        url = await fetchVoiceAudioBlobUrl(messageId);
-        setAudioUrls((prev) => ({ ...prev, [messageId]: url }));
-      }
-      const audio = new Audio(url);
-      await audio.play();
-    } catch (err) {
-      notify(err?.message || 'Không phát được bản ghi âm.');
-    }
-  };
-
   const handleToggleDirectVoice = async () => {
     if (!detail || busy) return;
 
@@ -285,11 +268,14 @@ export function VoiceSupport() {
 
       setBusy(true);
       try {
-        const { blob, durationSec } = await activeRec.stop();
+        const { durationSec } = await activeRec.stop();
         const subtitle = (liveSubtitleRef.current || messageInput).trim();
-        const updated = await sendVoiceSupportAudio(detail.id, {
-          audioBlob: blob,
-          messageText: subtitle || undefined,
+        if (!subtitle) {
+          notify('Chưa nhận diện được lời nói — vui lòng nói rõ hơn hoặc nhập văn bản.');
+          return;
+        }
+        const updated = await sendVoiceSupportMessage(detail.id, {
+          messageText: subtitle,
           audioDurationSec: durationSec,
         });
         setDetail(updated);
@@ -297,9 +283,9 @@ export function VoiceSupport() {
         liveSubtitleRef.current = '';
         setMessageInput('');
         await loadSessions();
-        notify(`Đã truyền giọng nói trực tiếp (${durationSec}s) tới Đồng hồ của ${updated.elderFullName}!`);
+        notify(`Đã gửi lời thoại tới Đồng hồ của ${updated.elderFullName}!`);
       } catch (err) {
-        notify(err?.message || 'Không gửi được giọng nói tới Đồng hồ.');
+        notify(err?.message || 'Không gửi được lời thoại tới Đồng hồ.');
       } finally {
         setBusy(false);
         setRecordSeconds(0);
@@ -659,16 +645,6 @@ export function VoiceSupport() {
                         </div>
                       )}
                       <div>{m.messageText}</div>
-                      {m.hasAudio && (
-                        <button
-                          type="button"
-                          className="voice-audio-pill"
-                          onClick={() => handlePlayMessageAudio(m.id)}
-                        >
-                          <Icon name="play_arrow" size={16} />
-                          Nghe lại giọng nói{m.audioDurationSec ? ` (${m.audioDurationSec}s)` : ''}
-                        </button>
-                      )}
                     </div>
                   );
                 })}
@@ -676,7 +652,7 @@ export function VoiceSupport() {
 
               {isOpen && !lockedByOther && (
                 <>
-                  {/* Bảng Bộ đàm nói trực tiếp WAV 16kHz */}
+                  {/* Bảng Bộ đàm chuyển giọng nói thành văn bản lưu MySQL */}
                   <div className={`voice-ptt-box ${recording ? 'recording' : ''}`}>
                     <div className="row between wrap">
                       <div className="row wrap">
@@ -690,10 +666,10 @@ export function VoiceSupport() {
                           {recording ? (
                             <>
                               <span className="voice-rec-dot" />
-                              Dừng &amp; Phát ra Đồng hồ ({recordSeconds}s)
+                              Dừng &amp; Gửi tới Đồng hồ ({recordSeconds}s)
                             </>
                           ) : (
-                            'Nói trực tiếp tới Đồng hồ (Giọng thật)'
+                            'Nói trực tiếp tới Đồng hồ'
                           )}
                         </Button>
                         {recording && (
@@ -704,8 +680,8 @@ export function VoiceSupport() {
                       </div>
                       <small>
                         {recording
-                          ? 'Đang thu WAV 16kHz — thả/dừng để phát thẳng ra loa đồng hồ'
-                          : 'Giọng thật của Staff sẽ tự động phát trên loa Smartwatch'}
+                          ? 'Đang nhận diện giọng nói — bấm dừng để lưu text vào MySQL & đọc trên đồng hồ'
+                          : 'Lời nói được lưu dạng text trong MySQL và phát bằng giọng hệ thống trên Đồng hồ'}
                       </small>
                     </div>
 
