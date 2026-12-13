@@ -11,7 +11,11 @@ import com.carenest.backend.service.CameraStreamService.BinaryFrame;
 import com.carenest.backend.service.CameraStreamService.SnapshotView;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Optional;
+import java.util.concurrent.BlockingDeque;
+import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
@@ -24,11 +28,15 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 @RestController
 @RequestMapping("/api/v1/camera-streams")
 @RequiredArgsConstructor
 public class CameraStreamController {
+    private static final MediaType MJPEG_MEDIA_TYPE =
+            MediaType.parseMediaType("multipart/x-mixed-replace;boundary=frame");
+
     private final CameraStreamService streamService;
     private final CameraRepository cameras;
     private final UserDataAccess access;
@@ -80,6 +88,40 @@ public class CameraStreamController {
                 .header("X-Frame-Seq", String.valueOf(frame.seq()))
                 .contentType(MediaType.IMAGE_JPEG)
                 .body(frame.bytes());
+    }
+
+    @GetMapping(value = "/{serialNumber}/mjpeg", produces = "multipart/x-mixed-replace;boundary=frame")
+    public ResponseEntity<StreamingResponseBody> streamMjpeg(
+            @AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable String serialNumber) {
+        enforceCameraAccess(actor, serialNumber);
+        StreamingResponseBody body = outputStream -> {
+            BlockingDeque<byte[]> queue = streamService.subscribeMjpeg(serialNumber);
+            try {
+                while (!Thread.currentThread().isInterrupted()) {
+                    byte[] jpeg = queue.poll(5, TimeUnit.SECONDS);
+                    if (jpeg == null) {
+                        continue;
+                    }
+                    String header = "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
+                            + jpeg.length + "\r\n\r\n";
+                    outputStream.write(header.getBytes(StandardCharsets.US_ASCII));
+                    outputStream.write(jpeg);
+                    outputStream.write("\r\n".getBytes(StandardCharsets.US_ASCII));
+                    outputStream.flush();
+                }
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            } catch (IOException ignored) {
+                // Client closed stream
+            } finally {
+                streamService.unsubscribeMjpeg(serialNumber, queue);
+            }
+        };
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .contentType(MJPEG_MEDIA_TYPE)
+                .body(body);
     }
 
     private void enforceCameraAccess(CustomUserDetails actor, String serialNumber) {

@@ -15,6 +15,7 @@ function CameraTile({
   videoDevices,
   openAlert,
   onTriggerAnomaly,
+  onRefreshDevices,
 }) {
   const usableDevices = useMemo(
     () => videoDevices.filter((d) => !/obs/i.test(d.label || '')),
@@ -23,7 +24,8 @@ function CameraTile({
 
   const defaultDroidCam = useMemo(() => {
     const found = usableDevices.find((d) => /droidcam/i.test(d.label || ''));
-    return found ? found.deviceId : (usableDevices[0]?.deviceId || SIMULATED_SOURCE);
+    if (found) return found.deviceId;
+    return usableDevices.length > 0 ? usableDevices[0].deviceId : SIMULATED_SOURCE;
   }, [usableDevices]);
 
   const storageKey = `${CAM_SOURCE_STORAGE_PREFIX}${tile.serialNumber || tile.key}`;
@@ -73,8 +75,8 @@ function CameraTile({
     let snapshotTimer = null;
 
     const canvas = document.createElement('canvas');
-    canvas.width = 640;
-    canvas.height = 360;
+    canvas.width = 480;
+    canvas.height = 270;
     const ctx = canvas.getContext('2d');
 
     const pushCurrentFrame = async () => {
@@ -87,7 +89,7 @@ function CameraTile({
       if (ready && ctx && tile.serialNumber && token) {
         try {
           ctx.drawImage(sourceEl, 0, 0, canvas.width, canvas.height);
-          const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.72));
+          const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.62));
           if (blob && !cancelled) {
             await fetch(`/api/v1/camera-streams/${encodeURIComponent(tile.serialNumber)}/frame`, {
               method: 'POST',
@@ -103,7 +105,7 @@ function CameraTile({
         }
       }
       if (!cancelled) {
-        snapshotTimer = window.setTimeout(pushCurrentFrame, isSimulated ? 450 : 75);
+        snapshotTimer = window.setTimeout(pushCurrentFrame, isSimulated ? 450 : 45);
       }
     };
 
@@ -129,6 +131,9 @@ function CameraTile({
         }
         if (videoRef.current) {
           videoRef.current.srcObject = activeStream;
+        }
+        if (usableDevices.some((d) => !d.label)) {
+          onRefreshDevices?.();
         }
         snapshotTimer = window.setTimeout(pushCurrentFrame, 120);
       } catch (err) {
@@ -358,7 +363,7 @@ export default function CameraWall() {
           <Button
             variant="outline"
             icon="refresh"
-            onClick={() => { loadCameras(); scanVideoDevices(); }}
+            onClick={async () => { await refreshFromApi(); await loadCameras(); scanVideoDevices(); }}
             disabled={loading}
           >
             {loading ? 'Đang tải...' : 'Làm mới'}
@@ -387,6 +392,7 @@ export default function CameraWall() {
                 videoDevices={videoDevices}
                 openAlert={openAlert}
                 onTriggerAnomaly={handleTriggerAnomaly}
+                onRefreshDevices={scanVideoDevices}
               />
             );
           })}

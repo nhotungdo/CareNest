@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/constants/app_text_styles.dart';
@@ -32,11 +33,13 @@ class _CameraScreenState extends State<CameraScreen> {
   List<Map<String, dynamic>> _liveCameras = <Map<String, dynamic>>[];
   int _selectedCameraIndex = 0;
   HttpClient? _frameClient;
+  Timer? _cameraListTimer;
   Uint8List? _liveFrameBytes;
+  String? _streamHint;
   final ValueNotifier<Uint8List?> _liveFrameNotifier =
       ValueNotifier<Uint8List?>(null);
-  int _lastFrameSeq = 0;
   bool _streamLoopActive = false;
+  int _streamEpoch = 0;
 
   Map<String, dynamic>? get _activeCamera =>
       _liveCameras.isNotEmpty && _selectedCameraIndex < _liveCameras.length
@@ -53,9 +56,15 @@ class _CameraScreenState extends State<CameraScreen> {
   void initState() {
     super.initState();
     if (ApiClient.instance.isAuthenticated) {
-      _frameClient = HttpClient()..connectionTimeout = const Duration(seconds: 4);
+      _frameClient = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 4)
+        ..idleTimeout = const Duration(seconds: 5);
       _streamLoopActive = true;
       _loadLiveCameraData();
+      _cameraListTimer = Timer.periodic(
+        const Duration(seconds: 5),
+        (_) => _loadLiveCameraData(silent: true),
+      );
       _runLiveFrameLoop();
     }
   }
@@ -63,15 +72,20 @@ class _CameraScreenState extends State<CameraScreen> {
   @override
   void dispose() {
     _streamLoopActive = false;
+    _cameraListTimer?.cancel();
     _frameClient?.close(force: true);
     _liveFrameNotifier.dispose();
+    SystemChrome.setPreferredOrientations(const <DeviceOrientation>[]);
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
   }
 
-  Future<void> _loadLiveCameraData() async {
-    setState(() => _loadingLive = true);
+  Future<void> _loadLiveCameraData({bool silent = false}) async {
+    if (!silent && mounted) {
+      setState(() => _loadingLive = true);
+    }
     try {
-      String? targetElderId = widget.elderId;
+      String? targetElderId = widget.elderId ?? ApiClient.instance.currentElderId;
       if (targetElderId == null || targetElderId.isEmpty) {
         final List<ElderSummary> elders = await EmergencyService().fetchMyElders();
         if (elders.isNotEmpty) {
@@ -91,11 +105,16 @@ class _CameraScreenState extends State<CameraScreen> {
         if (_selectedCameraIndex >= _liveCameras.length) {
           _selectedCameraIndex = 0;
         }
+        if (camItems.isEmpty) {
+          _streamHint = 'Tài khoản này chưa được gán Camera';
+        }
       });
-    } catch (_) {
-      // Fallback safely when offline or unauthenticated
+    } catch (e) {
+      if (!silent && mounted) {
+        setState(() => _streamHint = 'Không tải được danh sách cam ($e)');
+      }
     } finally {
-      if (mounted) setState(() => _loadingLive = false);
+      if (!silent && mounted) setState(() => _loadingLive = false);
     }
   }
 
@@ -114,43 +133,97 @@ class _CameraScreenState extends State<CameraScreen> {
           _liveFrameNotifier.value = null;
           setState(() {
             _liveFrameBytes = null;
-            _lastFrameSeq = 0;
           });
         }
-        await Future<void>.delayed(const Duration(milliseconds: 250));
+        await Future<void>.delayed(const Duration(milliseconds: 300));
         continue;
       }
 
+      final int activeEpoch = _streamEpoch;
+      final HttpClient client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 4);
       try {
-        final HttpClient client = _frameClient ?? HttpClient();
         final Uri uri = Uri.parse(
-          '${ApiClient.instance.baseUrl}/camera-streams/${Uri.encodeComponent(serial)}/frame?afterSeq=$_lastFrameSeq',
+          '${ApiClient.instance.baseUrl}/camera-streams/${Uri.encodeComponent(serial)}/mjpeg',
         );
         final HttpClientRequest req = await client.getUrl(uri);
         req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
         final HttpClientResponse res =
-            await req.close().timeout(const Duration(seconds: 3));
+            await req.close().timeout(const Duration(seconds: 5));
+
         if (res.statusCode == 200) {
-          final Uint8List bytes = await consolidateHttpClientResponseBytes(res);
-          final String? seqHeader = res.headers.value('X-Frame-Seq');
-          final int nextSeq = int.tryParse(seqHeader ?? '') ?? _lastFrameSeq;
-          if (!mounted || !_streamLoopActive) break;
-          if (bytes.isNotEmpty) {
-            _liveFrameNotifier.value = bytes;
-            setState(() {
-              _liveFrameBytes = bytes;
-              _lastFrameSeq = nextSeq;
-            });
+          final List<int> buffer = <int>[];
+          int soiIndex = -1;
+          await for (final List<int> chunk in res) {
+            if (!_streamLoopActive ||
+                !mounted ||
+                _streamEpoch != activeEpoch ||
+                _liveSerial != serial) {
+              break;
+            }
+            buffer.addAll(chunk);
+            while (true) {
+              if (soiIndex < 0) {
+                soiIndex = _findJpegMarker(buffer, 0xD8, 0);
+                if (soiIndex < 0) {
+                  if (buffer.length > 64) {
+                    buffer.removeRange(0, buffer.length - 2);
+                  }
+                  break;
+                }
+                if (soiIndex > 0) {
+                  buffer.removeRange(0, soiIndex);
+                  soiIndex = 0;
+                }
+              }
+              final int eoiIndex = _findJpegMarker(buffer, 0xD9, 2);
+              if (eoiIndex < 0) {
+                if (buffer.length > 400000) {
+                  buffer.clear();
+                  soiIndex = -1;
+                }
+                break;
+              }
+              final Uint8List jpeg = Uint8List.fromList(
+                buffer.sublist(0, eoiIndex + 2),
+              );
+              buffer.removeRange(0, eoiIndex + 2);
+              soiIndex = -1;
+              if (jpeg.isNotEmpty && mounted && _streamEpoch == activeEpoch) {
+                _liveFrameNotifier.value = jpeg;
+                setState(() {
+                  _liveFrameBytes = jpeg;
+                  _streamHint = null;
+                });
+              }
+            }
           }
-          await Future<void>.delayed(const Duration(milliseconds: 30));
         } else {
           await res.drain<void>();
-          await Future<void>.delayed(const Duration(milliseconds: 80));
+          if (mounted && _liveFrameBytes == null) {
+            setState(() => _streamHint = 'Lỗi luồng cam HTTP ${res.statusCode}');
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 400));
         }
-      } catch (_) {
-        await Future<void>.delayed(const Duration(milliseconds: 250));
+      } catch (e) {
+        if (mounted && _liveFrameBytes == null) {
+          setState(() => _streamHint = 'Mất kết nối tới máy chủ ($e)');
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+      } finally {
+        client.close(force: true);
       }
     }
+  }
+
+  static int _findJpegMarker(List<int> bytes, int secondByte, int start) {
+    final int limit = bytes.length - 1;
+    for (int i = start; i < limit; i++) {
+      if (bytes[i] == 0xFF && bytes[i + 1] == secondByte) {
+        return i;
+      }
+    }
+    return -1;
   }
 
   List<dynamic> _extractList(Map<String, dynamic> res) {
@@ -162,32 +235,42 @@ class _CameraScreenState extends State<CameraScreen> {
     return const <dynamic>[];
   }
 
-  void _openFullscreenZoom() {
-    showDialog<void>(
-      context: context,
-      barrierColor: Colors.black,
-      builder: (BuildContext ctx) {
-        return Dialog.fullscreen(
-          backgroundColor: Colors.black,
-          child: SafeArea(
-            child: Stack(
-              children: [
-                Center(
-                  child: InteractiveViewer(
-                    minScale: 1.0,
-                    maxScale: 4.0,
-                    child: ValueListenableBuilder<Uint8List?>(
-                      valueListenable: _liveFrameNotifier,
-                      builder: (_, Uint8List? bytes, __) {
-                        if (bytes != null &&
-                            _liveStatus == 'ONLINE' &&
-                            _sendToMobileEnabled) {
-                          return Image.memory(
-                            bytes,
-                            fit: BoxFit.contain,
-                            gaplessPlayback: true,
-                          );
-                        }
+  Future<void> _openFullscreenZoom() async {
+    await SystemChrome.setPreferredOrientations(const <DeviceOrientation>[
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    if (!mounted) return;
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierColor: Colors.black,
+        builder: (BuildContext ctx) {
+          return Dialog.fullscreen(
+            backgroundColor: Colors.black,
+            child: SafeArea(
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: InteractiveViewer(
+                      minScale: 1.0,
+                      maxScale: 4.0,
+                      child: Center(
+                        child: ValueListenableBuilder<Uint8List?>(
+                          valueListenable: _liveFrameNotifier,
+                          builder: (_, Uint8List? bytes, __) {
+                            if (bytes != null &&
+                                _liveStatus == 'ONLINE' &&
+                                _sendToMobileEnabled) {
+                              return Image.memory(
+                                bytes,
+                                width: double.infinity,
+                                height: double.infinity,
+                                fit: BoxFit.contain,
+                                gaplessPlayback: true,
+                              );
+                            }
                         return const Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -206,6 +289,7 @@ class _CameraScreenState extends State<CameraScreen> {
                       },
                     ),
                   ),
+                ),
                 ),
                 Positioned(
                   top: 12,
@@ -249,6 +333,13 @@ class _CameraScreenState extends State<CameraScreen> {
         );
       },
     );
+    } finally {
+      await SystemChrome.setPreferredOrientations(const <DeviceOrientation>[
+        DeviceOrientation.portraitUp,
+      ]);
+      await SystemChrome.setPreferredOrientations(const <DeviceOrientation>[]);
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    }
   }
 
   void _showActionFeedback(String text) {
@@ -367,6 +458,15 @@ class _CameraScreenState extends State<CameraScreen> {
                       ],
                     ),
                   ),
+                  IconButton(
+                    onPressed: _loadingLive ? null : _loadLiveCameraData,
+                    tooltip: 'Tải lại danh sách camera',
+                    icon: const Icon(
+                      Icons.refresh_rounded,
+                      size: 21,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
@@ -406,10 +506,18 @@ class _CameraScreenState extends State<CameraScreen> {
                                 (int index) {
                                   final Map<String, dynamic> cam =
                                       _liveCameras[index];
-                                  final String label =
-                                      (cam['roomName'] as String?) ??
-                                          (cam['serialNumber'] as String?) ??
-                                          'Camera ${index + 1}';
+                                  final String room =
+                                      (cam['roomName'] as String?) ?? '';
+                                  final String serial =
+                                      (cam['serialNumber'] as String?) ?? '';
+                                  final String label = room.isNotEmpty &&
+                                          serial.isNotEmpty
+                                      ? '$room · $serial'
+                                      : (room.isNotEmpty
+                                          ? room
+                                          : (serial.isNotEmpty
+                                              ? serial
+                                              : 'Camera ${index + 1}'));
                                   return Padding(
                                     padding: const EdgeInsets.only(right: 8),
                                     child: ChoiceChip(
@@ -420,7 +528,8 @@ class _CameraScreenState extends State<CameraScreen> {
                                         setState(() {
                                           _selectedCameraIndex = index;
                                           _liveFrameBytes = null;
-                                          _lastFrameSeq = 0;
+                                          _streamHint = null;
+                                          _streamEpoch++;
                                         });
                                       },
                                     ),
@@ -467,12 +576,36 @@ class _CameraScreenState extends State<CameraScreen> {
                                                 fit: BoxFit.cover,
                                                 gaplessPlayback: true,
                                               )
-                                            : const Center(
-                                                child: Icon(
-                                                  Icons.videocam_rounded,
-                                                  size: 48,
-                                                  color: Color(0x44FFFFFF),
-                                                ),
+                                            : Column(
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.center,
+                                                children: [
+                                                  const Icon(
+                                                    Icons.videocam_rounded,
+                                                    size: 48,
+                                                    color: Color(0x44FFFFFF),
+                                                  ),
+                                                  if (_streamHint != null) ...[
+                                                    const SizedBox(height: 8),
+                                                    Padding(
+                                                      padding:
+                                                          const EdgeInsets
+                                                              .symmetric(
+                                                        horizontal: 16,
+                                                      ),
+                                                      child: Text(
+                                                        _streamHint!,
+                                                        textAlign:
+                                                            TextAlign.center,
+                                                        style: const TextStyle(
+                                                          fontSize: 12,
+                                                          color: Color(
+                                                              0xCCFFFFFF),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ],
                                               ),
                                       ),
                                     ),

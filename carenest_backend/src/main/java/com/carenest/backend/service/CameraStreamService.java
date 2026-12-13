@@ -1,14 +1,18 @@
 package com.carenest.backend.service;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.BlockingDeque;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.LinkedBlockingDeque;
 import java.util.concurrent.atomic.AtomicLong;
 import org.springframework.stereotype.Service;
 
 @Service
 public class CameraStreamService {
-    private static final long SNAPSHOT_TTL_SECONDS = 30L;
+    private static final long SNAPSHOT_TTL_SECONDS = 120L;
     private static final int MAX_SNAPSHOT_CHARS = 350_000;
     private static final int MAX_FRAME_BYTES = 350_000;
 
@@ -20,6 +24,7 @@ public class CameraStreamService {
 
     private final Map<String, SnapshotState> snapshots = new ConcurrentHashMap<>();
     private final Map<String, BinaryFrame> frames = new ConcurrentHashMap<>();
+    private final Map<String, List<BlockingDeque<byte[]>>> mjpegSubscribers = new ConcurrentHashMap<>();
     private final AtomicLong seqGen = new AtomicLong(0);
 
     public void saveSnapshot(String serialNumber, String publisherPeerId, String imageBase64) {
@@ -43,8 +48,16 @@ public class CameraStreamService {
         if (bytes == null || bytes.length == 0 || bytes.length > MAX_FRAME_BYTES) {
             return -1L;
         }
+        String key = normalizeSerial(serialNumber);
         long seq = seqGen.incrementAndGet();
-        frames.put(normalizeSerial(serialNumber), new BinaryFrame(bytes, seq, Instant.now()));
+        frames.put(key, new BinaryFrame(bytes, seq, Instant.now()));
+        List<BlockingDeque<byte[]>> subs = mjpegSubscribers.get(key);
+        if (subs != null) {
+            for (BlockingDeque<byte[]> queue : subs) {
+                queue.clear();
+                queue.offerLast(bytes);
+            }
+        }
         return seq;
     }
 
@@ -54,6 +67,24 @@ public class CameraStreamService {
             return null;
         }
         return frame;
+    }
+
+    public BlockingDeque<byte[]> subscribeMjpeg(String serialNumber) {
+        String key = normalizeSerial(serialNumber);
+        BlockingDeque<byte[]> queue = new LinkedBlockingDeque<>(1);
+        mjpegSubscribers.computeIfAbsent(key, k -> new CopyOnWriteArrayList<>()).add(queue);
+        BinaryFrame current = getFrame(serialNumber);
+        if (current != null) {
+            queue.offerLast(current.bytes());
+        }
+        return queue;
+    }
+
+    public void unsubscribeMjpeg(String serialNumber, BlockingDeque<byte[]> queue) {
+        List<BlockingDeque<byte[]>> subs = mjpegSubscribers.get(normalizeSerial(serialNumber));
+        if (subs != null) {
+            subs.remove(queue);
+        }
     }
 
     private static String normalizeSerial(String serialNumber) {
