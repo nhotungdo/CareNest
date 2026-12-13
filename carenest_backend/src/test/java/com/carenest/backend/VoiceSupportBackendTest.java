@@ -307,25 +307,23 @@ class VoiceSupportBackendTest {
         byte[] wavHeader = new byte[]{'R', 'I', 'F', 'F', 36, 0, 0, 0, 'W', 'A', 'V', 'E'};
         MockMultipartFile wavFile = new MockMultipartFile("audio", "staff.wav", "audio/wav", wavHeader);
 
-        // 1. Staff uploads WAV clip -> 200 OK, hasAudio = true
+        // 1. Staff submits voice transcript -> 200 OK, text stored in MySQL only (hasAudio = false)
         mvc.perform(multipart("/api/v1/voice-support/" + SESSION_ID + "/voice")
                         .file(wavFile)
                         .param("messageText", "Bác ngồi yên cháu đang xem camera ạ")
                         .param("audioDurationSec", "3")
                         .header("Authorization", staff1Auth))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.messages[0].hasAudio").value(true))
-                .andExpect(jsonPath("$.data.messages[0].audioMimeType").value("audio/wav"));
+                .andExpect(jsonPath("$.data.messages[0].messageText").value("Bác ngồi yên cháu đang xem camera ạ"))
+                .andExpect(jsonPath("$.data.messages[0].hasAudio").value(false));
 
         VoiceSupportMessage saved = savedMsgs.getFirst();
         when(messages.findById(saved.getId())).thenReturn(Optional.of(saved));
 
-        // 2. Watch / Family downloads audio -> 200 OK with audio/wav bytes
+        // 2. Audio binary download returns 404 (text-only storage in MySQL)
         mvc.perform(get("/api/v1/voice-support/messages/" + saved.getId() + "/audio")
                         .header("Authorization", familyAuth))
-                .andExpect(status().isOk())
-                .andExpect(content().contentType("audio/wav"))
-                .andExpect(content().bytes(wavHeader));
+                .andExpect(status().isNotFound());
 
         // 3. Invalid mime type rejected -> 400 Bad Request
         MockMultipartFile badFile = new MockMultipartFile("audio", "bad.txt", "text/plain", "hello".getBytes());
