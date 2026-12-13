@@ -308,7 +308,7 @@ void main() {
     expect(savedPassword, '12345678');
   });
 
-  testWidgets('Family Member HomeScreen preserves all 6 original Figma screens unchanged', (
+  testWidgets('Family Member HomeScreen opens draft review and retains family navigation', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
@@ -329,11 +329,8 @@ void main() {
     await tester.ensureVisible(approveBtn);
     await tester.tap(approveBtn);
     await tester.pumpAndSettle();
-    expect(find.text('Đặt & Duyệt dịch vụ'), findsOneWidget);
-    expect(find.text('Lịch nháp từ Đồng hồ AI'), findsOneWidget);
-    expect(find.text('Người chăm sóc Nguyễn Hoa'), findsOneWidget);
-    expect(find.text('Phê duyệt lịch · 250.000đ'), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+    expect(find.text('Yêu cầu chăm sóc'), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
 
     // 3. Screen 4 & 5: Chỉ số & Hồ sơ
@@ -347,7 +344,7 @@ void main() {
     expect(find.text('Đánh giá Sản phẩm AI & Người chăm sóc'), findsOneWidget);
   });
 
-  testWidgets('SoloElderHomeScreen separates UI for solo elder, skips approval, and uses elder context', (
+  testWidgets('SoloElderHomeScreen keeps elder context and leaves booking to the family', (
     WidgetTester tester,
   ) async {
     await CareNestSession.instance.seedCachedSessionForTest(
@@ -371,29 +368,15 @@ void main() {
     expect(find.text('Xin chào, Ông Nguyễn Văn Hùng'), findsOneWidget);
     expect(find.text('Cần trợ giúp khẩn cấp 24/7'), findsOneWidget);
     expect(find.text('Đồng hồ AI của tôi'), findsOneWidget);
-    expect(find.text('Đặt Người chăm sóc tại nhà'), findsOneWidget);
-    expect(find.text('Xác nhận lịch trực tiếp · Không cần chờ duyệt'), findsOneWidget);
+    expect(find.text('Dịch vụ chăm sóc tại nhà'), findsOneWidget);
+    expect(find.text('Gia đình xác nhận và thanh toán'), findsOneWidget);
 
     // Family approval UI is completely absent for Solo Elder!
     expect(find.text('Yêu cầu từ Bác cần duyệt'), findsNothing);
     expect(find.text('Duyệt lịch'), findsNothing);
     expect(find.text('Đồng hồ AI của Mẹ'), findsNothing);
 
-    // Direct booking flow skips approval draft and confirms immediately
-    final Finder bookNowBtn =
-        find.byKey(const ValueKey<String>('solo-direct-booking-btn'));
-    await tester.ensureVisible(bookNowBtn);
-    await tester.tap(bookNowBtn);
-    await tester.pumpAndSettle();
-
-    expect(find.text('Đặt dịch vụ tại nhà'), findsOneWidget);
-    expect(find.text('Đặt lịch trực tiếp · Không cần chờ duyệt'), findsOneWidget);
-    expect(find.text('Xác nhận đặt dịch vụ · 250.000đ'), findsOneWidget);
-    expect(find.text('Lịch nháp từ Đồng hồ AI'), findsNothing);
-    expect(find.text('Phê duyệt lịch · 250.000đ'), findsNothing);
-
-    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
-    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey<String>('solo-direct-booking-btn')), findsNothing);
 
     // Health tab in Solo Elder context
     await tester.tap(find.text('Sức khỏe'));

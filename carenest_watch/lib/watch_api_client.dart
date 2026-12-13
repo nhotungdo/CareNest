@@ -147,15 +147,31 @@ class WatchApiClient {
   /// UC-26: Lấy các lịch nhắc thuốc / sinh hoạt đang đến giờ để đồng hồ phát giọng nói.
   Future<List<Map<String, dynamic>>> getDueReminders() async {
     await ensurePairedSession();
-    final Map<String, dynamic> res =
-        await _send('GET', '/watch/reminders/due?elderId=$elderId');
+    final Map<String, dynamic> res = await _send(
+      'GET',
+      '/watch/reminders/due?elderId=$elderId',
+    );
     final dynamic rawData = res['data'];
     if (rawData is List<dynamic>) {
-      return rawData
-          .whereType<Map<String, dynamic>>()
-          .toList(growable: false);
+      return rawData.whereType<Map<String, dynamic>>().toList(growable: false);
     }
     return const <Map<String, dynamic>>[];
+  }
+
+  Future<List<Map<String, dynamic>>> getCareRequestRejections() async {
+    await ensurePairedSession();
+    final res = await _send('GET', '/service-requests/watch/rejections');
+    return (res['data'] as List? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .toList(growable: false);
+  }
+
+  Future<void> acknowledgeCareRequestRejection(String id) async {
+    await ensurePairedSession();
+    await _send(
+      'PUT',
+      '/service-requests/watch/rejections/${Uri.encodeComponent(id)}/ack',
+    );
   }
 
   /// UC-26: Xác nhận đồng hồ đã phát nhắc nhở thành công để tránh lặp lại trong ngày.

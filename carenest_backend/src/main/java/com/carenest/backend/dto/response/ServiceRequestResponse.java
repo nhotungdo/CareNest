@@ -10,4 +10,6 @@ public record ServiceRequestResponse(
         ServiceRequestStatus status,
         String elderName,
         String caregiverName,
-        String familyMemberName) {}
+        String familyMemberName,
+        Long priceVnd,
+        Integer durationMinutes) {}

@@ -82,7 +82,13 @@ public class VoiceCareRequestParser {
         if (containsAny(text, List.of("dọn nhà", "dọn dẹp", "lau nhà", "giặt", "việc nhà"))) {
             return "Dọn dẹp nhà cửa";
         }
-        if (containsAny(text, List.of("nấu ăn", "nấu cơm", "bữa ăn", "đi chợ"))) {
+        if (containsAny(text, List.of("đi chợ", "mua nhu yếu phẩm"))) {
+            return "Đi chợ và mua nhu yếu phẩm";
+        }
+        if (containsAny(text, List.of("hỗ trợ ăn uống", "giúp ăn"))) {
+            return "Hỗ trợ ăn uống";
+        }
+        if (containsAny(text, List.of("nấu ăn", "nấu cơm", "bữa ăn"))) {
             return "Nấu ăn & dinh dưỡng";
         }
         if (containsAny(text, List.of("đi khám", "bệnh viện", "phòng khám", "bác sĩ"))) {

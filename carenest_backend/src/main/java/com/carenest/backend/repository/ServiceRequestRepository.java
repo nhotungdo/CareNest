@@ -52,6 +52,15 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, 
     List<String> readyForMatching(ServiceRequestStatus status, ServiceRequest.MatchingState matchingState,
             LocalDateTime now, Pageable page);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from ServiceRequest r where r.id = :id and r.familyMember.id = :familyId")
+    Optional<ServiceRequest> findFamilyDraftForUpdate(String id, String familyId);
+
+    Optional<ServiceRequest> findByIdAndFamilyMember_IdAndElder_FamilyMember_Id(String id, String familyId, String currentFamilyId);
+
+    List<ServiceRequest> findTop10ByElder_IdAndStatusAndFamilyRejectionReasonIsNotNullAndWatchRejectionSeenAtIsNullOrderByFamilyDecidedAtAsc(
+            String elderId, ServiceRequestStatus status);
+
     Page<ServiceRequest> findByFamilyMember_IdAndElder_FamilyMember_Id(String id, String ownerId, Pageable page);
     Page<ServiceRequest> findByElder_Id(String elderId, Pageable page);
     Page<ServiceRequest> findByManager_IdAndElder_ManagedByManager_Id(String id, String managerId, Pageable page);

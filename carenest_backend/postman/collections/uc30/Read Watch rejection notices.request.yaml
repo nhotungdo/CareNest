@@ -1,0 +1,15 @@
+$kind: http-request
+order: 3000
+method: GET
+url: '{{base_url}}/api/v1/service-requests/watch/rejections'
+headers:
+  Authorization: 'Bearer {{elder_token}}'
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Watch receives only rejection notices with a reason', () => {
+        pm.response.to.have.status(200);
+        const notices = pm.response.json().data;
+        pm.expect(notices).to.be.an('array');
+        notices.forEach(notice => pm.expect(notice.reason).to.be.a('string').and.not.empty);
+      });

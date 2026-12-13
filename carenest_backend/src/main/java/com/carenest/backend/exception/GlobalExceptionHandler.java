@@ -76,6 +76,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return error(HttpStatus.CONFLICT, message);
     }
 
+    @ExceptionHandler(org.springframework.dao.OptimisticLockingFailureException.class)
+    public ResponseEntity<ApiResponse<Void>> staleUpdate() {
+        return error(HttpStatus.CONFLICT, "Dữ liệu đã thay đổi. Vui lòng tải lại.");
+    }
+
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ApiResponse<Void>> dataIntegrityConflict() {
         return error(HttpStatus.CONFLICT, "Request conflicts with existing data");

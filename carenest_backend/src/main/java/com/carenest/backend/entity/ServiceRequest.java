@@ -86,6 +86,19 @@ public class ServiceRequest {
     @Column(name = "matching_reason", length = 100)
     private String matchingReason;
 
+    @Version
+    @Column(name = "draft_version", nullable = false)
+    private long draftVersion;
+
+    @Column(name = "family_decided_at")
+    private LocalDateTime familyDecidedAt;
+
+    @Column(name = "family_rejection_reason", length = 500)
+    private String familyRejectionReason;
+
+    @Column(name = "watch_rejection_seen_at")
+    private LocalDateTime watchRejectionSeenAt;
+
     @Column(name = "assigned_at")
     private LocalDateTime assignedAt;
 

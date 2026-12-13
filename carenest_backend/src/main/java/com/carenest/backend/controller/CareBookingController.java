@@ -1,0 +1,62 @@
+package com.carenest.backend.controller;
+
+import com.carenest.backend.dto.response.ApiResponse;
+import com.carenest.backend.security.CustomUserDetails;
+import com.carenest.backend.service.CareBookingService;
+import com.carenest.backend.service.CareBookingService.*;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
+import java.time.LocalDateTime;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/v1/service-requests")
+@RequiredArgsConstructor
+public class CareBookingController {
+    private final CareBookingService service;
+
+    public record ConfirmInput(@NotBlank @Size(max = 36) String catalogServiceId,
+            @NotNull @PositiveOrZero Long version, @NotNull @Positive Long priceVnd,
+            @NotNull @Min(1) @Max(1440) Integer durationMinutes, @NotNull LocalDateTime startsAt,
+            @NotBlank @Size(max = 500) String address) {}
+
+    public record DemoResult(@NotNull DemoOutcome outcome) {}
+
+    @GetMapping("/booking-catalog")
+    public ApiResponse<List<ServiceOption>> catalog(@AuthenticationPrincipal CustomUserDetails actor) {
+        return ApiResponse.ok(service.catalog(actor));
+    }
+
+    @GetMapping("/{id}/booking")
+    public ApiResponse<Booking> read(@AuthenticationPrincipal CustomUserDetails actor, @PathVariable String id) {
+        return ApiResponse.ok(service.read(actor, id));
+    }
+
+    @PutMapping("/{id}/booking")
+    public ApiResponse<Booking> confirm(@AuthenticationPrincipal CustomUserDetails actor, @PathVariable String id,
+            @Valid @RequestBody ConfirmInput input) {
+        return ApiResponse.ok(service.confirm(actor, id, new Confirmation(input.catalogServiceId(),
+                input.version(), input.priceVnd(), input.durationMinutes(), input.startsAt().withNano(0), input.address())));
+    }
+
+    @PostMapping("/booking")
+    public ApiResponse<Booking> create(@AuthenticationPrincipal CustomUserDetails actor,
+            @RequestParam @NotBlank @Size(max = 36) String elderId, @Valid @RequestBody ConfirmInput input) {
+        return ApiResponse.ok(service.create(actor, elderId, new Confirmation(input.catalogServiceId(),
+                input.version(), input.priceVnd(), input.durationMinutes(), input.startsAt().withNano(0), input.address())));
+    }
+
+    @PostMapping("/{id}/booking/payment-attempts")
+    public ApiResponse<Booking> retry(@AuthenticationPrincipal CustomUserDetails actor, @PathVariable String id) {
+        return ApiResponse.ok(service.retry(actor, id));
+    }
+
+    @PutMapping("/{id}/booking/payment-attempts/{attemptId}/demo-result")
+    public ApiResponse<Booking> resolve(@AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable String id, @PathVariable String attemptId, @Valid @RequestBody DemoResult result) {
+        return ApiResponse.ok(service.resolveDemo(actor, id, attemptId, result.outcome()));
+    }
+}

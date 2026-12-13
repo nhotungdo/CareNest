@@ -12,6 +12,14 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Size;
+import java.util.List;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -23,6 +31,33 @@ import org.springframework.web.bind.annotation.RestController;
 @SecurityRequirement(name = "bearerAuth")
 public class ServiceRequestController {
     private final ServiceRequestService service;
+
+    public record ReviewInput(@NotNull @PositiveOrZero Long version, @NotNull ServiceRequestService.Decision decision,
+            @Size(max = 500) String reason) {}
+
+    @GetMapping("/{id}")
+    public ApiResponse<ServiceRequestService.Draft> detail(@AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable String id) {
+        return ApiResponse.ok(service.detail(actor, id));
+    }
+
+    @PutMapping("/{id}/decision")
+    public ApiResponse<ServiceRequestService.Draft> decide(@AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable String id, @Valid @RequestBody ReviewInput input) {
+        return ApiResponse.ok(service.decide(actor, id, input.version(), input.decision(), input.reason()));
+    }
+
+    @GetMapping("/watch/rejections")
+    public ApiResponse<List<ServiceRequestService.RejectionNotice>> rejections(
+            @AuthenticationPrincipal CustomUserDetails actor) {
+        return ApiResponse.ok(service.rejections(actor));
+    }
+
+    @PutMapping("/watch/rejections/{id}/ack")
+    public ApiResponse<Void> acknowledgeRejection(@AuthenticationPrincipal CustomUserDetails actor, @PathVariable String id) {
+        service.acknowledgeRejection(actor, id);
+        return ApiResponse.ok(null);
+    }
 
     @GetMapping
     @Operation(summary = "List scoped records")

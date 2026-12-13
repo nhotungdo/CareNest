@@ -76,6 +76,7 @@ class CompanionServiceTest {
         service = new CompanionServiceImpl(
                 settings, templates, voices, sessions, turns,
                 elders, smartwatches, vitalRecords, alerts, serviceRequests,
+                mock(com.carenest.backend.repository.CatalogServiceRepository.class),
                 access, geminiClient, speechClient,
                 new CompanionSafetyClassifier(),
                 new FewShotDatasetLoader(),

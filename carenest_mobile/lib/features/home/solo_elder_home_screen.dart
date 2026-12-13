@@ -4,7 +4,6 @@ import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/constants/app_text_styles.dart';
 import 'package:carenest_mobile/core/network/carenest_session.dart';
 import 'package:carenest_mobile/core/routes/app_routes.dart';
-import 'package:carenest_mobile/features/booking/booking_screen.dart';
 import 'package:carenest_mobile/features/camera/camera_screen.dart';
 import 'package:carenest_mobile/features/elder/elder_form_screen.dart';
 import 'package:carenest_mobile/features/elder/elder_profile_model.dart';
@@ -15,7 +14,7 @@ import 'package:carenest_mobile/features/notifications/notification_screen.dart'
 
 /// Giao diện độc lập dành riêng cho Người cao tuổi tự đăng ký sử dụng (Người già cô đơn - không có Family Member):
 /// - Bỏ qua hoàn toàn các thẻ/bước chờ người thân phê duyệt.
-/// - Ngữ cảnh xưng hô trực tiếp cho Người cao tuổi đang cầm máy ("Xin chào Ông/Bà...", "Đồng hồ AI của tôi", "Đặt dịch vụ chăm sóc ngay").
+/// - Ngữ cảnh xưng hô trực tiếp cho Người cao tuổi đang cầm máy ("Xin chào Ông/Bà...", "Đồng hồ AI của tôi", "Dịch vụ chăm sóc tại nhà").
 /// - Bổ sung cụm nút Hỗ trợ khẩn cấp 1 chạm (Trạm trực 24/7 & Cấp cứu 115) ngay đầu màn hình.
 class SoloElderHomeScreen extends StatefulWidget {
   const SoloElderHomeScreen({super.key});
@@ -435,7 +434,7 @@ class _SoloElderDashboardTab extends StatelessWidget {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      'Đặt Người chăm sóc tại nhà',
+                                      'Dịch vụ chăm sóc tại nhà',
                                       style: TextStyle(
                                         fontSize: 16.5,
                                         fontWeight: FontWeight.w700,
@@ -444,7 +443,7 @@ class _SoloElderDashboardTab extends StatelessWidget {
                                     ),
                                     SizedBox(height: 3),
                                     Text(
-                                      'Xác nhận lịch trực tiếp · Không cần chờ duyệt',
+                                      'Gia đình xác nhận và thanh toán',
                                       style: TextStyle(
                                         fontSize: 12.5,
                                         fontWeight: FontWeight.w700,
@@ -458,44 +457,11 @@ class _SoloElderDashboardTab extends StatelessWidget {
                           ),
                           const SizedBox(height: 10),
                           const Text(
-                            'Chọn dịch vụ dọn dẹp nhà cửa, nấu ăn, hỗ trợ tắm rửa hoặc đưa đi khám bệnh. Lịch của bạn sẽ được gửi thẳng tới Người chăm sóc.',
+                            'Bác có thể nói nhu cầu chăm sóc qua đồng hồ. Khi hồ sơ có người thân liên kết, người thân sẽ xem và duyệt yêu cầu.',
                             style: TextStyle(
                               fontSize: 13.5,
                               color: AppColors.textSecondary,
                               height: 1.4,
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          SizedBox(
-                            height: 50,
-                            child: ElevatedButton.icon(
-                              key: const ValueKey<String>(
-                                'solo-direct-booking-btn',
-                              ),
-                              onPressed: () {
-                                Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => BookingScreen(
-                                      elderName: elderName,
-                                      isSoloElder: true,
-                                    ),
-                                  ),
-                                );
-                              },
-                              icon: const Icon(
-                                Icons.calendar_month_rounded,
-                                size: 20,
-                              ),
-                              label: const Text('Đặt dịch vụ chăm sóc ngay'),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppColors.primary,
-                                foregroundColor: Colors.white,
-                                elevation: 0,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                                textStyle: AppTextStyles.button,
-                              ),
                             ),
                           ),
                         ],
@@ -944,22 +910,6 @@ class _SoloElderProfileTab extends StatelessWidget {
                       ),
                       child: Column(
                         children: [
-                          _SoloMenuTile(
-                            icon: Icons.volunteer_activism_outlined,
-                            iconColor: AppColors.primary,
-                            title: 'Đặt Người chăm sóc tại nhà',
-                            onTap: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => BookingScreen(
-                                    elderName: elderName,
-                                    isSoloElder: true,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                          const Divider(height: 1, color: Color(0x4DBDC9C6)),
                           _SoloMenuTile(
                             icon: Icons.medication_outlined,
                             iconColor: const Color(0xFF7C3AED),
