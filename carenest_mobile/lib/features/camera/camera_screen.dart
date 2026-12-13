@@ -36,6 +36,8 @@ class _CameraScreenState extends State<CameraScreen> {
   Timer? _cameraListTimer;
   Uint8List? _liveFrameBytes;
   String? _streamHint;
+  String? _openAlertDesc;
+  String? _openAlertStatus;
   final ValueNotifier<Uint8List?> _liveFrameNotifier =
       ValueNotifier<Uint8List?>(null);
   bool _streamLoopActive = false;
@@ -99,9 +101,35 @@ class _CameraScreenState extends State<CameraScreen> {
       final List<Map<String, dynamic>> camItems =
           _extractList(camRes).whereType<Map<String, dynamic>>().toList();
 
+      String? alertDesc;
+      String? alertStatus;
+      try {
+        final Map<String, dynamic> alertRes = await ApiClient.instance.get(
+          '/emergency-alerts?elderId=$targetElderId&triggerSource=CAMERA_STROKE&page=0&size=5',
+        );
+        final List<Map<String, dynamic>> openAlerts = _extractList(alertRes)
+            .whereType<Map<String, dynamic>>()
+            .where((a) =>
+                a['triggerSource'] == 'CAMERA_STROKE' &&
+                (a['alertStatus'] == 'NEW' ||
+                    a['alertStatus'] == 'PROCESSING') &&
+                (a['latestActionTaken'] == 'DISPATCH_AMBULANCE' ||
+                    a['latestActionTaken'] == 'FIRST_AID_GUIDE'))
+            .toList();
+        if (openAlerts.isNotEmpty) {
+          alertDesc = (openAlerts.first['description'] as String?) ??
+              'Staff trực camera vừa phát hiện dấu hiệu bất thường.';
+          alertStatus = openAlerts.first['alertStatus'] as String?;
+        }
+      } catch (_) {
+        // Bỏ qua nếu chưa có quyền đọc cảnh báo hoặc tạm mất mạng
+      }
+
       if (!mounted) return;
       setState(() {
         _liveCameras = camItems;
+        _openAlertDesc = alertDesc;
+        _openAlertStatus = alertStatus;
         if (_selectedCameraIndex >= _liveCameras.length) {
           _selectedCameraIndex = 0;
         }
@@ -541,6 +569,56 @@ class _CameraScreenState extends State<CameraScreen> {
                           const SizedBox(height: 12),
                         ],
                         // 1. Live Camera Feed Card
+                        if (_openAlertDesc != null) ...[
+                          Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFEE2E2),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: const Color(0xFFFCA5A5),
+                              ),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Icon(
+                                  Icons.warning_amber_rounded,
+                                  color: Color(0xFFC82323),
+                                  size: 22,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        _openAlertStatus == 'PROCESSING'
+                                            ? 'Staff đang xử lý cảnh báo Camera'
+                                            : 'Cảnh báo khẩn cấp từ Camera',
+                                        style: const TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w700,
+                                          color: Color(0xFF991B1B),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        _openAlertDesc!,
+                                        style: const TextStyle(
+                                          fontSize: 13,
+                                          color: Color(0xFF7F1D1D),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
                         Container(
                           clipBehavior: Clip.antiAlias,
                           decoration: BoxDecoration(

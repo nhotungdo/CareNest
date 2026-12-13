@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/constants/app_text_styles.dart';
+import 'package:carenest_mobile/core/network/api_client.dart';
 import 'package:carenest_mobile/core/network/carenest_session.dart';
 import 'package:carenest_mobile/features/booking/booking_screen.dart';
 import 'package:carenest_mobile/features/camera/camera_screen.dart';
@@ -24,11 +27,25 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   int _currentIndex = 0;
   ElderProfileModel? _activeElder;
+  bool _hasCameraAlert = false;
+  Timer? _alertTimer;
 
   @override
   void initState() {
     super.initState();
     _loadActiveElder();
+    if (CareNestSession.instance.isAuthenticated) {
+      _alertTimer = Timer.periodic(
+        const Duration(seconds: 5),
+        (_) => _checkCameraAlert(),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _alertTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadActiveElder() async {
@@ -40,9 +57,42 @@ class _HomeScreenState extends State<HomeScreen> {
           await CareNestSession.instance.listElders();
       if (mounted && list.isNotEmpty) {
         setState(() => _activeElder = list.first);
+        unawaited(_checkCameraAlert());
       }
     } catch (_) {
       // Fallback gracefully to default Figma display when offline
+    }
+  }
+
+  Future<void> _checkCameraAlert() async {
+    final String? elderId = _activeElder?.id;
+    if (!CareNestSession.instance.isAuthenticated ||
+        elderId == null ||
+        elderId.isEmpty) {
+      return;
+    }
+    try {
+      final Map<String, dynamic> res = await ApiClient.instance.get(
+        '/emergency-alerts?elderId=$elderId&triggerSource=CAMERA_STROKE&page=0&size=5',
+      );
+      final dynamic data = res['data'] ?? res;
+      final List<dynamic> items = data is Map<String, dynamic>
+          ? ((data['items'] ?? data['content'] ?? const <dynamic>[])
+              as List<dynamic>)
+          : (data is List<dynamic> ? data : const <dynamic>[]);
+      final bool active = items.whereType<Map<String, dynamic>>().any(
+            (a) =>
+                a['triggerSource'] == 'CAMERA_STROKE' &&
+                (a['alertStatus'] == 'NEW' ||
+                    a['alertStatus'] == 'PROCESSING') &&
+                (a['latestActionTaken'] == 'DISPATCH_AMBULANCE' ||
+                    a['latestActionTaken'] == 'FIRST_AID_GUIDE'),
+          );
+      if (mounted && active != _hasCameraAlert) {
+        setState(() => _hasCameraAlert = active);
+      }
+    } catch (_) {
+      // Ignore transient network errors during background poll
     }
   }
 
@@ -57,6 +107,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final List<Widget> tabs = <Widget>[
       _HomeDashboardTab(
         elderName: elderName,
+        hasCameraAlert: _hasCameraAlert,
+        onReturnFromCamera: _checkCameraAlert,
         onNavigateTab: _switchTab,
       ),
       HealthScreen(
@@ -84,10 +136,14 @@ class _HomeScreenState extends State<HomeScreen> {
 class _HomeDashboardTab extends StatefulWidget {
   const _HomeDashboardTab({
     required this.elderName,
+    required this.hasCameraAlert,
+    required this.onReturnFromCamera,
     required this.onNavigateTab,
   });
 
   final String elderName;
+  final bool hasCameraAlert;
+  final Future<void> Function() onReturnFromCamera;
   final ValueChanged<int> onNavigateTab;
 
   @override
@@ -198,25 +254,33 @@ class _HomeDashboardTabState extends State<_HomeDashboardTab> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // 1. Nút mở Camera trực tiếp
+                    // 1. Nút mở Camera trực tiếp (viền đỏ nổi bật khi có cảnh báo Camera từ Staff)
                     Container(
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
-                        color: AppColors.card,
+                        color: widget.hasCameraAlert
+                            ? const Color(0xFFFEF2F2)
+                            : AppColors.card,
                         borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: AppColors.cardBorder),
+                        border: Border.all(
+                          color: widget.hasCameraAlert
+                              ? const Color(0xFFC82323)
+                              : AppColors.cardBorder,
+                          width: widget.hasCameraAlert ? 2.2 : 1,
+                        ),
                       ),
                       child: SizedBox(
                         height: 50,
                         child: ElevatedButton.icon(
-                          onPressed: () {
-                            Navigator.of(context).push(
+                          onPressed: () async {
+                            await Navigator.of(context).push(
                               MaterialPageRoute<void>(
                                 builder: (_) => CameraScreen(
                                   elderName: widget.elderName,
                                 ),
                               ),
                             );
+                            await widget.onReturnFromCamera();
                           },
                           icon: const Icon(
                             Icons.videocam_outlined,
@@ -227,6 +291,12 @@ class _HomeDashboardTabState extends State<_HomeDashboardTab> {
                             backgroundColor: AppColors.primary,
                             foregroundColor: Colors.white,
                             elevation: 0,
+                            side: widget.hasCameraAlert
+                                ? const BorderSide(
+                                    color: Color(0xFFC82323),
+                                    width: 2,
+                                  )
+                                : null,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(14),
                             ),
@@ -241,11 +311,13 @@ class _HomeDashboardTabState extends State<_HomeDashboardTab> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Expanded(
+                        Expanded(
                           child: Text(
-                            'Đồng hồ AI của Mẹ',
+                            widget.elderName.trim().toLowerCase().startsWith('ông ')
+                                ? 'Đồng hồ AI của tôi'
+                                : 'Đồng hồ AI của Mẹ',
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
+                            style: const TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.w700,
                               color: AppColors.textPrimary,

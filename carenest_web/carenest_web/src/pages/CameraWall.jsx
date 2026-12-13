@@ -159,7 +159,9 @@ function CameraTile({
     if (sending) return;
     setSending(true);
     try {
-      await onTriggerAnomaly(tile);
+      await onTriggerAnomaly(tile, {
+        isSimulated,
+      });
     } finally {
       setSending(false);
     }
@@ -221,7 +223,7 @@ function CameraTile({
             disabled={sending}
             onClick={handleTrigger}
           >
-            {sending ? 'Đang báo...' : 'Phát hiện Ngã / Đột quỵ'}
+            {sending ? 'Đang báo...' : 'Cảnh báo'}
           </Button>
         </div>
       )}
@@ -229,7 +231,7 @@ function CameraTile({
       {openAlert && (
         <div className="row between" style={{ marginTop: 4, paddingTop: 8, borderTop: '1px solid var(--border-subtle)' }}>
           <small style={{ color: '#dc2626', fontWeight: 600 }}>
-            Đã chuyển sang luồng xử lý cảnh báo Staff (x{openAlert.occurrenceCount || 1})
+            {openAlert.status === 'ACKNOWLEDGED' ? 'Staff đang xử lý' : 'Chờ Staff tiếp nhận'} (x{openAlert.occurrenceCount || 1})
           </small>
           <Link className="link-inline" to={`/staff/alerts/${openAlert.id}`}>Mở xử lý sự cố →</Link>
         </div>
@@ -328,18 +330,18 @@ export default function CameraWall() {
     return out.filter((t) => match(t.elderName, t.serialNumber, t.roomName, t.status));
   }, [visibleElders, cameraMap, match]);
 
-  const handleTriggerAnomaly = useCallback(async (tile) => {
+  const handleTriggerAnomaly = useCallback(async (tile, { reason, isSimulated } = {}) => {
     try {
       await carenestApi.triggerSosAlert({
         elderId: tile.elderId,
         triggerSource: 'CAMERA_STROKE',
         watchVoiceAsked: true,
         elderRespondedOnWatch: false,
-        isSimulated: false,
-        description: `[${tile.serialNumber} · ${tile.roomName}] Camera phát hiện dấu hiệu té ngã / đột quỵ`,
+        isSimulated: Boolean(isSimulated),
+        description: `[${tile.serialNumber} · ${tile.roomName}] Staff quan sát Camera: ${reason || 'Phát hiện dấu hiệu té ngã / đột quỵ'}`,
       });
       await refreshFromApi();
-      notify(`Đã bắn cảnh báo CAMERA_STROKE cho ${tile.elderName} sang luồng Staff!`);
+      notify(`Đã chuyển cảnh báo bất thường cho ${tile.elderName} sang luồng Staff!`);
     } catch (err) {
       notify(`Lỗi gửi cảnh báo Camera: ${err.message}`);
     }

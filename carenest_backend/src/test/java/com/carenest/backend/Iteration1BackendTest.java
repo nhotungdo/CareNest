@@ -342,6 +342,64 @@ class Iteration1BackendTest {
         assertThat(second.deduplicated()).isTrue();
     }
 
+    // --- UC-11: Camera Stroke Auto-Linkage & 120s Deduplication ---
+
+    @Test
+    void cameraStrokeAutoLinksCameraStaffAndDeduplicatesWithin120Seconds() {
+        LocalDate today = LocalDate.of(2026, 12, 8);
+        MonitoringShift covering = makeShift(SHIFT_ID, staff1, today, WorkShift.AFTERNOON,
+                LocalTime.of(14, 0), LocalTime.of(22, 0), ShiftStatus.ACTIVE, elder1);
+        var cam = new com.carenest.backend.entity.Camera();
+        cam.setId("cam-uc11-1");
+        cam.setElder(elder1);
+        cam.setSerialNumber("CAM-AI-001");
+        cam.setRoomName("Phòng khách");
+
+        when(shifts.findCoveringElder(eq(ELDER1_ID), any())).thenReturn(List.of(covering));
+        when(cameras.findFirstByElder_Id(ELDER1_ID)).thenReturn(Optional.of(cam));
+        when(smartwatches.findByElder_Id(ELDER1_ID)).thenReturn(Optional.empty());
+        when(alerts.findFirstByElder_IdAndTriggerSourceAndAlertStatusInAndLastTriggeredAtAfterOrderByLastTriggeredAtDesc(
+                eq(ELDER1_ID), eq(AlertTriggerSource.CAMERA_STROKE), any(), any())).thenReturn(Optional.empty());
+        when(problemSolvings.findFirstByAlert_IdOrderBySolvedAtDesc(any())).thenReturn(Optional.empty());
+
+        EmergencyAlert stored = new EmergencyAlert();
+        when(alerts.save(any(EmergencyAlert.class))).thenAnswer(inv -> {
+            EmergencyAlert a = inv.getArgument(0);
+            if (a.getId() == null) a.setId("alert-cam-1");
+            stored.setId(a.getId());
+            stored.setElder(a.getElder());
+            stored.setCamera(a.getCamera());
+            stored.setTriggerSource(a.getTriggerSource());
+            stored.setSeverity(a.getSeverity());
+            stored.setAlertStatus(a.getAlertStatus());
+            stored.setAssignedStaff(a.getAssignedStaff());
+            stored.setOccurrenceCount(a.getOccurrenceCount());
+            stored.setLastTriggeredAt(a.getLastTriggeredAt());
+            stored.setIsSimulated(a.getIsSimulated());
+            return a;
+        });
+
+        var staffActor = new CustomUserDetails(STAFF1_ID, staff1.getPhone(), UserRole.STAFF, true, false, null);
+        var first = alertService.triggerSos(staffActor, new SosTriggerRequest(
+                ELDER1_ID, AlertTriggerSource.CAMERA_STROKE, true, true, false,
+                "[CAM-AI-001 · Phòng khách] Staff quan sát Camera: Phát hiện té ngã"));
+        assertThat(first.id()).isEqualTo("alert-cam-1");
+        assertThat(first.triggerSource()).isEqualTo(AlertTriggerSource.CAMERA_STROKE);
+        assertThat(first.assignedStaffId()).isEqualTo(STAFF1_ID);
+        assertThat(stored.getCamera()).isSameAs(cam);
+        assertThat(first.occurrenceCount()).isEqualTo(1);
+        assertThat(first.deduplicated()).isFalse();
+
+        when(alerts.findFirstByElder_IdAndTriggerSourceAndAlertStatusInAndLastTriggeredAtAfterOrderByLastTriggeredAtDesc(
+                eq(ELDER1_ID), eq(AlertTriggerSource.CAMERA_STROKE), any(), any())).thenReturn(Optional.of(stored));
+
+        var second = alertService.triggerSos(staffActor, new SosTriggerRequest(
+                ELDER1_ID, AlertTriggerSource.CAMERA_STROKE, true, true, false, "Repeat Camera Stroke"));
+        assertThat(second.id()).isEqualTo("alert-cam-1");
+        assertThat(second.occurrenceCount()).isEqualTo(2);
+        assertThat(second.deduplicated()).isTrue();
+    }
+
     // --- UC-16: Alert Detail (No RTSP Secret), Acknowledge Lock & Resolve ---
 
     @Test

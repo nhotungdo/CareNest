@@ -12,6 +12,7 @@ import 'package:carenest_mobile/features/feedback/feedback_screen.dart';
 import 'package:carenest_mobile/features/health/health_screen.dart';
 import 'package:carenest_mobile/features/medication/medication_screen.dart';
 import 'package:carenest_mobile/features/notifications/notification_screen.dart';
+import 'package:carenest_mobile/features/watch/companion_settings_screen.dart';
 
 /// Giao diện độc lập dành riêng cho Người cao tuổi tự đăng ký sử dụng (Người già cô đơn - không có Family Member):
 /// - Bỏ qua hoàn toàn các thẻ/bước chờ người thân phê duyệt.
@@ -204,112 +205,47 @@ class _SoloElderDashboardTab extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // 1. Cụm nút Hỗ trợ Khẩn cấp 1 chạm (Dành riêng cho Người cao tuổi sống độc lập)
+                    // 1. Nút mở Camera trực tiếp (đồng bộ bố cục với màn hình Gia đình)
                     Container(
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFFEF2F2),
+                        color: AppColors.card,
                         borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: const Color(0xFFFECACA)),
+                        border: Border.all(color: AppColors.cardBorder),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Row(
-                            children: [
-                              Icon(
-                                Icons.emergency_rounded,
-                                color: Color(0xFFC82323),
-                                size: 22,
-                              ),
-                              SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'Cần trợ giúp khẩn cấp 24/7',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w700,
-                                    color: Color(0xFF991B1B),
-                                  ),
+                      child: SizedBox(
+                        height: 50,
+                        child: ElevatedButton.icon(
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => CameraScreen(
+                                  elderName: elderName,
+                                  isSoloElder: true,
                                 ),
                               ),
-                            ],
+                            );
+                          },
+                          icon: const Icon(
+                            Icons.videocam_outlined,
+                            size: 20,
                           ),
-                          const SizedBox(height: 6),
-                          const Text(
-                            'Bấm 1 chạm để kết nối ngay với nhân viên trực Camera CareNest hoặc tổng đài cấp cứu y tế.',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              color: Color(0xFF7F1D1D),
-                              height: 1.35,
+                          label: const Text('Xem Camera trực tiếp'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primary,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
                             ),
+                            textStyle: AppTextStyles.button,
                           ),
-                          const SizedBox(height: 12),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: SizedBox(
-                                  height: 48,
-                                  child: ElevatedButton.icon(
-                                    onPressed: () => _showQuickHelp(
-                                      context,
-                                      'Đang kết nối trực tiếp tới Trạm Staff trực 24/7...',
-                                    ),
-                                    icon: const Icon(
-                                      Icons.support_agent_rounded,
-                                      size: 19,
-                                    ),
-                                    label: const Text(
-                                      'Trạm trực 24/7',
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: AppColors.primary,
-                                      foregroundColor: Colors.white,
-                                      elevation: 0,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(14),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: SizedBox(
-                                  height: 48,
-                                  child: ElevatedButton.icon(
-                                    onPressed: () => _showQuickHelp(
-                                      context,
-                                      'Đang gọi khẩn cấp tổng đài y tế 115...',
-                                    ),
-                                    icon: const Icon(
-                                      Icons.local_hospital_rounded,
-                                      size: 19,
-                                    ),
-                                    label: const Text(
-                                      'Cấp cứu 115',
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: const Color(0xFFC82323),
-                                      foregroundColor: Colors.white,
-                                      elevation: 0,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(14),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 20),
 
-                    // 2. Đồng hồ AI của tôi (Thay cho "Đồng hồ AI của Mẹ")
+                    // 2. Đồng hồ AI của tôi
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
@@ -329,7 +265,7 @@ class _SoloElderDashboardTab extends StatelessWidget {
                           onTap: () => onNavigateTab(1),
                           behavior: HitTestBehavior.opaque,
                           child: const Text(
-                            'Xem chi tiết',
+                            'Chi tiết',
                             style: TextStyle(
                               fontSize: 13.5,
                               fontWeight: FontWeight.w700,
@@ -346,9 +282,9 @@ class _SoloElderDashboardTab extends StatelessWidget {
                           child: _SoloVitalBox(
                             icon: Icons.favorite_rounded,
                             iconColor: Color(0xFF15803D),
-                            label: 'Nhịp tim hiện tại',
+                            label: 'Nhịp tim',
                             value: '76',
-                            sub: 'lần/phút · Ổn định',
+                            sub: 'lần/phút · Tốt',
                           ),
                         ),
                         SizedBox(width: 12),
@@ -356,9 +292,9 @@ class _SoloElderDashboardTab extends StatelessWidget {
                           child: _SoloVitalBox(
                             icon: Icons.water_drop_outlined,
                             iconColor: AppColors.primary,
-                            label: 'Oxy trong máu',
+                            label: 'Oxy máu',
                             value: '98%',
-                            sub: 'SpO2 · Rất tốt',
+                            sub: 'SpO2 · Ổn định',
                           ),
                         ),
                       ],
@@ -401,7 +337,7 @@ class _SoloElderDashboardTab extends StatelessWidget {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 16),
 
                     // 3. Đặt Người chăm sóc trực tiếp (BỎ QUA hoàn toàn bước chờ Gia đình duyệt!)
                     Container(
@@ -501,44 +437,9 @@ class _SoloElderDashboardTab extends StatelessWidget {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 18),
-
-                    // 4. Nút Kiểm tra Camera
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: AppColors.card,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: AppColors.cardBorder),
-                      ),
-                      child: SizedBox(
-                        height: 48,
-                        child: OutlinedButton.icon(
-                          onPressed: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => CameraScreen(
-                                  elderName: elderName,
-                                  isSoloElder: true,
-                                ),
-                              ),
-                            );
-                          },
-                          icon: const Icon(Icons.videocam_outlined, size: 20),
-                          label: const Text('Kiểm tra Camera'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.primary,
-                            side: const BorderSide(color: AppColors.primary),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
                     const SizedBox(height: 16),
 
-                    // 5. Lịch uống thuốc hôm nay của tôi
+                    // 4. Lịch uống thuốc hôm nay của tôi
                     Container(
                       padding: const EdgeInsets.all(17),
                       decoration: BoxDecoration(
@@ -572,7 +473,7 @@ class _SoloElderDashboardTab extends StatelessWidget {
                                   );
                                 },
                                 child: const Text(
-                                  'Xem lịch thuốc',
+                                  'Cài đặt lịch',
                                   style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w700,
@@ -599,7 +500,7 @@ class _SoloElderDashboardTab extends StatelessWidget {
                                     borderRadius: BorderRadius.circular(14),
                                   ),
                                   child: const Icon(
-                                    Icons.medication_outlined,
+                                    Icons.event_note_rounded,
                                     color: Color(0xFF7C3AED),
                                   ),
                                 ),
@@ -630,6 +531,139 @@ class _SoloElderDashboardTab extends StatelessWidget {
                                 ),
                               ],
                             ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+
+                    // 5. Cài đặt AI Bạn đồng hành (đồng bộ với màn hình Gia đình)
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 13,
+                          ),
+                        ),
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const CompanionSettingsScreen(),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.tune_rounded, size: 18),
+                        label: const Text(
+                          'Cài đặt AI Bạn đồng hành',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+
+                    // 6. Hỗ trợ Khẩn cấp 1 chạm
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEF2F2),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: const Color(0xFFFECACA)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(
+                                Icons.emergency_rounded,
+                                color: Color(0xFFC82323),
+                                size: 22,
+                              ),
+                              SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Cần trợ giúp khẩn cấp 24/7',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF991B1B),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          const Text(
+                            'Bấm 1 chạm để kết nối ngay với nhân viên trực Camera CareNest hoặc tổng đài cấp cứu y tế.',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              color: Color(0xFF7F1D1D),
+                              height: 1.35,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: SizedBox(
+                                  height: 48,
+                                  child: ElevatedButton.icon(
+                                    onPressed: () => _showQuickHelp(
+                                      context,
+                                      'Đang kết nối trực tiếp tới Trạm Staff trực 24/7...',
+                                    ),
+                                    icon: const Icon(
+                                      Icons.support_agent_rounded,
+                                      size: 19,
+                                    ),
+                                    label: const Text(
+                                      'Trạm trực 24/7',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: AppColors.primary,
+                                      foregroundColor: Colors.white,
+                                      elevation: 0,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: SizedBox(
+                                  height: 48,
+                                  child: ElevatedButton.icon(
+                                    onPressed: () => _showQuickHelp(
+                                      context,
+                                      'Đang gọi khẩn cấp tổng đài y tế 115...',
+                                    ),
+                                    icon: const Icon(
+                                      Icons.local_hospital_rounded,
+                                      size: 19,
+                                    ),
+                                    label: const Text(
+                                      'Cấp cứu 115',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: const Color(0xFFC82323),
+                                      foregroundColor: Colors.white,
+                                      elevation: 0,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
