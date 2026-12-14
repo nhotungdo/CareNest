@@ -13,6 +13,7 @@ import com.carenest.backend.repository.CaregiverDocRepository;
 import com.carenest.backend.repository.CaregiverRepository;
 import com.carenest.backend.repository.ManagerRepository;
 import com.carenest.backend.security.CustomUserDetails;
+import com.carenest.backend.service.impl.CaregiverDocumentStorage;
 import com.carenest.backend.service.impl.CaregiverProfileServiceImpl;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDateTime;
@@ -32,7 +33,8 @@ class CaregiverReviewTest {
         var docs = mock(CaregiverDocRepository.class);
         var managers = mock(ManagerRepository.class);
         var mapper = new ObjectMapper();
-        var service = new CaregiverProfileServiceImpl(caregivers, docs, managers, mapper);
+        var storage = mock(CaregiverDocumentStorage.class);
+        var service = new CaregiverProfileServiceImpl(caregivers, docs, managers, mapper, storage);
         var caregiver = new Caregiver();
         caregiver.setId("caregiver");
         caregiver.setExperienceYears(2);

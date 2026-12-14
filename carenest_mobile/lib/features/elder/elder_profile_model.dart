@@ -34,6 +34,32 @@ class EmergencyContactModel {
   }
 }
 
+class GuardianLinkModel {
+  const GuardianLinkModel({
+    required this.id,
+    required this.fullName,
+    required this.phone,
+    this.relationship = 'Người giám hộ',
+    this.isPrimary = false,
+  });
+
+  final String id;
+  final String fullName;
+  final String phone;
+  final String relationship;
+  final bool isPrimary;
+
+  factory GuardianLinkModel.fromJson(Map<String, dynamic> json) {
+    return GuardianLinkModel(
+      id: (json['id'] ?? '').toString(),
+      fullName: (json['fullName'] ?? '').toString(),
+      phone: (json['phone'] ?? '').toString(),
+      relationship: (json['relationship'] ?? 'Người giám hộ').toString(),
+      isPrimary: (json['isPrimary'] as bool?) ?? false,
+    );
+  }
+}
+
 class ElderProfileModel {
   const ElderProfileModel({
     required this.id,
@@ -54,6 +80,7 @@ class ElderProfileModel {
     this.assignedStaffId,
     this.assignedStaffName,
     this.emergencyContacts = const <EmergencyContactModel>[],
+    this.guardians = const <GuardianLinkModel>[],
   });
 
   final String id;
@@ -74,6 +101,7 @@ class ElderProfileModel {
   final String? assignedStaffId;
   final String? assignedStaffName;
   final List<EmergencyContactModel> emergencyContacts;
+  final List<GuardianLinkModel> guardians;
 
   /// Chuẩn hóa tên Người cao tuổi tự động thêm "Ông " (Nam) hoặc "Bà " (Nữ) ở trước.
   static String formatHonorificName(String rawName, String gender) {
@@ -114,6 +142,14 @@ class ElderProfileModel {
             .where((EmergencyContactModel c) => c.phone.isNotEmpty)
             .toList()
         : const <EmergencyContactModel>[];
+    final Object? rawGuardians = json['guardians'];
+    final List<GuardianLinkModel> parsedGuardians = rawGuardians is List
+        ? rawGuardians
+            .whereType<Map<String, dynamic>>()
+            .map(GuardianLinkModel.fromJson)
+            .where((GuardianLinkModel g) => g.fullName.isNotEmpty || g.phone.isNotEmpty)
+            .toList()
+        : const <GuardianLinkModel>[];
 
     return ElderProfileModel(
       id: (json['id'] ?? '').toString(),
@@ -127,13 +163,14 @@ class ElderProfileModel {
       localEmergencyPhone: json['localEmergencyPhone'] as String?,
       profileStatus: (json['profileStatus'] ?? 'ACTIVE').toString(),
       accountStatus: (json['accountStatus'] ?? 'ACTIVE').toString(),
-      selfRegistered: (json['selfRegistered'] as bool?) ?? (famId == null),
+      selfRegistered: (json['selfRegistered'] as bool?) ?? (famId == null && parsedGuardians.isEmpty),
       familyMemberId: famId,
       familyMemberName: json['familyMemberName'] as String?,
       familyMemberPhone: json['familyMemberPhone'] as String?,
       assignedStaffId: json['assignedStaffId'] as String?,
       assignedStaffName: json['assignedStaffName'] as String?,
       emergencyContacts: parsedContacts,
+      guardians: parsedGuardians,
     );
   }
 

@@ -29,6 +29,7 @@ class JpaMappingsTest {
             Manager.class,
             FamilyMember.class,
             Elder.class,
+            ElderGuardian.class,
             ElderMedicalRecord.class,
             ElderMedicalAttachment.class,
             MonitoringShift.class,
@@ -65,6 +66,7 @@ class JpaMappingsTest {
             ManagerRepository.class,
             FamilyMemberRepository.class,
             ElderRepository.class,
+            ElderGuardianRepository.class,
             ElderMedicalRecordRepository.class,
             ElderMedicalAttachmentRepository.class,
             MonitoringShiftRepository.class,
@@ -110,7 +112,7 @@ class JpaMappingsTest {
             try (var factory = sources.buildMetadata().buildSessionFactory();
                  var entityManager = factory.createEntityManager()) {
                 var repositories = new JpaRepositoryFactory(entityManager);
-                assertThat(factory.getMetamodel().getEntities()).hasSize(35);
+                assertThat(factory.getMetamodel().getEntities()).hasSize(36);
                 REPOSITORIES.forEach(type -> assertThat(repositories.getRepository(type)).isNotNull());
                 var metamodel = factory.unwrap(SessionFactoryImplementor.class)
                         .getRuntimeMetamodels().getMappingMetamodel();

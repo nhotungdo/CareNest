@@ -1,5 +1,6 @@
 package com.carenest.backend.service;
 
+import com.carenest.backend.dto.request.ElderGuardianLinkRequest;
 import com.carenest.backend.dto.request.ElderManagementRequest;
 import com.carenest.backend.dto.request.ElderUpsertRequest;
 import com.carenest.backend.dto.response.ElderResponse;
@@ -16,4 +17,8 @@ public interface ElderService {
     ElderResponse updateByFamily(CustomUserDetails actor, String id, ElderUpsertRequest request);
 
     ElderResponse updateManagement(CustomUserDetails actor, String id, ElderManagementRequest request);
+
+    ElderResponse addGuardian(CustomUserDetails actor, String elderId, ElderGuardianLinkRequest request);
+
+    ElderResponse removeGuardian(CustomUserDetails actor, String elderId, String guardianId);
 }

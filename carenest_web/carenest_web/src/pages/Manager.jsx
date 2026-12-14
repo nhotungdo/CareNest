@@ -117,9 +117,9 @@ const recruitmentMeta = {
 };
 
 const serviceStatusMeta = {
-  DRAFT_WAITING_FAMILY: { label: 'Chờ gia đình duyệt', tone: 'orange' },
-  FAMILY_APPROVED: { label: 'Gia đình đã duyệt', tone: 'blue' },
-  FAMILY_REJECTED: { label: 'Gia đình từ chối', tone: 'red' },
+  DRAFT_WAITING_FAMILY: { label: 'Chờ Người giám hộ duyệt', tone: 'orange' },
+  FAMILY_APPROVED: { label: 'Người giám hộ đã duyệt', tone: 'blue' },
+  FAMILY_REJECTED: { label: 'Người giám hộ từ chối', tone: 'red' },
   ASSIGNED: { label: 'Đã phân công', tone: 'teal' },
   COMPLETED: { label: 'Đã hoàn thành', tone: 'green' },
 };
@@ -163,7 +163,7 @@ export function ManagerHome() {
       text="Manager quản lý & chỉnh sửa hồ sơ Người cao tuổi (chỉ dùng Smartwatch), danh bạ liên hệ khẩn cấp, điều phối Monitoring Staff & lịch ca trực Camera AI, cấu hình thiết bị/ngưỡng sinh hiệu và xét duyệt Người chăm sóc trực tiếp từ MySQL."
       side={['Trạng thái CSDL', `${elders.length} hồ sơ Người cao tuổi`, `${onlineStaffs}/${staffs.length} Staff đang trực · ${shifts.length} ca`, 'ok-text']}
       stats={[
-        ['Hồ sơ Người cao tuổi', elders.length, `${activeElders} đang theo dõi · liên kết Gia đình`, 'elderly', 'teal', '', 'ok-text'],
+        ['Hồ sơ Người cao tuổi', elders.length, `${activeElders} đang theo dõi · liên kết Người giám hộ`, 'elderly', 'teal', '', 'ok-text'],
         ['Monitoring Staff', staffs.length, `${onlineStaffs} đang trực Online`, 'badge', 'blue', '', 'ok-text'],
         ['Ca trực Giám sát', `${activeShifts} / ${shifts.length}`, 'Lịch trực Sáng · Chiều · Đêm', 'calendar_month', 'purple', '', 'ok-text'],
         ['Người chăm sóc chờ duyệt', pendingCaregiversCount, `${newFb} Feedback mới`, 'pending_actions', 'orange', pendingCaregiversCount > 0 ? 'warn-text' : 'ok-text'],
@@ -552,7 +552,7 @@ export function Assignments() {
                   <div>
                     <b>{r.serviceName} · {r.elderName || 'Người cao tuổi'}</b>
                     <small>
-                      Caregiver: {r.caregiverName || 'Chưa phân công'} · Gia đình: {r.familyMemberName || '—'} ·{' '}
+                      Caregiver: {r.caregiverName || 'Chưa phân công'} · Người giám hộ: {r.familyMemberName || '—'} ·{' '}
                       {formatDateTime(r.requestedTime)}
                     </small>
                   </div>
@@ -611,7 +611,7 @@ function buildInitialContacts(elder) {
     return [
       {
         name: elder.familyMemberName || elder.guardianName || 'Liên hệ khẩn cấp chính',
-        relationship: elder.relationshipWithFamily || (elder.selfRegistered ? 'Y tế / Hỗ trợ khẩn cấp' : 'Người thân'),
+        relationship: elder.relationshipWithFamily || (elder.selfRegistered ? 'Y tế / Hỗ trợ khẩn cấp' : 'Người giám hộ'),
         phone: elder.localEmergencyPhone || elder.familyMemberPhone || elder.phone || '',
         isPrimary: true,
         note: '',
@@ -819,12 +819,22 @@ function QuickEmergencyModal({ elder, staffs, onSave }) {
   );
 }
 
-function ElderProfileModal({ existing, elders, staffs, onSave }) {
+function ElderProfileModal({ existing, elders, staffs, onSave, onAddGuardian, onRemoveGuardian }) {
   const isEditing = Boolean(existing);
   const familyOptions = useMemo(() => {
     const map = new Map();
     (elders || []).forEach((e) => {
-      if (e.familyMemberId && e.familyMemberName) {
+      if (Array.isArray(e.guardians) && e.guardians.length > 0) {
+        e.guardians.forEach((g) => {
+          if (g.id && g.fullName) {
+            map.set(g.id, {
+              id: g.id,
+              name: g.fullName,
+              phone: g.phone || '',
+            });
+          }
+        });
+      } else if (e.familyMemberId && e.familyMemberName) {
         map.set(e.familyMemberId, {
           id: e.familyMemberId,
           name: e.familyMemberName,
@@ -844,6 +854,23 @@ function ElderProfileModal({ existing, elders, staffs, onSave }) {
   const [relationshipWithFamily, setRelationshipWithFamily] = useState(
     existing?.relationshipWithFamily || 'Bố/Mẹ ruột'
   );
+  const [coGuardianPhonesText, setCoGuardianPhonesText] = useState('');
+  const [linkedGuardians, setLinkedGuardians] = useState(() =>
+    Array.isArray(existing?.guardians) && existing.guardians.length > 0
+      ? existing.guardians
+      : existing?.familyMemberId
+        ? [{
+            id: existing.familyMemberId,
+            fullName: existing.familyMemberName,
+            phone: existing.familyMemberPhone,
+            relationship: existing.relationshipWithFamily || 'Người giám hộ',
+            isPrimary: true,
+          }]
+        : []
+  );
+  const [newGuardianPhone, setNewGuardianPhone] = useState('');
+  const [newGuardianRel, setNewGuardianRel] = useState('Người giám hộ');
+  const [guardianBusy, setGuardianBusy] = useState(false);
   const [profileStatus, setProfileStatus] = useState(existing?.profileStatus || 'ACTIVE');
   const [assignedStaffId, setAssignedStaffId] = useState(existing?.assignedStaffId || '');
   const [homeAddress, setHomeAddress] = useState(existing?.homeAddress || '');
@@ -853,6 +880,46 @@ function ElderProfileModal({ existing, elders, staffs, onSave }) {
   const [error, setError] = useState('');
 
   const previewName = formatHonorificPreview(fullName, gender);
+
+  const handleLinkGuardian = async () => {
+    if (!existing?.id || !onAddGuardian) return;
+    setError('');
+    const cleanPhone = newGuardianPhone.replace(/\s+/g, '').trim();
+    if (!ELDER_PHONE_REGEX.test(cleanPhone)) {
+      return setError('Số điện thoại Người giám hộ liên kết phải gồm 10 chữ số bắt đầu bằng 0.');
+    }
+    setGuardianBusy(true);
+    try {
+      const updated = await onAddGuardian(existing.id, {
+        phone: cleanPhone,
+        relationship: newGuardianRel.trim() || 'Người giám hộ',
+      });
+      if (Array.isArray(updated?.guardians)) {
+        setLinkedGuardians(updated.guardians);
+      }
+      setNewGuardianPhone('');
+    } catch (err) {
+      setError(err?.message || 'Không thể liên kết Người giám hộ.');
+    } finally {
+      setGuardianBusy(false);
+    }
+  };
+
+  const handleUnlinkGuardian = async (guardianId) => {
+    if (!existing?.id || !onRemoveGuardian) return;
+    setError('');
+    setGuardianBusy(true);
+    try {
+      const updated = await onRemoveGuardian(existing.id, guardianId);
+      if (Array.isArray(updated?.guardians)) {
+        setLinkedGuardians(updated.guardians);
+      }
+    } catch (err) {
+      setError(err?.message || 'Không thể gỡ Người giám hộ.');
+    } finally {
+      setGuardianBusy(false);
+    }
+  };
 
   const submit = async (e) => {
     e.preventDefault();
@@ -867,7 +934,16 @@ function ElderProfileModal({ existing, elders, staffs, onSave }) {
     if (!dateOfBirth) return setError('Vui lòng chọn ngày sinh.');
     if (!cleanAddr) return setError('Vui lòng nhập địa chỉ nơi ở của Người cao tuổi.');
     if (!familyMemberId) {
-      return setError('Vui lòng chọn tài khoản Thành viên gia đình quản lý Người cao tuổi.');
+      return setError('Vui lòng chọn tài khoản Người giám hộ chính quản lý Người cao tuổi.');
+    }
+
+    const coGuardianPhones = coGuardianPhonesText
+      .split(/[,;\s]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const invalidCoPhone = coGuardianPhones.find((p) => !ELDER_PHONE_REGEX.test(p));
+    if (invalidCoPhone) {
+      return setError(`SĐT Người giám hộ liên kết thêm không hợp lệ (${invalidCoPhone}). Phải gồm 10 số bắt đầu bằng 0.`);
     }
 
     const validContacts = contacts
@@ -889,13 +965,14 @@ function ElderProfileModal({ existing, elders, staffs, onSave }) {
       fullName: previewName,
       dateOfBirth,
       gender,
-      relationshipWithFamily: relationshipWithFamily.trim() || 'Người thân',
+      relationshipWithFamily: relationshipWithFamily.trim() || 'Người giám hộ',
       homeAddress: cleanAddr,
       medicalHistoryNotes: medicalHistoryNotes.trim() || null,
       localEmergencyPhone: primary.phone,
       profileStatus,
       assignedStaffId: assignedStaffId || '',
       familyMemberId,
+      coGuardianPhones,
       emergencyContacts: validContacts,
     };
 
@@ -967,12 +1044,12 @@ function ElderProfileModal({ existing, elders, staffs, onSave }) {
         </label>
       </div>
 
-      <div className="section-divider">2. Liên kết Tài khoản Gia đình (Người cao tuổi chỉ dùng Smartwatch)</div>
+      <div className="section-divider">2. Liên kết Tài khoản Người giám hộ (Quan hệ N-N · Người cao tuổi dùng Smartwatch)</div>
       <div className="grid-3">
         <label>
-          Tài khoản Thành viên gia đình liên kết *
+          Người giám hộ chính liên kết *
           <select value={familyMemberId} onChange={(e) => setFamilyMemberId(e.target.value)}>
-            <option value="">— Chọn tài khoản Gia đình —</option>
+            <option value="">— Chọn tài khoản Người giám hộ —</option>
             {familyOptions.map((f) => (
               <option key={f.id} value={f.id}>
                 {f.name} ({f.phone})
@@ -981,22 +1058,72 @@ function ElderProfileModal({ existing, elders, staffs, onSave }) {
           </select>
         </label>
         <label>
-          Mối quan hệ với Gia đình
+          Mối quan hệ với Người cao tuổi
           <input
-            placeholder="VD: Bố ruột / Mẹ ruột / Bà ngoại"
+            placeholder="VD: Bố ruột / Mẹ ruột / Người giám hộ"
             value={relationshipWithFamily}
             onChange={(e) => setRelationshipWithFamily(e.target.value)}
           />
         </label>
         <label>
-          Trạng thái hồ sơ
-          <select value={profileStatus} onChange={(e) => setProfileStatus(e.target.value)}>
-            <option value="ACTIVE">Đang theo dõi (ACTIVE)</option>
-            <option value="INACTIVE">Tạm ngưng (INACTIVE)</option>
-            <option value="ARCHIVED">Lưu trữ (ARCHIVED)</option>
-          </select>
+          Thêm SĐT Người giám hộ liên kết cùng (tuỳ chọn)
+          <input
+            placeholder="VD: 0909888777 (nhiều SĐT cách dấu phẩy)"
+            value={coGuardianPhonesText}
+            onChange={(e) => setCoGuardianPhonesText(e.target.value)}
+          />
         </label>
       </div>
+
+      {isEditing && (
+        <div className="card inset" style={{ padding: 12, marginBottom: 12 }}>
+          <b style={{ display: 'block', marginBottom: 8 }}>
+            Danh sách Người giám hộ đang liên kết ({linkedGuardians.length})
+          </b>
+          <div className="row wrap tight" style={{ marginBottom: 10 }}>
+            {linkedGuardians.map((g) => (
+              <span key={g.id} className="mini-chip" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <span>
+                  {g.fullName} · {g.phone} ({g.relationship || 'Người giám hộ'})
+                  {g.isPrimary ? ' · Chính' : ''}
+                </span>
+                {linkedGuardians.length > 1 && (
+                  <button
+                    type="button"
+                    disabled={guardianBusy}
+                    onClick={() => handleUnlinkGuardian(g.id)}
+                    style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#dc2626', fontWeight: 700 }}
+                    title="Gỡ liên kết Người giám hộ"
+                  >
+                    ×
+                  </button>
+                )}
+              </span>
+            ))}
+          </div>
+          <div className="grid-3" style={{ alignItems: 'end' }}>
+            <label>
+              SĐT Người giám hộ cần liên kết thêm
+              <input
+                placeholder="0xxxxxxxxx"
+                value={newGuardianPhone}
+                onChange={(e) => setNewGuardianPhone(e.target.value)}
+              />
+            </label>
+            <label>
+              Mối quan hệ
+              <input
+                placeholder="Con trai / Con gái / Người giám hộ"
+                value={newGuardianRel}
+                onChange={(e) => setNewGuardianRel(e.target.value)}
+              />
+            </label>
+            <Button type="button" variant="outline" icon="person_add" disabled={guardianBusy} onClick={handleLinkGuardian}>
+              {guardianBusy ? 'Đang liên kết...' : 'Liên kết Người giám hộ'}
+            </Button>
+          </div>
+        </div>
+      )}
 
       <div className="grid-2">
         <label>
@@ -1160,6 +1287,8 @@ export function ElderlyManagement() {
     createElderProfile,
     updateElderProfile,
     patchElderManagement,
+    addElderGuardian,
+    removeElderGuardian,
     loading,
     match,
     setModal,
@@ -1182,6 +1311,9 @@ export function ElderlyManagement() {
     const contactBlob = (e.emergencyContacts || [])
       .map((c) => `${c.name} ${c.relationship} ${c.phone}`)
       .join(' ');
+    const guardianBlob = (e.guardians || [])
+      .map((g) => `${g.fullName} ${g.phone} ${g.relationship}`)
+      .join(' ');
     return (
       tabOk &&
       match(
@@ -1192,7 +1324,8 @@ export function ElderlyManagement() {
         e.familyMemberName,
         e.familyMemberPhone,
         e.assignedStaffName,
-        contactBlob
+        contactBlob,
+        guardianBlob
       )
     );
   });
@@ -1213,6 +1346,8 @@ export function ElderlyManagement() {
           existing={existing}
           elders={elders}
           staffs={staffs}
+          onAddGuardian={addElderGuardian}
+          onRemoveGuardian={removeElderGuardian}
           onSave={async (id, payload) => {
             if (id) {
               await updateElderProfile(id, payload);
@@ -1282,7 +1417,7 @@ export function ElderlyManagement() {
           <div>
             <small>Đang theo dõi</small>
             <strong>{activeCount}</strong>
-            <small>Liên kết Family Member & Smartwatch</small>
+            <small>Liên kết Người giám hộ (N-N) & Smartwatch</small>
           </div>
           <span className="square lg green"><Icon name="family_restroom" size={22} /></span>
         </div>
@@ -1343,9 +1478,18 @@ export function ElderlyManagement() {
                     {genderMeta[e.gender] || e.gender}
                   </small>
                   <div className="row tight wrap" style={{ marginTop: 4 }}>
-                    <Badge tone="teal">
-                      Gia đình: {e.familyMemberName || 'Chưa gán'} ({e.relationshipWithFamily || 'Người thân'})
-                    </Badge>
+                    {(Array.isArray(e.guardians) && e.guardians.length > 0
+                      ? e.guardians
+                      : [{
+                          id: e.familyMemberId || 'primary',
+                          fullName: e.familyMemberName || 'Chưa gán',
+                          relationship: e.relationshipWithFamily || 'Người giám hộ',
+                        }]
+                    ).map((g) => (
+                      <Badge key={g.id} tone="teal">
+                        Người giám hộ: {g.fullName} ({g.relationship || 'Người giám hộ'})
+                      </Badge>
+                    ))}
                   </div>
                 </td>
                 <td style={{ maxWidth: 265 }}>
@@ -1446,15 +1590,17 @@ export function Profiles() {
       group: 'Người cao tuổi',
       tone: 'green',
       name: e.fullName,
-      info: e.selfRegistered || !e.familyMemberId
-        ? `Tự đăng ký độc lập · SĐT: ${e.phone || e.localEmergencyPhone || '—'}`
-        : `Đại diện: ${e.familyMemberName || '—'} · SĐT khẩn: ${e.localEmergencyPhone || e.familyMemberPhone || '—'}`,
+      info: Array.isArray(e.guardians) && e.guardians.length > 0
+        ? `Người giám hộ: ${e.guardians.map((g) => `${g.fullName} (${g.phone})`).join(', ')} · SĐT khẩn: ${e.localEmergencyPhone || '—'}`
+        : `Người giám hộ: ${e.familyMemberName || '—'} · SĐT khẩn: ${e.localEmergencyPhone || e.familyMemberPhone || '—'}`,
       scope: `${e.cameraSerial || 'Chưa có Camera'}${e.smartwatchSerial ? ` · ${e.smartwatchSerial}` : ''}`,
       status: e.accountStatus === 'LOCKED' ? 'TK Tạm khóa' : (e.profileStatus || 'ACTIVE'),
       statusTone: e.accountStatus === 'LOCKED' ? 'red' : (e.profileStatus === 'ACTIVE' ? 'green' : 'orange'),
       rows: [
-        ['Nhóm', e.selfRegistered || !e.familyMemberId ? 'Người cao tuổi tự đăng ký độc lập' : 'Gia đình & Người cao tuổi'],
-        ['SĐT Tài khoản', e.phone || 'Dùng qua tài khoản Gia đình'],
+        ['Nhóm', 'Người cao tuổi & Người giám hộ'],
+        ['Danh sách Người giám hộ', Array.isArray(e.guardians) && e.guardians.length > 0
+          ? e.guardians.map((g) => `${g.fullName} · ${g.phone} (${g.relationship || 'Người giám hộ'})`).join(' | ')
+          : `${e.familyMemberName || '—'} (${e.familyMemberPhone || '—'})`],
         ['Trạng thái Tài khoản', e.accountStatus || 'ACTIVE'],
         ['Địa chỉ', e.homeAddress ? (
           <span className="addr-inline" style={{ justifyContent: 'flex-end' }}>

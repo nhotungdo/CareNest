@@ -1,20 +1,30 @@
 package com.carenest.backend.service.impl;
 
 import com.carenest.backend.dto.response.ElderMedicalRecordResponse;
+import com.carenest.backend.dto.response.LatestMedicalSheetMetricsResponse;
 import com.carenest.backend.entity.Elder;
 import com.carenest.backend.entity.ElderMedicalAttachment;
+import com.carenest.backend.entity.Smartwatch;
+import com.carenest.backend.enums.Gender;
 import com.carenest.backend.enums.UserRole;
 import com.carenest.backend.exception.BadRequestException;
+import com.carenest.backend.exception.ElderProfileMismatchException;
 import com.carenest.backend.exception.ForbiddenException;
 import com.carenest.backend.exception.ResourceNotFoundException;
 import com.carenest.backend.repository.ElderMedicalAttachmentRepository;
 import com.carenest.backend.repository.ElderRepository;
+import com.carenest.backend.repository.SmartwatchRepository;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.security.UserDataAccess;
 import com.carenest.backend.service.ElderMedicalRecordService;
 import java.io.IOException;
+import java.text.Normalizer;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -35,6 +45,7 @@ public class ElderMedicalRecordServiceImpl implements ElderMedicalRecordService 
 
     private final ElderMedicalAttachmentRepository repository;
     private final ElderRepository elders;
+    private final SmartwatchRepository smartwatches;
     private final UserDataAccess access;
     private final ElderMedicalDocumentStorage storage;
     private final MedicalRecordParserService parserService;
@@ -54,7 +65,8 @@ public class ElderMedicalRecordServiceImpl implements ElderMedicalRecordService 
             CustomUserDetails actor,
             String elderId,
             String title,
-            MultipartFile file) {
+            MultipartFile file,
+            String conflictAction) {
         requireWriteAccess(actor, elderId);
         if (file == null || file.isEmpty()) {
             throw new BadRequestException("Vui lòng chọn tệp hồ sơ bệnh án để tải lên");
@@ -81,12 +93,23 @@ public class ElderMedicalRecordServiceImpl implements ElderMedicalRecordService 
         String contentType = resolveContentType(file.getContentType(), originalFileName, bytes);
         Elder elder = elders.findById(elderId).orElseThrow(ResourceNotFoundException::new);
 
+        // Đọc & phân tách thông tin từ file TRƯỚC khi lưu vào Docker fake-gcs-server
+        MedicalRecordParserService.ParsedMedicalData parsed = parserService.parse(bytes, contentType);
+        List<ElderProfileMismatchException.MismatchItem> mismatches = detectElderMismatches(elder, parsed);
+        if (!mismatches.isEmpty()) {
+            if ("SYNC_ELDER_AND_UPLOAD".equalsIgnoreCase(conflictAction)) {
+                applyExtractedInfoToElder(elder, parsed);
+                elders.save(elder);
+            } else {
+                throw new ElderProfileMismatchException(mismatches);
+            }
+        }
+
         String fileUuid = UUID.randomUUID().toString();
         String objectKey = "elders/" + elderId + "/medical-records/" + fileUuid;
         storage.store(objectKey, contentType, bytes);
 
         LocalDateTime now = LocalDateTime.now();
-        MedicalRecordParserService.ParsedMedicalData parsed = parserService.parse(bytes, contentType);
         String sheetObjectKey = "elders/" + elderId + "/medical-sheets/" + fileUuid + ".xlsx";
         byte[] sheetBytes = sheetExportService.buildMedicalSheetXlsx(
                 fileUuid, elderId, originalFileName, now, parsed);
@@ -110,7 +133,29 @@ public class ElderMedicalRecordServiceImpl implements ElderMedicalRecordService 
                 : actor.getUsername());
         attachment.setUploadedAt(now);
 
-        return toResponse(repository.save(attachment));
+        ElderMedicalAttachment saved = repository.save(attachment);
+        syncSmartwatchThresholdsFromDockerSheet(elderId, sheetObjectKey, now);
+        return toResponse(saved);
+    }
+
+    private void syncSmartwatchThresholdsFromDockerSheet(
+            String elderId,
+            String sheetObjectKey,
+            LocalDateTime syncTime) {
+        byte[] dockerSheetBytes = storage.download(sheetObjectKey);
+        MedicalSheetExportService.SheetMetrics metrics = sheetExportService.readMetricsFromXlsx(dockerSheetBytes);
+        if (metrics.spo2() == null && metrics.heartRate() == null && metrics.pulse() == null) {
+            return;
+        }
+        smartwatches.findByElder_Id(elderId).ifPresent(watch -> {
+            MedicalSheetExportService.SuggestedThresholds suggested = sheetExportService.computeSuggestedThresholds(
+                    metrics.spo2(), metrics.heartRate(), metrics.pulse());
+            watch.setMinHeartRateSetup(suggested.minHeartRateSetup());
+            watch.setMaxHeartRateSetup(suggested.maxHeartRateSetup());
+            watch.setMinSpo2Setup(suggested.minSpo2Setup());
+            watch.setLastSyncAt(syncTime);
+            smartwatches.save(watch);
+        });
     }
 
     @Override
@@ -150,6 +195,57 @@ public class ElderMedicalRecordServiceImpl implements ElderMedicalRecordService 
     }
 
     @Override
+    public LatestMedicalSheetMetricsResponse getLatestSheetMetrics(CustomUserDetails actor, String elderId) {
+        requireReadAccess(actor, elderId);
+        ElderMedicalAttachment latest = repository.findByElder_IdOrderByUploadedAtDesc(elderId).stream()
+                .filter(a -> a.getSheetObjectKey() != null && !a.getSheetObjectKey().isBlank())
+                .findFirst()
+                .orElse(null);
+        if (latest == null) {
+            return null;
+        }
+        MedicalSheetExportService.SheetMetrics metrics;
+        try {
+            byte[] sheetBytes = storage.download(latest.getSheetObjectKey());
+            metrics = sheetExportService.readMetricsFromXlsx(sheetBytes);
+        } catch (RuntimeException ex) {
+            metrics = new MedicalSheetExportService.SheetMetrics(
+                    null,
+                    latest.getExtractedSpo2(),
+                    latest.getExtractedHeartRate(),
+                    latest.getExtractedPulse(),
+                    latest.getExtractedInfoSummary());
+        }
+        Double spo2 = metrics.spo2() != null ? metrics.spo2() : latest.getExtractedSpo2();
+        Integer heartRate = metrics.heartRate() != null ? metrics.heartRate() : latest.getExtractedHeartRate();
+        Integer pulse = metrics.pulse() != null ? metrics.pulse() : latest.getExtractedPulse();
+        MedicalSheetExportService.SuggestedThresholds suggested =
+                sheetExportService.computeSuggestedThresholds(spo2, heartRate, pulse);
+
+        boolean synced = smartwatches.findByElder_Id(elderId)
+                .map(w -> w.getMinHeartRateSetup() == suggested.minHeartRateSetup()
+                        && w.getMaxHeartRateSetup() == suggested.maxHeartRateSetup()
+                        && w.getMinSpo2Setup() == suggested.minSpo2Setup())
+                .orElse(false);
+
+        return new LatestMedicalSheetMetricsResponse(
+                latest.getId(),
+                elderId,
+                latest.getOriginalFileName(),
+                latest.getSheetObjectKey(),
+                latest.getUploadedAt(),
+                spo2,
+                heartRate,
+                pulse,
+                metrics.patientName(),
+                metrics.diagnosis(),
+                suggested.minHeartRateSetup(),
+                suggested.maxHeartRateSetup(),
+                suggested.minSpo2Setup(),
+                synced);
+    }
+
+    @Override
     @Transactional
     public void delete(CustomUserDetails actor, String elderId, String recordId) {
         requireWriteAccess(actor, elderId);
@@ -161,6 +257,138 @@ public class ElderMedicalRecordServiceImpl implements ElderMedicalRecordService 
         storage.delete(attachment.getStorageObjectKey());
         storage.delete(attachment.getSheetObjectKey());
         repository.delete(attachment);
+    }
+
+    private List<ElderProfileMismatchException.MismatchItem> detectElderMismatches(
+            Elder elder,
+            MedicalRecordParserService.ParsedMedicalData parsed) {
+        List<ElderProfileMismatchException.MismatchItem> mismatches = new ArrayList<>();
+
+        Gender extractedGender = parseGender(parsed.gender());
+        if (extractedGender != null && elder.getGender() != null && extractedGender != elder.getGender()) {
+            mismatches.add(new ElderProfileMismatchException.MismatchItem(
+                    "gender",
+                    "Giới tính",
+                    formatGenderLabel(elder.getGender()),
+                    formatGenderLabel(extractedGender)));
+        }
+
+        if (parsed.patientName() != null && !parsed.patientName().isBlank()
+                && elder.getFullName() != null && !elder.getFullName().isBlank()) {
+            String normRegistered = normalizeNameCore(elder.getFullName());
+            String normExtracted = normalizeNameCore(parsed.patientName());
+            if (!normExtracted.isEmpty() && !normRegistered.equals(normExtracted)) {
+                Gender targetGender = extractedGender != null
+                        ? extractedGender
+                        : (elder.getGender() != null ? elder.getGender() : Gender.FEMALE);
+                String formattedExtracted = ElderServiceImpl.formatElderHonorificName(
+                        parsed.patientName(), targetGender);
+                mismatches.add(new ElderProfileMismatchException.MismatchItem(
+                        "fullName",
+                        "Họ và tên",
+                        elder.getFullName(),
+                        formattedExtracted));
+            }
+        }
+
+        if (parsed.birthYear() != null && elder.getDateOfBirth() != null) {
+            int registeredYear = elder.getDateOfBirth().getYear();
+            if (registeredYear != parsed.birthYear()) {
+                mismatches.add(new ElderProfileMismatchException.MismatchItem(
+                        "birthYear",
+                        "Năm sinh",
+                        String.valueOf(registeredYear),
+                        String.valueOf(parsed.birthYear())));
+            }
+        }
+
+        if (parsed.address() != null && !parsed.address().isBlank()
+                && elder.getHomeAddress() != null && !elder.getHomeAddress().isBlank()) {
+            String normRegAddr = normalizeAddress(elder.getHomeAddress());
+            String normExtAddr = normalizeAddress(parsed.address());
+            if (!normExtAddr.isEmpty() && !normRegAddr.equals(normExtAddr)) {
+                mismatches.add(new ElderProfileMismatchException.MismatchItem(
+                        "homeAddress",
+                        "Địa chỉ",
+                        elder.getHomeAddress(),
+                        parsed.address().trim()));
+            }
+        }
+
+        return mismatches;
+    }
+
+    private void applyExtractedInfoToElder(Elder elder, MedicalRecordParserService.ParsedMedicalData parsed) {
+        Gender extractedGender = parseGender(parsed.gender());
+        if (extractedGender != null) {
+            elder.setGender(extractedGender);
+        }
+        Gender targetGender = elder.getGender() != null ? elder.getGender() : Gender.FEMALE;
+        if (parsed.patientName() != null && !parsed.patientName().isBlank()) {
+            elder.setFullName(ElderServiceImpl.formatElderHonorificName(parsed.patientName(), targetGender));
+        } else if (extractedGender != null && elder.getFullName() != null && !elder.getFullName().isBlank()) {
+            elder.setFullName(ElderServiceImpl.formatElderHonorificName(elder.getFullName(), extractedGender));
+        }
+        if (parsed.birthYear() != null) {
+            LocalDate currentDob = elder.getDateOfBirth();
+            if (currentDob != null) {
+                int maxDay = YearMonth.of(parsed.birthYear(), currentDob.getMonth()).lengthOfMonth();
+                elder.setDateOfBirth(LocalDate.of(
+                        parsed.birthYear(),
+                        currentDob.getMonth(),
+                        Math.min(currentDob.getDayOfMonth(), maxDay)));
+            } else {
+                elder.setDateOfBirth(LocalDate.of(parsed.birthYear(), 1, 1));
+            }
+        }
+        if (parsed.address() != null && !parsed.address().isBlank()) {
+            elder.setHomeAddress(parsed.address().trim());
+        }
+    }
+
+    private static Gender parseGender(String rawGender) {
+        if (rawGender == null || rawGender.isBlank()) {
+            return null;
+        }
+        String norm = Normalizer.normalize(rawGender, Normalizer.Form.NFC).trim().toLowerCase(Locale.ROOT);
+        if (norm.equals("nam") || norm.equals("male")) {
+            return Gender.MALE;
+        }
+        if (norm.equals("nữ") || norm.equals("nu") || norm.equals("female")) {
+            return Gender.FEMALE;
+        }
+        return null;
+    }
+
+    private static String formatGenderLabel(Gender gender) {
+        if (gender == null) return "";
+        return switch (gender) {
+            case MALE -> "Nam";
+            case FEMALE -> "Nữ";
+            case OTHER -> "Khác";
+        };
+    }
+
+    private static String normalizeNameCore(String raw) {
+        String s = Normalizer.normalize(raw, Normalizer.Form.NFC)
+                .trim()
+                .replaceAll("\\s+", " ")
+                .toLowerCase(Locale.ROOT);
+        for (String prefix : List.of("ông ", "bà ", "bác ", "cụ ")) {
+            if (s.startsWith(prefix)) {
+                s = s.substring(prefix.length()).trim();
+                break;
+            }
+        }
+        return s;
+    }
+
+    private static String normalizeAddress(String raw) {
+        return Normalizer.normalize(raw, Normalizer.Form.NFC)
+                .toLowerCase(Locale.ROOT)
+                .replaceAll("[,.;\\-]+", " ")
+                .replaceAll("\\s+", " ")
+                .trim();
     }
 
     private void requireReadAccess(CustomUserDetails actor, String elderId) {
@@ -187,7 +415,7 @@ public class ElderMedicalRecordServiceImpl implements ElderMedicalRecordService 
             return;
         }
         if (actor.role() == UserRole.FAMILY_MEMBER
-                && elders.existsByIdAndFamilyMember_Id(elderId, actor.id())) {
+                && elders.existsByIdAndGuardianId(elderId, actor.id())) {
             return;
         }
         throw new ForbiddenException();

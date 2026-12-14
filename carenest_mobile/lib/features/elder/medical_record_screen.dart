@@ -132,6 +132,97 @@ class _MedicalRecordScreenState extends State<MedicalRecordScreen> {
     return 'application/octet-stream';
   }
 
+  Future<void> _sendMultipartUpload({String? conflictAction}) async {
+    await ApiClient.instance.postMultipart(
+      '/elders/$_selectedElderId/medical-records',
+      fields: <String, String>{
+        'title': _pickedFileName!,
+        if (conflictAction != null) 'conflictAction': conflictAction,
+      },
+      fileName: _pickedFileName,
+      fileContentType: _guessContentType(_pickedFileName),
+      fileBytes: _pickedBytes,
+    );
+  }
+
+  Future<bool?> _showMismatchDialog(List<Map<String, dynamic>> mismatches) {
+    return showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (BuildContext dialogContext) {
+        return AlertDialog(
+          title: const Text(
+            'Hồ sơ bệnh án không khớp',
+            style: TextStyle(fontWeight: FontWeight.w700),
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Thông tin trích xuất từ bệnh án khác với hồ sơ Người cao tuổi đã đăng ký:',
+                  style: TextStyle(fontSize: 13.5),
+                ),
+                const SizedBox(height: 10),
+                ...mismatches.map((Map<String, dynamic> item) {
+                  final String label = (item['label'] ?? item['field'] ?? '').toString();
+                  final String reg = (item['registeredValue'] ?? '').toString();
+                  final String ext = (item['extractedValue'] ?? '').toString();
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF7ED),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFFDBA74)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            label,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text('• Đã đăng ký: $reg', style: const TextStyle(fontSize: 12.5)),
+                          Text('• Trong bệnh án: $ext', style: const TextStyle(fontSize: 12.5)),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+                const SizedBox(height: 4),
+                const Text(
+                  'Vui lòng chọn một trong hai phương án:',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Không nộp hồ sơ bệnh án nữa'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Nộp & sửa thông tin theo hồ sơ'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   Future<void> _submit() async {
     if (_selectedElderId == null) return;
     if (_pickedBytes == null || _pickedFileName == null) {
@@ -145,15 +236,7 @@ class _MedicalRecordScreenState extends State<MedicalRecordScreen> {
     }
     setState(() => _submitting = true);
     try {
-      await ApiClient.instance.postMultipart(
-        '/elders/$_selectedElderId/medical-records',
-        fields: <String, String>{
-          'title': _pickedFileName!,
-        },
-        fileName: _pickedFileName,
-        fileContentType: _guessContentType(_pickedFileName),
-        fileBytes: _pickedBytes,
-      );
+      await _sendMultipartUpload();
       final List<Map<String, dynamic>> updated =
           await _fetchRecords(_selectedElderId!);
       if (!mounted) return;
@@ -172,6 +255,74 @@ class _MedicalRecordScreenState extends State<MedicalRecordScreen> {
         );
     } on ApiException catch (e) {
       if (!mounted) return;
+      final dynamic rawData = e.data;
+      if (e.statusCode == 409 &&
+          rawData is Map<String, dynamic> &&
+          rawData['code'] == 'ELDER_PROFILE_MISMATCH') {
+        final List<Map<String, dynamic>> mismatches =
+            ((rawData['mismatches'] as List<dynamic>?) ?? <dynamic>[])
+                .whereType<Map<String, dynamic>>()
+                .toList();
+        final bool? confirmSync = await _showMismatchDialog(mismatches);
+        if (!mounted) return;
+        if (confirmSync == true) {
+          try {
+            await _sendMultipartUpload(conflictAction: 'SYNC_ELDER_AND_UPLOAD');
+            final List<ElderProfileModel> refreshedElders =
+                await CareNestSession.instance.listElders();
+            final List<Map<String, dynamic>> updated =
+                await _fetchRecords(_selectedElderId!);
+            if (!mounted) return;
+            for (final ElderProfileModel el in refreshedElders) {
+              if (el.id == _selectedElderId) {
+                ApiClient.instance.currentElderName = el.displayName;
+                break;
+              }
+            }
+            setState(() {
+              _elders = refreshedElders;
+              _records = updated;
+              _pickedFileName = null;
+              _pickedBytes = null;
+            });
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    'Đã cập nhật thông tin Người cao tuổi theo hồ sơ và gửi bệnh án thành công.',
+                  ),
+                  behavior: SnackBarBehavior.floating,
+                ),
+              );
+          } on ApiException catch (syncErr) {
+            if (!mounted) return;
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                SnackBar(
+                  content: Text(syncErr.message),
+                  behavior: SnackBarBehavior.floating,
+                ),
+              );
+          }
+        } else {
+          setState(() {
+            _pickedFileName = null;
+            _pickedBytes = null;
+          });
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              const SnackBar(
+                content: Text('Đã hủy nộp hồ sơ bệnh án.'),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+        }
+        return;
+      }
+
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(

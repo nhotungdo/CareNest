@@ -69,6 +69,16 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return error(HttpStatus.NOT_FOUND, message);
     }
 
+    @ExceptionHandler(ElderProfileMismatchException.class)
+    public ResponseEntity<ApiResponse<Map<String, Object>>> elderProfileMismatch(
+            ElderProfileMismatchException ex) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("code", "ELDER_PROFILE_MISMATCH");
+        body.put("mismatches", ex.getMismatches());
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ApiResponse.error(ex.getMessage(), body));
+    }
+
     @ExceptionHandler(ConflictException.class)
     public ResponseEntity<ApiResponse<Void>> conflict(ConflictException ex) {
         String message = ex.getMessage() == null || ex.getMessage().isBlank()

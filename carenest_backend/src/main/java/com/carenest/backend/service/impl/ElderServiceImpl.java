@@ -1,13 +1,16 @@
 package com.carenest.backend.service.impl;
 
+import com.carenest.backend.dto.request.ElderGuardianLinkRequest;
 import com.carenest.backend.dto.request.ElderManagementRequest;
 import com.carenest.backend.dto.request.ElderUpsertRequest;
 import com.carenest.backend.dto.request.EmergencyContactRequest;
 import com.carenest.backend.dto.response.ElderResponse;
 import com.carenest.backend.dto.response.EmergencyContactResponse;
+import com.carenest.backend.dto.response.GuardianLinkResponse;
 import com.carenest.backend.dto.response.PageResponse;
 import com.carenest.backend.entity.Camera;
 import com.carenest.backend.entity.Elder;
+import com.carenest.backend.entity.ElderGuardian;
 import com.carenest.backend.entity.FamilyMember;
 import com.carenest.backend.entity.Manager;
 import com.carenest.backend.entity.Smartwatch;
@@ -16,9 +19,12 @@ import com.carenest.backend.entity.VitalRecord;
 import com.carenest.backend.enums.ElderProfileStatus;
 import com.carenest.backend.enums.Gender;
 import com.carenest.backend.enums.UserRole;
+import com.carenest.backend.exception.BadRequestException;
+import com.carenest.backend.exception.ConflictException;
 import com.carenest.backend.exception.ForbiddenException;
 import com.carenest.backend.exception.ResourceNotFoundException;
 import com.carenest.backend.repository.CameraRepository;
+import com.carenest.backend.repository.ElderGuardianRepository;
 import com.carenest.backend.repository.ElderRepository;
 import com.carenest.backend.repository.FamilyMemberRepository;
 import com.carenest.backend.repository.ManagerRepository;
@@ -31,6 +37,7 @@ import com.carenest.backend.service.ElderService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import lombok.RequiredArgsConstructor;
@@ -43,6 +50,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class ElderServiceImpl implements ElderService {
     private final ElderRepository repository;
+    private final ElderGuardianRepository elderGuardians;
     private final FamilyMemberRepository familyMembers;
     private final ManagerRepository managers;
     private final StaffRepository staffs;
@@ -84,7 +92,7 @@ public class ElderServiceImpl implements ElderService {
     public PageResponse<ElderResponse> list(CustomUserDetails actor, int page, int size) {
         var pageRequest = ApiPage.of(page, size);
         Page<Elder> elders = switch (actor.role()) {
-            case FAMILY_MEMBER -> repository.findByFamilyMember_Id(actor.id(), pageRequest);
+            case FAMILY_MEMBER -> repository.findByGuardianId(actor.id(), pageRequest);
             case STAFF -> repository.findByAssignedStaff_Id(actor.id(), pageRequest);
             case MANAGER -> repository.findAll(pageRequest);
             default -> throw new ForbiddenException();
@@ -96,7 +104,7 @@ public class ElderServiceImpl implements ElderService {
     public ElderResponse get(CustomUserDetails actor, String id) {
         switch (actor.role()) {
             case FAMILY_MEMBER -> {
-                if (!repository.existsByIdAndFamilyMember_Id(id, actor.id())) {
+                if (!repository.existsByIdAndGuardianId(id, actor.id())) {
                     throw new ForbiddenException();
                 }
             }
@@ -117,26 +125,30 @@ public class ElderServiceImpl implements ElderService {
     @Transactional
     public ElderResponse create(CustomUserDetails actor, ElderUpsertRequest request) {
         if (actor.role() == UserRole.FAMILY_MEMBER) {
-            FamilyMember family = familyMembers.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
+            FamilyMember guardian = familyMembers.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
             Elder elder = new Elder();
-            elder.setFamilyMember(family);
-            applyElderFields(elder, request, family.getPhone(), false);
+            String rel = nonBlankOrDefault(request.relationshipWithFamily(), "Người giám hộ");
+            elder.linkGuardian(guardian, rel, true);
+            linkAdditionalGuardiansByPhone(elder, request.coGuardianPhones(), guardian.getPhone());
+            applyElderFields(elder, request, guardian.getPhone(), false);
             elder.setProfileStatus(ElderProfileStatus.ACTIVE);
             return toResponse(repository.save(elder));
         }
 
         if (actor.role() == UserRole.MANAGER) {
             if (request.familyMemberId() == null || request.familyMemberId().isBlank()) {
-                throw new IllegalArgumentException("Vui lòng chọn tài khoản Gia đình liên kết cho Người cao tuổi");
+                throw new BadRequestException("Vui lòng chọn tài khoản Người giám hộ liên kết cho Người cao tuổi");
             }
             Manager manager = managers.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
-            FamilyMember linkedFamily = familyMembers.findById(request.familyMemberId().trim())
+            FamilyMember linkedGuardian = familyMembers.findById(request.familyMemberId().trim())
                     .orElseThrow(ResourceNotFoundException::new);
             Elder elder = new Elder();
             elder.setManagedByManager(manager);
-            elder.setFamilyMember(linkedFamily);
+            String rel = nonBlankOrDefault(request.relationshipWithFamily(), "Người giám hộ");
+            elder.linkGuardian(linkedGuardian, rel, true);
+            linkAdditionalGuardiansByPhone(elder, request.coGuardianPhones(), linkedGuardian.getPhone());
 
-            applyElderFields(elder, request, linkedFamily.getPhone(), true);
+            applyElderFields(elder, request, linkedGuardian.getPhone(), true);
             elder.setProfileStatus(request.profileStatus() != null ? request.profileStatus() : ElderProfileStatus.ACTIVE);
             return toResponse(repository.save(elder));
         }
@@ -148,7 +160,7 @@ public class ElderServiceImpl implements ElderService {
     @Transactional
     public ElderResponse updateByFamily(CustomUserDetails actor, String id, ElderUpsertRequest request) {
         boolean isFamilyOwner = actor.role() == UserRole.FAMILY_MEMBER
-                && repository.existsByIdAndFamilyMember_Id(id, actor.id());
+                && repository.existsByIdAndGuardianId(id, actor.id());
         boolean isManager = actor.role() == UserRole.MANAGER;
         if (!isFamilyOwner && !isManager) {
             throw new ForbiddenException();
@@ -158,14 +170,14 @@ public class ElderServiceImpl implements ElderService {
             Manager manager = managers.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
             elder.setManagedByManager(manager);
             if (request.familyMemberId() != null && !request.familyMemberId().isBlank()) {
-                FamilyMember linkedFamily = familyMembers.findById(request.familyMemberId().trim())
+                FamilyMember linkedGuardian = familyMembers.findById(request.familyMemberId().trim())
                         .orElseThrow(ResourceNotFoundException::new);
-                elder.setFamilyMember(linkedFamily);
+                setPrimaryGuardian(elder, linkedGuardian, request.relationshipWithFamily());
             }
         }
-        String fallbackPhone = elder.getFamilyMember() != null
-                ? elder.getFamilyMember().getPhone()
-                : elder.getLocalEmergencyPhone();
+        linkAdditionalGuardiansByPhone(elder, request.coGuardianPhones(), null);
+        FamilyMember primary = elder.primaryGuardian();
+        String fallbackPhone = primary != null ? primary.getPhone() : elder.getLocalEmergencyPhone();
         applyElderFields(elder, request, fallbackPhone, isManager);
         return toResponse(repository.save(elder));
     }
@@ -200,6 +212,113 @@ public class ElderServiceImpl implements ElderService {
         return toResponse(repository.save(elder));
     }
 
+    @Override
+    @Transactional
+    public ElderResponse addGuardian(CustomUserDetails actor, String elderId, ElderGuardianLinkRequest request) {
+        requireGuardianManagementAccess(actor, elderId);
+        Elder elder = repository.findById(elderId).orElseThrow(ResourceNotFoundException::new);
+        String cleanPhone = request.phone().replaceAll("\\s+", "").trim();
+        FamilyMember guardian = familyMembers.findByPhone(cleanPhone)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Không tìm thấy tài khoản Người giám hộ với SĐT: " + cleanPhone));
+        boolean alreadyLinked = resolveGuardianLinks(elder).stream()
+                .anyMatch(g -> g.getFamilyMember() != null
+                        && guardian.getId().equals(g.getFamilyMember().getId()));
+        if (alreadyLinked) {
+            throw new ConflictException("Tài khoản Người giám hộ này đã được liên kết với hồ sơ Người cao tuổi");
+        }
+        String rel = nonBlankOrDefault(request.relationship(), "Người giám hộ");
+        boolean primary = resolveGuardianLinks(elder).isEmpty();
+        elder.linkGuardian(guardian, rel, primary);
+        return toResponse(repository.save(elder));
+    }
+
+    @Override
+    @Transactional
+    public ElderResponse removeGuardian(CustomUserDetails actor, String elderId, String guardianId) {
+        requireGuardianManagementAccess(actor, elderId);
+        Elder elder = repository.findById(elderId).orElseThrow(ResourceNotFoundException::new);
+        List<ElderGuardian> links = new ArrayList<>(resolveGuardianLinks(elder));
+        if (links.size() <= 1) {
+            throw new BadRequestException("Hồ sơ Người cao tuổi phải có ít nhất 1 Người giám hộ");
+        }
+        ElderGuardian target = links.stream()
+                .filter(g -> (g.getFamilyMember() != null && guardianId.equals(g.getFamilyMember().getId()))
+                        || guardianId.equals(g.getId()))
+                .findFirst()
+                .orElseThrow(ResourceNotFoundException::new);
+        boolean wasPrimary = target.isPrimary();
+        elder.getGuardians().remove(target);
+        if (wasPrimary && !elder.getGuardians().isEmpty()) {
+            ElderGuardian nextPrimary = elder.getGuardians().get(0);
+            nextPrimary.setIsPrimary(true);
+            if (nextPrimary.getRelationshipWithElder() != null && !nextPrimary.getRelationshipWithElder().isBlank()) {
+                elder.setRelationshipWithFamily(nextPrimary.getRelationshipWithElder());
+            }
+        }
+        return toResponse(repository.save(elder));
+    }
+
+    private void requireGuardianManagementAccess(CustomUserDetails actor, String elderId) {
+        if (actor == null) {
+            throw new ForbiddenException();
+        }
+        if (actor.role() == UserRole.MANAGER) {
+            return;
+        }
+        if (actor.role() == UserRole.FAMILY_MEMBER && repository.existsByIdAndGuardianId(elderId, actor.id())) {
+            return;
+        }
+        throw new ForbiddenException();
+    }
+
+    private void linkAdditionalGuardiansByPhone(Elder elder, List<String> coGuardianPhones, String primaryPhone) {
+        if (coGuardianPhones == null || coGuardianPhones.isEmpty()) {
+            return;
+        }
+        for (String rawPhone : coGuardianPhones) {
+            if (rawPhone == null || rawPhone.isBlank()) {
+                continue;
+            }
+            String cleanPhone = rawPhone.replaceAll("\\s+", "").trim();
+            if (primaryPhone != null && cleanPhone.equals(primaryPhone)) {
+                continue;
+            }
+            FamilyMember coGuardian = familyMembers.findByPhone(cleanPhone)
+                    .orElseThrow(() -> new BadRequestException(
+                            "Không tìm thấy tài khoản Người giám hộ với SĐT: " + cleanPhone));
+            boolean alreadyLinked = resolveGuardianLinks(elder).stream()
+                    .anyMatch(g -> g.getFamilyMember() != null
+                            && coGuardian.getId().equals(g.getFamilyMember().getId()));
+            if (!alreadyLinked) {
+                elder.linkGuardian(coGuardian, "Người giám hộ", false);
+            }
+        }
+    }
+
+    private void setPrimaryGuardian(Elder elder, FamilyMember target, String relationship) {
+        String rel = nonBlankOrDefault(relationship, "Người giám hộ");
+        boolean found = false;
+        for (ElderGuardian link : elder.getGuardians()) {
+            if (link.getFamilyMember() != null && target.getId().equals(link.getFamilyMember().getId())) {
+                link.setIsPrimary(true);
+                if (relationship != null && !relationship.isBlank()) {
+                    link.setRelationshipWithElder(rel);
+                }
+                found = true;
+            } else {
+                link.setIsPrimary(false);
+            }
+        }
+        if (!found) {
+            elder.linkGuardian(target, rel, true);
+        }
+    }
+
+    private String nonBlankOrDefault(String value, String fallback) {
+        return value != null && !value.isBlank() ? value.trim() : fallback;
+    }
+
     private void applyElderFields(
             Elder elder,
             ElderUpsertRequest request,
@@ -212,7 +331,7 @@ public class ElderServiceImpl implements ElderService {
         elder.setRelationshipWithFamily(
                 request.relationshipWithFamily() != null && !request.relationshipWithFamily().isBlank()
                         ? request.relationshipWithFamily().trim()
-                        : "Người thân");
+                        : "Người giám hộ");
         elder.setHomeAddress(request.homeAddress().trim());
         elder.setMedicalHistoryNotes(
                 request.medicalHistoryNotes() != null && !request.medicalHistoryNotes().isBlank()
@@ -331,25 +450,49 @@ public class ElderServiceImpl implements ElderService {
         return list;
     }
 
-    private List<EmergencyContactResponse> resolveEmergencyContactsForResponse(Elder entity) {
+    private List<ElderGuardian> resolveGuardianLinks(Elder entity) {
+        List<ElderGuardian> direct = entity.getGuardians();
+        if (direct != null && !direct.isEmpty()) {
+            return direct.stream()
+                    .sorted(Comparator.comparing(ElderGuardian::isPrimary).reversed())
+                    .toList();
+        }
+        if (entity.getId() != null) {
+            return elderGuardians.findByElder_IdOrderByIsPrimaryDescCreatedAtAsc(entity.getId());
+        }
+        return List.of();
+    }
+
+    private List<EmergencyContactResponse> resolveEmergencyContactsForResponse(
+            Elder entity, List<ElderGuardian> guardianLinks) {
         List<EmergencyContactResponse> parsed = parseEmergencyContacts(entity.getEmergencyContacts());
         if (!parsed.isEmpty()) {
             return parsed;
         }
         List<EmergencyContactResponse> synthesized = new ArrayList<>();
-        FamilyMember family = entity.getFamilyMember();
         String localPhone = entity.getLocalEmergencyPhone();
-        if (family != null) {
-            boolean samePhone = localPhone == null || localPhone.isBlank() || localPhone.equals(family.getPhone());
-            synthesized.add(new EmergencyContactResponse(
-                    family.getFullName(),
-                    entity.getRelationshipWithFamily() != null && !entity.getRelationshipWithFamily().isBlank()
-                            ? entity.getRelationshipWithFamily()
-                            : "Người thân đại diện",
-                    family.getPhone(),
-                    true,
-                    "Tài khoản Gia đình liên kết"));
-            if (!samePhone) {
+        boolean matchedLocal = false;
+        if (!guardianLinks.isEmpty()) {
+            for (int i = 0; i < guardianLinks.size(); i++) {
+                ElderGuardian link = guardianLinks.get(i);
+                FamilyMember guardian = link.getFamilyMember();
+                if (guardian == null) {
+                    continue;
+                }
+                if (localPhone != null && localPhone.equals(guardian.getPhone())) {
+                    matchedLocal = true;
+                }
+                String rel = link.getRelationshipWithElder() != null && !link.getRelationshipWithElder().isBlank()
+                        ? link.getRelationshipWithElder()
+                        : nonBlankOrDefault(entity.getRelationshipWithFamily(), "Người giám hộ");
+                synthesized.add(new EmergencyContactResponse(
+                        guardian.getFullName(),
+                        rel,
+                        guardian.getPhone(),
+                        i == 0,
+                        i == 0 ? "Tài khoản Người giám hộ chính" : "Tài khoản Người giám hộ liên kết"));
+            }
+            if (localPhone != null && !localPhone.isBlank() && !matchedLocal) {
                 synthesized.add(new EmergencyContactResponse(
                         "Liên hệ khẩn cấp tại chỗ",
                         "Y tế / Hỗ trợ địa phương",
@@ -369,13 +512,26 @@ public class ElderServiceImpl implements ElderService {
     }
 
     private ElderResponse toResponse(Elder entity) {
-        FamilyMember family = entity.getFamilyMember();
+        List<ElderGuardian> guardianLinks = resolveGuardianLinks(entity);
+        FamilyMember family = !guardianLinks.isEmpty()
+                ? guardianLinks.get(0).getFamilyMember()
+                : entity.primaryGuardian();
+        List<GuardianLinkResponse> guardianDtos = guardianLinks.stream()
+                .filter(g -> g.getFamilyMember() != null)
+                .map(g -> new GuardianLinkResponse(
+                        g.getFamilyMember().getId(),
+                        g.getFamilyMember().getFullName(),
+                        g.getFamilyMember().getPhone(),
+                        nonBlankOrDefault(g.getRelationshipWithElder(),
+                                nonBlankOrDefault(entity.getRelationshipWithFamily(), "Người giám hộ")),
+                        g.isPrimary()))
+                .toList();
         Manager manager = entity.getManagedByManager();
         Staff staff = entity.getAssignedStaff();
         Camera cam = cameras.findFirstByElder_Id(entity.getId()).orElse(null);
         Smartwatch watch = smartwatches.findByElder_Id(entity.getId()).orElse(null);
         VitalRecord vital = vitalRecords.findFirstByElder_IdOrderByMeasuredAtDesc(entity.getId()).orElse(null);
-        List<EmergencyContactResponse> contacts = resolveEmergencyContactsForResponse(entity);
+        List<EmergencyContactResponse> contacts = resolveEmergencyContactsForResponse(entity, guardianLinks);
         String familyName = family != null ? family.getFullName() : null;
         String familyPhone = family != null ? family.getPhone() : null;
         String primaryContactName = !contacts.isEmpty() ? contacts.get(0).name() : familyName;
@@ -384,12 +540,16 @@ public class ElderServiceImpl implements ElderService {
                 : (familyPhone != null ? familyPhone : entity.getLocalEmergencyPhone());
         String camSerial = cam != null ? cam.getSerialNumber() : null;
         String camRoom = cam != null ? cam.getRoomName() : null;
+        String relationship = entity.getRelationshipWithFamily();
+        if ((relationship == null || relationship.isBlank()) && !guardianLinks.isEmpty()) {
+            relationship = guardianLinks.get(0).getRelationshipWithElder();
+        }
         return new ElderResponse(
                 entity.getId(),
                 entity.getFullName(),
                 entity.getDateOfBirth(),
                 entity.getGender(),
-                entity.getRelationshipWithFamily(),
+                relationship,
                 entity.getHomeAddress(),
                 entity.getMedicalHistoryNotes(),
                 entity.getLocalEmergencyPhone(),
@@ -412,6 +572,7 @@ public class ElderServiceImpl implements ElderService {
                 watch != null ? watch.getBatteryPercent() : null,
                 watch != null ? watch.getIsConnected() : null,
                 entity.getCreatedAt(),
-                contacts);
+                contacts,
+                guardianDtos);
     }
 }

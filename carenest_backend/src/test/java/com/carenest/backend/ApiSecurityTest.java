@@ -63,7 +63,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         ElderServiceImpl.class, ElderMedicalDocumentStorage.class, MedicalRecordParserService.class, MedicalSheetExportService.class, ElderMedicalRecordServiceImpl.class, CameraServiceImpl.class, SmartwatchServiceImpl.class, VitalRecordServiceImpl.class,
         AlertStreamServiceImpl.class, EmergencyAlertServiceImpl.class, ProblemSolvingServiceImpl.class,
         VerificationTemplateServiceImpl.class, ShiftHandoverServiceImpl.class,
-        ReminderServiceImpl.class, CaregiverServiceImpl.class, CaregiverProfileServiceImpl.class,
+        ReminderServiceImpl.class, CaregiverServiceImpl.class, CaregiverDocumentStorage.class, CaregiverProfileServiceImpl.class,
         CaregiverDocServiceImpl.class,
         ServiceRequestServiceImpl.class, ServerMaintenanceServiceImpl.class, FeedbackServiceImpl.class,
         CompanionServiceImpl.class, AdminAiConfigServiceImpl.class,
@@ -97,6 +97,7 @@ class ApiSecurityTest {
     @MockitoBean CaregiverRepository caregivers;
     @MockitoBean CaregiverDocRepository caregiverDocs;
     @MockitoBean ElderRepository elders;
+    @MockitoBean ElderGuardianRepository elderGuardians;
     @MockitoBean ElderMedicalRecordRepository elderMedicalRecords;
     @MockitoBean ElderMedicalAttachmentRepository elderMedicalAttachments;
     @MockitoBean CameraRepository cameras;
@@ -154,7 +155,9 @@ class ApiSecurityTest {
                 "/verification-templates/{id}/reorder", "/verification-templates/{id}/toggle",
                 "/managers/{id}", "/family-members/{id}",
                 "/elders", "/elders/{id}", "/elders/{id}/management",
+                "/elders/{id}/guardians", "/elders/{id}/guardians/{guardianId}",
                 "/elders/{elderId}/medical-records", "/elders/{elderId}/medical-records/{recordId}",
+                "/elders/{elderId}/medical-records/latest-sheet-metrics",
                 "/elders/{elderId}/medical-records/{recordId}/file",
                 "/elders/{elderId}/medical-records/{recordId}/sheet",
                 "/elders/medical-records/{recordId}/file",
@@ -344,7 +347,7 @@ class ApiSecurityTest {
                 .andExpect(status().isForbidden());
         verifyNoInteractions(vitalRecords);
 
-        when(elders.existsByIdAndFamilyMember_Id(ELDER_ID, ACCOUNT_ID)).thenReturn(true);
+        when(elders.existsByIdAndGuardianId(ELDER_ID, ACCOUNT_ID)).thenReturn(true);
         when(vitalRecords.findByElder_IdAndSmartwatch_Elder_IdOrderByMeasuredAtDesc(eq(ELDER_ID), eq(ELDER_ID), any()))
                 .thenReturn(Page.empty());
         mvc.perform(get("/api/v1/vital-records").param("elderId", ELDER_ID).header("Authorization", bearer()))
@@ -436,7 +439,7 @@ class ApiSecurityTest {
         verify(elders).save(elderCaptor.capture());
         Elder savedElder = elderCaptor.getValue();
         assertThat(savedElder.getFullName()).isEqualTo("Bà Nguyễn Thị Lan");
-        assertThat(savedElder.getFamilyMember().getId()).isEqualTo(ACCOUNT_ID);
+        assertThat(savedElder.primaryGuardian().getId()).isEqualTo(ACCOUNT_ID);
         assertThat(savedElder.getRelationshipWithFamily()).isEqualTo("Con gái");
 
         // 2. Caregiver ("Người chăm sóc") Step 1 Registration
@@ -646,7 +649,7 @@ class ApiSecurityTest {
 
         Elder existing = new Elder();
         existing.setId(ELDER_ID);
-        existing.setFamilyMember(family);
+        existing.linkGuardian(family, "Mẹ ruột", true);
         existing.setFullName("Bà Nguyễn Thị Lan");
         existing.setDateOfBirth(LocalDate.of(1950, 5, 10));
         existing.setGender(Gender.FEMALE);
@@ -724,7 +727,7 @@ class ApiSecurityTest {
         mvc.perform(get("/api/v1/admin/ai/prompts").header("Authorization", bearer()))
                 .andExpect(status().isForbidden());
 
-        when(elders.existsByIdAndFamilyMember_Id(ELDER_ID, ACCOUNT_ID)).thenReturn(true);
+        when(elders.existsByIdAndGuardianId(ELDER_ID, ACCOUNT_ID)).thenReturn(true);
         var setting = new AiCompanionSetting();
         setting.setId("30000000-0000-0000-0000-000000000001");
         setting.setElderId(ELDER_ID);
@@ -924,6 +927,126 @@ class ApiSecurityTest {
         family.setFullName("Nguyễn Minh Anh");
         family.setPasswordHash(encoder.encode("test-password"));
         return family;
+    }
+
+    @Test
+    void registerWithOptionalSecondaryGuardianLinksBothGuardiansToElder(CapturedOutput output) throws Exception {
+        String primaryPhone = "0905112233";
+        String secondaryPhone = "0905445566";
+        String secondaryId = "96c79a18-9ced-4a6f-8826-d45a923dcfbd";
+
+        when(families.existsByPhone(primaryPhone)).thenReturn(false);
+        when(families.existsByPhone(secondaryPhone)).thenReturn(false);
+        when(families.save(any(FamilyMember.class))).thenAnswer(inv -> {
+            FamilyMember fm = inv.getArgument(0);
+            if (primaryPhone.equals(fm.getPhone())) {
+                fm.setId(ACCOUNT_ID);
+            } else {
+                fm.setId(secondaryId);
+            }
+            return fm;
+        });
+        when(elders.save(any(Elder.class))).thenAnswer(inv -> {
+            Elder e = inv.getArgument(0);
+            e.setId(ELDER_ID);
+            return e;
+        });
+
+        mvc.perform(post("/api/v1/auth/send-otp")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"phone":"%s","accountType":"FAMILY_MEMBER"}
+                                """.formatted(primaryPhone)))
+                .andExpect(status().isOk());
+
+        String otp = extractLatestTerminalOtp(output.getOut());
+        mvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "phone":"%s",
+                                  "otpCode":"%s",
+                                  "password":"Password123!",
+                                  "accountType":"FAMILY_MEMBER",
+                                  "fullName":"Nguyễn Minh Anh",
+                                  "elderFullName":"Nguyễn Thị Lan",
+                                  "elderAge":74,
+                                  "elderGender":"FEMALE",
+                                  "elderHomeAddress":"128 Võ Văn Tần, Quận 3",
+                                  "relationshipWithFamily":"Con gái",
+                                  "secondaryGuardianName":"Nguyễn Minh Tuấn",
+                                  "secondaryGuardianPhone":"%s",
+                                  "secondaryGuardianPassword":"Password123!",
+                                  "secondaryGuardianRelationship":"Con trai"
+                                }
+                                """.formatted(primaryPhone, otp, secondaryPhone)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.role").value("FAMILY_MEMBER"));
+
+        ArgumentCaptor<Elder> elderCaptor = ArgumentCaptor.forClass(Elder.class);
+        verify(elders).save(elderCaptor.capture());
+        Elder savedElder = elderCaptor.getValue();
+        assertThat(savedElder.getGuardians()).hasSize(2);
+        assertThat(savedElder.getGuardians().get(0).getFamilyMember().getPhone()).isEqualTo(primaryPhone);
+        assertThat(savedElder.getGuardians().get(0).isPrimary()).isTrue();
+        assertThat(savedElder.getGuardians().get(1).getFamilyMember().getPhone()).isEqualTo(secondaryPhone);
+        assertThat(savedElder.getGuardians().get(1).isPrimary()).isFalse();
+        assertThat(savedElder.getGuardians().get(1).getRelationshipWithElder()).isEqualTo("Con trai");
+    }
+
+    @Test
+    void guardianCreatesSecondElderLinkedToCoGuardianAndManagesGuardians() throws Exception {
+        FamilyMember primary = activeFamily();
+        String coId = "96c79a18-9ced-4a6f-8826-d45a923dcfff";
+        FamilyMember coGuardian = new FamilyMember();
+        coGuardian.setId(coId);
+        coGuardian.setPhone("0909888777");
+        coGuardian.setFullName("Trần Văn Hùng");
+        coGuardian.setAccountStatus(AccountStatus.ACTIVE);
+
+        when(families.findById(ACCOUNT_ID)).thenReturn(Optional.of(primary));
+        when(families.findByPhone("0909888777")).thenReturn(Optional.of(coGuardian));
+        when(elders.save(any(Elder.class))).thenAnswer(inv -> {
+            Elder e = inv.getArgument(0);
+            if (e.getId() == null) {
+                e.setId(ELDER_ID);
+            }
+            return e;
+        });
+
+        mvc.perform(post("/api/v1/elders")
+                        .header("Authorization", bearer())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName":"Trần Văn Nam",
+                                  "dateOfBirth":"1949-08-20",
+                                  "gender":"MALE",
+                                  "relationshipWithFamily":"Con rể",
+                                  "homeAddress":"45 Lê Lợi, Quận 1",
+                                  "localEmergencyPhone":"0900000000",
+                                  "coGuardianPhones":["0909888777"]
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.fullName").value("Ông Trần Văn Nam"))
+                .andExpect(jsonPath("$.data.guardians.length()").value(2));
+
+        Elder existing = new Elder();
+        existing.setId(ELDER_ID);
+        existing.linkGuardian(primary, "Con rể", true);
+        existing.linkGuardian(coGuardian, "Con ruột", false);
+        when(elders.existsByIdAndGuardianId(ELDER_ID, ACCOUNT_ID)).thenReturn(true);
+        when(elders.findById(ELDER_ID)).thenReturn(Optional.of(existing));
+
+        mvc.perform(delete("/api/v1/elders/{id}/guardians/{guardianId}", ELDER_ID, coId)
+                        .header("Authorization", bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.guardians.length()").value(1));
+
+        mvc.perform(delete("/api/v1/elders/{id}/guardians/{guardianId}", ELDER_ID, ACCOUNT_ID)
+                        .header("Authorization", bearer()))
+                .andExpect(status().isBadRequest());
     }
 
     private FamilyMember activeFamily() {

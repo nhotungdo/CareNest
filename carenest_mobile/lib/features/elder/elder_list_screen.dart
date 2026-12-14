@@ -7,7 +7,7 @@ import 'package:carenest_mobile/core/network/carenest_session.dart';
 import 'package:carenest_mobile/features/elder/elder_form_screen.dart';
 import 'package:carenest_mobile/features/elder/elder_profile_model.dart';
 
-/// Màn hình Danh sách Hồ sơ Người cao tuổi & Liên hệ khẩn cấp của Family Member (UC-05).
+/// Màn hình Danh sách Hồ sơ Người cao tuổi & Liên hệ khẩn cấp của Người giám hộ (UC-05).
 class ElderListScreen extends StatefulWidget {
   const ElderListScreen({super.key});
 
@@ -98,7 +98,7 @@ class _ElderListScreenState extends State<ElderListScreen> {
                     Text(elder.displayName, style: AppTextStyles.heading2),
                     const SizedBox(height: 2),
                     Text(
-                      '${age != null ? '$age tuổi · ' : ''}${elder.genderLabel} · ${elder.relationshipWithFamily ?? 'Tự đăng ký độc lập'}',
+                      '${age != null ? '$age tuổi · ' : ''}${elder.genderLabel} · ${elder.relationshipWithFamily ?? 'Người giám hộ'}',
                       style: AppTextStyles.caption,
                     ),
                   ],
@@ -162,21 +162,56 @@ class _ElderListScreenState extends State<ElderListScreen> {
             'Staff trực Camera',
             elder.assignedStaffName ?? 'Chờ Manager phân công ca trực',
           ),
+          if (elder.guardians.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            _infoRow(
+              Icons.people_outline_rounded,
+              'Người giám hộ (${elder.guardians.length})',
+              elder.guardians
+                  .map(
+                    (GuardianLinkModel g) =>
+                        '${g.fullName} · ${g.phone}${g.isPrimary ? ' (Chính)' : ''}',
+                  )
+                  .join('\n'),
+            ),
+          ],
           const SizedBox(height: 14),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: () => _openCreateOrEdit(elder),
-              icon: const Icon(Icons.edit_outlined, size: 18),
-              label: const Text('Chỉnh sửa hồ sơ & SĐT Khẩn cấp'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.primary,
-                side: const BorderSide(color: AppColors.primary),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    CareNestSession.instance.selectElder(elder.id);
+                    Navigator.of(context).pop(true);
+                  },
+                  icon: const Icon(Icons.visibility_outlined, size: 18),
+                  label: const Text('Theo dõi'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.primary,
+                    side: const BorderSide(color: AppColors.primary),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
                 ),
               ),
-            ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: OutlinedButton.icon(
+                  onPressed: () => _openCreateOrEdit(elder),
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  label: const Text('Chỉnh sửa hồ sơ'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.primary,
+                    side: const BorderSide(color: AppColors.primary),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -263,7 +298,7 @@ class _ElderListScreenState extends State<ElderListScreen> {
                       SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          'Thành viên Gia đình (Family Member) trực tiếp tạo và chỉnh sửa hồ sơ Người cao tuổi cùng SĐT khẩn cấp.',
+                          'Người giám hộ trực tiếp tạo thêm Người cao tuổi mới, liên kết nhiều Người giám hộ và cập nhật SĐT khẩn cấp.',
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
@@ -313,7 +348,7 @@ class _ElderListScreenState extends State<ElderListScreen> {
                         ),
                         const SizedBox(height: 6),
                         const Text(
-                          'Nhấn nút "Thêm Người cao tuổi" để tạo hồ sơ và lưu SĐT liên hệ khẩn cấp cho gia đình bạn.',
+                          'Nhấn nút "Thêm Người cao tuổi" để tạo hồ sơ mới và liên kết với Người giám hộ.',
                           textAlign: TextAlign.center,
                           style: AppTextStyles.subtitle,
                         ),

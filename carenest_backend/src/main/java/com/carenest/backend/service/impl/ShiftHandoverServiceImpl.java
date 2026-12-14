@@ -155,7 +155,7 @@ public class ShiftHandoverServiceImpl implements ShiftHandoverService {
         List<ShiftBriefingResponse.ElderHealthItem> healthList = new ArrayList<>();
         int deviceAttentionCount = 0;
         for (Elder elder : elderMap.values()) {
-            FamilyMember guardian = elder.getFamilyMember();
+            FamilyMember guardian = elder.primaryGuardian();
             Camera cam = cameras.findFirstByElder_Id(elder.getId()).orElse(null);
             Smartwatch watch = smartwatches.findByElder_Id(elder.getId()).orElse(null);
             VitalRecord vital = vitalRecords.findFirstByElder_IdOrderByMeasuredAtDesc(elder.getId()).orElse(null);

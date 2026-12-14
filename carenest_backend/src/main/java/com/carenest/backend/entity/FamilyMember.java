@@ -3,6 +3,8 @@ package com.carenest.backend.entity;
 import com.carenest.backend.enums.AccountStatus;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import lombok.Getter;
 import lombok.Setter;
 import org.hibernate.annotations.Generated;
@@ -48,4 +50,7 @@ public class FamilyMember {
     @Generated
     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
     private LocalDateTime createdAt;
+
+    @OneToMany(mappedBy = "familyMember")
+    private List<ElderGuardian> elderLinks = new ArrayList<>();
 }

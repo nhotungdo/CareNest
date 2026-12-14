@@ -2,6 +2,7 @@ package com.carenest.backend.controller;
 
 import com.carenest.backend.dto.response.ApiResponse;
 import com.carenest.backend.dto.response.ElderMedicalRecordResponse;
+import com.carenest.backend.dto.response.LatestMedicalSheetMetricsResponse;
 import com.carenest.backend.entity.ElderMedicalAttachment;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.ElderMedicalRecordService;
@@ -49,6 +50,14 @@ public class ElderMedicalRecordController {
         return ApiResponse.ok(service.list(actor, elderId));
     }
 
+    @GetMapping("/{elderId}/medical-records/latest-sheet-metrics")
+    @Operation(summary = "Read latest extracted medical metrics from the Excel sheet in fake-gcs-server")
+    public ApiResponse<LatestMedicalSheetMetricsResponse> latestSheetMetrics(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable @Pattern(regexp = UUID_REGEX) String elderId) {
+        return ApiResponse.ok(service.getLatestSheetMetrics(actor, elderId));
+    }
+
     @PostMapping(value = "/{elderId}/medical-records", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Upload a medical record attachment to GCS emulator for an elderly profile")
@@ -56,8 +65,9 @@ public class ElderMedicalRecordController {
             @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
             @PathVariable @Pattern(regexp = UUID_REGEX) String elderId,
             @RequestParam(value = "title", required = false) String title,
+            @RequestParam(value = "conflictAction", required = false) String conflictAction,
             @RequestParam("file") MultipartFile file) {
-        return ApiResponse.ok(service.create(actor, elderId, title, file));
+        return ApiResponse.ok(service.create(actor, elderId, title, file, conflictAction));
     }
 
     @GetMapping("/{elderId}/medical-records/{recordId}/file")

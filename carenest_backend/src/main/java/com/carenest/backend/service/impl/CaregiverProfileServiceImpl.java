@@ -14,6 +14,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,6 +30,7 @@ public class CaregiverProfileServiceImpl implements CaregiverProfileService {
     private final CaregiverDocRepository documents;
     private final ManagerRepository managers;
     private final ObjectMapper mapper;
+    private final CaregiverDocumentStorage storage;
 
     @Override
     public org.springframework.data.domain.Page<CaregiverProfileResponse> pending(
@@ -74,13 +76,23 @@ public class CaregiverProfileServiceImpl implements CaregiverProfileService {
         Caregiver caregiver = lockOwn(actor);
         requireEditable(caregiver);
         byte[] bytes = validFile(file);
-        CaregiverDoc doc = documents.findFirstByCaregiver_IdAndDocTypeAndFileContentIsNotNullOrderByUploadedAtDesc(
+        String contentType = resolveContentType(bytes);
+        String objectKey = "caregivers/" + caregiver.getId() + "/" + type.name() + "/" + UUID.randomUUID();
+        String gcsPrefix = "gcs://" + storage.bucketName() + "/";
+
+        CaregiverDoc doc = documents.findFirstByCaregiver_IdAndDocTypeOrderByUploadedAtDesc(
                 caregiver.getId(), type).orElseGet(CaregiverDoc::new);
+        if (doc.getFileUrl() != null && doc.getFileUrl().startsWith(gcsPrefix)) {
+            storage.delete(doc.getFileUrl().substring(gcsPrefix.length()));
+        }
+
+        storage.store(objectKey, contentType, bytes);
+
         doc.setCaregiver(caregiver);
         doc.setDocType(type);
         doc.setVerifyStatus(VerificationStatus.PENDING);
-        doc.setFileUrl("/api/v1/caregiver-profiles/" + caregiver.getId() + "/documents/" + type);
-        doc.setFileContent(bytes);
+        doc.setFileUrl(gcsPrefix + objectKey);
+        doc.setFileContent(null);
         documents.save(doc);
         return response(caregiver);
     }
@@ -143,8 +155,16 @@ public class CaregiverProfileServiceImpl implements CaregiverProfileService {
     @Override
     public byte[] download(CustomUserDetails actor, String id, CaregiverDocType type) {
         readable(actor, id);
-        return documents.findFirstByCaregiver_IdAndDocTypeAndFileContentIsNotNullOrderByUploadedAtDesc(id, type)
-                .map(CaregiverDoc::getFileContent).orElseThrow(ResourceNotFoundException::new);
+        CaregiverDoc doc = documents.findFirstByCaregiver_IdAndDocTypeOrderByUploadedAtDesc(id, type)
+                .orElseThrow(ResourceNotFoundException::new);
+        String gcsPrefix = "gcs://" + storage.bucketName() + "/";
+        if (doc.getFileUrl() != null && doc.getFileUrl().startsWith(gcsPrefix)) {
+            return storage.download(doc.getFileUrl().substring(gcsPrefix.length()));
+        }
+        if (doc.getFileContent() != null) {
+            return doc.getFileContent();
+        }
+        throw new ResourceNotFoundException();
     }
 
     private Caregiver readable(CustomUserDetails actor, String id) {
@@ -207,6 +227,16 @@ public class CaregiverProfileServiceImpl implements CaregiverProfileService {
             throw new BadRequestException("The uploaded file could not be read.");
         }
         throw new BadRequestException("Upload a PDF, JPEG or PNG of at most 10 MB.");
+    }
+
+    private String resolveContentType(byte[] bytes) {
+        if (startsWith(bytes, 0x25, 0x50, 0x44, 0x46, 0x2d)) {
+            return "application/pdf";
+        }
+        if (startsWith(bytes, 0xff, 0xd8, 0xff)) {
+            return "image/jpeg";
+        }
+        return "image/png";
     }
 
     private boolean startsWith(byte[] bytes, int... signature) {

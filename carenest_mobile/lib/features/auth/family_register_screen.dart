@@ -11,7 +11,7 @@ import 'package:carenest_mobile/features/auth/security_pin_screen.dart';
 import 'package:carenest_mobile/features/elder/elder_profile_model.dart';
 import 'package:carenest_mobile/shared/widgets/auth_ui.dart';
 
-/// UC-01: Đăng ký Gia đình & Người cao tuổi được theo dõi theo đúng thiết kế Figma.
+/// UC-01: Đăng ký Người giám hộ & Người cao tuổi được theo dõi (hỗ trợ thêm Người giám hộ thứ 2).
 class FamilyRegisterScreen extends StatefulWidget {
   const FamilyRegisterScreen({super.key, this.onSubmitOverride});
 
@@ -26,10 +26,17 @@ class _FamilyRegisterScreenState extends State<FamilyRegisterScreen> {
 
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
 
-  // Thông tin người quản lý (Thành viên gia đình)
+  // Thông tin Người giám hộ chính
   final TextEditingController _familyMemberNameCtrl = TextEditingController();
   final TextEditingController _familyMemberPhoneCtrl = TextEditingController();
   final TextEditingController _passwordCtrl = TextEditingController();
+
+  // Thông tin Người giám hộ thứ 2 (tuỳ chọn)
+  bool _addSecondaryGuardian = false;
+  final TextEditingController _secondaryNameCtrl = TextEditingController();
+  final TextEditingController _secondaryPhoneCtrl = TextEditingController();
+  final TextEditingController _secondaryRelCtrl = TextEditingController(text: 'Người giám hộ');
+  final TextEditingController _secondaryPasswordCtrl = TextEditingController();
 
   // Thông tin Người cao tuổi được theo dõi
   final TextEditingController _elderFullNameCtrl = TextEditingController();
@@ -48,6 +55,10 @@ class _FamilyRegisterScreenState extends State<FamilyRegisterScreen> {
     _familyMemberNameCtrl.dispose();
     _familyMemberPhoneCtrl.dispose();
     _passwordCtrl.dispose();
+    _secondaryNameCtrl.dispose();
+    _secondaryPhoneCtrl.dispose();
+    _secondaryRelCtrl.dispose();
+    _secondaryPasswordCtrl.dispose();
     _elderFullNameCtrl.dispose();
     _ageCtrl.dispose();
     _addressCtrl.dispose();
@@ -69,6 +80,20 @@ class _FamilyRegisterScreenState extends State<FamilyRegisterScreen> {
     );
 
     final String activePhone = _familyMemberPhoneCtrl.text.trim();
+    if (_addSecondaryGuardian &&
+        _secondaryPhoneCtrl.text.trim() == activePhone) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Số điện thoại Người giám hộ thứ 2 không được trùng với Người giám hộ chính.',
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      return;
+    }
     final String familyName = _familyMemberNameCtrl.text.trim();
     const String accountType = 'FAMILY_MEMBER';
 
@@ -82,9 +107,17 @@ class _FamilyRegisterScreenState extends State<FamilyRegisterScreen> {
       'elderGender': elderGender,
       'elderHomeAddress': _addressCtrl.text.trim(),
       'familyMemberName': familyName,
-      'relationshipWithFamily': 'Người thân',
+      'relationshipWithFamily': 'Người giám hộ',
       'familyMemberPhone': activePhone,
       'localEmergencyPhone': activePhone,
+      if (_addSecondaryGuardian) ...<String, dynamic>{
+        'secondaryGuardianName': _secondaryNameCtrl.text.trim(),
+        'secondaryGuardianPhone': _secondaryPhoneCtrl.text.trim(),
+        'secondaryGuardianPassword': _secondaryPasswordCtrl.text,
+        'secondaryGuardianRelationship': _secondaryRelCtrl.text.trim().isEmpty
+            ? 'Người giám hộ'
+            : _secondaryRelCtrl.text.trim(),
+      },
     };
 
     setState(() => _submitting = true);
@@ -103,7 +136,7 @@ class _FamilyRegisterScreenState extends State<FamilyRegisterScreen> {
 
       const String destinationRoute = AppRoutes.home;
       const String successMessage =
-          'Đăng ký tài khoản Gia đình & Người cao tuổi thành công!';
+          'Đăng ký tài khoản Người giám hộ & Người cao tuổi thành công!';
 
       // Bước 2: Mở màn hình xác minh OTP 6 số
       Navigator.of(context).push(
@@ -246,7 +279,7 @@ class _FamilyRegisterScreenState extends State<FamilyRegisterScreen> {
                       ),
                       const SizedBox(height: 4),
                       const Text(
-                        'Đăng ký Gia đình',
+                        'Đăng ký Người giám hộ',
                         style: AppTextStyles.heading1,
                       ),
                       const SizedBox(height: 4),
@@ -257,7 +290,7 @@ class _FamilyRegisterScreenState extends State<FamilyRegisterScreen> {
                       const SizedBox(height: 16),
                       _buildSectionCard(
                         children: [
-                          const AuthFieldLabel('Họ và tên người quản lý'),
+                          const AuthFieldLabel('Họ và tên Người giám hộ'),
                           const SizedBox(height: 6),
                           TextFormField(
                             key: const ValueKey<String>('family-name-field'),
@@ -272,7 +305,7 @@ class _FamilyRegisterScreenState extends State<FamilyRegisterScreen> {
                             ),
                             validator: (String? v) => validateVietnameseName(
                               v,
-                              label: 'họ tên người quản lý',
+                              label: 'họ tên Người giám hộ',
                             ),
                           ),
                           const SizedBox(height: 12),
@@ -399,6 +432,103 @@ class _FamilyRegisterScreenState extends State<FamilyRegisterScreen> {
                           ),
                         ],
                       ),
+                      const SizedBox(height: 14),
+                      _buildSectionCard(
+                        children: [
+                          Material(
+                            color: Colors.transparent,
+                            child: SwitchListTile(
+                              key: const ValueKey<String>(
+                                'toggle-secondary-guardian',
+                              ),
+                              contentPadding: EdgeInsets.zero,
+                              value: _addSecondaryGuardian,
+                              activeThumbColor: AppColors.primary,
+                              title: const Text(
+                                'Thêm tài khoản Người giám hộ thứ 2 (tuỳ chọn)',
+                                style: TextStyle(
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                              subtitle: const Text(
+                                'Cả 2 tài khoản sẽ cùng liên kết với Người cao tuổi này.',
+                                style: AppTextStyles.caption,
+                              ),
+                              onChanged: (bool value) =>
+                                  setState(() => _addSecondaryGuardian = value),
+                            ),
+                          ),
+                          if (_addSecondaryGuardian) ...[
+                            const SizedBox(height: 10),
+                            const AuthFieldLabel('Họ và tên Người giám hộ 2'),
+                            const SizedBox(height: 6),
+                            TextFormField(
+                              key: const ValueKey<String>(
+                                'secondary-guardian-name-field',
+                              ),
+                              controller: _secondaryNameCtrl,
+                              textInputAction: TextInputAction.next,
+                              style: AppTextStyles.inputText,
+                              decoration: buildAuthInputDecoration(
+                                context: context,
+                                hintText: 'Nguyễn Minh Tuấn',
+                                prefixIcon: Icons.person_add_alt_1_outlined,
+                                borderRadius: 14,
+                              ),
+                              validator: (String? v) => _addSecondaryGuardian
+                                  ? validateVietnameseName(
+                                      v,
+                                      label: 'họ tên Người giám hộ 2',
+                                    )
+                                  : null,
+                            ),
+                            const SizedBox(height: 12),
+                            const AuthFieldLabel(
+                              'Số điện thoại Người giám hộ 2',
+                            ),
+                            const SizedBox(height: 6),
+                            AuthPhoneField(
+                              key: const ValueKey<String>(
+                                'secondary-guardian-phone-field',
+                              ),
+                              controller: _secondaryPhoneCtrl,
+                              hintText: '0909888777',
+                              borderRadius: 14,
+                            ),
+                            const SizedBox(height: 12),
+                            const AuthFieldLabel('Mối quan hệ với Người cao tuổi'),
+                            const SizedBox(height: 6),
+                            TextFormField(
+                              key: const ValueKey<String>(
+                                'secondary-guardian-relationship-field',
+                              ),
+                              controller: _secondaryRelCtrl,
+                              textInputAction: TextInputAction.next,
+                              style: AppTextStyles.inputText,
+                              decoration: buildAuthInputDecoration(
+                                context: context,
+                                hintText: 'Con trai / Con dâu / Người giám hộ',
+                                prefixIcon: Icons.family_restroom_outlined,
+                                borderRadius: 14,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            const AuthFieldLabel('Mật khẩu Người giám hộ 2'),
+                            const SizedBox(height: 6),
+                            AuthPasswordField(
+                              key: const ValueKey<String>(
+                                'secondary-guardian-password-field',
+                              ),
+                              controller: _secondaryPasswordCtrl,
+                              hintText: 'Ít nhất 8 ký tự',
+                              borderRadius: 14,
+                              textInputAction: TextInputAction.done,
+                            ),
+                          ],
+                        ],
+                      ),
                       const SizedBox(height: 16),
                       SizedBox(
                         width: double.infinity,
@@ -417,7 +547,7 @@ class _FamilyRegisterScreenState extends State<FamilyRegisterScreen> {
                           child: Text(
                             _submitting
                                 ? 'Đang gửi mã OTP...'
-                                : 'Tạo tài khoản Gia đình',
+                                : 'Tạo tài khoản Người giám hộ',
                           ),
                         ),
                       ),

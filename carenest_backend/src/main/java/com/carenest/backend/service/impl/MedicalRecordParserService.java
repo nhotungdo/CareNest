@@ -33,30 +33,38 @@ public class MedicalRecordParserService {
             "(?iu)(?:\\bmạch\\b|\\bpulse\\b)\\s*[:=\\-]?\\s*(\\d{2,3})(?:\\s*(?:lần/phút|l/p|bpm))?");
 
     private static final Pattern PATIENT_NAME_PATTERN = Pattern.compile(
-            "(?im)họ\\s*(?:và\\s*)?tên\\s*bệnh\\s*nhân\\s*[:\\-]\\s*([^\\r\\n]+)");
+            "(?ium)họ\\s*(?:và\\s*)?tên\\s*bệnh\\s*nhân\\s*[:\\-]\\s*([^\\r\\n]+)");
 
     private static final Pattern GENDER_PATTERN = Pattern.compile(
-            "(?im)giới\\s*tính\\s*[:\\-]\\s*(Nam|Nữ|Khác)");
+            "(?ium)giới\\s*tính\\s*[:\\-]\\s*(Nam|Nữ|Khác)");
 
     private static final Pattern AGE_PATTERN = Pattern.compile(
-            "(?im)(?:năm\\s*sinh\\s*[:\\-]\\s*([^\\r\\n]+)|(\\d{2,3}\\s*tuổi))");
+            "(?ium)(?:năm\\s*sinh\\s*[:\\-]\\s*([^\\r\\n]+)|(\\d{2,3}\\s*tuổi))");
+
+    private static final Pattern BIRTH_YEAR_PATTERN = Pattern.compile(
+            "(?ium)năm\\s*sinh\\s*[:\\-]\\s*(?:\\d{1,2}[/-]\\d{1,2}[/-])?(19\\d{2}|20\\d{2})");
+
+    private static final Pattern ADDRESS_PATTERN = Pattern.compile(
+            "(?ium)(?:địa|ðịa)\\s*chỉ\\s*[:\\-]\\s*([^\\r\\n]+)");
 
     private static final Pattern BLOOD_PRESSURE_PATTERN = Pattern.compile(
-            "(?im)huyết\\s*áp\\s*[:\\-]\\s*(\\d{2,3}\\s*/\\s*\\d{2,3}(?:\\s*mmHg)?)");
+            "(?ium)huyết\\s*áp\\s*[:\\-]\\s*(\\d{2,3}\\s*/\\s*\\d{2,3}(?:\\s*mmHg)?)");
 
     private static final Pattern RESP_RATE_PATTERN = Pattern.compile(
-            "(?im)nhịp\\s*thở\\s*[:\\-]\\s*(\\d{1,3}(?:\\s*lần/phút)?)");
+            "(?ium)nhịp\\s*thở\\s*[:\\-]\\s*(\\d{1,3}(?:\\s*lần/phút)?)");
 
     private static final Pattern TEMP_PATTERN = Pattern.compile(
-            "(?im)nhiệt\\s*độ\\s*[:\\-]\\s*(\\d{2}(?:[.,]\\d)?\\s*(?:°\\s*C|o\\s*C|C)?)");
+            "(?ium)nhiệt\\s*độ\\s*[:\\-]\\s*(\\d{2}(?:[.,]\\d)?\\s*(?:°\\s*C|o\\s*C|C)?)");
 
     private static final Pattern DIAGNOSIS_PATTERN = Pattern.compile(
-            "(?im)(?:chẩn\\s*đoán\\s*xác\\s*định|chẩn\\s*đoán\\s*sơ\\s*bộ|chẩn\\s*đoám\\s*sơ\\s*bộ|chẩn\\s*đoán)\\s*[:\\-]\\s*([^\\r\\n]+)");
+            "(?ium)(?:chẩn\\s*đoán\\s*xác\\s*định|chẩn\\s*đoán\\s*sơ\\s*bộ|chẩn\\s*đoám\\s*sơ\\s*bộ|chẩn\\s*đoán)\\s*[:\\-]\\s*([^\\r\\n]+)");
 
     public record ParsedMedicalData(
             String patientName,
             String gender,
             String ageInfo,
+            Integer birthYear,
+            String address,
             Double spo2,
             Integer heartRate,
             Integer pulse,
@@ -92,6 +100,8 @@ public class MedicalRecordParserService {
                 "\\s+Giới\\s*tính.*|\\s+Năm\\s*sinh.*");
         String gender = firstGroup(GENDER_PATTERN, normalized);
         String ageInfo = firstNonNullGroup(AGE_PATTERN, normalized);
+        Integer birthYear = parseIntInRange(BIRTH_YEAR_PATTERN, normalized, 1900, 2030);
+        String address = firstGroup(ADDRESS_PATTERN, normalized);
         String bloodPressure = firstGroup(BLOOD_PRESSURE_PATTERN, normalized);
         String respiratoryRate = firstGroup(RESP_RATE_PATTERN, normalized);
         String temperature = firstGroup(TEMP_PATTERN, normalized);
@@ -127,6 +137,8 @@ public class MedicalRecordParserService {
                 patientName,
                 gender,
                 ageInfo,
+                birthYear,
+                address,
                 spo2,
                 heartRate,
                 pulse,
@@ -249,6 +261,6 @@ public class MedicalRecordParserService {
     }
 
     private ParsedMedicalData empty(String summary) {
-        return new ParsedMedicalData(null, null, null, null, null, null, null, null, null, null, summary);
+        return new ParsedMedicalData(null, null, null, null, null, null, null, null, null, null, null, null, summary);
     }
 }

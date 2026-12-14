@@ -404,7 +404,7 @@ public class CompanionServiceImpl implements CompanionService {
 
     private String resolveChildName(String elderId) {
         return elders.findById(elderId)
-                .map(Elder::getFamilyMember)
+                .map(Elder::primaryGuardian)
                 .map(FamilyMember::getFullName)
                 .map(String::trim)
                 .filter(name -> !name.isEmpty())
@@ -460,10 +460,10 @@ public class CompanionServiceImpl implements CompanionService {
         }
 
         Elder elder = elders.findById(session.getElderId()).orElseThrow(ResourceNotFoundException::new);
-        FamilyMember family = elder.getFamilyMember();
+        FamilyMember family = elder.primaryGuardian();
         if (family == null) {
             return "Dạ " + aiSelf + " đã ghi nhận yêu cầu " + cmd.serviceName()
-                    + " nhưng hồ sơ chưa gắn người thân để gửi duyệt ạ.";
+                    + " nhưng hồ sơ chưa gắn Người giám hộ để gửi duyệt ạ.";
         }
         Smartwatch watch = session.getSmartwatchId() != null
                 ? smartwatches.findById(session.getSmartwatchId()).orElse(null)

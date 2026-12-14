@@ -112,4 +112,7 @@ export const carenestApi = {
 
   listEmergencyAlerts: (elderId, page = 0, size = 20) =>
     request(`/emergency-alerts?elderId=${encodeURIComponent(elderId)}&page=${page}&size=${size}`),
+
+  getLatestMedicalSheetMetrics: (elderId) =>
+    request(`/elders/${encodeURIComponent(elderId)}/medical-records/latest-sheet-metrics`),
 };

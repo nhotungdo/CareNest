@@ -297,11 +297,45 @@ public class AuthServiceImpl implements AuthService {
         }
         otpStore.remove(phone);
 
-        String primaryFullName = VietnameseNameValidator.normalizeAndValidate(request.fullName(), "Họ và tên");
+        String primaryFullName = VietnameseNameValidator.normalizeAndValidate(
+                request.fullName(), "Họ và tên Người giám hộ");
 
         if (isUserAccountRole(request.accountType())) {
             if (familyMembers.existsByPhone(phone)) {
                 throw new ConflictException();
+            }
+
+            boolean hasSecondaryInput = hasText(request.secondaryGuardianName())
+                    || hasText(request.secondaryGuardianPhone())
+                    || hasText(request.secondaryGuardianPassword());
+            String secondaryName = null;
+            String secondaryPhone = null;
+            String secondaryPassword = null;
+            if (hasSecondaryInput) {
+                if (!hasText(request.secondaryGuardianName())
+                        || !hasText(request.secondaryGuardianPhone())
+                        || !hasText(request.secondaryGuardianPassword())) {
+                    throw new BadRequestException(
+                            "Vui lòng nhập đầy đủ họ tên, số điện thoại và mật khẩu cho Người giám hộ thứ 2");
+                }
+                secondaryName = VietnameseNameValidator.normalizeAndValidate(
+                        request.secondaryGuardianName(), "Họ và tên Người giám hộ thứ 2");
+                secondaryPhone = validateStrictPhone(
+                        request.secondaryGuardianPhone().replaceAll("\\s+", ""));
+                if (secondaryPhone.equals(phone)) {
+                    throw new BadRequestException(
+                            "Số điện thoại Người giám hộ thứ 2 không được trùng với Người giám hộ chính");
+                }
+                if (familyMembers.existsByPhone(secondaryPhone)) {
+                    throw new ConflictException(
+                            "Số điện thoại Người giám hộ thứ 2 đã được đăng ký");
+                }
+                secondaryPassword = request.secondaryGuardianPassword();
+                if (secondaryPassword.length() < 8
+                        || secondaryPassword.getBytes(StandardCharsets.UTF_8).length > 72) {
+                    throw new BadRequestException(
+                            "Mật khẩu Người giám hộ thứ 2 phải từ 8 đến 72 ký tự");
+                }
             }
 
             FamilyMember account = new FamilyMember();
@@ -310,6 +344,16 @@ public class AuthServiceImpl implements AuthService {
             account.setPasswordHash(passwordEncoder.encode(request.password()));
             account.setAccountStatus(AccountStatus.ACTIVE);
             FamilyMember savedFamily = familyMembers.save(account);
+
+            FamilyMember savedSecondary = null;
+            if (hasSecondaryInput) {
+                FamilyMember secondary = new FamilyMember();
+                secondary.setFullName(secondaryName);
+                secondary.setPhone(secondaryPhone);
+                secondary.setPasswordHash(passwordEncoder.encode(secondaryPassword));
+                secondary.setAccountStatus(AccountStatus.ACTIVE);
+                savedSecondary = familyMembers.save(secondary);
+            }
 
             if ((request.elderFullName() != null && !request.elderFullName().isBlank())
                     || (request.elderHomeAddress() != null && !request.elderHomeAddress().isBlank())) {
@@ -328,18 +372,24 @@ public class AuthServiceImpl implements AuthService {
                     dob = LocalDate.of(1950, 1, 1);
                 }
 
+                String primaryRel = nonBlankOrDefault(request.relationshipWithFamily(), "Người giám hộ");
                 Elder elder = new Elder();
-                elder.setFamilyMember(savedFamily);
                 elder.setFullName(formattedElderName);
                 elder.setDateOfBirth(dob);
                 elder.setGender(elderGender);
-                elder.setRelationshipWithFamily(nonBlankOrDefault(request.relationshipWithFamily(), "Người thân"));
+                elder.setRelationshipWithFamily(primaryRel);
                 elder.setHomeAddress(nonBlankOrDefault(request.elderHomeAddress(), "Chưa cập nhật địa chỉ"));
                 String emergencyPhone = request.localEmergencyPhone() != null && !request.localEmergencyPhone().isBlank()
                         ? request.localEmergencyPhone().trim()
                         : phone;
                 elder.setLocalEmergencyPhone(emergencyPhone);
                 elder.setProfileStatus(ElderProfileStatus.ACTIVE);
+                elder.linkGuardian(savedFamily, primaryRel, true);
+                if (savedSecondary != null) {
+                    String secondaryRel = nonBlankOrDefault(
+                            request.secondaryGuardianRelationship(), "Người giám hộ");
+                    elder.linkGuardian(savedSecondary, secondaryRel, false);
+                }
                 elders.save(elder);
             }
 
@@ -725,6 +775,10 @@ public class AuthServiceImpl implements AuthService {
             case "MOBILE" -> List.of(UserRole.FAMILY_MEMBER, UserRole.CAREGIVER);
             default -> throw new BadRequestException();
         };
+    }
+
+    private boolean hasText(String value) {
+        return value != null && !value.isBlank();
     }
 
     private String nonBlankOrDefault(String value, String fallback) {
