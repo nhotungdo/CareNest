@@ -11,6 +11,7 @@ import 'package:carenest_mobile/features/feedback/feedback_screen.dart';
 import 'package:carenest_mobile/features/health/health_screen.dart';
 import 'package:carenest_mobile/features/medication/medication_screen.dart';
 import 'package:carenest_mobile/features/notifications/notification_screen.dart';
+import 'package:carenest_mobile/features/package/service_package_screen.dart';
 
 /// Màn hình Hồ sơ & Thiết bị (Tab "Hồ sơ") chuẩn Figma gốc (78:1440),
 /// tích hợp quản lý Hồ sơ Người cao tuổi & SĐT khẩn cấp (UC-05) và Đăng xuất (UC-02).
@@ -255,6 +256,40 @@ class ProfileScreen extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 16),
+
+                    // Gói dịch vụ & Thanh toán QR (chỉ hiển thị cho Family Member, ẩn hoàn toàn với Người cao tuổi)
+                    if (!session.isSoloElder) ...[
+                      Material(
+                        color: AppColors.card,
+                        clipBehavior: Clip.antiAlias,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(20),
+                          side: const BorderSide(
+                            color: AppColors.primary,
+                            width: 1.2,
+                          ),
+                        ),
+                        child: _DeviceLinkRow(
+                          iconBg: const Color(0xFFFEF3C7),
+                          iconColor: const Color(0xFFB45309),
+                          icon: Icons.workspace_premium_rounded,
+                          title: 'Gói dịch vụ & Thanh toán QR',
+                          subtitle:
+                              'Gói Cơ bản / Dùng thử 3 tháng · Cấp mã Serial thiết bị',
+                          onTap: () async {
+                            await Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => ServicePackageScreen(
+                                  initialElderId: activeElder?.id,
+                                ),
+                              ),
+                            );
+                            onReloadElders?.call();
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
 
                     // Section 1: Thiết bị AI giám sát
                     const Text(

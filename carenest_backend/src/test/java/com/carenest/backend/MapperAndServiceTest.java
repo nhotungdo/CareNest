@@ -66,7 +66,9 @@ class MapperAndServiceTest {
         var cameras = mock(CameraRepository.class);
         var elders = mock(ElderRepository.class);
         var inventory = mock(DeviceInventoryRepository.class);
-        var cameraService = new CameraServiceImpl(cameras, elders, inventory, new UserDataAccess(elders));
+        var watches = mock(SmartwatchRepository.class);
+        var vitals = mock(VitalRecordRepository.class);
+        var cameraService = new CameraServiceImpl(cameras, elders, inventory, watches, vitals, new UserDataAccess(elders));
         assertThatThrownBy(() -> cameraService.list(actor(UserRole.STAFF), ELDER, 0, 10))
                 .isInstanceOf(ForbiddenException.class);
     }

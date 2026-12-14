@@ -21,6 +21,7 @@ import 'package:carenest_mobile/features/home/home_screen.dart';
 import 'package:carenest_mobile/features/home/solo_elder_home_screen.dart';
 import 'package:carenest_mobile/features/medication/medication_screen.dart';
 import 'package:carenest_mobile/features/notifications/notification_screen.dart';
+import 'package:carenest_mobile/features/package/service_package_screen.dart';
 import 'package:carenest_mobile/features/profile/profile_screen.dart';
 import 'package:carenest_mobile/features/watch/companion_settings_screen.dart';
 import 'package:carenest_mobile/features/watch/watch_sos_screen.dart';
@@ -48,6 +49,7 @@ abstract final class AppRoutes {
   static const String emergency = '/emergency';
   static const String watchSos = '/watch-sos';
   static const String notifications = '/notifications';
+  static const String servicePackage = '/service-package';
   static const String profile = '/profile';
   static const String companionSettings = '/companion-settings';
   static const String caregiverProfile = '/caregiver/profile';
@@ -156,6 +158,11 @@ abstract final class AppRoutes {
       case notifications:
         return MaterialPageRoute<void>(
           builder: (_) => const NotificationScreen(),
+          settings: settings,
+        );
+      case servicePackage:
+        return MaterialPageRoute<void>(
+          builder: (_) => const ServicePackageScreen(),
           settings: settings,
         );
       case caregiverProfile:

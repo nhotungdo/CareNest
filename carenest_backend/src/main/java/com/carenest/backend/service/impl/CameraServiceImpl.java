@@ -2,9 +2,14 @@ package com.carenest.backend.service.impl;
 
 import com.carenest.backend.dto.request.CameraLinkRequest;
 import com.carenest.backend.dto.request.CameraStatusUpdateRequest;
+import com.carenest.backend.dto.response.CameraMonitorInfoResponse;
 import com.carenest.backend.dto.response.CameraResponse;
 import com.carenest.backend.dto.response.PageResponse;
 import com.carenest.backend.entity.Camera;
+import com.carenest.backend.entity.Elder;
+import com.carenest.backend.entity.FamilyMember;
+import com.carenest.backend.entity.Smartwatch;
+import com.carenest.backend.entity.VitalRecord;
 import com.carenest.backend.enums.CameraStatus;
 import com.carenest.backend.enums.DeviceInventoryStatus;
 import com.carenest.backend.exception.ConflictException;
@@ -12,6 +17,8 @@ import com.carenest.backend.exception.ResourceNotFoundException;
 import com.carenest.backend.repository.CameraRepository;
 import com.carenest.backend.repository.DeviceInventoryRepository;
 import com.carenest.backend.repository.ElderRepository;
+import com.carenest.backend.repository.SmartwatchRepository;
+import com.carenest.backend.repository.VitalRecordRepository;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.security.UserDataAccess;
 import com.carenest.backend.service.CameraService;
@@ -26,6 +33,8 @@ public class CameraServiceImpl implements CameraService {
     private final CameraRepository repository;
     private final ElderRepository elders;
     private final DeviceInventoryRepository inventoryRepository;
+    private final SmartwatchRepository smartwatches;
+    private final VitalRecordRepository vitalRecords;
     private final UserDataAccess access;
 
     @Override
@@ -40,6 +49,55 @@ public class CameraServiceImpl implements CameraService {
         Camera camera = findCamera(id);
         access.requireElderAccess(actor, camera.getElder().getId());
         return toResponse(camera);
+    }
+
+    @Override
+    public CameraMonitorInfoResponse getMonitorInfo(CustomUserDetails actor, String id) {
+        Camera camera = findCamera(id);
+        access.requireElderAccess(actor, camera.getElder().getId());
+        return buildMonitorInfo(camera);
+    }
+
+    @Override
+    public CameraMonitorInfoResponse getMonitorInfoBySerial(CustomUserDetails actor, String serialNumber) {
+        Camera camera = repository.findFirstBySerialNumberIgnoreCase(serialNumber.trim())
+                .orElseThrow(() -> new ResourceNotFoundException("Camera not found"));
+        access.requireElderAccess(actor, camera.getElder().getId());
+        return buildMonitorInfo(camera);
+    }
+
+    private CameraMonitorInfoResponse buildMonitorInfo(Camera camera) {
+        Elder elder = camera.getElder();
+        FamilyMember family = elder.getFamilyMember();
+        Smartwatch watch = smartwatches.findByElder_Id(elder.getId()).orElse(null);
+        VitalRecord vital = vitalRecords.findFirstByElder_IdOrderByMeasuredAtDesc(elder.getId()).orElse(null);
+
+        return new CameraMonitorInfoResponse(
+                camera.getId(),
+                camera.getSerialNumber(),
+                camera.getRoomName(),
+                camera.getStatus(),
+                camera.getInstalledAt(),
+                watch == null ? null : watch.getId(),
+                watch == null ? null : watch.getSerialNumber(),
+                watch == null ? null : watch.getBatteryPercent(),
+                watch == null ? null : watch.getIsConnected(),
+                elder.getId(),
+                elder.getFullName(),
+                elder.getDateOfBirth(),
+                elder.getGender() == null ? null : elder.getGender().name(),
+                elder.getPhone(),
+                elder.getHomeAddress(),
+                elder.getMedicalHistoryNotes(),
+                elder.getLocalEmergencyPhone(),
+                elder.getRelationshipWithFamily(),
+                family == null ? null : family.getFullName(),
+                family == null ? null : family.getPhone(),
+                elder.getAssignedStaff() == null ? null : elder.getAssignedStaff().getFullName(),
+                vital == null ? null : vital.getHeartRate(),
+                vital == null ? null : vital.getSpo2(),
+                vital == null ? null : vital.getIsViolated(),
+                vital == null ? null : vital.getMeasuredAt());
     }
 
     @Override

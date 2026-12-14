@@ -1,10 +1,12 @@
 package com.example.carenest_mobile
 
 import android.content.Context
+import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.ToneGenerator
+import android.net.Uri
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -63,6 +65,20 @@ class MainActivity : FlutterActivity() {
                     "clearSession" -> {
                         prefs.edit().remove(KEY_SESSION_JSON).apply()
                         result.success(true)
+                    }
+                    "dialPhone" -> {
+                        val raw = call.argument<String>("phone")?.trim() ?: ""
+                        if (raw.isEmpty()) {
+                            result.success(false)
+                        } else {
+                            try {
+                                val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$raw"))
+                                startActivity(intent)
+                                result.success(true)
+                            } catch (_: Exception) {
+                                result.success(false)
+                            }
+                        }
                     }
                     else -> result.notImplemented()
                 }

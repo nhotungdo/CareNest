@@ -16,6 +16,7 @@ function CameraTile({
   openAlert,
   onTriggerAnomaly,
   onRefreshDevices,
+  onInspectElder,
 }) {
   const usableDevices = useMemo(
     () => videoDevices.filter((d) => !/obs/i.test(d.label || '')),
@@ -181,6 +182,13 @@ function CameraTile({
           </div>
         </div>
         <div className="row tight">
+          <Button
+            variant="outline"
+            icon="person"
+            onClick={() => onInspectElder?.(tile)}
+          >
+            Hồ sơ
+          </Button>
           <Badge tone={statusTone}>{statusText}</Badge>
           {openAlert && <Badge tone="red">Cảnh báo khẩn cấp</Badge>}
         </div>
@@ -246,6 +254,35 @@ export default function CameraWall() {
   const [cameraMap, setCameraMap] = useState({});
   const [loading, setLoading] = useState(false);
   const [videoDevices, setVideoDevices] = useState([]);
+  const [inspectingInfo, setInspectingInfo] = useState(null);
+  const [inspectLoading, setInspectLoading] = useState(false);
+
+  const handleInspectElder = useCallback(async (tile) => {
+    setInspectLoading(true);
+    setInspectingInfo({
+      loading: true,
+      cameraSerialNumber: tile.serialNumber,
+      roomName: tile.roomName,
+      elderFullName: tile.elderName,
+    });
+    try {
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tile.key || '');
+      const data = isUuid
+        ? await carenestApi.getCameraMonitorInfo(tile.key)
+        : await carenestApi.getCameraMonitorInfoBySerial(tile.serialNumber);
+      setInspectingInfo({ loading: false, ...data });
+    } catch (err) {
+      setInspectingInfo({
+        loading: false,
+        error: err?.message || 'Không tải được hồ sơ người đang theo dõi',
+        cameraSerialNumber: tile.serialNumber,
+        roomName: tile.roomName,
+        elderFullName: tile.elderName,
+      });
+    } finally {
+      setInspectLoading(false);
+    }
+  }, []);
 
   const assignedElders = useMemo(() => {
     if (!currentStaff) return [];
@@ -395,9 +432,76 @@ export default function CameraWall() {
                 openAlert={openAlert}
                 onTriggerAnomaly={handleTriggerAnomaly}
                 onRefreshDevices={scanVideoDevices}
+                onInspectElder={handleInspectElder}
               />
             );
           })}
+        </div>
+      )}
+
+      {inspectingInfo && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setInspectingInfo(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 999,
+            padding: 16,
+          }}
+        >
+          <div
+            className="card"
+            onClick={(e) => e.stopPropagation()}
+            style={{ width: '100%', maxWidth: 520, maxHeight: '85vh', overflowY: 'auto', padding: 20 }}
+          >
+            <div className="row between" style={{ marginBottom: 12 }}>
+              <div>
+                <h3 style={{ margin: 0 }}>Hồ sơ người đang theo dõi</h3>
+                <small style={{ color: 'var(--text-muted)' }}>
+                  Camera: {inspectingInfo.cameraSerialNumber} · {inspectingInfo.roomName}
+                </small>
+              </div>
+              <Button variant="outline" onClick={() => setInspectingInfo(null)}>Đóng</Button>
+            </div>
+
+            {inspectLoading || inspectingInfo.loading ? (
+              <p>Đang tải đầy đủ thông tin từ mã Serial Camera...</p>
+            ) : inspectingInfo.error ? (
+              <p style={{ color: '#dc2626' }}>{inspectingInfo.error}</p>
+            ) : (
+              <div style={{ display: 'grid', gap: 10, fontSize: 14 }}>
+                <div><b>Họ tên người cao tuổi:</b> {inspectingInfo.elderFullName}</div>
+                <div><b>ID hồ sơ:</b> <code>{inspectingInfo.elderId}</code></div>
+                <div><b>Ngày sinh / Giới tính:</b> {inspectingInfo.elderDateOfBirth || '--'} · {inspectingInfo.elderGender || '--'}</div>
+                <div><b>Địa chỉ nhà:</b> {inspectingInfo.homeAddress || '--'}</div>
+                <div><b>Tiền sử bệnh lý:</b> {inspectingInfo.medicalHistoryNotes || 'Chưa có ghi chú'}</div>
+                <div><b>SĐT người cao tuổi:</b> {inspectingInfo.elderPhone || '--'}</div>
+                <div><b>SĐT cấp cứu địa phương:</b> {inspectingInfo.localEmergencyPhone || '115'}</div>
+                <div>
+                  <b>Người nhà (người thanh toán):</b> {inspectingInfo.familyMemberName || '--'}
+                  {inspectingInfo.relationshipWithFamily ? ` (${inspectingInfo.relationshipWithFamily})` : ''}
+                  {' · '}{inspectingInfo.familyMemberPhone || '--'}
+                </div>
+                <hr style={{ border: 0, borderTop: '1px solid var(--border-subtle)', margin: '4px 0' }} />
+                <div><b>Camera ID / Serial:</b> <code>{inspectingInfo.cameraId}</code> · <b>{inspectingInfo.cameraSerialNumber}</b> ({inspectingInfo.cameraStatus})</div>
+                <div>
+                  <b>Smartwatch ID / Serial:</b>{' '}
+                  {inspectingInfo.smartwatchSerialNumber
+                    ? <><code>{inspectingInfo.smartwatchId}</code> · <b>{inspectingInfo.smartwatchSerialNumber}</b> (Pin {inspectingInfo.watchBatteryPercent ?? '--'}%)</>
+                    : 'Chưa gắn Smartwatch'}
+                </div>
+                <div>
+                  <b>Chỉ số sinh tồn mới nhất:</b> Nhịp tim <b>{inspectingInfo.latestHeartRate ?? '--'} bpm</b> · SpO2 <b>{inspectingInfo.latestSpo2 ?? '--'}%</b>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
     </>

@@ -80,6 +80,12 @@ export const carenestApi = {
   listCameras: (elderId, page = 0, size = 50) =>
     request(`/cameras?elderId=${encodeURIComponent(elderId)}&page=${page}&size=${size}`),
 
+  getCameraMonitorInfo: (cameraId) =>
+    request(`/cameras/${encodeURIComponent(cameraId)}/monitor-info`),
+
+  getCameraMonitorInfoBySerial: (serialNumber) =>
+    request(`/cameras/serial/${encodeURIComponent(serialNumber)}/monitor-info`),
+
   linkCamera: (payload) =>
     request('/cameras', { method: 'POST', body: payload }),
 

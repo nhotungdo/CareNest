@@ -3,6 +3,7 @@ package com.carenest.backend.controller;
 import com.carenest.backend.dto.request.CameraLinkRequest;
 import com.carenest.backend.dto.request.CameraStatusUpdateRequest;
 import com.carenest.backend.dto.response.ApiResponse;
+import com.carenest.backend.dto.response.CameraMonitorInfoResponse;
 import com.carenest.backend.dto.response.CameraResponse;
 import com.carenest.backend.dto.response.PageResponse;
 import com.carenest.backend.security.CustomUserDetails;
@@ -50,6 +51,22 @@ public class CameraController {
             @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
             @PathVariable @Pattern(regexp = UUID_REGEX) String id) {
         return ApiResponse.ok(service.get(actor, id));
+    }
+
+    @GetMapping("/{id}/monitor-info")
+    @Operation(summary = "Get full elder, family, device serial, and vital info linked to this camera for Staff monitoring")
+    public ApiResponse<CameraMonitorInfoResponse> getMonitorInfo(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable @Pattern(regexp = UUID_REGEX) String id) {
+        return ApiResponse.ok(service.getMonitorInfo(actor, id));
+    }
+
+    @GetMapping("/serial/{serialNumber}/monitor-info")
+    @Operation(summary = "Get full elder, family, device serial, and vital info by camera serial number")
+    public ApiResponse<CameraMonitorInfoResponse> getMonitorInfoBySerial(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable String serialNumber) {
+        return ApiResponse.ok(service.getMonitorInfoBySerial(actor, serialNumber));
     }
 
     @PostMapping

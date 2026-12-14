@@ -15,6 +15,7 @@ import { StaffList, StaffProfile } from './pages/StaffManagement.jsx';
 import { ShiftPlanner } from './pages/ShiftPlanner.jsx';
 import { VerificationTemplates } from './pages/VerificationTemplates.jsx';
 import { AdminHome, Accounts, RolesPermissions, Maintenance, AiFeedback, Settings } from './pages/Admin.jsx';
+import AdminServicePackages from './pages/AdminServicePackages.jsx';
 
 export default function App() {
   return (
@@ -48,6 +49,7 @@ export default function App() {
         <Route index element={<AdminHome />} />
         <Route path="accounts" element={<Accounts />} />
         <Route path="roles" element={<RolesPermissions />} />
+        <Route path="packages" element={<AdminServicePackages />} />
         <Route path="maintenance" element={<Maintenance />} />
         <Route path="feedback" element={<AiFeedback />} />
         <Route path="settings" element={<Settings />} />
