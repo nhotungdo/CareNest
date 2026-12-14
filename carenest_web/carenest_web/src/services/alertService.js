@@ -437,5 +437,7 @@ export function formatRelativeTime(isoStr) {
   const diffMin = Math.floor(diffSec / 60);
   if (diffMin < 60) return `${diffMin} phút trước`;
   const diffHr = Math.floor(diffMin / 60);
-  return `${diffHr} giờ trước`;
+  if (diffHr < 24) return `${diffHr} giờ trước`;
+  const diffDays = Math.floor(diffHr / 24);
+  return `${diffDays} ngày trước`;
 }

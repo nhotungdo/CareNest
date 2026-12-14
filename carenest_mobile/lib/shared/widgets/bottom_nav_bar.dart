@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
 
-/// Thanh điều hướng 3 tab chuẩn Figma gốc (78:1536): Trang chủ · Chỉ số · Hồ sơ.
+/// Thanh điều hướng 4 tab: Trang chủ · Chỉ số · Cảnh báo · Hồ sơ.
 class CareNestBottomNavBar extends StatelessWidget {
   const CareNestBottomNavBar({
     super.key,
@@ -25,7 +25,7 @@ class CareNestBottomNavBar extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+          padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
           child: Row(
             children: [
               _NavItem(
@@ -35,7 +35,7 @@ class CareNestBottomNavBar extends StatelessWidget {
                 selected: currentIndex == 0,
                 onTap: () => onTap(0),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 4),
               _NavItem(
                 icon: Icons.watch_outlined,
                 selectedIcon: Icons.watch_rounded,
@@ -43,13 +43,21 @@ class CareNestBottomNavBar extends StatelessWidget {
                 selected: currentIndex == 1,
                 onTap: () => onTap(1),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 4),
+              _NavItem(
+                icon: Icons.warning_amber_outlined,
+                selectedIcon: Icons.warning_amber_rounded,
+                label: 'Cảnh báo',
+                selected: currentIndex == 2,
+                onTap: () => onTap(2),
+              ),
+              const SizedBox(width: 4),
               _NavItem(
                 icon: Icons.person_outline_rounded,
                 selectedIcon: Icons.person_rounded,
                 label: 'Hồ sơ',
-                selected: currentIndex == 2,
-                onTap: () => onTap(2),
+                selected: currentIndex == 3,
+                onTap: () => onTap(3),
               ),
             ],
           ),
@@ -94,8 +102,10 @@ class _NavItem extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: 12,
                   fontWeight: FontWeight.w600,
                   color: color,
                 ),

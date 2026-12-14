@@ -3,13 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
-import 'package:carenest_mobile/core/constants/app_text_styles.dart';
 import 'package:carenest_mobile/core/network/api_client.dart';
+import 'package:carenest_mobile/features/camera/camera_screen.dart';
 import 'package:carenest_mobile/features/emergency/emergency_service.dart';
 import 'package:carenest_mobile/features/emergency/incident_report_screen.dart';
-import 'package:carenest_mobile/shared/widgets/sos_button.dart';
 
-/// Màn hình cảnh báo và hỗ trợ khẩn cấp SOS dành cho Người giám hộ & Người cao tuổi trên điện thoại.
+/// Trung tâm Cảnh báo & Báo cáo Sự cố dành riêng cho vai trò Người nhà (Family Member) trên điện thoại.
+/// Tập trung theo dõi trạng thái an toàn, tiến trình Staff xử lý, xem Camera trực tiếp và lịch sử sự cố (UC-20).
 class EmergencyScreen extends StatefulWidget {
   const EmergencyScreen({
     super.key,
@@ -27,504 +27,1260 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
       widget._emergencyService ?? EmergencyService();
 
   bool _loading = true;
-  bool _sending = false;
-  bool _replying = false;
+  bool _refreshing = false;
   String? _error;
+  String _filter = 'ALL'; // ALL | OPEN | RESOLVED
+  DateTime? _lastSyncedAt;
+
   List<ElderSummary> _elders = <ElderSummary>[];
   ElderSummary? _selectedElder;
-  EmergencyAlertResult? _lastAlert;
+  List<EmergencyAlertResult> _incidents = <EmergencyAlertResult>[];
   PendingVerification? _pendingVerification;
   List<EmergencyDispatchSummary> _dispatchLogs = <EmergencyDispatchSummary>[];
 
-  Timer? _checkTimer;
-  int? _checkSecondsLeft;
+  Timer? _pollTimer;
 
   @override
   void initState() {
     super.initState();
-    _loadElders();
+    _loadInitial();
+    _pollTimer = Timer.periodic(
+      const Duration(seconds: 5),
+      (_) => _refreshSilently(),
+    );
   }
 
   @override
   void dispose() {
-    _checkTimer?.cancel();
+    _pollTimer?.cancel();
     super.dispose();
   }
 
-  Future<void> _loadElders() async {
+  Future<void> _loadInitial() async {
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final List<ElderSummary> list = await _service.fetchMyElders();
+      final List<ElderSummary> elders = await _service.fetchMyElders();
       if (!mounted) return;
-      final ElderSummary? first = list.isNotEmpty ? list.first : null;
-      EmergencyAlertResult? latest;
-      PendingVerification? pending;
-      List<EmergencyDispatchSummary> dispatches = <EmergencyDispatchSummary>[];
-      if (first != null) {
-        try {
-          latest = await _service.fetchLatestAlert(first.id);
-        } catch (_) {}
-        try {
-          pending = await _service.fetchPendingVerification(first.id);
-        } catch (_) {}
-        if (latest != null) {
-          try {
-            dispatches = await _service.fetchDispatchLogs(latest.id);
-          } catch (_) {}
-        }
+      if (elders.isEmpty) {
+        setState(() {
+          _elders = <ElderSummary>[];
+          _selectedElder = null;
+          _incidents = <EmergencyAlertResult>[];
+          _pendingVerification = null;
+          _dispatchLogs = <EmergencyDispatchSummary>[];
+          _loading = false;
+        });
+        return;
       }
-      if (!mounted) return;
+      final ElderSummary chosen = _selectedElder != null &&
+              elders.any((ElderSummary e) => e.id == _selectedElder!.id)
+          ? elders.firstWhere((ElderSummary e) => e.id == _selectedElder!.id)
+          : elders.first;
       setState(() {
-        _elders = list;
-        _selectedElder = first;
-        _lastAlert = latest;
-        _pendingVerification = pending;
-        _dispatchLogs = dispatches;
+        _elders = elders;
+        _selectedElder = chosen;
       });
+      await _loadDataForElder(chosen, showSpinner: false);
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _error = e.message);
     } catch (_) {
       if (!mounted) return;
-      setState(
-        () => _error = 'Không tải được hồ sơ người cao tuổi từ máy chủ.',
-      );
+      setState(() => _error = 'Không tải được dữ liệu cảnh báo từ máy chủ.');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
-  Future<void> _trigger({
-    String triggerSource = 'WATCH_SOS',
-    bool watchVoiceAsked = false,
+  Future<void> _loadDataForElder(
+    ElderSummary elder, {
+    required bool showSpinner,
   }) async {
-    final ElderSummary? elder = _selectedElder;
-    if (elder == null || _sending) return;
-
-    setState(() {
-      _sending = true;
-      _error = null;
-    });
-    try {
-      final EmergencyAlertResult res = await _service.triggerSosAlert(
-        elderId: elder.id,
-        triggerSource: triggerSource,
-        watchVoiceAsked: watchVoiceAsked,
-        elderRespondedOnWatch: false,
-      );
-      if (!mounted) return;
-      setState(() => _lastAlert = res);
-      final String msg = res.deduplicated
-          ? 'Đã gộp vào cảnh báo đang mở (×${res.occurrenceCount} lần trong 120s).'
-          : 'Đã phát tín hiệu khẩn cấp tới Trạm trực Staff!';
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(msg)));
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() => _error = e.message);
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _error = 'Không kết nối được Backend khi gửi SOS.');
-    } finally {
-      if (mounted) setState(() => _sending = false);
+    if (showSpinner && mounted) {
+      setState(() {
+        _refreshing = true;
+        _error = null;
+      });
     }
-  }
-
-  Future<void> _replyVerification(String outcome) async {
-    final PendingVerification? pending = _pendingVerification;
-    if (pending == null || _replying) return;
-
-    setState(() {
-      _replying = true;
-      _error = null;
-    });
     try {
-      await _service.replyVoiceVerification(
-        alertId: pending.alertId,
-        outcome: outcome,
-        replyText: outcome == 'SAFE'
-            ? 'Tôi ổn (xác nhận từ ứng dụng CareNest)'
-            : 'Cần hỗ trợ khẩn cấp ngay! (từ ứng dụng CareNest)',
-      );
-      if (!mounted) return;
-      setState(() => _pendingVerification = null);
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              outcome == 'SAFE'
-                  ? 'Đã gửi xác nhận: TÔI ỔN tới Staff.'
-                  : 'Đã gửi yêu cầu CẦN GIÚP KHẨN CẤP tới Staff!',
-            ),
-          ),
-        );
-      await _refreshLatest();
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() => _error = e.message);
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _error = 'Không gửi được phản hồi xác minh.');
-    } finally {
-      if (mounted) setState(() => _replying = false);
-    }
-  }
+      final List<EmergencyAlertResult> history =
+          await _service.fetchIncidentHistory(elder.id);
+      PendingVerification? pending;
+      try {
+        pending = await _service.fetchPendingVerification(elder.id);
+      } catch (_) {}
 
-  Future<void> _refreshLatest() async {
-    final ElderSummary? elder = _selectedElder;
-    if (elder == null) return;
-    try {
-      final EmergencyAlertResult? latest =
-          await _service.fetchLatestAlert(elder.id);
-      final PendingVerification? pending =
-          await _service.fetchPendingVerification(elder.id);
+      final EmergencyAlertResult? activeOpen = _findActiveOpenAlert(history);
       List<EmergencyDispatchSummary> dispatches = <EmergencyDispatchSummary>[];
-      if (latest != null) {
+      if (activeOpen != null) {
         try {
-          dispatches = await _service.fetchDispatchLogs(latest.id);
+          dispatches = await _service.fetchDispatchLogs(activeOpen.id);
         } catch (_) {}
       }
+
       if (!mounted) return;
       setState(() {
-        _lastAlert = latest;
+        _incidents = history;
         _pendingVerification = pending;
         _dispatchLogs = dispatches;
+        _lastSyncedAt = DateTime.now();
+        _error = null;
       });
-    } catch (_) {}
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (showSpinner) setState(() => _error = e.message);
+    } catch (_) {
+      if (!mounted) return;
+      if (showSpinner) {
+        setState(() => _error = 'Không cập nhật được trạng thái từ Trạm trực.');
+      }
+    } finally {
+      if (mounted && showSpinner) {
+        setState(() => _refreshing = false);
+      }
+    }
   }
 
-  void _startNoResponseCountdown() {
-    _checkTimer?.cancel();
-    setState(() => _checkSecondsLeft = 10);
-    _checkTimer = Timer.periodic(const Duration(seconds: 1), (Timer t) {
-      if (!mounted) {
-        t.cancel();
-        return;
-      }
-      final int left = (_checkSecondsLeft ?? 1) - 1;
-      if (left <= 0) {
-        t.cancel();
-        setState(() => _checkSecondsLeft = null);
-        _trigger(triggerSource: 'NO_RESPONSE', watchVoiceAsked: true);
-      } else {
-        setState(() => _checkSecondsLeft = left);
-      }
-    });
+  Future<void> _refreshSilently() async {
+    final ElderSummary? elder = _selectedElder;
+    if (elder == null || _loading || _refreshing) return;
+    await _loadDataForElder(elder, showSpinner: false);
   }
 
-  void _cancelNoResponse() {
-    _checkTimer?.cancel();
-    setState(() => _checkSecondsLeft = null);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Đã xác nhận "Tôi ổn" — hủy cảnh báo.')),
+  Future<void> _handleManualRefresh() async {
+    final ElderSummary? elder = _selectedElder;
+    if (elder == null) {
+      await _loadInitial();
+      return;
+    }
+    await _loadDataForElder(elder, showSpinner: true);
+  }
+
+  EmergencyAlertResult? _findActiveOpenAlert(List<EmergencyAlertResult> list) {
+    for (final EmergencyAlertResult item in list) {
+      if (item.alertStatus != 'RESOLVED') return item;
+    }
+    return null;
+  }
+
+  List<EmergencyAlertResult> get _filteredIncidents {
+    if (_filter == 'OPEN') {
+      return _incidents
+          .where((EmergencyAlertResult e) => e.alertStatus != 'RESOLVED')
+          .toList();
+    }
+    if (_filter == 'RESOLVED') {
+      return _incidents
+          .where((EmergencyAlertResult e) => e.alertStatus == 'RESOLVED')
+          .toList();
+    }
+    return _incidents;
+  }
+
+  String _formatDateTime(String? raw) {
+    if (raw == null || raw.isEmpty) return '—';
+    final String cleaned = raw.replaceFirst('T', ' ').split('.').first;
+    final List<String> parts = cleaned.split(' ');
+    if (parts.length == 2) {
+      final List<String> d = parts[0].split('-');
+      final String hm = parts[1].length >= 5 ? parts[1].substring(0, 5) : parts[1];
+      if (d.length == 3) {
+        return '$hm · ${d[2]}/${d[1]}/${d[0]}';
+      }
+    }
+    return cleaned;
+  }
+
+  String _formatSyncClock(DateTime? dt) {
+    if (dt == null) return 'Đang đồng bộ...';
+    final String hh = dt.hour.toString().padLeft(2, '0');
+    final String mm = dt.minute.toString().padLeft(2, '0');
+    final String ss = dt.second.toString().padLeft(2, '0');
+    return 'Cập nhật lúc $hh:$mm:$ss';
+  }
+
+  String _sourceLabel(String source) {
+    switch (source) {
+      case 'WATCH_SOS':
+        return 'Nút SOS Đồng hồ';
+      case 'NO_RESPONSE':
+        return 'Không phản hồi';
+      case 'CAMERA_STROKE':
+        return 'Camera AI';
+      case 'WATCH_VITAL_VIOLATION':
+      case 'VITAL_ABNORMAL':
+        return 'Sinh tồn bất thường';
+      default:
+        return source;
+    }
+  }
+
+  IconData _sourceIcon(String source) {
+    switch (source) {
+      case 'WATCH_SOS':
+        return Icons.sos_rounded;
+      case 'CAMERA_STROKE':
+        return Icons.videocam_rounded;
+      case 'WATCH_VITAL_VIOLATION':
+      case 'VITAL_ABNORMAL':
+        return Icons.monitor_heart_rounded;
+      case 'NO_RESPONSE':
+        return Icons.hearing_disabled_rounded;
+      default:
+        return Icons.warning_amber_rounded;
+    }
+  }
+
+  Color _statusColor(EmergencyAlertResult item) {
+    if (item.alertStatus == 'RESOLVED' &&
+        item.latestActionTaken == 'FALSE_ALARM') {
+      return const Color(0xFF64748B);
+    }
+    if (item.isDispatched115) return AppColors.danger;
+    if (item.alertStatus == 'RESOLVED') return AppColors.success;
+    if (item.alertStatus == 'NEW') return AppColors.danger;
+    return AppColors.warning;
+  }
+
+  int _activeStepIndex(EmergencyAlertResult alert) {
+    if (alert.isDispatched115 || alert.alertStatus == 'RESOLVED') return 3;
+    if (_pendingVerification != null) return 2;
+    if (alert.alertStatus == 'PROCESSING' ||
+        (alert.acknowledgedByStaffName?.isNotEmpty ?? false)) {
+      return 1;
+    }
+    return 0;
+  }
+
+  void _openCamera() {
+    final String elderName = _selectedElder?.fullName ?? 'Người cao tuổi';
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CameraScreen(elderName: elderName),
+      ),
+    );
+  }
+
+  Future<void> _openDetail(EmergencyAlertResult alert) async {
+    await showIncidentDetailSheet(
+      context,
+      alert: alert,
+      service: _service,
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        backgroundColor: AppColors.background,
-        title: const Text('Cảnh báo khẩn cấp', style: AppTextStyles.heading2),
-        actions: [
-          if (_selectedElder != null)
-            IconButton(
-              onPressed: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => IncidentReportScreen(
-                      elder: _selectedElder!,
-                      emergencyService: _service,
+    final EmergencyAlertResult? activeAlert = _findActiveOpenAlert(_incidents);
+    final int resolvedCount = _incidents
+        .where((EmergencyAlertResult e) => e.alertStatus == 'RESOLVED')
+        .length;
+    final int openCount = _incidents.length - resolvedCount;
+    final int dispatchedCount =
+        _incidents.where((EmergencyAlertResult e) => e.isDispatched115).length;
+    final List<EmergencyAlertResult> list = _filteredIncidents;
+
+    return Column(
+      children: [
+        // 1. Header chuẩn CareNest · Gia đình
+        Container(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 13),
+          decoration: const BoxDecoration(
+            color: AppColors.card,
+            border: Border(
+              bottom: BorderSide(color: Color(0x66BDC9C6)),
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Text(
+                          'CareNest · Gia đình',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primary,
+                            letterSpacing: 0.25,
+                          ),
+                        ),
+                        if (_elders.length == 1 && _selectedElder != null) ...[
+                          const Text(
+                            ' · ',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                          Flexible(
+                            child: Text(
+                              _selectedElder!.fullName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        const Text(
+                          'Cảnh báo & Sự cố',
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                            letterSpacing: -0.25,
+                          ),
+                        ),
+                        if (activeAlert != null) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.dangerLight,
+                              borderRadius: BorderRadius.circular(99),
+                            ),
+                            child: Text(
+                              '$openCount đang mở',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.danger,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              Material(
+                color: const Color(0xFFF1F5F4),
+                shape: const CircleBorder(),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: _refreshing ? null : _handleManualRefresh,
+                  child: SizedBox(
+                    width: 42,
+                    height: 42,
+                    child: Center(
+                      child: _refreshing
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.2,
+                                color: AppColors.primary,
+                              ),
+                            )
+                          : const Icon(
+                              Icons.refresh_rounded,
+                              size: 22,
+                              color: AppColors.primary,
+                            ),
                     ),
                   ),
-                );
-              },
-              icon: const Icon(Icons.history_rounded),
-              tooltip: 'Báo cáo & Lịch sử sự cố',
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        // 2. Nội dung chính
+        Expanded(
+          child: _loading
+              ? const Center(
+                  child: CircularProgressIndicator(color: AppColors.primary),
+                )
+              : _selectedElder == null
+                  ? _buildNoElderEmpty()
+                  : RefreshIndicator(
+                      color: AppColors.primary,
+                      onRefresh: _handleManualRefresh,
+                      child: ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+                        children: [
+                          // Dải chọn Người cao tuổi dạng chip (chỉ hiện khi có >= 2 người)
+                          if (_elders.length > 1) ...[
+                            SizedBox(
+                              height: 38,
+                              child: ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                itemCount: _elders.length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(width: 8),
+                                itemBuilder: (BuildContext context, int index) {
+                                  final ElderSummary elder = _elders[index];
+                                  final bool selected =
+                                      elder.id == _selectedElder?.id;
+                                  return ChoiceChip(
+                                    label: Text(elder.fullName),
+                                    selected: selected,
+                                    selectedColor: AppColors.primary,
+                                    backgroundColor: AppColors.card,
+                                    side: BorderSide(
+                                      color: selected
+                                          ? AppColors.primary
+                                          : AppColors.cardBorder,
+                                    ),
+                                    labelStyle: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: selected
+                                          ? Colors.white
+                                          : AppColors.textPrimary,
+                                    ),
+                                    onSelected: (_) {
+                                      if (selected) return;
+                                      setState(() => _selectedElder = elder);
+                                      _loadDataForElder(
+                                        elder,
+                                        showSpinner: true,
+                                      );
+                                    },
+                                  );
+                                },
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                          ],
+
+                          if (_error != null) ...[
+                            Container(
+                              padding: const EdgeInsets.all(12),
+                              margin: const EdgeInsets.only(bottom: 12),
+                              decoration: BoxDecoration(
+                                color: AppColors.dangerLight,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: const Color(0xFFFCA5A5),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.error_outline_rounded,
+                                    color: AppColors.danger,
+                                    size: 20,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      _error!,
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        color: AppColors.danger,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+
+                          // Hero Card trạng thái an toàn hoặc sự cố đang diễn ra
+                          if (activeAlert == null)
+                            _buildSafeHeroCard(_selectedElder!)
+                          else
+                            _buildActiveAlertHeroCard(activeAlert),
+
+                          const SizedBox(height: 18),
+
+                          // Tiêu đề khối Báo cáo & Lịch sử sự cố (UC-20)
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Text(
+                                'Báo cáo & Lịch sử sự cố',
+                                style: TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                              Text(
+                                _formatSyncClock(_lastSyncedAt),
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+
+                          // 3 thẻ KPI thống kê nhanh
+                          Row(
+                            children: [
+                              _buildKpiCard(
+                                'Tổng sự cố',
+                                '${_incidents.length}',
+                                AppColors.primary,
+                                AppColors.mintBadge,
+                              ),
+                              const SizedBox(width: 10),
+                              _buildKpiCard(
+                                'Đã xử lý',
+                                '$resolvedCount',
+                                AppColors.success,
+                                const Color(0xFFDCFCE7),
+                              ),
+                              const SizedBox(width: 10),
+                              _buildKpiCard(
+                                'Gọi 115',
+                                '$dispatchedCount',
+                                AppColors.danger,
+                                AppColors.dangerLight,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+
+                          // Bộ lọc Segmented Pill
+                          Container(
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              color: AppColors.card,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: AppColors.cardBorder),
+                            ),
+                            child: Row(
+                              children: [
+                                _buildFilterPill(
+                                  'ALL',
+                                  'Tất cả (${_incidents.length})',
+                                ),
+                                _buildFilterPill(
+                                  'OPEN',
+                                  'Đang xử lý ($openCount)',
+                                ),
+                                _buildFilterPill(
+                                  'RESOLVED',
+                                  'Đã đóng ($resolvedCount)',
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+
+                          // Danh sách thẻ sự cố
+                          if (list.isEmpty)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                                vertical: 30,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.card,
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(color: AppColors.cardBorder),
+                              ),
+                              child: const Column(
+                                children: [
+                                  Icon(
+                                    Icons.verified_user_outlined,
+                                    size: 40,
+                                    color: AppColors.primary,
+                                  ),
+                                  SizedBox(height: 10),
+                                  Text(
+                                    'Chưa có bản ghi sự cố nào trong mục này.',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          else
+                            ...list.map(_buildIncidentCard),
+                        ],
+                      ),
+                    ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildNoElderEmpty() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.family_restroom_rounded,
+              size: 48,
+              color: AppColors.hint,
             ),
-          IconButton(
-            onPressed: _refreshLatest,
-            icon: const Icon(Icons.refresh_rounded),
-            tooltip: 'Cập nhật trạng thái từ Trạm trực',
+            const SizedBox(height: 10),
+            Text(
+              _error ?? 'Chưa có hồ sơ người cao tuổi nào gắn với tài khoản.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 14),
+            ElevatedButton.icon(
+              onPressed: _loadInitial,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: const Text('Thử lại'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSafeHeroCard(ElderSummary elder) {
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: const Color(0xFFECFDF5),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFF86EFAC), width: 1.2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFDCFCE7),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: const Icon(
+                  Icons.verified_user_rounded,
+                  color: AppColors.success,
+                  size: 26,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${elder.fullName} đang an toàn',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF14532D),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    const Text(
+                      'Không có cảnh báo khẩn cấp nào đang mở. Trạm trực Staff đang giám sát bình thường.',
+                      style: TextStyle(
+                        fontSize: 12.8,
+                        color: Color(0xFF166534),
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            height: 42,
+            child: OutlinedButton.icon(
+              onPressed: _openCamera,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.primary,
+                backgroundColor: Colors.white,
+                side: const BorderSide(color: Color(0xFF86EFAC)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              icon: const Icon(Icons.videocam_outlined, size: 19),
+              label: const Text(
+                'Xem Camera trực tiếp',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
           ),
         ],
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            const Icon(
-              Icons.warning_amber_rounded,
-              size: 64,
-              color: AppColors.danger,
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              'Phát tín hiệu khẩn cấp SOS trực tiếp tới Trạm trực Staff (Realtime) và theo dõi điều phối 115.',
-              textAlign: TextAlign.center,
-              style: AppTextStyles.body,
-            ),
-            const SizedBox(height: 16),
-            if (_loading)
-              const Padding(
-                padding: EdgeInsets.all(16),
-                child: CircularProgressIndicator(),
-              )
-            else if (_elders.isNotEmpty) ...[
-              DropdownButtonFormField<String>(
-                initialValue: _selectedElder?.id,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Người cao tuổi',
-                  border: OutlineInputBorder(),
+    );
+  }
+
+  Widget _buildActiveAlertHeroCard(EmergencyAlertResult alert) {
+    final bool is115 = alert.isDispatched115;
+    final bool isNew = alert.alertStatus == 'NEW';
+    final Color accent = is115 || isNew ? AppColors.danger : AppColors.warning;
+    final Color bg =
+        is115 || isNew ? const Color(0xFFFEF2F2) : const Color(0xFFFFFBEB);
+    final Color border =
+        is115 || isNew ? const Color(0xFFFCA5A5) : const Color(0xFFFCD34D);
+    final int currentStep = _activeStepIndex(alert);
+    final String staffText = alert.acknowledgedByStaffName ??
+        alert.assignedStaffName ??
+        'Đang chờ Staff tiếp nhận';
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: border, width: 1.6),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Dòng trạng thái & nguồn cảnh báo
+          Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(13),
                 ),
-                items: _elders
-                    .map(
-                      (ElderSummary e) => DropdownMenuItem<String>(
-                        value: e.id,
-                        child: Text(e.fullName),
+                child: Icon(_sourceIcon(alert.triggerSource), color: accent),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      alert.statusLabelVi,
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                        color: accent,
                       ),
-                    )
-                    .toList(),
-                onChanged: (String? id) {
-                  if (id == null) return;
-                  final ElderSummary chosen =
-                      _elders.firstWhere((ElderSummary e) => e.id == id);
-                  setState(() => _selectedElder = chosen);
-                  _refreshLatest();
-                },
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${_sourceLabel(alert.triggerSource)} · ${_formatDateTime(alert.lastTriggeredAt ?? alert.createdAt)}',
+                      style: const TextStyle(
+                        fontSize: 12.2,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(height: 16),
+            ],
+          ),
+          const SizedBox(height: 10),
 
-              // Thẻ câu hỏi xác minh đang chờ từ Staff Web
-              if (_pendingVerification != null) ...[
-                Card(
-                  color: const Color(0xFFFFFBEB),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    side: const BorderSide(color: Color(0xFFF59E0B), width: 1.5),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.record_voice_over_rounded,
-                              color: Color(0xFFD97706),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                'Yêu cầu xác minh từ Staff${_pendingVerification!.staffName != null ? ' (${_pendingVerification!.staffName})' : ''}',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 14,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        ..._pendingVerification!.questions.asMap().entries.map(
-                              (MapEntry<int, String> entry) => Padding(
-                                padding: const EdgeInsets.only(bottom: 4),
-                                child: Text(
-                                  '${entry.key + 1}. ${entry.value}',
-                                  style: const TextStyle(fontSize: 13.5),
-                                ),
-                              ),
-                            ),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: ElevatedButton.icon(
-                                onPressed: _replying
-                                    ? null
-                                    : () => _replyVerification('SAFE'),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFF16A34A),
-                                  foregroundColor: Colors.white,
-                                ),
-                                icon: const Icon(Icons.check_rounded, size: 18),
-                                label: const Text('TÔI ỔN'),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: ElevatedButton.icon(
-                                onPressed: _replying
-                                    ? null
-                                    : () => _replyVerification('NEED_HELP'),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: AppColors.danger,
-                                  foregroundColor: Colors.white,
-                                ),
-                                icon: const Icon(Icons.emergency_rounded, size: 18),
-                                label: const Text('CẦN GIÚP'),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-              ],
+          if (alert.description != null && alert.description!.isNotEmpty)
+            Text(
+              alert.description!,
+              style: const TextStyle(
+                fontSize: 13.5,
+                color: AppColors.textPrimary,
+                height: 1.35,
+              ),
+            ),
 
-              SosButton(
-                label: _sending
-                    ? 'Đang phát tín hiệu SOS...'
-                    : 'Xác nhận phát tín hiệu SOS',
-                onPressed: _sending ? () {} : () => _trigger(),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              const Icon(
+                Icons.support_agent_rounded,
+                size: 16,
+                color: AppColors.textSecondary,
               ),
-              const SizedBox(height: 12),
-              if (_checkSecondsLeft != null)
-                SizedBox(
-                  width: double.infinity,
-                  height: 48,
-                  child: ElevatedButton.icon(
-                    onPressed: _cancelNoResponse,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.green,
-                      foregroundColor: Colors.white,
-                    ),
-                    icon: const Icon(Icons.check_circle_outline),
-                    label: Text('Tôi ổn — Hủy đếm ngược (${_checkSecondsLeft}s)'),
-                  ),
-                )
-              else
-                SizedBox(
-                  width: double.infinity,
-                  height: 44,
-                  child: OutlinedButton.icon(
-                    onPressed: _startNoResponseCountdown,
-                    icon: const Icon(Icons.timer_outlined),
-                    label: const Text('Hỏi thăm Không phản hồi (10s)'),
-                  ),
-                ),
-            ],
-            if (_error != null) ...[
-              const SizedBox(height: 14),
-              Text(
-                _error!,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: AppColors.danger),
-              ),
-            ],
-            if (_dispatchLogs.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              ..._dispatchLogs.map(
-                (EmergencyDispatchSummary log) => Card(
-                  color: const Color(0xFFFEF2F2),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    side: const BorderSide(color: AppColors.danger, width: 1.5),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.local_hospital_rounded,
-                              color: AppColors.danger,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                'Đã điều phối cấp cứu ${log.dispatchHotline}',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.danger,
-                                  fontSize: 15,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        if (log.dispatchUnit != null)
-                          Text('Đơn vị: ${log.dispatchUnit}'),
-                        if (log.elderAddressSnapshot != null)
-                          Text('Địa chỉ: ${log.elderAddressSnapshot}'),
-                        if (log.symptomsNote != null &&
-                            log.symptomsNote!.isNotEmpty)
-                          Text('Ghi chú: ${log.symptomsNote}'),
-                        if (log.staffName != null)
-                          Text('Nhân viên điều phối: ${log.staffName}'),
-                      ],
-                    ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Nhân viên trực: $staffText',
+                  style: const TextStyle(
+                    fontSize: 12.8,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary,
                   ),
                 ),
               ),
             ],
-            if (_lastAlert != null) ...[
-              const SizedBox(height: 14),
-              Card(
-                child: ListTile(
-                  leading: Icon(
-                    Icons.sensors_rounded,
-                    color: _lastAlert!.alertStatus == 'RESOLVED'
-                        ? Colors.green
-                        : AppColors.danger,
-                  ),
-                  title: Text(_lastAlert!.statusLabelVi),
-                  subtitle: Text(
-                    'Nguồn: ${_lastAlert!.triggerSource}'
-                    ' · Lần kích hoạt: ×${_lastAlert!.occurrenceCount}'
-                    '${_lastAlert!.acknowledgedByStaffName != null ? '\nStaff xử lý: ${_lastAlert!.acknowledgedByStaffName}' : (_lastAlert!.assignedStaffName != null ? '\nStaff phụ trách: ${_lastAlert!.assignedStaffName}' : '')}',
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: _selectedElder == null
-                      ? null
-                      : () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => IncidentReportScreen(
-                                elder: _selectedElder!,
-                                emergencyService: _service,
-                              ),
-                            ),
-                          );
-                        },
-                ),
+          ),
+
+          const SizedBox(height: 12),
+          // Thanh tiến trình 4 bước xử lý
+          _buildProgressStepper(currentStep, accent),
+
+          // Banner chỉ đọc khi Staff đang hỏi xác minh tới đồng hồ
+          if (_pendingVerification != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFFFDE68A)),
               ),
-              if (_selectedElder != null) ...[
-                const SizedBox(height: 10),
-                SizedBox(
-                  width: double.infinity,
-                  height: 44,
-                  child: OutlinedButton.icon(
-                    onPressed: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => IncidentReportScreen(
-                            elder: _selectedElder!,
-                            emergencyService: _service,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.record_voice_over_rounded,
+                        size: 18,
+                        color: Color(0xFFD97706),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'Staff${_pendingVerification!.staffName != null ? ' (${_pendingVerification!.staffName})' : ''} đang gửi câu hỏi xác minh tới đồng hồ của bác',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF92400E),
                           ),
                         ),
-                      );
-                    },
-                    icon: const Icon(Icons.assignment_outlined),
-                    label: const Text('Xem báo cáo & Lịch sử sự cố'),
+                      ),
+                    ],
+                  ),
+                  if (_pendingVerification!.questions.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    ..._pendingVerification!.questions
+                        .asMap()
+                        .entries
+                        .map(
+                          (MapEntry<int, String> e) => Padding(
+                            padding: const EdgeInsets.only(bottom: 2),
+                            child: Text(
+                              '${e.key + 1}. ${e.value}',
+                              style: const TextStyle(
+                                fontSize: 12.2,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+
+          // Khung thông báo Điều phối Cấp cứu 115 (nếu có)
+          if (_dispatchLogs.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFFFCA5A5)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(
+                        Icons.local_hospital_rounded,
+                        size: 18,
+                        color: AppColors.danger,
+                      ),
+                      SizedBox(width: 6),
+                      Text(
+                        'Đã điều phối Cấp cứu 115',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.danger,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  ..._dispatchLogs.take(2).map(
+                        (EmergencyDispatchSummary d) => Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Text(
+                            '• ${d.dispatchUnit ?? 'Trung tâm 115'} (${d.dispatchHotline})'
+                            '${d.dispatchedAt != null ? ' · ${_formatDateTime(d.dispatchedAt)}' : ''}'
+                            '${(d.symptomsNote?.isNotEmpty ?? false) ? '\n  Triệu chứng: ${d.symptomsNote}' : ''}',
+                            style: const TextStyle(
+                              fontSize: 12.2,
+                              color: AppColors.textPrimary,
+                              height: 1.35,
+                            ),
+                          ),
+                        ),
+                      ),
+                ],
+              ),
+            ),
+          ],
+
+          const SizedBox(height: 14),
+          // 2 nút hành động nhanh cho Người nhà
+          Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 44,
+                  child: ElevatedButton.icon(
+                    onPressed: _openCamera,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: const Icon(Icons.videocam_outlined, size: 18),
+                    label: const Text(
+                      'Xem Camera',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: SizedBox(
+                  height: 44,
+                  child: OutlinedButton.icon(
+                    onPressed: () => _openDetail(alert),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: accent,
+                      backgroundColor: Colors.white,
+                      side: BorderSide(color: border),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: const Icon(Icons.assignment_outlined, size: 18),
+                    label: const Text(
+                      'Chi tiết xử lý',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProgressStepper(int currentStep, Color activeColor) {
+    const List<String> labels = <String>[
+      'Phát hiện',
+      'Staff nhận',
+      'Xác minh',
+      '115 / Xong',
+    ];
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.85),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: List<Widget>.generate(labels.length, (int i) {
+          final bool reached = i <= currentStep;
+          return Expanded(
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    if (i > 0)
+                      Expanded(
+                        child: Container(
+                          height: 2.5,
+                          color: reached
+                              ? activeColor
+                              : const Color(0xFFE2E8F0),
+                        ),
+                      ),
+                    Container(
+                      width: 20,
+                      height: 20,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: reached ? activeColor : const Color(0xFFE2E8F0),
+                      ),
+                      child: Center(
+                        child: reached
+                            ? const Icon(
+                                Icons.check_rounded,
+                                size: 13,
+                                color: Colors.white,
+                              )
+                            : Text(
+                                '${i + 1}',
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                      ),
+                    ),
+                    if (i < labels.length - 1)
+                      Expanded(
+                        child: Container(
+                          height: 2.5,
+                          color: i < currentStep
+                              ? activeColor
+                              : const Color(0xFFE2E8F0),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  labels[i],
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: reached ? FontWeight.w700 : FontWeight.w500,
+                    color: reached ? activeColor : AppColors.textSecondary,
                   ),
                 ),
               ],
-            ],
+            ),
+          );
+        }),
+      ),
+    );
+  }
+
+  Widget _buildKpiCard(String label, String value, Color fg, Color bg) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+        decoration: BoxDecoration(
+          color: AppColors.card,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.cardBorder),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(
+                color: bg,
+                borderRadius: BorderRadius.circular(99),
+              ),
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: fg,
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              value,
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: fg,
+              ),
+            ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFilterPill(String code, String label) {
+    final bool active = _filter == code;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => setState(() => _filter = code),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          decoration: BoxDecoration(
+            color: active ? AppColors.primary : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: active ? Colors.white : AppColors.textSecondary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildIncidentCard(EmergencyAlertResult item) {
+    final Color color = _statusColor(item);
+    final String staffName =
+        item.acknowledgedByStaffName ?? item.assignedStaffName ?? 'Chưa phân công';
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.cardBorder),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _openDetail(item),
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(width: 5, color: color),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(13, 12, 13, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            _sourceIcon(item.triggerSource),
+                            size: 16,
+                            color: color,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              _sourceLabel(item.triggerSource),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: color.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(99),
+                            ),
+                            child: Text(
+                              item.statusLabelVi,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: color,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (item.description != null &&
+                          item.description!.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          item.description!,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: AppColors.textSecondary,
+                            height: 1.35,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 8),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${_formatDateTime(item.lastTriggeredAt ?? item.createdAt)} · $staffName',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11.8,
+                                color: AppColors.hint,
+                              ),
+                            ),
+                          ),
+                          const Row(
+                            children: [
+                              Text(
+                                'Xem báo cáo',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.primary,
+                                ),
+                              ),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 16,
+                                color: AppColors.primary,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

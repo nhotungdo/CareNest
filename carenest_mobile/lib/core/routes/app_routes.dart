@@ -86,15 +86,19 @@ abstract final class AppRoutes {
       case caregiverSubmitProfile:
         final CareNestSession session = CareNestSession.instance;
         return MaterialPageRoute<void>(
-          builder: (_) => CaregiverProfileStepScreen(
-            fullName: session.fullName ?? 'Người chăm sóc',
-            phone: session.phone ?? '',
+          builder: (_) => _AdaptiveWatchGuard(
+            child: CaregiverProfileStepScreen(
+              fullName: session.fullName ?? 'Người chăm sóc',
+              phone: session.phone ?? '',
+            ),
           ),
           settings: settings,
         );
       case caregiverHome:
         return MaterialPageRoute<void>(
-          builder: (_) => const CaregiverHomeScreen(),
+          builder: (_) => const _AdaptiveWatchGuard(
+            child: CaregiverHomeScreen(),
+          ),
           settings: settings,
         );
       case forgotPassword:
@@ -122,7 +126,9 @@ abstract final class AppRoutes {
         );
       case soloElderHome:
         return MaterialPageRoute<void>(
-          builder: (_) => const SoloElderHomeScreen(),
+          builder: (_) => const _AdaptiveWatchGuard(
+            child: SoloElderHomeScreen(),
+          ),
           settings: settings,
         );
       case elders:
@@ -224,9 +230,23 @@ class _AdaptiveHomeScreen extends StatelessWidget {
   }
 }
 
+class _AdaptiveWatchGuard extends StatelessWidget {
+  const _AdaptiveWatchGuard({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isWearWatchViewport(context)) {
+      return const WatchSosScreen();
+    }
+    return child;
+  }
+}
+
 bool _isWearWatchViewport(BuildContext context) {
   final Size size = MediaQuery.sizeOf(context);
   final double shortest = size.shortestSide;
   final double longest = size.longestSide;
-  return shortest > 0 && shortest <= 340 && (longest / shortest) <= 1.25;
+  return shortest > 0 && shortest <= 360 && (longest / shortest) <= 1.25;
 }

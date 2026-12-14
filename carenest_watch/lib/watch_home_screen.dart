@@ -47,6 +47,10 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
   String _emergencyVoiceText = '';
   final Set<String> _handledVerifyKeys = <String>{};
   final Set<String> _playedStaffVoiceMsgIds = <String>{};
+  bool _emergencyVoiceBaselineSynced = false;
+  String? _activeStaffVoiceSessionId;
+  String? _activeVerifyAlertId;
+  bool _verifyAnsweredByTap = false;
 
   String _pronoun = 'Con';
   String _honorific = 'Bố';
@@ -149,13 +153,51 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
       }
 
       final Map<String, dynamic>? session = await _api.getActiveVoiceSupport();
-      if (!mounted || session == null) return;
+      if (!mounted) return;
+      final String? openSid =
+          session != null ? (session['id'] ?? '').toString() : null;
+      if (openSid != _activeStaffVoiceSessionId) {
+        setState(() {
+          _activeStaffVoiceSessionId =
+              (openSid != null && openSid.isNotEmpty) ? openSid : null;
+          if (_activeStaffVoiceSessionId != null && !_isListening && !_isBusy) {
+            _statusText = 'Đang nối Staff · Chạm ♥ để nói với Staff';
+          } else if (_activeStaffVoiceSessionId == null &&
+              _statusText.contains('Staff')) {
+            _statusText = 'Chạm hoặc giữ ♥ để nói';
+          }
+        });
+      }
+      if (session == null) {
+        _emergencyVoiceBaselineSynced = true;
+        return;
+      }
       final List<dynamic> rawMsgs =
           (session['messages'] as List<dynamic>?) ?? const <dynamic>[];
       final List<Map<String, dynamic>> staffMsgs = rawMsgs
           .whereType<Map<String, dynamic>>()
           .where((Map<String, dynamic> m) => m['senderRole'] == 'STAFF')
           .toList();
+
+      // Lần đồng bộ đầu tiên khi vừa mở app: bỏ qua các tin nhắn Staff cũ từ trước để không tự bật overlay.
+      if (!_emergencyVoiceBaselineSynced) {
+        _emergencyVoiceBaselineSynced = true;
+        final DateTime now = DateTime.now();
+        for (int i = 0; i < staffMsgs.length; i++) {
+          final Map<String, dynamic> m = staffMsgs[i];
+          final String id = (m['id'] ?? '').toString();
+          if (id.isEmpty) continue;
+          final bool isLast = i == staffMsgs.length - 1;
+          final DateTime? createdAt =
+              DateTime.tryParse((m['createdAt'] ?? '').toString());
+          final bool isJustSent = createdAt != null &&
+              now.difference(createdAt).inSeconds.abs() <= 15;
+          if (!isLast || !isJustSent) {
+            _playedStaffVoiceMsgIds.add(id);
+          }
+        }
+      }
+
       if (staffMsgs.isEmpty) return;
       final Map<String, dynamic> latest = staffMsgs.last;
       final String msgId = (latest['id'] ?? '').toString();
@@ -164,6 +206,49 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
       await _handleHandsFreeStaffVoiceOnWatch(session, latest);
     } catch (_) {
       // Bỏ qua lỗi mạng tạm thời trong chu kỳ polling nền
+    }
+  }
+
+  bool _isSpeechSentinel(String s) {
+    final String v = s.trim();
+    return v.isEmpty ||
+        v == 'UNAVAILABLE' ||
+        v == 'PERMISSION_REQUESTED' ||
+        v == 'PERMISSION_DENIED' ||
+        v == 'MIC_ERROR' ||
+        v == 'NETWORK_ERROR' ||
+        v == 'NO_SPEECH';
+  }
+
+  Future<void> _tapVerificationOutcome(String outcome) async {
+    final String? alertId = _activeVerifyAlertId;
+    if (alertId == null || alertId.isEmpty) return;
+    _verifyAnsweredByTap = true;
+    await _audio.stopListening();
+    await _audio.stopAudio();
+    try {
+      await _api.replyVoiceVerification(
+        alertId: alertId,
+        outcome: outcome,
+        replyText: outcome == 'SAFE'
+            ? 'Người cao tuổi bấm TÔI ỔN trên đồng hồ.'
+            : 'Người cao tuổi bấm CẦN GIÚP trên đồng hồ!',
+      );
+      await _audio.speak(
+        outcome == 'SAFE'
+            ? 'Đã báo nhân viên trực là bác đang ổn.'
+            : 'Đã báo khẩn cấp, nhân viên trực sẽ hỗ trợ bác ngay!',
+        speechRate: _speechRate,
+        volumeLevel: 100,
+      );
+    } catch (_) {
+    } finally {
+      if (mounted) {
+        setState(() {
+          _activeVerifyAlertId = null;
+          _isEmergencyVoiceActive = false;
+        });
+      }
     }
   }
 
@@ -183,8 +268,10 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
     await _audio.stopAudio();
     await _audio.stopListening();
     if (!mounted) return;
+    _verifyAnsweredByTap = false;
     setState(() {
       _isEmergencyVoiceActive = true;
+      _activeVerifyAlertId = alertId;
       _activeReminder = null;
       _emergencyVoiceTitle = 'Staff xác minh 1 lần';
       _emergencyVoiceText = spoken;
@@ -192,23 +279,28 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
 
     try {
       await _audio.playChime('sos');
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      if (!mounted || _verifyAnsweredByTap) return;
       await _audio.speak(
         spoken,
         speechRate: _speechRate,
         volumeLevel: 100,
       );
-      if (!mounted) return;
+      if (!mounted || _verifyAnsweredByTap) return;
       setState(() {
         _emergencyVoiceTitle = 'Mời bác trả lời...';
         _emergencyVoiceText = 'Nói "Tôi ổn" hoặc "Cần giúp"';
       });
-      await _audio.playChime('greeting');
-      final String reply = (await _audio.startListening()).trim();
-      if (!mounted) return;
+      await _audio.playChime('listen');
+      await Future<void>.delayed(const Duration(milliseconds: 220));
+      if (!mounted || _verifyAnsweredByTap) return;
+      final String reply = (await _audio
+              .startListening()
+              .timeout(const Duration(seconds: 12), onTimeout: () => ''))
+          .trim();
+      if (!mounted || _verifyAnsweredByTap) return;
 
-      if (reply.isEmpty ||
-          reply == 'UNAVAILABLE' ||
-          reply == 'PERMISSION_REQUESTED') {
+      if (_isSpeechSentinel(reply)) {
         await _api.replyVoiceVerification(
           alertId: alertId,
           outcome: 'NO_REPLY',
@@ -236,7 +328,10 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
       // Đảm bảo luôn nhả cờ ưu tiên kể cả khi mất mạng
     } finally {
       if (mounted) {
-        setState(() => _isEmergencyVoiceActive = false);
+        setState(() {
+          _activeVerifyAlertId = null;
+          _isEmergencyVoiceActive = false;
+        });
       }
     }
   }
@@ -246,9 +341,8 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
     Map<String, dynamic> latestMsg,
   ) async {
     final String sessionId = (session['id'] ?? '').toString();
-    final String msgId = (latestMsg['id'] ?? '').toString();
-    final String msgText = (latestMsg['messageText'] ?? '').toString();
-    final bool hasAudio = latestMsg['hasAudio'] == true;
+    final String msgText = (latestMsg['messageText'] ?? '').toString().trim();
+    if (msgText.isEmpty) return;
 
     await _audio.stopAudio();
     await _audio.stopListening();
@@ -257,34 +351,29 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
       _isEmergencyVoiceActive = true;
       _activeReminder = null;
       _emergencyVoiceTitle = 'Staff đang nói...';
-      _emergencyVoiceText = msgText.isNotEmpty
-          ? msgText
-          : 'Nhân viên trực đang nói chuyện với bác.';
+      _emergencyVoiceText = msgText;
     });
 
     try {
-      String audioB64 = '';
-      if (hasAudio && msgId.isNotEmpty) {
-        audioB64 = await _api.downloadVoiceAudioBase64(msgId);
-      }
+      // Backend lưu text-only trong MySQL → đồng hồ phát trực tiếp 1 giọng hệ thống TTS tiếng Việt.
       await _audio.speak(
         msgText,
         speechRate: _speechRate,
         volumeLevel: 100,
-        audioBase64: audioB64,
       );
       if (!mounted) return;
       setState(() {
         _emergencyVoiceTitle = 'Mời bác nói lại với Staff...';
         _emergencyVoiceText = 'Nói tự nhiên, đồng hồ sẽ tự gửi';
       });
-      await _audio.playChime('greeting');
-      final String elderReply = (await _audio.startListening()).trim();
+      await _audio.playChime('listen');
+      await Future<void>.delayed(const Duration(milliseconds: 220));
+      final String elderReply = (await _audio
+              .startListening()
+              .timeout(const Duration(seconds: 12), onTimeout: () => ''))
+          .trim();
       if (!mounted) return;
-      if (elderReply.isNotEmpty &&
-          elderReply != 'UNAVAILABLE' &&
-          elderReply != 'PERMISSION_REQUESTED' &&
-          sessionId.isNotEmpty) {
+      if (!_isSpeechSentinel(elderReply) && sessionId.isNotEmpty) {
         await _api.sendVoiceSupportMessage(
           sessionId: sessionId,
           messageText: elderReply,
@@ -454,6 +543,31 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
     }
 
     if (spoken != 'UNAVAILABLE') {
+      // Nếu đang có kênh thoại mở với Staff, gửi thẳng lời nói của bác tới Web Staff!
+      if (_activeStaffVoiceSessionId != null &&
+          _activeStaffVoiceSessionId!.isNotEmpty) {
+        setState(() {
+          _isBusy = true;
+          _lastElderText = spoken;
+          _statusText = 'Đang gửi tới Staff...';
+        });
+        try {
+          await _api.sendVoiceSupportMessage(
+            sessionId: _activeStaffVoiceSessionId!,
+            messageText: spoken,
+          );
+          if (mounted) {
+            setState(() => _statusText = 'Đã gửi Staff: "$spoken"');
+          }
+        } catch (_) {
+          if (mounted) {
+            setState(() => _statusText = 'Lỗi gửi tới Staff, thử lại');
+          }
+        } finally {
+          if (mounted) setState(() => _isBusy = false);
+        }
+        return;
+      }
       await _sendQuestion(spoken);
       return;
     }
@@ -754,6 +868,51 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
                 height: 1.3,
               ),
             ),
+            if (_activeVerifyAlertId != null) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: compact ? 28 : 32,
+                      child: ElevatedButton(
+                        onPressed: () => unawaited(_tapVerificationOutcome('SAFE')),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF16A34A),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          shape: const StadiumBorder(),
+                        ),
+                        child: const Text(
+                          'TÔI ỔN',
+                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: SizedBox(
+                      height: compact ? 28 : 32,
+                      child: ElevatedButton(
+                        onPressed: () =>
+                            unawaited(_tapVerificationOutcome('NEED_HELP')),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFFDC2626),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          shape: const StadiumBorder(),
+                        ),
+                        child: const Text(
+                          'CẦN GIÚP',
+                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ],
         ),
       ),
