@@ -86,16 +86,18 @@ public class CaregiverProfileServiceImpl implements CaregiverProfileService {
         CaregiverDoc doc = uploadedDocument(caregiver.getId(), type).orElseGet(CaregiverDoc::new);
         String previousKey = doc.getStorageObjectKey();
         String objectKey = "caregivers/" + caregiver.getId() + "/" + type + "/" + UUID.randomUUID();
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCompletion(int status) {
-                if (status == STATUS_ROLLED_BACK) {
-                    storage.deleteIfPresent(objectKey);
-                } else if (status == STATUS_COMMITTED && previousKey != null) {
-                    storage.deleteIfPresent(previousKey);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    if (status == STATUS_ROLLED_BACK) {
+                        storage.deleteIfPresent(objectKey);
+                    } else if (status == STATUS_COMMITTED && previousKey != null) {
+                        storage.deleteIfPresent(previousKey);
+                    }
                 }
-            }
-        });
+            });
+        }
         storage.upload(objectKey, bytes);
         doc.setCaregiver(caregiver);
         doc.setDocType(type);

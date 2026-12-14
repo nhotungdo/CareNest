@@ -418,6 +418,7 @@ class ElderMedicalStorageIntegrationTest {
         when(families.findByIdAndAccountStatus(FAMILY_B_ID, AccountStatus.ACTIVE)).thenReturn(Optional.of(otherFamily));
 
         Map<CaregiverDocType, CaregiverDoc> storedDocs = new ConcurrentHashMap<>();
+        Map<String, byte[]> caregiverBlobs = new ConcurrentHashMap<>();
         when(caregiverDocs.save(any(CaregiverDoc.class))).thenAnswer(inv -> {
             CaregiverDoc d = inv.getArgument(0);
             if (d.getId() == null) {
@@ -426,10 +427,19 @@ class ElderMedicalStorageIntegrationTest {
             storedDocs.put(d.getDocType(), d);
             return d;
         });
-        when(caregiverDocs.findFirstByCaregiver_IdAndDocTypeOrderByUploadedAtDesc(any(), any()))
-                .thenAnswer(inv -> Optional.ofNullable(storedDocs.get(inv.getArgument(1))));
+        when(caregiverDocs.findUploaded(any(), any(), any()))
+                .thenAnswer(inv -> {
+                    CaregiverDoc d = storedDocs.get(inv.getArgument(1));
+                    return d == null ? java.util.List.of() : java.util.List.of(d);
+                });
         when(caregiverDocs.uploadedTypes(caregiverId))
                 .thenAnswer(inv -> storedDocs.keySet().stream().toList());
+        org.mockito.Mockito.doAnswer(inv -> {
+            caregiverBlobs.put(inv.getArgument(0), inv.getArgument(1));
+            return null;
+        }).when(caregiverDocumentStorage).upload(any(), any());
+        when(caregiverDocumentStorage.download(any()))
+                .thenAnswer(inv -> caregiverBlobs.get(inv.getArgument(0)));
 
         String caregiverBearer = "Bearer " + tokens.issue(new CustomUserDetails(
                 caregiverId, caregiver.getPhone(), UserRole.CAREGIVER, true, false, null, caregiver.getFullName()));
@@ -451,11 +461,8 @@ class ElderMedicalStorageIntegrationTest {
             CaregiverDoc saved = storedDocs.get(type);
             assertThat(saved).isNotNull();
             assertThat(saved.getFileContent()).isNull();
-            assertThat(saved.getFileUrl()).startsWith("gcs://carenest-caregiver-docs-local/caregivers/"
-                    + caregiverId + "/" + type.name() + "/");
-
-            String objectKey = saved.getFileUrl().substring("gcs://carenest-caregiver-docs-local/".length());
-            assertThat(OBJECTS).containsKey("carenest-caregiver-docs-local/" + objectKey);
+            assertThat(saved.getStorageObjectKey()).startsWith("caregivers/" + caregiverId + "/" + type.name() + "/");
+            assertThat(caregiverBlobs).containsKey(saved.getStorageObjectKey());
 
             byte[] downloaded = mvc.perform(get("/api/v1/caregiver-profiles/{id}/documents/{type}",
                             caregiverId, type.name())
@@ -469,7 +476,6 @@ class ElderMedicalStorageIntegrationTest {
                     .andExpect(status().isForbidden());
         }
 
-        assertThat(BUCKETS).contains("carenest-caregiver-docs-local");
         assertThat(storedDocs).hasSize(4);
     }
 }

@@ -134,7 +134,7 @@ class VoiceSupportBackendTest {
         when(staffs.findByIdAndAccountStatus(STAFF1_ID, AccountStatus.ACTIVE)).thenReturn(Optional.of(staff1));
         when(staffs.findByIdAndAccountStatus(STAFF2_ID, AccountStatus.ACTIVE)).thenReturn(Optional.of(staff2));
         when(elders.findById(ELDER_ID)).thenReturn(Optional.of(elder));
-        when(elders.existsByIdAndFamilyMember_Id(ELDER_ID, FAMILY_ID)).thenReturn(true);
+        when(elders.existsByIdAndGuardianId(ELDER_ID, FAMILY_ID)).thenReturn(true);
     }
 
     @Test
