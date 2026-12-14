@@ -24,6 +24,27 @@ public interface CatalogServiceRepository extends JpaRepository<CatalogService, 
             Pageable page);
 
     List<CatalogService> findAllByOrderByNameAscCodeAsc();
+    List<CatalogService> findAllByActiveTrueOrderByNameAscCodeAsc();
+    Optional<CatalogService> findByCodeAndActiveTrue(String code);
+
+    List<CatalogService> findAllByNameAndActiveTrue(String name);
+
+    default Optional<CatalogService> resolveRequestService(String name) {
+        if (name == null) return Optional.empty();
+        String code = switch (name) {
+            case "Tắm rửa & vệ sinh cá nhân" -> "BATHING";
+            case "Dọn dẹp nhà cửa", "UC30 - Dọn dẹp nhà cửa" -> "HOUSE_CLEANING";
+            case "Nấu ăn & dinh dưỡng" -> "MEAL_PREPARATION";
+            case "Đưa đi khám bệnh" -> "MEDICAL_ESCORT";
+            case "Xoa bóp & hỗ trợ vận động" -> "MOBILITY_ASSISTANCE";
+            case "UC30 - Hỗ trợ ăn uống" -> "MEAL_ASSISTANCE";
+            default -> null;
+        };
+        if (code != null) return findByCodeAndActiveTrue(code);
+        var matches = findAllByNameAndActiveTrue(name);
+        return matches.size() == 1 ? Optional.of(matches.getFirst()) : Optional.empty();
+    }
+
     long countByActive(boolean active);
     boolean existsByCode(String code);
     boolean existsByServiceGroupAndNameAndIdNot(CaregiverSpecialtyGroup serviceGroup, String name, String id);

@@ -88,6 +88,8 @@ class DeviceAndVitalIntegrationTest {
     @MockitoBean EmergencyDispatchLogRepository dispatchLogs;
     @MockitoBean ReminderRepository reminders;
     @MockitoBean ServiceRequestRepository serviceRequests;
+    @MockitoBean CatalogServiceRepository catalogServices;
+    @MockitoBean com.carenest.backend.service.CareBookingService careBookingService;
     @MockitoBean FeedbackRepository feedbacks;
     @MockitoBean ServerMaintenanceRepository serverMaintenances;
     @MockitoBean AiVoiceProfileRepository voiceProfiles;

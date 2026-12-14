@@ -23,6 +23,7 @@ DROP TABLE IF EXISTS feedbacks;
 DROP TABLE IF EXISTS server_maintenances;
 DROP TABLE IF EXISTS assignment_offers;
 DROP TABLE IF EXISTS matching_locations;
+DROP TABLE IF EXISTS booking_payment_attempts;
 DROP TABLE IF EXISTS service_requests;
 DROP TABLE IF EXISTS service_catalog;
 DROP TABLE IF EXISTS caregiver_docs;
@@ -488,6 +489,10 @@ CREATE TABLE service_requests (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     service_address TEXT NULL,
+    draft_version BIGINT NOT NULL DEFAULT 0,
+    family_decided_at DATETIME NULL,
+    family_rejection_reason VARCHAR(500) NULL,
+    watch_rejection_seen_at DATETIME NULL,
     matching_state VARCHAR(24) NOT NULL DEFAULT 'NOT_STARTED',
     matching_round INT NOT NULL DEFAULT 0,
     matching_failures INT NOT NULL DEFAULT 0,
@@ -513,6 +518,20 @@ CREATE TABLE service_requests (
 -- =============================================================================
 -- 14. BẢNG SERVER_MAINTENANCES (Nhật ký Admin bảo trì Server & Hệ thống)
 -- =============================================================================
+CREATE TABLE booking_payment_attempts (
+    id CHAR(36) NOT NULL PRIMARY KEY,
+    request_id CHAR(36) NOT NULL,
+    amount_vnd BIGINT NOT NULL,
+    status VARCHAR(16) NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    expires_at DATETIME(6) NOT NULL,
+    resolved_at DATETIME(6) NULL,
+    KEY ix_booking_payment_latest (request_id, created_at, id),
+    CONSTRAINT fk_booking_payment_request FOREIGN KEY (request_id) REFERENCES service_requests(id),
+    CHECK (amount_vnd > 0),
+    CHECK (status IN ('PENDING', 'SUCCEEDED', 'FAILED', 'EXPIRED'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE matching_locations (
     address_key VARCHAR(500) NOT NULL PRIMARY KEY,
     latitude DOUBLE NOT NULL,

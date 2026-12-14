@@ -1,0 +1,15 @@
+$kind: http-request
+order: 1000
+method: GET
+url: '{{base_url}}/api/v1/service-requests/{{draft_id}}'
+headers:
+  Authorization: 'Bearer {{family_token}}'
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Family receives the draft version', () => {
+        pm.response.to.have.status(200);
+        const draft = pm.response.json().data;
+        pm.expect(draft.version).to.be.a('number');
+        pm.collectionVariables.set('draft_version', draft.version);
+      });

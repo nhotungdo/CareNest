@@ -116,6 +116,8 @@ class ApiSecurityTest {
     @MockitoBean EmergencyDispatchLogRepository dispatchLogs;
     @MockitoBean ReminderRepository reminders;
     @MockitoBean ServiceRequestRepository serviceRequests;
+    @MockitoBean CatalogServiceRepository catalogServices;
+    @MockitoBean com.carenest.backend.service.CareBookingService careBookingService;
     @MockitoBean FeedbackRepository feedbacks;
     @MockitoBean ServerMaintenanceRepository serverMaintenances;
     @MockitoBean AiVoiceProfileRepository voiceProfiles;
@@ -181,7 +183,12 @@ class ApiSecurityTest {
                 "/manager/service-coordination/catalog/{id}/status",
                 "/manager/service-coordination/jobs", "/manager/service-coordination/jobs/{id}/candidates",
                 "/manager/service-coordination/jobs/{id}/assignment",
-                "/caregiver-docs/{id}", "/service-requests",
+                "/caregiver-docs/{id}", "/service-requests", "/service-requests/{id}",
+                "/service-requests/{id}/decision", "/service-requests/watch/rejections",
+                "/service-requests/watch/rejections/{id}/ack",
+                "/service-requests/booking-catalog", "/service-requests/booking", "/service-requests/{id}/booking",
+                "/service-requests/{id}/booking/payment-attempts",
+                "/service-requests/{id}/booking/payment-attempts/{attemptId}/demo-result",
                 "/server-maintenances", "/server-maintenances/{id}",
                 "/feedbacks", "/feedbacks/{id}/acknowledge", "/feedbacks/{id}",
                 "/companion/elders/{elderId}/options",

@@ -66,6 +66,7 @@ flutter:
     - assets/vietnam_work_areas.json
     - assets/images/carenest_logo.png
     - assets/images/carenest_watch_icon.png
+    - assets/images/carenest_payment_demo_qr.png
 
   # To add assets to your application, add an assets section, like this:
   # assets:

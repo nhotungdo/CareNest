@@ -43,6 +43,7 @@ import com.carenest.backend.repository.AiVoiceProfileRepository;
 import com.carenest.backend.repository.ElderRepository;
 import com.carenest.backend.repository.EmergencyAlertRepository;
 import com.carenest.backend.repository.ServiceRequestRepository;
+import com.carenest.backend.repository.CatalogServiceRepository;
 import com.carenest.backend.repository.SmartwatchRepository;
 import com.carenest.backend.repository.VitalRecordRepository;
 import com.carenest.backend.security.CustomUserDetails;
@@ -69,6 +70,7 @@ public class CompanionServiceImpl implements CompanionService {
     private final VitalRecordRepository vitalRecords;
     private final EmergencyAlertRepository emergencyAlerts;
     private final ServiceRequestRepository serviceRequests;
+    private final CatalogServiceRepository catalog;
     private final UserDataAccess access;
     private final GeminiClient geminiClient;
     private final GoogleCloudSpeechClient speechClient;
@@ -445,8 +447,17 @@ public class CompanionServiceImpl implements CompanionService {
 
         if (cmd.operation() == VoiceCareRequestParser.Operation.REVISE && existingDraft.isPresent()) {
             ServiceRequest draft = existingDraft.get();
+            if (cmd.hasExplicitTime() && !cmd.requestedTime().isAfter(now)) {
+                return "Dạ " + elderTitle + " chọn giúp " + aiSelf + " một giờ thực hiện trong tương lai nhé.";
+            }
             if (cmd.hasExplicitService()) {
-                draft.setServiceName(cmd.serviceName());
+                var service = catalog.resolveRequestService(cmd.serviceName()).orElse(null);
+                if (service == null || service.getPriceVnd() <= 0) {
+                    return "Dạ dịch vụ này chưa có trong danh mục đặt lịch. " + elderTitle
+                            + " có thể nói tên dịch vụ khác ạ.";
+                }
+                draft.setCatalogService(service);
+                draft.setServiceName(service.getName());
             }
             if (cmd.hasExplicitTime()) {
                 draft.setRequestedTime(cmd.requestedTime());
@@ -459,6 +470,13 @@ public class CompanionServiceImpl implements CompanionService {
                     + " rồi ạ. " + setting.getElderHonorific() + " có muốn chỉnh thêm gì không ạ?";
         }
 
+        var service = catalog.resolveRequestService(cmd.serviceName()).orElse(null);
+        if (!cmd.hasExplicitService() || service == null || service.getPriceVnd() <= 0 || !cmd.hasExplicitTime()
+                || !cmd.requestedTime().isAfter(now)) {
+            return "Dạ " + elderTitle + " cho " + aiSelf
+                    + " biết tên dịch vụ đang cung cấp và giờ thực hiện trong tương lai nhé. "
+                    + "Ví dụ: đặt dịch vụ dọn nhà lúc 9 giờ sáng mai.";
+        }
         Elder elder = elders.findById(session.getElderId()).orElseThrow(ResourceNotFoundException::new);
         FamilyMember family = elder.getFamilyMember();
         if (family == null) {
@@ -473,7 +491,8 @@ public class CompanionServiceImpl implements CompanionService {
         draft.setElder(elder);
         draft.setSmartwatch(watch);
         draft.setFamilyMember(family);
-        draft.setServiceName(cmd.serviceName());
+        draft.setCatalogService(service);
+        draft.setServiceName(service.getName());
         draft.setElderVoiceTranscript(elderText);
         draft.setRequestedTime(cmd.requestedTime());
         draft.setStatus(ServiceRequestStatus.DRAFT_WAITING_FAMILY);

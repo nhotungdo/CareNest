@@ -99,7 +99,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
     }
     try {
       final List<Map<String, dynamic>> due = await _api.getDueReminders();
-      if (!mounted || due.isEmpty) return;
+      if (!mounted) return;
       for (final Map<String, dynamic> item in due) {
         final String id = (item['id'] ?? '').toString();
         final bool manual = item['triggeredManually'] == true;
@@ -124,11 +124,33 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
           volumeLevel: _volumeLevel,
           audioBase64: audioB64,
         );
-        break;
+        return;
       }
+      await _pollCareRequestRejections();
     } catch (_) {
       // Bỏ qua lỗi mạng tạm thời trong chu kỳ polling nền.
     }
+  }
+
+  Future<void> _pollCareRequestRejections() async {
+    final notices = await _api.getCareRequestRejections();
+    if (!mounted ||
+        notices.isEmpty ||
+        _isEmergencyVoiceActive ||
+        _isBusy ||
+        _isListening ||
+        _activeReminder != null) {
+      return;
+    }
+    final notice = notices.first;
+    setState(() {
+      _activeReminder = {
+        'careRequestRejectionId': notice['id'],
+        'reminderTitle': 'Gia đình đã từ chối',
+        'voicePromptText':
+            "${notice['serviceName']}\nLý do: ${notice['reason']}",
+      };
+    });
   }
 
   /// Đồng bộ Tùng (UC-17 & UC-23): Kiểm tra xác minh 1x & giọng nói trực tiếp từ Staff (Mức ưu tiên 1, không cần chạm).
@@ -761,6 +783,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
   }
 
   Widget _buildReminderOverlay(bool compact, Map<String, dynamic> reminder) {
+    final rejectionId = reminder['careRequestRejectionId'] as String?;
     final String time = (reminder['remindTime'] as String?) ?? '';
     final String title =
         (reminder['reminderTitle'] as String?) ?? 'Nhắc uống thuốc';
@@ -786,7 +809,11 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
                 ),
                 const SizedBox(width: 4),
                 Text(
-                  time.isNotEmpty ? 'NHẮC $time' : 'NHẮC LỊCH',
+                  rejectionId != null
+                      ? 'YÊU CẦU CHĂM SÓC'
+                      : time.isNotEmpty
+                      ? 'NHẮC $time'
+                      : 'NHẮC LỊCH',
                   style: TextStyle(
                     color: const Color(0xFFFBBF24),
                     fontWeight: FontWeight.w800,
@@ -831,6 +858,13 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
               key: const ValueKey<String>('watch-reminder-dismiss-button'),
               onTap: () {
                 unawaited(_audio.stopAudio());
+                if (rejectionId != null) {
+                  unawaited(
+                    _api
+                        .acknowledgeCareRequestRejection(rejectionId)
+                        .catchError((_) {}),
+                  );
+                }
                 setState(() => _activeReminder = null);
               },
               child: Container(

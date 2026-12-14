@@ -1,0 +1,95 @@
+import 'package:carenest_mobile/core/network/api_client.dart';
+import 'package:carenest_mobile/features/booking/draft_requests_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class _DraftClient extends ApiClient {
+  int version = 0;
+  final submittedVersions = <int>[];
+
+  Map<String, dynamic> get draft => {
+    'id': 'request-1',
+    'serviceName': version == 0 ? 'Hỗ trợ ăn uống' : 'Chuẩn bị bữa ăn',
+    'elderName': 'Người cao tuổi mẫu',
+    'requestedTime': '2026-12-20T09:00:00',
+    'status': 'DRAFT_WAITING_FAMILY',
+    'version': version,
+  };
+
+  @override
+  Future<Map<String, dynamic>> get(String path) async {
+    if (path.endsWith('/booking')) {
+      return {
+        ...draft,
+        'startsAt': '2026-12-20T09:00:00',
+        'address': 'Địa chỉ thử nghiệm',
+        'demoEnabled': true,
+        'confirmed': false,
+      };
+    }
+    return path.contains('?')
+        ? {
+            'items': [draft],
+            'totalPages': 1,
+          }
+        : draft;
+  }
+
+  @override
+  Future<ApiHttpResult> getResult(String path) async => const ApiHttpResult(
+    statusCode: 200,
+    data: [
+      {
+        'id': 'meal-prep',
+        'name': 'Chuẩn bị bữa ăn',
+        'priceVnd': 90000,
+        'durationMinutes': 60,
+      },
+    ],
+  );
+
+  @override
+  Future<Map<String, dynamic>> put(
+    String path, {
+    Map<String, dynamic>? body,
+  }) async {
+    expect(path, '/service-requests/request-1/decision');
+    expect(body!['decision'], 'APPROVE');
+    final submitted = body['version'] as int;
+    submittedVersions.add(submitted);
+    if (submitted != version) {
+      throw const ApiException(statusCode: 409, message: 'Stale');
+    }
+    return {...draft, 'status': 'FAMILY_APPROVED'};
+  }
+}
+
+void main() {
+  testWidgets(
+    'reloads a stale draft before approving and hands off after save',
+    (tester) async {
+      final client = _DraftClient();
+      addTearDown(client.close);
+      await tester.pumpWidget(
+        MaterialApp(home: DraftRequestsScreen(client: client)),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Hỗ trợ ăn uống'));
+      await tester.pumpAndSettle();
+      client.version = 1;
+      await tester.tap(find.text('Duyệt yêu cầu'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chuẩn bị bữa ăn'), findsOneWidget);
+      expect(
+        find.text('Yêu cầu đã thay đổi. Vui lòng xem lại nội dung mới.'),
+        findsOneWidget,
+      );
+      expect(find.text('Xác nhận đặt dịch vụ'), findsNothing);
+      await tester.tap(find.text('Duyệt yêu cầu'));
+      await tester.pumpAndSettle();
+      expect(client.submittedVersions, [0, 1]);
+      expect(find.text('Xác nhận đặt dịch vụ'), findsOneWidget);
+      expect(find.text('Đã duyệt yêu cầu'), findsOneWidget);
+    },
+  );
+}

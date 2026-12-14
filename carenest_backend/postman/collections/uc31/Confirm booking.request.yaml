@@ -1,0 +1,22 @@
+$kind: http-request
+order: 1000
+method: PUT
+url: '{{base_url}}/api/v1/service-requests/{{booking_request_id}}/booking'
+headers:
+  Authorization: 'Bearer {{family_token}}'
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {"catalogServiceId":"{{catalog_service_id}}","version":{{draft_version}},"priceVnd":{{price_vnd}},"durationMinutes":{{duration_minutes}},"startsAt":"{{starts_at}}","address":"{{service_address}}"}
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Confirmed booking opens a pending demo attempt', () => {
+        pm.response.to.have.status(200);
+        const booking = pm.response.json().data;
+        pm.expect(booking.confirmed).to.equal(true);
+        pm.expect(booking.paidAt).to.equal(null);
+        pm.expect(booking.payment.status).to.equal('PENDING');
+        pm.collectionVariables.set('demo_attempt_id', booking.payment.id);
+      });

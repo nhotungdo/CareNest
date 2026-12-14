@@ -6,7 +6,7 @@ import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/constants/app_text_styles.dart';
 import 'package:carenest_mobile/core/network/api_client.dart';
 import 'package:carenest_mobile/core/network/carenest_session.dart';
-import 'package:carenest_mobile/features/booking/booking_screen.dart';
+import 'package:carenest_mobile/features/booking/draft_requests_screen.dart';
 import 'package:carenest_mobile/features/camera/camera_screen.dart';
 import 'package:carenest_mobile/features/elder/elder_profile_model.dart';
 import 'package:carenest_mobile/features/health/health_screen.dart';
@@ -151,7 +151,7 @@ class _HomeDashboardTab extends StatefulWidget {
 }
 
 class _HomeDashboardTabState extends State<_HomeDashboardTab> {
-  bool _voiceRequestVisible = true;
+
 
   @override
   Widget build(BuildContext context) {
@@ -403,118 +403,37 @@ class _HomeDashboardTabState extends State<_HomeDashboardTab> {
                     ),
                     const SizedBox(height: 16),
 
-                    // 3. Yêu cầu từ Bác cần duyệt
-                    if (_voiceRequestVisible) ...[
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFFF8F3),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: const Color(0xFFFED7AA)),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Row(
-                              children: [
-                                Icon(
-                                  Icons.notifications_active_outlined,
-                                  size: 20,
-                                  color: Color(0xFFC2410C),
-                                ),
-                                SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    'Yêu cầu từ Bác cần duyệt',
-                                    style: TextStyle(
-                                      fontSize: 15.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: Color(0xFF7C2D12),
-                                    ),
-                                  ),
-                                ),
-                              ],
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF8F3),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: const Color(0xFFFED7AA)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Yêu cầu từ Bác cần duyệt',
+                            style: TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF7C2D12),
                             ),
-                            const SizedBox(height: 8),
-                            const Text(
-                              'Bác Lan nói qua đồng hồ: “Nhờ người đến hỗ trợ tắm rửa chiều mai lúc 14:00”.',
-                              style: TextStyle(
-                                fontSize: 13.5,
-                                color: Color(0xFF431407),
-                                height: 1.4,
+                          ),
+                          const SizedBox(height: 12),
+                          FilledButton(
+                            onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const DraftRequestsScreen(),
                               ),
                             ),
-                            const SizedBox(height: 12),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: SizedBox(
-                                    height: 46,
-                                    child: ElevatedButton(
-                                      onPressed: () {
-                                        Navigator.of(context).push(
-                                          MaterialPageRoute<void>(
-                                            builder: (_) => BookingScreen(
-                                              elderName: widget.elderName,
-                                            ),
-                                          ),
-                                        );
-                                      },
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: AppColors.primary,
-                                        foregroundColor: Colors.white,
-                                        elevation: 0,
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(13),
-                                        ),
-                                      ),
-                                      child: const Text(
-                                        'Duyệt lịch',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: SizedBox(
-                                    height: 46,
-                                    child: OutlinedButton(
-                                      onPressed: () {
-                                        setState(
-                                          () => _voiceRequestVisible = false,
-                                        );
-                                      },
-                                      style: OutlinedButton.styleFrom(
-                                        backgroundColor: Colors.white,
-                                        foregroundColor: AppColors.textPrimary,
-                                        side: const BorderSide(
-                                          color: AppColors.inputBorder,
-                                        ),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(13),
-                                        ),
-                                      ),
-                                      child: const Text(
-                                        'Từ chối',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
+                            child: const Text('Duyệt lịch'),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 16),
-                    ],
+                    ),
+                    const SizedBox(height: 16),
 
                     // 4. Dịch vụ hỗ trợ thêm
                     Container(
@@ -572,9 +491,7 @@ class _HomeDashboardTabState extends State<_HomeDashboardTab> {
                             onTap: () {
                               Navigator.of(context).push(
                                 MaterialPageRoute<void>(
-                                  builder: (_) => BookingScreen(
-                                    elderName: widget.elderName,
-                                  ),
+                                  builder: (_) => const DraftRequestsScreen(),
                                 ),
                               );
                             },
@@ -596,7 +513,7 @@ class _HomeDashboardTabState extends State<_HomeDashboardTab> {
                                   SizedBox(width: 8),
                                   Flexible(
                                     child: Text(
-                                      'Tự đặt thêm dịch vụ',
+                                      'Xem yêu cầu chăm sóc',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(

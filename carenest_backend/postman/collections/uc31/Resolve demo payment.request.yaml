@@ -1,0 +1,22 @@
+$kind: http-request
+order: 2000
+method: PUT
+url: '{{base_url}}/api/v1/service-requests/{{booking_request_id}}/booking/payment-attempts/{{demo_attempt_id}}/demo-result'
+headers:
+  Authorization: 'Bearer {{family_token}}'
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {"outcome":"{{demo_outcome}}"}
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Payment outcome is reflected on the server', () => {
+        pm.response.to.have.status(200);
+        const booking = pm.response.json().data;
+        const succeeded = pm.variables.get('demo_outcome') === 'SUCCESS';
+        pm.expect(booking.payment.status).to.equal(succeeded ? 'SUCCEEDED' : 'FAILED');
+        if (succeeded) pm.expect(booking.paidAt).to.be.a('string');
+        else pm.expect(booking.paidAt).to.equal(null);
+      });
