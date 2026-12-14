@@ -346,12 +346,40 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
     );
   }
 
-  Future<void> _loadVitals({bool manualRemeasure = false}) async {
+  Future<void> _loadVitals({
+    bool manualRemeasure = false,
+    bool simulateAbnormal = false,
+  }) async {
     if (_isMeasuringVitals) return;
     if (manualRemeasure) {
       setState(() => _isMeasuringVitals = true);
       await Future<void>.delayed(const Duration(milliseconds: 650));
       if (!mounted) return;
+      final int measuredHr =
+          simulateAbnormal ? 136 : 68 + _random.nextInt(28);
+      final int measuredSpo2 =
+          simulateAbnormal ? 86 : 93 + _random.nextInt(7);
+      bool violated = false;
+      try {
+        final Map<String, dynamic>? syncRes = await _api.syncVitalRecord(
+          heartRate: measuredHr,
+          spo2: measuredSpo2,
+        );
+        violated = (syncRes?['violated'] as bool?) ?? false;
+      } catch (_) {
+        // Fallback hiển thị local nếu tạm mất mạng
+      }
+      if (!mounted) return;
+      setState(() {
+        _connected = true;
+        _heartRate = '$measuredHr';
+        _spo2 = '$measuredSpo2%';
+        _statusText = violated
+            ? 'Vượt ngưỡng! Đã báo Staff'
+            : 'Đã đồng bộ $measuredHr bpm · $measuredSpo2%';
+        _isMeasuringVitals = false;
+      });
+      return;
     }
     try {
       final Map<String, dynamic>? latest = await _api.getLatestVitalRecord();
@@ -365,12 +393,11 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
           _spo2 = '$rawSpo2%';
         });
       } else {
-        final int measuredHr = manualRemeasure
-            ? 72 + _random.nextInt(11)
-            : (_heartRate == '--' ? 76 : int.tryParse(_heartRate) ?? 76);
-        final int measuredSpo2 = manualRemeasure
-            ? 96 + _random.nextInt(4)
-            : (_spo2 == '--' ? 97 : int.tryParse(_spo2.replaceAll('%', '')) ?? 97);
+        final int measuredHr =
+            _heartRate == '--' ? 76 : int.tryParse(_heartRate) ?? 76;
+        final int measuredSpo2 = _spo2 == '--'
+            ? 97
+            : int.tryParse(_spo2.replaceAll('%', '')) ?? 97;
         setState(() {
           _heartRate = '$measuredHr';
           _spo2 = '$measuredSpo2%';
@@ -378,17 +405,11 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
       }
     } catch (_) {
       if (!mounted) return;
-      if (manualRemeasure || _heartRate == '--') {
-        final int measuredHr = manualRemeasure ? 72 + _random.nextInt(11) : 76;
-        final int measuredSpo2 = manualRemeasure ? 96 + _random.nextInt(4) : 97;
+      if (_heartRate == '--') {
         setState(() {
-          _heartRate = '$measuredHr';
-          _spo2 = '$measuredSpo2%';
+          _heartRate = '76';
+          _spo2 = '97%';
         });
-      }
-    } finally {
-      if (mounted && manualRemeasure) {
-        setState(() => _isMeasuringVitals = false);
       }
     }
   }
@@ -1157,6 +1178,10 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
             label: _isMeasuringVitals ? 'Đang đo...' : 'Đo lại',
             compact: compact,
             onTap: () => _loadVitals(manualRemeasure: true),
+            onLongPress: () => _loadVitals(
+              manualRemeasure: true,
+              simulateAbnormal: true,
+            ),
           ),
         ],
       ),
@@ -1201,6 +1226,7 @@ class _MiniWatchAction extends StatelessWidget {
     required this.label,
     required this.compact,
     required this.onTap,
+    this.onLongPress,
     this.accent = const Color(0xFF81D4C3),
   });
 
@@ -1208,12 +1234,14 @@ class _MiniWatchAction extends StatelessWidget {
   final String label;
   final bool compact;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
   final Color accent;
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: onTap,
+      onLongPress: onLongPress,
       child: Container(
         padding: EdgeInsets.symmetric(
           horizontal: compact ? 12 : 16,

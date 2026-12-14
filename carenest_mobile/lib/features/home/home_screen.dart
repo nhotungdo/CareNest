@@ -28,6 +28,10 @@ class _HomeScreenState extends State<HomeScreen> {
   int _currentIndex = 0;
   ElderProfileModel? _activeElder;
   bool _hasCameraAlert = false;
+  int? _latestHeartRate;
+  int? _latestSpo2;
+  bool _hrViolated = false;
+  bool _spo2Violated = false;
   Timer? _alertTimer;
 
   @override
@@ -37,7 +41,10 @@ class _HomeScreenState extends State<HomeScreen> {
     if (CareNestSession.instance.isAuthenticated) {
       _alertTimer = Timer.periodic(
         const Duration(seconds: 5),
-        (_) => _checkCameraAlert(),
+        (_) {
+          _checkCameraAlert();
+          _loadLatestVitals();
+        },
       );
     }
   }
@@ -58,6 +65,7 @@ class _HomeScreenState extends State<HomeScreen> {
       if (mounted && list.isNotEmpty) {
         setState(() => _activeElder = list.first);
         unawaited(_checkCameraAlert());
+        unawaited(_loadLatestVitals());
       }
     } catch (_) {
       // Fallback gracefully to default Figma display when offline
@@ -96,6 +104,58 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<void> _loadLatestVitals() async {
+    final String? elderId = _activeElder?.id;
+    if (!CareNestSession.instance.isAuthenticated ||
+        elderId == null ||
+        elderId.isEmpty) {
+      return;
+    }
+    try {
+      final Map<String, dynamic> vitalRes = await ApiClient.instance.get(
+        '/vital-records?elderId=$elderId&page=0&size=1',
+      );
+      final dynamic data = vitalRes['data'] ?? vitalRes;
+      final List<dynamic> items = data is Map<String, dynamic>
+          ? ((data['items'] ?? const <dynamic>[]) as List<dynamic>)
+          : const <dynamic>[];
+      int? hr;
+      int? spo2;
+      if (items.isNotEmpty && items.first is Map<String, dynamic>) {
+        final Map<String, dynamic> first = items.first as Map<String, dynamic>;
+        hr = (first['heartRate'] as num?)?.toInt();
+        spo2 = (first['spo2'] as num?)?.toInt();
+      }
+      int hrLow = 50;
+      int hrHigh = 120;
+      int spo2Min = 92;
+      try {
+        final Map<String, dynamic> watchRes = await ApiClient.instance.get(
+          '/smartwatches?elderId=$elderId&page=0&size=5',
+        );
+        final dynamic wData = watchRes['data'] ?? watchRes;
+        final List<dynamic> wItems = wData is Map<String, dynamic>
+            ? ((wData['items'] ?? const <dynamic>[]) as List<dynamic>)
+            : const <dynamic>[];
+        if (wItems.isNotEmpty && wItems.first is Map<String, dynamic>) {
+          final Map<String, dynamic> w = wItems.first as Map<String, dynamic>;
+          hrLow = (w['minHeartRateSetup'] as num?)?.toInt() ?? hrLow;
+          hrHigh = (w['maxHeartRateSetup'] as num?)?.toInt() ?? hrHigh;
+          spo2Min = (w['minSpo2Setup'] as num?)?.toInt() ?? spo2Min;
+        }
+      } catch (_) {}
+      if (!mounted) return;
+      setState(() {
+        _latestHeartRate = hr;
+        _latestSpo2 = spo2;
+        _hrViolated = hr != null && (hr < hrLow || hr > hrHigh);
+        _spo2Violated = spo2 != null && spo2 < spo2Min;
+      });
+    } catch (_) {
+      // Ignore transient network errors during background poll
+    }
+  }
+
   void _switchTab(int index) {
     setState(() => _currentIndex = index);
   }
@@ -108,6 +168,10 @@ class _HomeScreenState extends State<HomeScreen> {
       _HomeDashboardTab(
         elderName: elderName,
         hasCameraAlert: _hasCameraAlert,
+        latestHeartRate: _latestHeartRate,
+        latestSpo2: _latestSpo2,
+        hrViolated: _hrViolated,
+        spo2Violated: _spo2Violated,
         onReturnFromCamera: _checkCameraAlert,
         onNavigateTab: _switchTab,
       ),
@@ -137,12 +201,20 @@ class _HomeDashboardTab extends StatefulWidget {
   const _HomeDashboardTab({
     required this.elderName,
     required this.hasCameraAlert,
+    this.latestHeartRate,
+    this.latestSpo2,
+    this.hrViolated = false,
+    this.spo2Violated = false,
     required this.onReturnFromCamera,
     required this.onNavigateTab,
   });
 
   final String elderName;
   final bool hasCameraAlert;
+  final int? latestHeartRate;
+  final int? latestSpo2;
+  final bool hrViolated;
+  final bool spo2Violated;
   final Future<void> Function() onReturnFromCamera;
   final ValueChanged<int> onNavigateTab;
 
@@ -340,25 +412,35 @@ class _HomeDashboardTabState extends State<_HomeDashboardTab> {
                       ],
                     ),
                     const SizedBox(height: 10),
-                    const Row(
+                    Row(
                       children: [
                         Expanded(
                           child: _HomeVitalTile(
                             icon: Icons.favorite_rounded,
-                            iconColor: Color(0xFF15803D),
+                            iconColor: widget.hrViolated
+                                ? const Color(0xFFDC2626)
+                                : const Color(0xFF15803D),
                             label: 'Nhịp tim',
-                            value: '76',
-                            sub: 'lần/phút · Tốt',
+                            value: widget.latestHeartRate?.toString() ?? '76',
+                            sub: widget.hrViolated
+                                ? 'lần/phút · Vượt ngưỡng'
+                                : 'lần/phút · Tốt',
                           ),
                         ),
-                        SizedBox(width: 12),
+                        const SizedBox(width: 12),
                         Expanded(
                           child: _HomeVitalTile(
                             icon: Icons.water_drop_outlined,
-                            iconColor: AppColors.primary,
+                            iconColor: widget.spo2Violated
+                                ? const Color(0xFFDC2626)
+                                : AppColors.primary,
                             label: 'Oxy máu',
-                            value: '98%',
-                            sub: 'SpO2 · Ổn định',
+                            value: widget.latestSpo2 != null
+                                ? '${widget.latestSpo2}%'
+                                : '98%',
+                            sub: widget.spo2Violated
+                                ? 'SpO2 · Vượt ngưỡng'
+                                : 'SpO2 · Ổn định',
                           ),
                         ),
                       ],

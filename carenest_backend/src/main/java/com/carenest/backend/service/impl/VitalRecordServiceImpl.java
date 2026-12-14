@@ -45,8 +45,21 @@ public class VitalRecordServiceImpl implements VitalRecordService {
     private final UserDataAccess access;
 
     @Override
-    public PageResponse<VitalRecordResponse> list(CustomUserDetails actor, String elderId, int page, int size) {
+    public PageResponse<VitalRecordResponse> list(
+            CustomUserDetails actor,
+            String elderId,
+            LocalDateTime from,
+            LocalDateTime to,
+            int page,
+            int size) {
         access.requireElderAccess(actor, elderId);
+        if (from != null || to != null) {
+            LocalDateTime safeFrom = from != null ? from : LocalDateTime.now().minusDays(30);
+            LocalDateTime safeTo = to != null ? to : LocalDateTime.now().plusMinutes(1);
+            var records = repository.findByElder_IdAndMeasuredAtBetweenOrderByMeasuredAtDesc(
+                    elderId, safeFrom, safeTo, ApiPage.of(page, size));
+            return PageResponse.from(records.map(this::toResponse));
+        }
         var records = repository.findByElder_IdAndSmartwatch_Elder_IdOrderByMeasuredAtDesc(
                 elderId, elderId, ApiPage.of(page, size));
         return PageResponse.from(records.map(this::toResponse));

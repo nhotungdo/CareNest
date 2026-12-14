@@ -13,7 +13,9 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Pattern;
+import java.time.LocalDateTime;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -31,13 +33,15 @@ public class VitalRecordController {
     private final VitalRecordService service;
 
     @GetMapping
-    @Operation(summary = "List scoped records")
+    @Operation(summary = "List scoped records with optional time range (UC-14)")
     public ApiResponse<PageResponse<VitalRecordResponse>> list(
             @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
             @RequestParam @Pattern(regexp = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}") String elderId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(service.list(actor, elderId, page, size));
+        return ApiResponse.ok(service.list(actor, elderId, from, to, page, size));
     }
 
     @PostMapping("/sync")
