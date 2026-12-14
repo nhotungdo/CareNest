@@ -1,10 +1,15 @@
 package com.carenest.backend;
 
 import com.carenest.backend.config.SecurityConfig;
+import com.carenest.backend.entity.Caregiver;
+import com.carenest.backend.entity.CaregiverDoc;
 import com.carenest.backend.entity.Elder;
 import com.carenest.backend.entity.ElderMedicalAttachment;
 import com.carenest.backend.entity.FamilyMember;
+import com.carenest.backend.entity.Smartwatch;
 import com.carenest.backend.enums.AccountStatus;
+import com.carenest.backend.enums.CaregiverDocType;
+import com.carenest.backend.enums.RecruitmentStatus;
 import com.carenest.backend.enums.UserRole;
 import com.carenest.backend.repository.*;
 import com.carenest.backend.security.*;
@@ -42,6 +47,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(properties = {
         "carenest.jwt.secret=dGVzdC1vbmx5LWtleS10ZXN0LW9ubHkta2V5LXRlc3Q=",
         "carenest.jwt.expiration-ms=900000",
+        "carenest.storage.gcs.caregiver-bucket=carenest-caregiver-docs-local",
         "carenest.storage.gcs.elder-medical-bucket=carenest-elder-medical-local"
 })
 @Import({SecurityConfig.class, JwtTokenProvider.class, ApiAuthenticationEntryPoint.class, ApiAccessDeniedHandler.class,
@@ -179,6 +185,7 @@ class ElderMedicalStorageIntegrationTest {
     @MockitoBean com.carenest.backend.service.AutomaticAssignmentService automaticAssignment;
     @MockitoBean ElderRepository elders;
     @MockitoBean DeviceInventoryRepository deviceInventory;
+    @MockitoBean ElderGuardianRepository elderGuardians;
     @MockitoBean ElderMedicalRecordRepository elderMedicalRecords;
     @MockitoBean ElderMedicalAttachmentRepository elderMedicalAttachments;
     @MockitoBean CameraRepository cameras;
@@ -225,15 +232,30 @@ class ElderMedicalStorageIntegrationTest {
 
         Elder elderA = new Elder();
         elderA.setId(ELDER_A_ID);
-        elderA.setFamilyMember(familyA);
+        elderA.linkGuardian(familyA, "Con gái", true);
         elderA.setFullName("Bà Nguyễn Thị Lan");
+        elderA.setGender(com.carenest.backend.enums.Gender.FEMALE);
+        elderA.setDateOfBirth(java.time.LocalDate.of(1948, 5, 10));
+        elderA.setHomeAddress("128 Võ Văn Tần, Quận 3, TP.HCM");
+
+        when(elders.save(any(Elder.class))).thenAnswer(inv -> inv.getArgument(0));
 
         when(families.findByIdAndAccountStatus(FAMILY_A_ID, AccountStatus.ACTIVE)).thenReturn(Optional.of(familyA));
         when(families.findByIdAndAccountStatus(FAMILY_B_ID, AccountStatus.ACTIVE)).thenReturn(Optional.of(familyB));
-        when(elders.existsByIdAndFamilyMember_Id(ELDER_A_ID, FAMILY_A_ID)).thenReturn(true);
-        when(elders.existsByIdAndFamilyMember_Id(ELDER_A_ID, FAMILY_B_ID)).thenReturn(false);
-        when(elders.existsByIdAndFamilyMember_Id(ELDER_B_ID, FAMILY_B_ID)).thenReturn(true);
+        when(elders.existsByIdAndGuardianId(ELDER_A_ID, FAMILY_A_ID)).thenReturn(true);
+        when(elders.existsByIdAndGuardianId(ELDER_A_ID, FAMILY_B_ID)).thenReturn(false);
+        when(elders.existsByIdAndGuardianId(ELDER_B_ID, FAMILY_B_ID)).thenReturn(true);
         when(elders.findById(ELDER_A_ID)).thenReturn(Optional.of(elderA));
+
+        Smartwatch watchA = new Smartwatch();
+        watchA.setId("88888888-8888-4888-8888-888888888888");
+        watchA.setElder(elderA);
+        watchA.setSerialNumber("CW-A-01");
+        watchA.setMinHeartRateSetup(50);
+        watchA.setMaxHeartRateSetup(110);
+        watchA.setMinSpo2Setup(94);
+        when(smartwatches.findByElder_Id(ELDER_A_ID)).thenReturn(Optional.of(watchA));
+        when(smartwatches.save(any(Smartwatch.class))).thenAnswer(inv -> inv.getArgument(0));
 
         Map<String, ElderMedicalAttachment> savedAttachments = new ConcurrentHashMap<>();
         when(elderMedicalAttachments.save(any(ElderMedicalAttachment.class))).thenAnswer(inv -> {
@@ -263,9 +285,24 @@ class ElderMedicalStorageIntegrationTest {
         String bearerB = "Bearer " + tokens.issue(new CustomUserDetails(
                 FAMILY_B_ID, familyB.getPhone(), UserRole.FAMILY_MEMBER, true, false, null, familyB.getFullName()));
 
-        // 1. Family A uploads sample medical PDF -> stored in bucket carenest-elder-medical-local with key elders/{elderId}/medical-records/{uuid}
+        if (Files.exists(samplePdf)) {
+            // 0. Upload BEFORE sync detects mismatch with registered Elder and MUST NOT store to Docker GCS
+            mvc.perform(multipart("/api/v1/elders/{elderId}/medical-records", ELDER_A_ID)
+                            .file(multipartFile)
+                            .header("Authorization", bearerA))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.message").value("Hồ sơ bệnh án không khớp"))
+                    .andExpect(jsonPath("$.data.code").value("ELDER_PROFILE_MISMATCH"))
+                    .andExpect(jsonPath("$.data.mismatches.length()").value(4));
+            assertThat(savedAttachments).isEmpty();
+            assertThat(OBJECTS).doesNotContainKey("carenest-elder-medical-local/elders/" + ELDER_A_ID);
+        }
+
+        // 1. User picks Option 1 ("nộp hồ sơ bệnh án và sửa các thông tin không khớp theo hồ sơ")
+        //    -> syncs Elder fields, then stores PDF + XLSX in bucket carenest-elder-medical-local
         mvc.perform(multipart("/api/v1/elders/{elderId}/medical-records", ELDER_A_ID)
                         .file(multipartFile)
+                        .param("conflictAction", "SYNC_ELDER_AND_UPLOAD")
                         .header("Authorization", bearerA))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.id").value(ATT_A_ID))
@@ -278,6 +315,13 @@ class ElderMedicalStorageIntegrationTest {
                 .andExpect(jsonPath("$.data.sheetObjectKey").value(org.hamcrest.Matchers.matchesPattern(
                         "^elders/" + ELDER_A_ID + "/medical-sheets/[0-9a-f-]{36}\\.xlsx$")));
 
+        if (Files.exists(samplePdf)) {
+            assertThat(elderA.getGender()).isEqualTo(com.carenest.backend.enums.Gender.MALE);
+            assertThat(elderA.getFullName()).isEqualTo("Ông BÙI VĂN H.");
+            assertThat(elderA.getDateOfBirth()).isEqualTo(java.time.LocalDate.of(1952, 5, 10));
+            assertThat(elderA.getHomeAddress()).contains("Long Thành");
+        }
+
         assertThat(BUCKETS).contains("carenest-elder-medical-local");
         ElderMedicalAttachment storedMeta = savedAttachments.get(ATT_A_ID);
         assertThat(storedMeta).isNotNull();
@@ -286,6 +330,19 @@ class ElderMedicalStorageIntegrationTest {
         if (Files.exists(samplePdf)) {
             assertThat(storedMeta.getExtractedPulse()).isEqualTo(70);
             assertThat(storedMeta.getExtractedHeartRate()).isEqualTo(66);
+            // Docker sheet auto-pushes derived safe thresholds onto the Elder's Smartwatch
+            assertThat(watchA.getMinHeartRateSetup()).isEqualTo(51);
+            assertThat(watchA.getMaxHeartRateSetup()).isEqualTo(105);
+            assertThat(watchA.getMinSpo2Setup()).isEqualTo(94);
+
+            mvc.perform(get("/api/v1/elders/{elderId}/medical-records/latest-sheet-metrics", ELDER_A_ID)
+                            .header("Authorization", bearerA))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.heartRate").value(66))
+                    .andExpect(jsonPath("$.data.pulse").value(70))
+                    .andExpect(jsonPath("$.data.suggestedMinHeartRate").value(51))
+                    .andExpect(jsonPath("$.data.suggestedMaxHeartRate").value(105))
+                    .andExpect(jsonPath("$.data.smartwatchSynced").value(true));
         }
 
         // 2. Family A lists & downloads sample PDF + generated Excel sheet (.xlsx) -> 200 OK
@@ -338,5 +395,81 @@ class ElderMedicalStorageIntegrationTest {
                 .andExpect(status().isOk());
         assertThat(OBJECTS).doesNotContainKey("carenest-elder-medical-local/" + storedMeta.getStorageObjectKey());
         assertThat(OBJECTS).doesNotContainKey("carenest-elder-medical-local/" + storedMeta.getSheetObjectKey());
+    }
+
+    @Test
+    void uploadFourCaregiverDocTypesToGcsBucketAndDownload() throws Exception {
+        String caregiverId = "77777777-7777-4777-8777-777777777777";
+        Caregiver caregiver = new Caregiver();
+        caregiver.setId(caregiverId);
+        caregiver.setPhone("0903334444");
+        caregiver.setFullName("Nguyễn Thị Hoa");
+        caregiver.setAccountStatus(AccountStatus.ACTIVE);
+        caregiver.setRecruitmentStatus(RecruitmentStatus.PENDING);
+
+        FamilyMember otherFamily = new FamilyMember();
+        otherFamily.setId(FAMILY_B_ID);
+        otherFamily.setPhone("0902222222");
+        otherFamily.setAccountStatus(AccountStatus.ACTIVE);
+
+        when(caregivers.findByIdAndAccountStatus(caregiverId, AccountStatus.ACTIVE)).thenReturn(Optional.of(caregiver));
+        when(caregivers.findForUpdate(caregiverId)).thenReturn(Optional.of(caregiver));
+        when(caregivers.findById(caregiverId)).thenReturn(Optional.of(caregiver));
+        when(families.findByIdAndAccountStatus(FAMILY_B_ID, AccountStatus.ACTIVE)).thenReturn(Optional.of(otherFamily));
+
+        Map<CaregiverDocType, CaregiverDoc> storedDocs = new ConcurrentHashMap<>();
+        when(caregiverDocs.save(any(CaregiverDoc.class))).thenAnswer(inv -> {
+            CaregiverDoc d = inv.getArgument(0);
+            if (d.getId() == null) {
+                d.setId(java.util.UUID.randomUUID().toString());
+            }
+            storedDocs.put(d.getDocType(), d);
+            return d;
+        });
+        when(caregiverDocs.findFirstByCaregiver_IdAndDocTypeOrderByUploadedAtDesc(any(), any()))
+                .thenAnswer(inv -> Optional.ofNullable(storedDocs.get(inv.getArgument(1))));
+        when(caregiverDocs.uploadedTypes(caregiverId))
+                .thenAnswer(inv -> storedDocs.keySet().stream().toList());
+
+        String caregiverBearer = "Bearer " + tokens.issue(new CustomUserDetails(
+                caregiverId, caregiver.getPhone(), UserRole.CAREGIVER, true, false, null, caregiver.getFullName()));
+        String otherBearer = "Bearer " + tokens.issue(new CustomUserDetails(
+                FAMILY_B_ID, otherFamily.getPhone(), UserRole.FAMILY_MEMBER, true, false, null, "Người khác"));
+
+        for (CaregiverDocType type : CaregiverDocType.values()) {
+            byte[] docBytes = ("%PDF-1.4\n%" + type.name() + " Caregiver Document\n").getBytes(StandardCharsets.UTF_8);
+            MockMultipartFile mf = new MockMultipartFile(
+                    "file", type.name().toLowerCase() + ".pdf", MediaType.APPLICATION_PDF_VALUE, docBytes);
+
+            mvc.perform(multipart(org.springframework.http.HttpMethod.PUT,
+                            "/api/v1/caregiver-profiles/me/documents/{type}", type.name())
+                            .file(mf)
+                            .header("Authorization", caregiverBearer))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.documents", org.hamcrest.Matchers.hasItem(type.name())));
+
+            CaregiverDoc saved = storedDocs.get(type);
+            assertThat(saved).isNotNull();
+            assertThat(saved.getFileContent()).isNull();
+            assertThat(saved.getFileUrl()).startsWith("gcs://carenest-caregiver-docs-local/caregivers/"
+                    + caregiverId + "/" + type.name() + "/");
+
+            String objectKey = saved.getFileUrl().substring("gcs://carenest-caregiver-docs-local/".length());
+            assertThat(OBJECTS).containsKey("carenest-caregiver-docs-local/" + objectKey);
+
+            byte[] downloaded = mvc.perform(get("/api/v1/caregiver-profiles/{id}/documents/{type}",
+                            caregiverId, type.name())
+                            .header("Authorization", caregiverBearer))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsByteArray();
+            assertThat(downloaded).isEqualTo(docBytes);
+
+            mvc.perform(get("/api/v1/caregiver-profiles/{id}/documents/{type}", caregiverId, type.name())
+                            .header("Authorization", otherBearer))
+                    .andExpect(status().isForbidden());
+        }
+
+        assertThat(BUCKETS).contains("carenest-caregiver-docs-local");
+        assertThat(storedDocs).hasSize(4);
     }
 }

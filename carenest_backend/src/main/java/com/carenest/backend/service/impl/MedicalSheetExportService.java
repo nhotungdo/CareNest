@@ -1,15 +1,22 @@
 package com.carenest.backend.service.impl;
 
 import com.carenest.backend.service.impl.MedicalRecordParserService.ParsedMedicalData;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
+import javax.xml.parsers.DocumentBuilderFactory;
 import org.springframework.stereotype.Service;
+import org.w3c.dom.Element;
+import org.w3c.dom.NodeList;
 
 /**
  * Tạo file bảng tính Excel (.xlsx) chứa thông tin bệnh án đã phân tách
@@ -20,6 +27,101 @@ public class MedicalSheetExportService {
     public static final String XLSX_CONTENT_TYPE =
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     private static final DateTimeFormatter TS_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
+    public record SheetMetrics(
+            String patientName,
+            Double spo2,
+            Integer heartRate,
+            Integer pulse,
+            String diagnosis) {
+    }
+
+    public record SuggestedThresholds(
+            int minHeartRateSetup,
+            int maxHeartRateSetup,
+            int minSpo2Setup) {
+    }
+
+    public SheetMetrics readMetricsFromXlsx(byte[] xlsxBytes) {
+        if (xlsxBytes == null || xlsxBytes.length == 0) {
+            return new SheetMetrics(null, null, null, null, null);
+        }
+        try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(xlsxBytes))) {
+            ZipEntry entry;
+            while ((entry = zis.getNextEntry()) != null) {
+                if ("xl/worksheets/sheet1.xml".equals(entry.getName())) {
+                    byte[] xmlBytes = zis.readAllBytes();
+                    return parseSheet1Xml(xmlBytes);
+                }
+            }
+        } catch (Exception ignored) {
+            return new SheetMetrics(null, null, null, null, null);
+        }
+        return new SheetMetrics(null, null, null, null, null);
+    }
+
+    public SuggestedThresholds computeSuggestedThresholds(Double spo2, Integer heartRate, Integer pulse) {
+        Integer hrBase = heartRate != null ? heartRate : pulse;
+        int minHr = hrBase != null ? Math.max(45, Math.min(180, hrBase - 15)) : 50;
+        int upperBase = hrBase != null
+                ? Math.max(heartRate != null ? heartRate : hrBase, pulse != null ? pulse : hrBase)
+                : 75;
+        int maxHr = hrBase != null ? Math.max(minHr + 20, Math.min(200, upperBase + 35)) : 110;
+        int minSpo2 = spo2 != null ? Math.max(70, Math.min(100, (int) Math.round(spo2) - 4)) : 94;
+        return new SuggestedThresholds(minHr, maxHr, minSpo2);
+    }
+
+    private SheetMetrics parseSheet1Xml(byte[] xmlBytes) throws Exception {
+        DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
+        dbf.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        dbf.setNamespaceAware(false);
+        var doc = dbf.newDocumentBuilder().parse(new ByteArrayInputStream(xmlBytes));
+        NodeList cells = doc.getElementsByTagName("c");
+        Map<String, String> row2 = new HashMap<>();
+        for (int i = 0; i < cells.getLength(); i++) {
+            Element cell = (Element) cells.item(i);
+            String ref = cell.getAttribute("r");
+            if (ref != null && ref.endsWith("2") && ref.length() >= 2 && Character.isLetter(ref.charAt(0))) {
+                String text = cell.getTextContent();
+                if (text != null) {
+                    row2.put(ref, text.trim());
+                }
+            }
+        }
+        String patientName = normalizeCellText(row2.get("D2"));
+        Double spo2 = parseNullableDouble(row2.get("G2"));
+        Integer heartRate = parseNullableInt(row2.get("H2"));
+        Integer pulse = parseNullableInt(row2.get("I2"));
+        String diagnosis = normalizeCellText(row2.get("M2"));
+        return new SheetMetrics(patientName, spo2, heartRate, pulse, diagnosis);
+    }
+
+    private static String normalizeCellText(String val) {
+        if (val == null || val.isBlank() || "Chưa ghi nhận".equalsIgnoreCase(val.trim())) {
+            return null;
+        }
+        return val.trim();
+    }
+
+    private static Double parseNullableDouble(String val) {
+        String clean = normalizeCellText(val);
+        if (clean == null) return null;
+        try {
+            return Double.parseDouble(clean.replace(',', '.'));
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
+
+    private static Integer parseNullableInt(String val) {
+        String clean = normalizeCellText(val);
+        if (clean == null) return null;
+        try {
+            return Integer.parseInt(clean);
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
 
     public byte[] buildMedicalSheetXlsx(
             String recordId,

@@ -416,8 +416,8 @@ void main() {
   ) async {
     await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
 
-    // 1. Screen 1: Trang chủ Gia đình (Figma 78:1804)
-    expect(find.text('CareNest · Gia đình'), findsOneWidget);
+    // 1. Screen 1: Trang chủ Người giám hộ (Figma 78:1804)
+    expect(find.text('CareNest · Người giám hộ'), findsOneWidget);
     expect(find.text('Bà Nguyễn Thị Lan'), findsOneWidget);
     expect(find.text('Xem Camera trực tiếp'), findsOneWidget);
     expect(find.text('Đồng hồ AI của Mẹ'), findsOneWidget);
@@ -542,7 +542,7 @@ void main() {
     );
 
     expect(find.text('Tài khoản người dùng'), findsOneWidget);
-    expect(find.text('Đăng ký Gia đình'), findsOneWidget);
+    expect(find.text('Đăng ký Người giám hộ'), findsOneWidget);
     expect(find.text('Người cao tuổi được theo dõi'), findsOneWidget);
     expect(
       find.byKey(const ValueKey<String>('elder-phone-field')),
@@ -585,9 +585,9 @@ void main() {
 
     final Finder familySubmitBtn = find.widgetWithText(
       ElevatedButton,
-      'Tạo tài khoản Gia đình',
+      'Tạo tài khoản Người giám hộ',
     );
-    await tester.drag(find.byType(SingleChildScrollView), const Offset(0, -350));
+    await tester.drag(find.byType(SingleChildScrollView), const Offset(0, -450));
     await tester.pumpAndSettle();
     await tester.ensureVisible(familySubmitBtn);
     await tester.pumpAndSettle();
@@ -601,6 +601,80 @@ void main() {
     expect(capturedPayload!['familyMemberName'], 'Nguyễn Minh Anh');
     expect(capturedPayload!['phone'], '0905556666');
     expect(capturedPayload!['familyMemberPhone'], '0905556666');
+  });
+
+  testWidgets('UC-01 Register with optional 2nd Guardian includes secondary fields', (
+    WidgetTester tester,
+  ) async {
+    Map<String, dynamic>? capturedPayload;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FamilyRegisterScreen(
+          onSubmitOverride: (Map<String, dynamic> payload) async {
+            capturedPayload = payload;
+          },
+        ),
+      ),
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('family-name-field')),
+      'Nguyễn Minh Anh',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('family-phone-field')),
+      '0905556666',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('family-password-field')),
+      '12345678',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('elder-name-field')),
+      'Bác Nguyễn Thị Lan',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('elder-age-field')),
+      '74',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('elder-address-field')),
+      '128 Võ Văn Tần, Quận 3',
+    );
+
+    final Finder toggle = find.byKey(
+      const ValueKey<String>('toggle-secondary-guardian'),
+    );
+    await tester.ensureVisible(toggle);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('secondary-guardian-name-field')),
+      'Nguyễn Minh Tuấn',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('secondary-guardian-phone-field')),
+      '0909888777',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('secondary-guardian-password-field')),
+      '12345678',
+    );
+
+    final Finder submitBtn = find.widgetWithText(
+      ElevatedButton,
+      'Tạo tài khoản Người giám hộ',
+    );
+    await tester.ensureVisible(submitBtn);
+    await tester.tap(submitBtn);
+    await tester.pumpAndSettle();
+
+    expect(capturedPayload, isNotNull);
+    expect(capturedPayload!['secondaryGuardianName'], 'Nguyễn Minh Tuấn');
+    expect(capturedPayload!['secondaryGuardianPhone'], '0909888777');
+    expect(capturedPayload!['secondaryGuardianPassword'], '12345678');
   });
 
   testWidgets('Caregiver can open the submission form after registration', (
@@ -757,7 +831,7 @@ void main() {
 
     await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
     await tester.pumpAndSettle();
-    expect(find.text('CareNest · Gia đình'), findsOneWidget);
+    expect(find.text('CareNest · Người giám hộ'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -885,5 +959,54 @@ void main() {
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('UC-05 Guardian can add a 2nd Elder with coGuardianPhones', (
+    WidgetTester tester,
+  ) async {
+    Map<String, dynamic>? capturedPayload;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ElderFormScreen(
+          onSubmitOverride: (Map<String, dynamic> payload) async {
+            capturedPayload = payload;
+          },
+        ),
+      ),
+    );
+
+    final List<Finder> textFields = <Finder>[];
+    expect(find.byKey(const ValueKey<String>('co-guardian-phone-field')), findsOneWidget);
+    final Finder nameField = find.widgetWithText(TextFormField, '');
+    await tester.enterText(nameField.first, 'Trần Văn Nam');
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('co-guardian-phone-field')),
+      '0909888777',
+    );
+    expect(textFields, isEmpty);
+
+    // Fill address & emergency phone by hint texts
+    final Finder addrField = find.byWidgetPredicate(
+      (Widget w) =>
+          w is TextField &&
+          w.decoration?.hintText == '128 Nguyễn Thị Minh Khai, Quận 3',
+    );
+    await tester.enterText(addrField, '45 Lê Lợi, Quận 1');
+
+    final Finder emergField = find.byWidgetPredicate(
+      (Widget w) =>
+          w is TextField && w.decoration?.hintText == '0912345678 hoặc 115',
+    );
+    await tester.enterText(emergField, '0912345678');
+
+    final Finder saveBtn = find.text('Tạo hồ sơ Người cao tuổi');
+    await tester.ensureVisible(saveBtn);
+    await tester.tap(saveBtn);
+    await tester.pumpAndSettle();
+
+    expect(capturedPayload, isNotNull);
+    expect(capturedPayload!['fullName'], 'Bà Trần Văn Nam');
+    expect(capturedPayload!['coGuardianPhones'], <String>['0909888777']);
   });
 }

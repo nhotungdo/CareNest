@@ -31,9 +31,13 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
   late final TextEditingController _addressCtrl;
   late final TextEditingController _emergencyPhoneCtrl;
   late final TextEditingController _medicalNotesCtrl;
+  final TextEditingController _coGuardianPhonesCtrl = TextEditingController();
+  final TextEditingController _newGuardianPhoneCtrl = TextEditingController();
   late String _gender;
+  late List<GuardianLinkModel> _linkedGuardians;
 
   bool _saving = false;
+  bool _guardianBusy = false;
 
   bool get _isEditing => widget.existing != null;
 
@@ -56,6 +60,9 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
     );
     _medicalNotesCtrl =
         TextEditingController(text: e?.medicalHistoryNotes ?? '');
+    _linkedGuardians = List<GuardianLinkModel>.from(
+      e?.guardians ?? const <GuardianLinkModel>[],
+    );
   }
 
   @override
@@ -66,6 +73,8 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
     _addressCtrl.dispose();
     _emergencyPhoneCtrl.dispose();
     _medicalNotesCtrl.dispose();
+    _coGuardianPhonesCtrl.dispose();
+    _newGuardianPhoneCtrl.dispose();
     super.dispose();
   }
 
@@ -96,12 +105,18 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
       _gender,
     );
 
+    final List<String> coPhones = _coGuardianPhonesCtrl.text
+        .split(RegExp(r'[,;\s]+'))
+        .map((String s) => s.trim())
+        .where((String s) => s.isNotEmpty)
+        .toList();
+
     final Map<String, dynamic> payload = <String, dynamic>{
       'fullName': formattedName,
       'dateOfBirth': _dobCtrl.text.trim(),
       'gender': _gender,
       'relationshipWithFamily': _relationshipCtrl.text.trim().isEmpty
-          ? null
+          ? 'Người giám hộ'
           : _relationshipCtrl.text.trim(),
       'homeAddress': _addressCtrl.text.trim(),
       'localEmergencyPhone':
@@ -109,6 +124,7 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
       'medicalHistoryNotes': _medicalNotesCtrl.text.trim().isEmpty
           ? null
           : _medicalNotesCtrl.text.trim(),
+      if (coPhones.isNotEmpty) 'coGuardianPhones': coPhones,
     };
 
     setState(() => _saving = true);
@@ -147,6 +163,60 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
       if (mounted) {
         setState(() => _saving = false);
       }
+    }
+  }
+
+  Future<void> _linkGuardian() async {
+    if (widget.existing == null) return;
+    final String phone =
+        _newGuardianPhoneCtrl.text.replaceAll(RegExp(r'\s+'), '').trim();
+    if (!RegExp(r'^0\d{9}$').hasMatch(phone)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('SĐT Người giám hộ phải gồm 10 chữ số bắt đầu bằng 0.'),
+        ),
+      );
+      return;
+    }
+    setState(() => _guardianBusy = true);
+    try {
+      final ElderProfileModel updated =
+          await CareNestSession.instance.addElderGuardian(
+        widget.existing!.id,
+        phone: phone,
+      );
+      if (!mounted) return;
+      setState(() {
+        _linkedGuardians = List<GuardianLinkModel>.from(updated.guardians);
+        _newGuardianPhoneCtrl.clear();
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+    } finally {
+      if (mounted) setState(() => _guardianBusy = false);
+    }
+  }
+
+  Future<void> _unlinkGuardian(String guardianId) async {
+    if (widget.existing == null) return;
+    setState(() => _guardianBusy = true);
+    try {
+      final ElderProfileModel updated = await CareNestSession.instance
+          .removeElderGuardian(widget.existing!.id, guardianId);
+      if (!mounted) return;
+      setState(() {
+        _linkedGuardians = List<GuardianLinkModel>.from(updated.guardians);
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+    } finally {
+      if (mounted) setState(() => _guardianBusy = false);
     }
   }
 
@@ -360,9 +430,94 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
                               prefixIcon: Icons.medical_information_outlined,
                             ),
                           ),
+                          if (!_isEditing) ...[
+                            const SizedBox(height: 14),
+                            const AuthFieldLabel(
+                              'SĐT Người giám hộ liên kết cùng (không bắt buộc)',
+                            ),
+                            const SizedBox(height: 6),
+                            TextFormField(
+                              key: const ValueKey<String>(
+                                'co-guardian-phone-field',
+                              ),
+                              controller: _coGuardianPhonesCtrl,
+                              keyboardType: TextInputType.phone,
+                              style: AppTextStyles.inputText,
+                              decoration: buildAuthInputDecoration(
+                                context: context,
+                                hintText: 'VD: 0909888777 (nếu có người thân thứ 2)',
+                                prefixIcon: Icons.group_add_outlined,
+                              ),
+                              validator: (String? v) {
+                                final String raw = (v ?? '').trim();
+                                if (raw.isEmpty) return null;
+                                final List<String> parts = raw
+                                    .split(RegExp(r'[,;\s]+'))
+                                    .where((String s) => s.isNotEmpty)
+                                    .toList();
+                                for (final String p in parts) {
+                                  if (!RegExp(r'^0\d{9}$').hasMatch(p)) {
+                                    return 'SĐT $p không hợp lệ (10 số, bắt đầu 0)';
+                                  }
+                                }
+                                return null;
+                              },
+                            ),
+                          ],
                         ],
                       ),
                     ),
+                    if (_isEditing) ...[
+                      const SizedBox(height: 16),
+                      AuthCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              'Người giám hộ đang liên kết (${_linkedGuardians.length})',
+                              style: AppTextStyles.heading2,
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: _linkedGuardians
+                                  .map(
+                                    (GuardianLinkModel g) => Chip(
+                                      label: Text('${g.fullName} · ${g.phone}'),
+                                      onDeleted: _linkedGuardians.length > 1 &&
+                                              !_guardianBusy
+                                          ? () => _unlinkGuardian(g.id)
+                                          : null,
+                                    ),
+                                  )
+                                  .toList(),
+                            ),
+                            const SizedBox(height: 12),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: _newGuardianPhoneCtrl,
+                                    keyboardType: TextInputType.phone,
+                                    decoration: buildAuthInputDecoration(
+                                      context: context,
+                                      hintText: 'SĐT Người giám hộ liên kết thêm',
+                                      prefixIcon: Icons.person_add_outlined,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                FilledButton(
+                                  onPressed: _guardianBusy ? null : _linkGuardian,
+                                  child: Text(_guardianBusy ? '...' : 'Thêm'),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 20),
                     AuthPrimaryButton(
                       label: _saving

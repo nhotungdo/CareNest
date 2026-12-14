@@ -58,7 +58,7 @@ const config = {
       'service-catalog': 'Tìm theo tên dịch vụ...',
       devices: 'Tìm mã Serial Camera, phòng lắp đặt, trạng thái...',
       thresholds: 'Tìm hồ sơ người cao tuổi, ngưỡng nhịp tim, SpO2...',
-      profiles: 'Tìm hồ sơ Gia đình, Staff hoặc Caregiver...',
+      profiles: 'Tìm hồ sơ Người giám hộ, Người cao tuổi, Staff hoặc Caregiver...',
       feedback: 'Tìm phản hồi dịch vụ Caregiver...',
       import: 'Tìm trong bảng xem trước dữ liệu Excel...',
     },

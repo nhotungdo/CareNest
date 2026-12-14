@@ -148,7 +148,7 @@ class _RegisterRoleScreenState extends State<RegisterRoleScreen> {
                                       DropdownMenuItem<String>(
                                         value: 'FAMILY_MEMBER',
                                         child: Text(
-                                          'Người cao tuổi (Thành viên gia đình đăng ký) ',
+                                          'Người giám hộ (Đăng ký theo dõi Người cao tuổi)',
                                           overflow: TextOverflow.ellipsis,
                                         ),
                                       ),
@@ -203,14 +203,14 @@ class _RegisterRoleScreenState extends State<RegisterRoleScreen> {
                                             children: [
                                               Text(
                                                 isElderly
-                                                    ? 'Tài khoản Gia đình'
+                                                    ? 'Tài khoản Người giám hộ'
                                                     : 'Tài khoản Đối tác Người chăm sóc',
                                                 style: AppTextStyles.heading2,
                                               ),
                                               const SizedBox(height: 4),
                                               Text(
                                                 isElderly
-                                                    ? 'Đăng ký tài khoản Gia đình để quản lý hồ sơ Người cao tuổi, kết nối Camera AI & Đồng hồ thông minh.'
+                                                    ? 'Đăng ký tài khoản Người giám hộ để quản lý hồ sơ Người cao tuổi, kết nối Camera AI & Đồng hồ thông minh.'
                                                     : 'Nhập số điện thoại 10 số, mật khẩu và xác thực OTP, sau đó chuyển sang màn hình nộp hồ sơ.',
                                                 style: AppTextStyles.subtitle,
                                               ),

@@ -34,12 +34,13 @@ public record ElderResponse(
         Integer watchBatteryPercent,
         Boolean watchConnected,
         LocalDateTime createdAt,
-        List<EmergencyContactResponse> emergencyContacts) {
+        List<EmergencyContactResponse> emergencyContacts,
+        List<GuardianLinkResponse> guardians) {
 
     public ElderResponse(String id, String fullName, Gender gender, ElderProfileStatus profileStatus) {
         this(id, fullName, null, gender, null, null, null, null, profileStatus,
                 null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null,
-                List.of());
+                List.of(), List.of());
     }
 }

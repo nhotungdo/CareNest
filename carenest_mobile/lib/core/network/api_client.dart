@@ -6,10 +6,11 @@ import 'package:flutter/foundation.dart';
 
 /// Ngoại lệ chuẩn hóa khi gọi API thất bại.
 class ApiException implements Exception {
-  const ApiException({required this.message, this.statusCode});
+  const ApiException({required this.message, this.statusCode, this.data});
 
   final String message;
   final int? statusCode;
+  final dynamic data;
 
   @override
   String toString() => message;
@@ -312,6 +313,7 @@ class ApiClient {
       throw ApiException(
         statusCode: response.statusCode,
         message: _friendlyMessage(response.statusCode, decodedMap),
+        data: decodedMap?['data'],
       );
     }
 

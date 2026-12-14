@@ -2,28 +2,80 @@ import { useEffect, useState } from 'react';
 import { ElderSelectorBar } from '../components/DeviceShared.jsx';
 import { Badge, Button, Icon, PageHead, Table } from '../components/ui.jsx';
 import { useDeviceScope } from '../data/useDeviceScope.js';
+import { getAuthToken } from '../services/apiClient.js';
 
 export default function Thresholds() {
   const {
     isLive, elders, selectedElderId, setSelectedElderId, activeElder, activeWatch,
-    mockWatches, loading, refreshLive, updateThresholds,
+    mockWatches, latestSheetMetrics, loading, refreshLive, updateThresholds,
   } = useDeviceScope();
 
   const [minHr, setMinHr] = useState(55);
   const [maxHr, setMaxHr] = useState(110);
   const [minSpo2, setMinSpo2] = useState(94);
   const [error, setError] = useState('');
+  const [downloadingSheet, setDownloadingSheet] = useState(false);
 
   useEffect(() => {
-    if (!activeWatch) return undefined;
     const timer = setTimeout(() => {
-      setMinHr(activeWatch.minHeartRateSetup);
-      setMaxHr(activeWatch.maxHeartRateSetup);
-      setMinSpo2(activeWatch.minSpo2Setup);
-      setError('');
+      if (activeWatch) {
+        setMinHr(activeWatch.minHeartRateSetup);
+        setMaxHr(activeWatch.maxHeartRateSetup);
+        setMinSpo2(activeWatch.minSpo2Setup);
+        setError('');
+      } else if (latestSheetMetrics) {
+        setMinHr(latestSheetMetrics.suggestedMinHeartRate ?? 55);
+        setMaxHr(latestSheetMetrics.suggestedMaxHeartRate ?? 110);
+        setMinSpo2(latestSheetMetrics.suggestedMinSpo2 ?? 94);
+        setError('');
+      }
     }, 0);
     return () => clearTimeout(timer);
-  }, [activeWatch]);
+  }, [activeWatch, latestSheetMetrics]);
+
+  const applyDockerMetrics = async () => {
+    if (!latestSheetMetrics) return;
+    const minH = Number(latestSheetMetrics.suggestedMinHeartRate ?? 55);
+    const maxH = Number(latestSheetMetrics.suggestedMaxHeartRate ?? 110);
+    const spo2 = Number(latestSheetMetrics.suggestedMinSpo2 ?? 94);
+    setMinHr(minH);
+    setMaxHr(maxH);
+    setMinSpo2(spo2);
+    if (activeWatch) {
+      try {
+        await updateThresholds(activeWatch.id, minH, maxH, spo2);
+      } catch (err) {
+        setError(err.message);
+      }
+    }
+  };
+
+  const downloadDockerSheet = async () => {
+    if (!latestSheetMetrics || !selectedElderId) return;
+    setDownloadingSheet(true);
+    setError('');
+    try {
+      const token = getAuthToken();
+      const res = await fetch(
+        `/api/v1/elders/${encodeURIComponent(selectedElderId)}/medical-records/${encodeURIComponent(latestSheetMetrics.recordId)}/sheet`,
+        { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `chi-so-benh-an-${latestSheetMetrics.recordId}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err?.message || 'Không thể tải file sheet từ Docker.');
+    } finally {
+      setDownloadingSheet(false);
+    }
+  };
 
   const submit = async (e) => {
     e.preventDefault();
@@ -70,6 +122,44 @@ export default function Thresholds() {
         onRefresh={() => refreshLive(selectedElderId)}
         subtitle="Chọn hồ sơ để xem và chỉnh sửa ngưỡng kích hoạt cảnh báo tự động"
       />
+
+      {latestSheetMetrics && (
+        <section className="card" style={{ marginBottom: 16 }}>
+          <div className="card-head">
+            <h2><Icon name="description" size={20} />Chỉ số bệnh án đồng bộ từ Docker (fake-gcs-server)</h2>
+            <Badge tone={latestSheetMetrics.smartwatchSynced ? 'green' : 'teal'}>
+              {latestSheetMetrics.smartwatchSynced ? 'Đã tự động đẩy vào Smartwatch' : 'Đọc từ file Sheet (.xlsx)'}
+            </Badge>
+          </div>
+          <div className="row wrap" style={{ gap: 10, marginBottom: 10 }}>
+            <Badge tone="teal">
+              SpO2: {latestSheetMetrics.spo2 != null ? `${latestSheetMetrics.spo2}%` : 'Chưa ghi nhận'}
+            </Badge>
+            <Badge tone="teal">
+              Nhịp tim: {latestSheetMetrics.heartRate != null ? `${latestSheetMetrics.heartRate} lần/phút` : 'Chưa ghi nhận'}
+            </Badge>
+            <Badge tone="teal">
+              Mạch: {latestSheetMetrics.pulse != null ? `${latestSheetMetrics.pulse} lần/phút` : 'Chưa ghi nhận'}
+            </Badge>
+            <Badge tone="purple">
+              Ngưỡng đề xuất: {latestSheetMetrics.suggestedMinHeartRate}–{latestSheetMetrics.suggestedMaxHeartRate} bpm · SpO2 &gt;= {latestSheetMetrics.suggestedMinSpo2}%
+            </Badge>
+          </div>
+          <small style={{ display: 'block', marginBottom: 10 }}>
+            Tệp gốc: <b>{latestSheetMetrics.originalFileName}</b> · Sheet Docker: <code>{latestSheetMetrics.sheetObjectKey}</code>
+            {latestSheetMetrics.patientName ? ` · Bệnh nhân: ${latestSheetMetrics.patientName}` : ''}
+            {latestSheetMetrics.diagnosis ? ` · Chẩn đoán: ${latestSheetMetrics.diagnosis}` : ''}
+          </small>
+          <div className="row wrap" style={{ gap: 8 }}>
+            <Button variant="primary" onClick={applyDockerMetrics} disabled={!activeWatch}>
+              {activeWatch ? 'Áp dụng ngưỡng từ Sheet Docker' : 'Chưa gắn Smartwatch'}
+            </Button>
+            <Button variant="outline" icon="download" onClick={downloadDockerSheet} disabled={downloadingSheet}>
+              {downloadingSheet ? 'Đang tải...' : 'Tải Sheet (.xlsx)'}
+            </Button>
+          </div>
+        </section>
+      )}
 
       <div className="grid-2 start">
         <section className="card">

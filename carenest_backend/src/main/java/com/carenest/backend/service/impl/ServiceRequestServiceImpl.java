@@ -35,7 +35,7 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
     public PageResponse<ServiceRequestResponse> list(CustomUserDetails actor, int page, int size) {
         var pageRequest = ApiPage.of(page, size);
         var requests = switch (actor.role()) {
-            case FAMILY_MEMBER -> repository.findByFamilyMember_IdAndElder_FamilyMember_Id(
+            case FAMILY_MEMBER -> repository.findByGuardianRequestAndElder(
                     actor.id(), actor.id(), pageRequest);
             case MANAGER -> repository.findByManager_IdAndElder_ManagedByManager_Id(
                     actor.id(), actor.id(), pageRequest);

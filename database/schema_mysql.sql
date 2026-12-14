@@ -46,6 +46,7 @@ DROP TABLE IF EXISTS monitoring_shift_elders;
 DROP TABLE IF EXISTS monitoring_shifts;
 DROP TABLE IF EXISTS elder_medical_attachments;
 DROP TABLE IF EXISTS elder_medical_records;
+DROP TABLE IF EXISTS elder_guardians;
 DROP TABLE IF EXISTS elders;
 DROP TABLE IF EXISTS family_members;
 DROP TABLE IF EXISTS managers;
@@ -120,7 +121,7 @@ CREATE TABLE managers (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =============================================================================
--- 4. BẢNG FAMILY_MEMBERS (Tài khoản Thành viên gia đình sử dụng Mobile App)
+-- 4. BẢNG FAMILY_MEMBERS (Tài khoản Người giám hộ sử dụng Mobile App)
 -- =============================================================================
 CREATE TABLE family_members (
     id CHAR(36) NOT NULL DEFAULT (UUID()),
@@ -140,17 +141,16 @@ CREATE TABLE family_members (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =============================================================================
--- 5. BẢNG ELDERS (Hồ sơ Người cao tuổi thuộc quyền quản lý của Thành viên gia đình; Người cao tuổi chỉ dùng Smartwatch)
+-- 5. BẢNG ELDERS (Hồ sơ Người cao tuổi được Người giám hộ theo dõi; Người cao tuổi chỉ dùng Smartwatch)
 -- =============================================================================
 CREATE TABLE elders (
     id CHAR(36) NOT NULL DEFAULT (UUID()),
-    family_member_id CHAR(36) NOT NULL,
     managed_by_manager_id CHAR(36) NULL,
     assigned_staff_id CHAR(36) NULL,
     full_name VARCHAR(120) NOT NULL,
     date_of_birth DATE NOT NULL,
     gender VARCHAR(10) NOT NULL,
-    relationship_with_family VARCHAR(50) NOT NULL DEFAULT 'Người thân',
+    relationship_with_family VARCHAR(50) NULL DEFAULT 'Người giám hộ',
     home_address TEXT NOT NULL,
     medical_history_notes TEXT NULL,
     local_emergency_phone VARCHAR(20) NULL,
@@ -158,17 +158,34 @@ CREATE TABLE elders (
     profile_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
-    KEY idx_elders_family (family_member_id),
     KEY idx_elders_manager (managed_by_manager_id),
     KEY idx_elders_staff (assigned_staff_id),
-    CONSTRAINT fk_elders_family
-        FOREIGN KEY (family_member_id) REFERENCES family_members(id) ON DELETE CASCADE,
     CONSTRAINT fk_elders_manager
         FOREIGN KEY (managed_by_manager_id) REFERENCES managers(id) ON DELETE SET NULL,
     CONSTRAINT fk_elders_staff
         FOREIGN KEY (assigned_staff_id) REFERENCES staffs(id) ON DELETE SET NULL,
     CONSTRAINT chk_elders_gender CHECK (gender IN ('MALE', 'FEMALE', 'OTHER')),
     CONSTRAINT chk_elders_status CHECK (profile_status IN ('ACTIVE', 'INACTIVE', 'PENDING_VERIFY'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- =============================================================================
+-- 5-1. BẢNG ELDER_GUARDIANS (Quan hệ Nhiều-Nhiều giữa Người cao tuổi và Người giám hộ)
+-- =============================================================================
+CREATE TABLE elder_guardians (
+    id CHAR(36) NOT NULL DEFAULT (UUID()),
+    elder_id CHAR(36) NOT NULL,
+    family_member_id CHAR(36) NOT NULL,
+    relationship_with_elder VARCHAR(50) NOT NULL DEFAULT 'Người giám hộ',
+    is_primary BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_elder_guardians_pair (elder_id, family_member_id),
+    KEY idx_elder_guardians_elder (elder_id),
+    KEY idx_elder_guardians_family (family_member_id),
+    CONSTRAINT fk_elder_guardians_elder
+        FOREIGN KEY (elder_id) REFERENCES elders(id) ON DELETE CASCADE,
+    CONSTRAINT fk_elder_guardians_family
+        FOREIGN KEY (family_member_id) REFERENCES family_members(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =============================================================================
@@ -978,9 +995,12 @@ VALUES ('c0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-0000000
 INSERT INTO family_members (id, managed_by_admin_id, phone, password_hash, full_name)
 VALUES ('d0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', '0912345678', '$2a$10$NOBESZtdrN4VCRYvIHAqBevLyarqVOeNw/ap2Y2M.vKMQdRqH02Ke', 'Nguyễn Quốc Hùng');
 
-INSERT INTO elders (id, family_member_id, managed_by_manager_id, assigned_staff_id, full_name, date_of_birth, gender, relationship_with_family, home_address, medical_history_notes, local_emergency_phone)
-VALUES ('e0000000-0000-0000-0000-000000000001', 'd0000000-0000-0000-0000-000000000001', 'c0000000-0000-0000-0000-000000000001', 'b0000000-0000-0000-0000-000000000001',
-        'Ông Nguyễn Văn An', '1948-05-15', 'MALE', 'Bố ruột', 'Số 18 Cầu Giấy, Hà Nội', 'Tiền sử tăng huyết áp, nguy cơ đột quỵ cao', '0912345678');
+INSERT INTO elders (id, managed_by_manager_id, assigned_staff_id, full_name, date_of_birth, gender, relationship_with_family, home_address, medical_history_notes, local_emergency_phone)
+VALUES ('e0000000-0000-0000-0000-000000000001', 'c0000000-0000-0000-0000-000000000001', 'b0000000-0000-0000-0000-000000000001',
+        'Ông Nguyễn Văn An', '1948-05-15', 'MALE', 'Con trai', 'Số 18 Cầu Giấy, Hà Nội', 'Tiền sử tăng huyết áp, nguy cơ đột quỵ cao', '0912345678');
+
+INSERT INTO elder_guardians (id, elder_id, family_member_id, relationship_with_elder, is_primary)
+VALUES ('eg000000-0000-0000-0000-000000000001', 'e0000000-0000-0000-0000-000000000001', 'd0000000-0000-0000-0000-000000000001', 'Con trai', TRUE);
 
 INSERT INTO cameras (id, elder_id, serial_number, room_name, stream_rtsp_or_webrtc_url)
 VALUES ('f0000000-0000-0000-0000-000000000001', 'e0000000-0000-0000-0000-000000000001', 'CAM-AI-HN-001', 'Phòng khách', 'webrtc://stream.eldercare.vn/live/cam-001');
@@ -1056,8 +1076,8 @@ VALUES
      JSON_ARRAY('STAFF_ALERTS', 'STAFF_BRIEFING', 'STAFF_FAMILIES'),
      JSON_ARRAY('Không tạo, chỉnh sửa hay xóa hồ sơ Người cao tuổi hoặc Người chăm sóc', 'Không truy cập hồ sơ ngoài danh sách hộ gia đình được phân công'),
      'a0000000-0000-0000-0000-000000000001'),
-    ('60000000-0000-0000-0000-000000000004', 'FAMILY_MEMBER', 'Family Member · Thành viên gia đình', 'Mobile App',
-     'Tài khoản Thành viên gia đình sử dụng Mobile App để theo dõi sức khỏe, Camera AI, Đồng hồ AI và nộp hồ sơ bệnh án cho Người cao tuổi.',
+    ('60000000-0000-0000-0000-000000000004', 'FAMILY_MEMBER', 'Family Member · Người giám hộ', 'Mobile App',
+     'Tài khoản Người giám hộ sử dụng Mobile App để theo dõi sức khỏe, Camera AI, Đồng hồ AI và nộp hồ sơ bệnh án cho Người cao tuổi.',
      JSON_ARRAY('Đăng ký tài khoản qua SĐT 10 số & xác thực OTP ngẫu nhiên', 'Tạo mới & chỉnh sửa hồ sơ Người cao tuổi, nộp hồ sơ bệnh án và SĐT khẩn cấp', 'Theo dõi chỉ số sinh tồn, cài đặt AI Companion và đặt lịch Người chăm sóc'),
      JSON_ARRAY('Không truy cập cổng quản trị Web', 'Không xem hồ sơ của gia đình khác'),
      'a0000000-0000-0000-0000-000000000001'),

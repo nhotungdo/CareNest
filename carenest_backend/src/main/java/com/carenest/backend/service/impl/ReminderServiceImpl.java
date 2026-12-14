@@ -53,9 +53,13 @@ public class ReminderServiceImpl implements ReminderService {
         access.requireElderAccess(actor, request.elderId());
 
         Elder elder = elders.findById(request.elderId()).orElseThrow(ResourceNotFoundException::new);
-        FamilyMember family = elder.getFamilyMember();
+        FamilyMember family = elder.getGuardians().stream()
+                .map(g -> g.getFamilyMember())
+                .filter(fm -> actor.role() == UserRole.FAMILY_MEMBER && fm != null && actor.id().equals(fm.getId()))
+                .findFirst()
+                .orElseGet(elder::primaryGuardian);
         if (family == null) {
-            throw new BadRequestException("Elder does not have an assigned family member");
+            throw new BadRequestException("Hồ sơ Người cao tuổi chưa liên kết Người giám hộ");
         }
         Smartwatch smartwatch = resolveOwnedSmartwatch(elder.getId(), request.smartwatchId());
 

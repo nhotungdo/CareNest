@@ -162,7 +162,7 @@ class _CompanionSettingsScreenState extends State<CompanionSettingsScreen> {
     } on ApiException catch (e) {
       if (!mounted) return;
       final String msg = (e.statusCode == 401 || e.statusCode == 403)
-          ? 'Vui lòng đăng nhập tài khoản Gia đình để lưu cấu hình (${e.statusCode}).'
+          ? 'Vui lòng đăng nhập tài khoản Người giám hộ để lưu cấu hình (${e.statusCode}).'
           : 'Không lưu được: ${e.message}';
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
     } catch (e) {

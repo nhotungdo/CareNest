@@ -584,7 +584,7 @@ class Iteration1BackendTest {
         Elder e = new Elder();
         e.setId(id);
         e.setFullName(name);
-        e.setFamilyMember(fam);
+        e.linkGuardian(fam, "Me ruot", true);
         e.setManagedByManager(mgr);
         e.setAssignedStaff(stf);
         e.setDateOfBirth(LocalDate.of(1955, 5, 10));

@@ -130,4 +130,7 @@ export const carenestApi = {
 
   triggerSosAlert: (payload) =>
     request('/emergency-alerts/sos', { method: 'POST', body: payload }),
+
+  getLatestMedicalSheetMetrics: (elderId) =>
+    request(`/elders/${encodeURIComponent(elderId)}/medical-records/latest-sheet-metrics`),
 };

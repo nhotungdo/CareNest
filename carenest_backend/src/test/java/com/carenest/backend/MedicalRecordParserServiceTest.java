@@ -28,6 +28,8 @@ class MedicalRecordParserServiceTest {
             var parsed = parser.parse(pdfBytes, "application/pdf");
             assertThat(parsed.patientName()).contains("BÙI VĂN H.");
             assertThat(parsed.gender()).isEqualTo("Nam");
+            assertThat(parsed.birthYear()).isEqualTo(1952);
+            assertThat(parsed.address()).contains("Long Thành");
             assertThat(parsed.pulse()).isEqualTo(70);
             assertThat(parsed.heartRate()).isEqualTo(66);
             assertThat(parsed.bloodPressure()).contains("90/60");

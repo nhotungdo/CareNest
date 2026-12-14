@@ -528,6 +528,33 @@ export function StoreProvider({ children }) {
     [notify]
   );
 
+  const addElderGuardian = useCallback(
+    async (elderId, payload) => {
+      const updated = await apiRequest(`/elders/${elderId}/guardians`, {
+        method: 'POST',
+        body: payload,
+      });
+      setElders((prev) => prev.map((e) => (e.id === elderId ? updated : e)));
+      shiftService.listElders().then((rows) => setFamilies(Array.isArray(rows) ? rows : [])).catch(() => {});
+      notify(`Đã liên kết thêm Người giám hộ cho ${updated.fullName}.`);
+      return updated;
+    },
+    [notify]
+  );
+
+  const removeElderGuardian = useCallback(
+    async (elderId, guardianId) => {
+      const updated = await apiRequest(`/elders/${elderId}/guardians/${guardianId}`, {
+        method: 'DELETE',
+      });
+      setElders((prev) => prev.map((e) => (e.id === elderId ? updated : e)));
+      shiftService.listElders().then((rows) => setFamilies(Array.isArray(rows) ? rows : [])).catch(() => {});
+      notify(`Đã gỡ liên kết Người giám hộ khỏi ${updated.fullName}.`);
+      return updated;
+    },
+    [notify]
+  );
+
   const acknowledgeFb = useCallback(
     async (feedbackId, payload = null) => {
       const updated = await apiRequest(`/feedbacks/${feedbackId}/acknowledge`, {
@@ -635,6 +662,8 @@ export function StoreProvider({ children }) {
     createElderProfile,
     updateElderProfile,
     patchElderManagement,
+    addElderGuardian,
+    removeElderGuardian,
     acknowledgeFb,
     resolveAndDeleteFb,
     runMaintenance,

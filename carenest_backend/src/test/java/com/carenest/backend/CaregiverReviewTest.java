@@ -34,8 +34,8 @@ class CaregiverReviewTest {
         var docs = mock(CaregiverDocRepository.class);
         var managers = mock(ManagerRepository.class);
         var mapper = new ObjectMapper();
-        var service = new CaregiverProfileServiceImpl(caregivers, docs, managers, mapper,
-                mock(CaregiverDocumentStorage.class));
+        var storage = mock(CaregiverDocumentStorage.class);
+        var service = new CaregiverProfileServiceImpl(caregivers, docs, managers, mapper, storage);
         var caregiver = new Caregiver();
         caregiver.setId("caregiver");
         caregiver.setExperienceYears(2);

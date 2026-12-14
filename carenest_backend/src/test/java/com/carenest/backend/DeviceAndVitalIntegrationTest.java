@@ -78,6 +78,7 @@ class DeviceAndVitalIntegrationTest {
     @MockitoBean com.carenest.backend.service.ServiceCoordinationService serviceCoordination;
     @MockitoBean com.carenest.backend.service.AutomaticAssignmentService automaticAssignment;
     @MockitoBean ElderRepository elders;
+    @MockitoBean ElderGuardianRepository elderGuardians;
     @MockitoBean ElderMedicalRecordRepository elderMedicalRecords;
     @MockitoBean ElderMedicalAttachmentRepository elderMedicalAttachments;
     @MockitoBean CameraRepository cameras;

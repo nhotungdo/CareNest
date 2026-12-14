@@ -127,7 +127,7 @@ class Iteration2BackendTest {
         elder1 = new Elder();
         elder1.setId(ELDER1_ID);
         elder1.setFullName("Nguyen Van An");
-        elder1.setFamilyMember(family);
+        elder1.linkGuardian(family, "Bo ruot", true);
         elder1.setManagedByManager(manager);
         elder1.setAssignedStaff(staff1);
         elder1.setDateOfBirth(LocalDate.of(1950, 3, 15));
@@ -145,7 +145,7 @@ class Iteration2BackendTest {
         when(staffs.findById(STAFF2_ID)).thenReturn(Optional.of(staff2));
         when(families.findByIdAndAccountStatus(FAMILY_ID, AccountStatus.ACTIVE)).thenReturn(Optional.of(family));
         when(elders.findById(ELDER1_ID)).thenReturn(Optional.of(elder1));
-        when(elders.existsByIdAndFamilyMember_Id(ELDER1_ID, FAMILY_ID)).thenReturn(true);
+        when(elders.existsByIdAndGuardianId(ELDER1_ID, FAMILY_ID)).thenReturn(true);
     }
 
     // --- UC-38: Verification Question Templates CRUD, Reorder & RBAC ---

@@ -84,9 +84,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         final List<ElderProfileModel> list =
             await CareNestSession.instance.listElders();
         if (mounted && list.isNotEmpty) {
+          final String? preferredId = CareNestSession.instance.currentElderId;
+          final ElderProfileModel chosen = preferredId != null
+              ? list.firstWhere(
+                  (ElderProfileModel e) => e.id == preferredId,
+                  orElse: () => list.first,
+                )
+              : list.first;
+          CareNestSession.instance.currentElderId = chosen.id;
           setState(() {
             _elders = list;
-            _activeElder = list.first;
+            _activeElder = chosen;
           });
         }
       }
@@ -245,6 +253,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
+  void _selectActiveElder(ElderProfileModel elder) {
+    CareNestSession.instance.selectElder(elder.id);
+    setState(() => _activeElder = elder);
+  }
+
   void _switchTab(int index) {
     setState(() => _currentIndex = index);
   }
@@ -258,6 +271,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         elderName: elderName,
         hasCameraAlert: _hasCameraAlert,
         onReturnFromCamera: _checkOpenAlerts,
+        elders: _elders,
+        activeElder: _activeElder,
+        onSelectElder: _selectActiveElder,
         onNavigateTab: _switchTab,
       ),
       HealthScreen(
@@ -289,12 +305,18 @@ class _HomeDashboardTab extends StatefulWidget {
     required this.elderName,
     required this.hasCameraAlert,
     required this.onReturnFromCamera,
+    this.elders = const <ElderProfileModel>[],
+    this.activeElder,
+    this.onSelectElder,
     required this.onNavigateTab,
   });
 
   final String elderName;
   final bool hasCameraAlert;
   final Future<void> Function() onReturnFromCamera;
+  final List<ElderProfileModel> elders;
+  final ElderProfileModel? activeElder;
+  final ValueChanged<ElderProfileModel>? onSelectElder;
   final ValueChanged<int> onNavigateTab;
 
   @override
@@ -325,7 +347,7 @@ class _HomeDashboardTabState extends State<_HomeDashboardTab> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      'CareNest · Gia đình',
+                      'CareNest · Người giám hộ',
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -334,16 +356,53 @@ class _HomeDashboardTabState extends State<_HomeDashboardTab> {
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Text(
-                      widget.elderName,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary,
-                        letterSpacing: -0.25,
+                    if (widget.elders.length > 1 &&
+                        widget.onSelectElder != null)
+                      PopupMenuButton<ElderProfileModel>(
+                        onSelected: widget.onSelectElder,
+                        itemBuilder: (BuildContext ctx) => widget.elders
+                            .map(
+                              (ElderProfileModel e) =>
+                                  PopupMenuItem<ElderProfileModel>(
+                                value: e,
+                                child: Text(e.displayName),
+                              ),
+                            )
+                            .toList(),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                widget.elderName,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textPrimary,
+                                  letterSpacing: -0.25,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            const Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              color: AppColors.primary,
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      Text(
+                        widget.elderName,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
+                          letterSpacing: -0.25,
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),

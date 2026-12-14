@@ -6,7 +6,7 @@ import 'package:carenest_mobile/core/network/api_client.dart';
 import 'package:carenest_mobile/core/network/carenest_session.dart';
 import 'package:carenest_mobile/shared/widgets/auth_ui.dart';
 
-/// Màn hình gửi feedback đơn giản cho Thành viên gia đình.
+/// Màn hình gửi feedback đơn giản cho Người giám hộ.
 class SimpleFeedbackScreen extends StatefulWidget {
   const SimpleFeedbackScreen({super.key});
 

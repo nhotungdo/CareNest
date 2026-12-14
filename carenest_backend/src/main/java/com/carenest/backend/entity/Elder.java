@@ -7,6 +7,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.persistence.*;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import lombok.Getter;
 import lombok.Setter;
 import org.hibernate.annotations.Generated;
@@ -18,7 +20,6 @@ import org.hibernate.type.SqlTypes;
 @Table(name = "elders", uniqueConstraints = {
         @UniqueConstraint(name = "uk_elders_phone", columnNames = {"phone"})
 }, indexes = {
-        @Index(name = "idx_elders_family", columnList = "family_member_id"),
         @Index(name = "idx_elders_manager", columnList = "managed_by_manager_id"),
         @Index(name = "idx_elders_staff", columnList = "assigned_staff_id")
 })
@@ -32,9 +33,9 @@ public class Elder {
     @Column(name = "id", nullable = false, length = 36)
     private String id;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "family_member_id", columnDefinition = "CHAR(36)", foreignKey = @ForeignKey(name = "fk_elders_family"))
-    private FamilyMember familyMember;
+    @OneToMany(mappedBy = "elder", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("isPrimary DESC, createdAt ASC")
+    private List<ElderGuardian> guardians = new ArrayList<>();
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "managed_by_manager_id", columnDefinition = "CHAR(36)", foreignKey = @ForeignKey(name = "fk_elders_manager"))
@@ -67,7 +68,7 @@ public class Elder {
     private Gender gender;
 
     @Column(name = "relationship_with_family", length = 50)
-    private String relationshipWithFamily;
+    private String relationshipWithFamily = "Người giám hộ";
 
     @Column(name = "home_address", nullable = false, columnDefinition = "TEXT")
     private String homeAddress;
@@ -90,4 +91,44 @@ public class Elder {
     @Generated
     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
     private LocalDateTime createdAt;
+
+    public ElderGuardian linkGuardian(FamilyMember familyMember, String relationship, boolean primary) {
+        if (guardians == null) {
+            guardians = new ArrayList<>();
+        }
+        ElderGuardian link = new ElderGuardian();
+        link.setElder(this);
+        link.setFamilyMember(familyMember);
+        link.setRelationshipWithElder(relationship != null && !relationship.isBlank()
+                ? relationship.trim()
+                : "Người giám hộ");
+        link.setIsPrimary(primary);
+        guardians.add(link);
+        return link;
+    }
+
+    public FamilyMember primaryGuardian() {
+        if (guardians == null || guardians.isEmpty()) {
+            return null;
+        }
+        return guardians.stream()
+                .filter(g -> Boolean.TRUE.equals(g.getIsPrimary()))
+                .findFirst()
+                .orElse(guardians.getFirst())
+                .getFamilyMember();
+    }
+
+    public FamilyMember getFamilyMember() {
+        return primaryGuardian();
+    }
+
+    public void setFamilyMember(FamilyMember familyMember) {
+        if (guardians == null) {
+            guardians = new ArrayList<>();
+        }
+        guardians.clear();
+        if (familyMember != null) {
+            linkGuardian(familyMember, relationshipWithFamily, true);
+        }
+    }
 }

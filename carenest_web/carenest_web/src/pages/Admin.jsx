@@ -14,7 +14,7 @@ const roleLabel = {
   MANAGER: 'Manager điều phối',
   STAFF: 'Staff trực camera',
   CAREGIVER: 'Người chăm sóc',
-  FAMILY_MEMBER: 'Thành viên gia đình',
+  FAMILY_MEMBER: 'Người giám hộ',
 };
 
 const roleTone = {
@@ -609,7 +609,7 @@ export function Accounts() {
               ['MANAGER', `Manager (${countBy('MANAGER')})`],
               ['STAFF', `Staff (${countBy('STAFF')})`],
               ['all', `Tất cả (${accounts.length})`],
-              ['FAMILY_MEMBER', `Gia đình (${countBy('FAMILY_MEMBER')})`],
+              ['FAMILY_MEMBER', `Người giám hộ (${countBy('FAMILY_MEMBER')})`],
               ['CAREGIVER', `Người chăm sóc (${countBy('CAREGIVER')})`],
             ]}
           />
@@ -1903,7 +1903,7 @@ export function SystemAuditLogs() {
               ['ADMIN', 'Admin'],
               ['MANAGER', 'Manager'],
               ['STAFF', 'Staff'],
-              ['FAMILY_MEMBER', 'Gia đình'],
+              ['FAMILY_MEMBER', 'Người giám hộ'],
               ['CAREGIVER', 'Người chăm sóc'],
               ['GUEST', 'Khách'],
             ]}

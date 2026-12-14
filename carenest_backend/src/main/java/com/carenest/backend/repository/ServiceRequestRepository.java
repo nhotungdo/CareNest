@@ -56,12 +56,34 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, 
     @Query("select r from ServiceRequest r where r.id = :id and r.familyMember.id = :familyId")
     Optional<ServiceRequest> findFamilyDraftForUpdate(String id, String familyId);
 
-    Optional<ServiceRequest> findByIdAndFamilyMember_IdAndElder_FamilyMember_Id(String id, String familyId, String currentFamilyId);
+    @Query("""
+            select r from ServiceRequest r
+            where r.id = :id and r.familyMember.id = :familyId
+              and exists (
+                select g from ElderGuardian g
+                where g.elder = r.elder and g.familyMember.id = :currentFamilyId
+              )
+            """)
+    Optional<ServiceRequest> findByIdAndFamilyMember_IdAndElder_FamilyMember_Id(
+            @Param("id") String id,
+            @Param("familyId") String familyId,
+            @Param("currentFamilyId") String currentFamilyId);
 
     List<ServiceRequest> findTop10ByElder_IdAndStatusAndFamilyRejectionReasonIsNotNullAndWatchRejectionSeenAtIsNullOrderByFamilyDecidedAtAsc(
             String elderId, ServiceRequestStatus status);
 
-    Page<ServiceRequest> findByFamilyMember_IdAndElder_FamilyMember_Id(String id, String ownerId, Pageable page);
+    @Query("""
+            select sr from ServiceRequest sr
+            where sr.familyMember.id = :familyMemberId
+              and exists (
+                select g from ElderGuardian g
+                where g.elder = sr.elder and g.familyMember.id = :ownerId
+              )
+            """)
+    Page<ServiceRequest> findByGuardianRequestAndElder(
+            @Param("familyMemberId") String familyMemberId,
+            @Param("ownerId") String ownerId,
+            Pageable page);
     Page<ServiceRequest> findByElder_Id(String elderId, Pageable page);
     Page<ServiceRequest> findByManager_IdAndElder_ManagedByManager_Id(String id, String managerId, Pageable page);
     Page<ServiceRequest> findByCaregiver_IdAndStatusIn(String id, Collection<ServiceRequestStatus> statuses, Pageable page);

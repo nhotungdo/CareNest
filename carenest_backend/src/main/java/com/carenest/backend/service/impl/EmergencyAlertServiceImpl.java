@@ -142,7 +142,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
         List<ProblemSolving> history = problemSolvings.findByAlert_IdOrderBySolvedAtDesc(alert.getId());
         ProblemSolving latestLock = history.isEmpty() ? null : history.getFirst();
 
-        FamilyMember family = elder.getFamilyMember();
+        FamilyMember family = elder.primaryGuardian();
         var elderSummary = new EmergencyAlertDetailResponse.ElderSummary(
                 elder.getId(),
                 elder.getFullName(),
@@ -480,7 +480,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
 
         ProblemSolving ps = ensureStaffLock(actor, alert);
         Elder elder = alert.getElder();
-        FamilyMember guardian = elder.getFamilyMember();
+        FamilyMember guardian = elder.primaryGuardian();
 
         String hotline = trimOrNull(request == null ? null : request.dispatchHotline());
         if (hotline == null) {

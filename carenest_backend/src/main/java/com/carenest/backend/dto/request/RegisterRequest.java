@@ -35,11 +35,17 @@ public record RegisterRequest(
         @Size(max = 20) String localEmergencyPhone,
         @Size(max = 1000) String personalBio,
         List<@Size(max = 100) String> skills,
-        List<@Size(max = 100) String> desiredJobs) {
+        List<@Size(max = 100) String> desiredJobs,
+        @Size(max = 120) String secondaryGuardianName,
+        @Pattern(regexp = "^(|0\\d{9})$", message = "Số điện thoại người giám hộ thứ 2 phải bắt đầu bằng số 0 và gồm 10 chữ số")
+        String secondaryGuardianPhone,
+        @Size(max = 72) String secondaryGuardianPassword,
+        @Size(max = 50) String secondaryGuardianRelationship) {
 
     public RegisterRequest(String fullName, String phone, String password, UserRole accountType, String otpCode) {
         this(fullName, phone, password, accountType, otpCode,
-                null, null, null, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null);
     }
 
     @Override

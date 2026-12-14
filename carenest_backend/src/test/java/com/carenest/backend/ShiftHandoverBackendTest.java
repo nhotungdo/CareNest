@@ -108,7 +108,7 @@ class ShiftHandoverBackendTest {
         elder = new Elder();
         elder.setId(ELDER_ID);
         elder.setFullName("Nguyen Van An");
-        elder.setFamilyMember(guardian);
+        elder.linkGuardian(guardian, "Bo ruot", true);
         elder.setHomeAddress("18 Cau Giay, Ha Noi");
         elder.setDateOfBirth(LocalDate.of(1948, 5, 15));
         elder.setGender(Gender.MALE);

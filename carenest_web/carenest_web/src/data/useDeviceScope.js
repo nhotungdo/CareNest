@@ -31,6 +31,7 @@ export function useDeviceScope() {
   const [vitals, setVitals] = useState([]);
   const [vitalAlerts, setVitalAlerts] = useState([]);
   const [inventory, setInventory] = useState(null);
+  const [latestSheetMetrics, setLatestSheetMetrics] = useState(null);
   const [loading, setLoading] = useState(false);
 
   const activeWatch = watches[0] || null;
@@ -41,6 +42,7 @@ export function useDeviceScope() {
     setWatches(mockWatches.filter((w) => w.elderId === elderId));
     setVitals(mockVitals.filter((v) => v.elderId === elderId));
     setVitalAlerts(mockVitalAlerts.filter((a) => a.elderId === elderId));
+    setLatestSheetMetrics(null);
   }, [selectedElderId, mockCameras, mockWatches, mockVitals, mockVitalAlerts]);
 
   const refreshLive = useCallback(async (elderId = selectedElderId) => {
@@ -52,18 +54,20 @@ export function useDeviceScope() {
       const targetId = elderItems.some((e) => e.id === elderId) ? elderId : (elderItems[0]?.id || elderId);
       setSelectedElderId(targetId);
 
-      const [camRes, watchRes, vitalRes, alertRes, invRes] = await Promise.all([
+      const [camRes, watchRes, vitalRes, alertRes, invRes, sheetRes] = await Promise.all([
         carenestApi.listCameras(targetId, 0, 50),
         carenestApi.listSmartwatches(targetId, 0, 10),
         carenestApi.listVitalRecords(targetId, 0, 20),
         carenestApi.listEmergencyAlerts(targetId, 0, 20),
         carenestApi.getDeviceInventory().catch(() => null),
+        carenestApi.getLatestMedicalSheetMetrics(targetId).catch(() => null),
       ]);
       setCameras(camRes?.items || []);
       setWatches(watchRes?.items || []);
       setVitals(vitalRes?.items || []);
       setVitalAlerts(alertRes?.items || []);
       if (invRes) setInventory(invRes);
+      setLatestSheetMetrics(sheetRes || null);
     } catch (err) {
       notify(`Lỗi tải dữ liệu API: ${err.message}`);
     } finally {
@@ -244,7 +248,7 @@ export function useDeviceScope() {
 
   return {
     isLive, elders, selectedElderId, setSelectedElderId, activeElder, activeWatch,
-    cameras, watches, mockWatches, vitals, vitalAlerts, inventory, loading, refreshLive,
+    cameras, watches, mockWatches, vitals, vitalAlerts, inventory, latestSheetMetrics, loading, refreshLive,
     linkCamera, linkSmartwatch, purchasePackage, cancelPackage, toggleCameraStatus, unlinkCamera,
     toggleWatchConnection, unlinkSmartwatch, updateThresholds, syncVitalSigns,
   };

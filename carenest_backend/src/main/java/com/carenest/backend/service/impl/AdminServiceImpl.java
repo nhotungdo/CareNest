@@ -765,9 +765,9 @@ public class AdminServiceImpl implements AdminService {
         ));
         map.put(UserRole.FAMILY_MEMBER, new RolePermissionMatrixResponse(
                 UserRole.FAMILY_MEMBER,
-                "User · Người cao tuổi / Thành viên gia đình",
+                "User · Người giám hộ",
                 "Mobile App",
-                "Hỗ trợ cả Người cao tuổi sống độc lập tự đăng ký bằng SĐT và Gia đình đăng ký theo dõi cùng Người cao tuổi (không chỉnh sửa quyền).",
+                "Tài khoản Người giám hộ đăng ký theo dõi cùng Người cao tuổi (quan hệ nhiều-nhiều, không chỉnh sửa quyền).",
                 List.of(
                         "Đăng ký tài khoản qua SĐT 10 số & xác thực OTP ngẫu nhiên",
                         "Tạo mới & chỉnh sửa hồ sơ Người cao tuổi và SĐT khẩn cấp",

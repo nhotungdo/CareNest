@@ -19,6 +19,12 @@ class CareNestSession extends ChangeNotifier {
   String? phone;
   String? email;
   String? recruitmentStatus;
+  String? currentElderId;
+
+  void selectElder(String? elderId) {
+    currentElderId = elderId;
+    notifyListeners();
+  }
 
   bool get isAuthenticated =>
       apiClient.authToken != null && apiClient.authToken!.isNotEmpty;
@@ -186,6 +192,7 @@ class CareNestSession extends ChangeNotifier {
     phone = null;
     email = null;
     recruitmentStatus = null;
+    currentElderId = null;
     await _cache.clear();
     notifyListeners();
   }
@@ -221,7 +228,11 @@ class CareNestSession extends ChangeNotifier {
   Future<ElderProfileModel> createElder(Map<String, dynamic> payload) async {
     final Map<String, dynamic> res =
         await apiClient.post('/elders', body: payload);
-    return ElderProfileModel.fromJson(_unwrap(res));
+    final ElderProfileModel created = ElderProfileModel.fromJson(_unwrap(res));
+    if (created.id.isNotEmpty) {
+      currentElderId = created.id;
+    }
+    return created;
   }
 
   Future<ElderProfileModel> updateElder(
@@ -230,6 +241,30 @@ class CareNestSession extends ChangeNotifier {
   ) async {
     final Map<String, dynamic> res =
         await apiClient.put('/elders/$id', body: payload);
+    return ElderProfileModel.fromJson(_unwrap(res));
+  }
+
+  Future<ElderProfileModel> addElderGuardian(
+    String elderId, {
+    required String phone,
+    String relationship = 'Người giám hộ',
+  }) async {
+    final Map<String, dynamic> res = await apiClient.post(
+      '/elders/$elderId/guardians',
+      body: <String, dynamic>{
+        'phone': phone,
+        'relationship': relationship,
+      },
+    );
+    return ElderProfileModel.fromJson(_unwrap(res));
+  }
+
+  Future<ElderProfileModel> removeElderGuardian(
+    String elderId,
+    String guardianId,
+  ) async {
+    final Map<String, dynamic> res =
+        await apiClient.delete('/elders/$elderId/guardians/$guardianId');
     return ElderProfileModel.fromJson(_unwrap(res));
   }
 

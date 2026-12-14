@@ -145,7 +145,7 @@ public class FeedbackServiceImpl implements FeedbackService {
         return switch (entity.getSenderType()) {
             case FAMILY_MEMBER -> familyMembers.findById(entity.getSenderId())
                     .map(FamilyMember::getFullName)
-                    .orElse("Thành viên gia đình");
+                    .orElse("Người giám hộ");
             case CAREGIVER -> caregivers.findById(entity.getSenderId())
                     .map(Caregiver::getFullName)
                     .orElse("Người chăm sóc");

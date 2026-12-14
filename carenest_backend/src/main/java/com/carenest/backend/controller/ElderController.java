@@ -1,5 +1,6 @@
 package com.carenest.backend.controller;
 
+import com.carenest.backend.dto.request.ElderGuardianLinkRequest;
 import com.carenest.backend.dto.request.ElderManagementRequest;
 import com.carenest.backend.dto.request.ElderUpsertRequest;
 import com.carenest.backend.dto.response.ApiResponse;
@@ -17,6 +18,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -81,5 +83,23 @@ public class ElderController {
             @PathVariable @Pattern(regexp = UUID_REGEX) String id,
             @Valid @RequestBody ElderManagementRequest request) {
         return ApiResponse.ok(service.updateManagement(actor, id, request));
+    }
+
+    @PostMapping("/{id}/guardians")
+    @Operation(summary = "Link an additional guardian account to an elderly profile (FAMILY_MEMBER or MANAGER)")
+    public ApiResponse<ElderResponse> addGuardian(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable @Pattern(regexp = UUID_REGEX) String id,
+            @Valid @RequestBody ElderGuardianLinkRequest request) {
+        return ApiResponse.ok(service.addGuardian(actor, id, request));
+    }
+
+    @DeleteMapping("/{id}/guardians/{guardianId}")
+    @Operation(summary = "Unlink a guardian account from an elderly profile (FAMILY_MEMBER or MANAGER)")
+    public ApiResponse<ElderResponse> removeGuardian(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable @Pattern(regexp = UUID_REGEX) String id,
+            @PathVariable @Pattern(regexp = UUID_REGEX) String guardianId) {
+        return ApiResponse.ok(service.removeGuardian(actor, id, guardianId));
     }
 }

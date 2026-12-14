@@ -83,7 +83,7 @@ class CompanionServiceTest {
                 new CompanionResponseGuardrail(),
                 new VoiceCareRequestParser());
 
-        when(elders.existsByIdAndFamilyMember_Id(ELDER_ID, FAMILY_ID)).thenReturn(true);
+        when(elders.existsByIdAndGuardianId(ELDER_ID, FAMILY_ID)).thenReturn(true);
         when(speechClient.textToSpeechBase64(any(), any(), anyDouble())).thenReturn("");
     }
 
@@ -175,7 +175,7 @@ class CompanionServiceTest {
         familyMember.setFullName("Nguyễn Văn Minh");
         var elder = new Elder();
         elder.setId(ELDER_ID);
-        elder.setFamilyMember(familyMember);
+        elder.linkGuardian(familyMember, "Con trai", true);
 
         when(sessions.findById(SESSION_ID)).thenReturn(Optional.of(session));
         when(settings.findByElderId(ELDER_ID)).thenReturn(Optional.of(setting));

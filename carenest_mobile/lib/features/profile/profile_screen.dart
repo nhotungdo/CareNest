@@ -87,22 +87,24 @@ class ProfileScreen extends StatelessWidget {
     final int elderAge = _computeAge(activeElder?.dateOfBirth);
     final String familyLine;
     if (activeElder != null) {
-      if (activeElder!.selfRegistered ||
-          activeElder!.relationshipWithFamily == null ||
-          activeElder!.relationshipWithFamily == 'Tự đăng ký') {
+      if (activeElder!.guardians.isNotEmpty) {
+        final String rep = activeElder!.guardians
+            .map((GuardianLinkModel g) => g.fullName)
+            .where((String s) => s.isNotEmpty)
+            .join(', ');
         familyLine =
-            'Tự đăng ký · SĐT khẩn: ${activeElder!.localEmergencyPhone ?? activeElder!.phone ?? session.phone ?? '0912345678'}';
+            'Người giám hộ: $rep (${activeElder!.relationshipWithFamily ?? 'Người giám hộ'})';
       } else {
         final String rep = activeElder!.familyMemberName ??
             session.fullName ??
             'Nguyễn Minh Anh';
         familyLine =
-            'Người nhà: $rep (${activeElder!.relationshipWithFamily})';
+            'Người giám hộ: $rep (${activeElder!.relationshipWithFamily ?? 'Người giám hộ'})';
       }
     } else if (session.fullName != null && session.fullName!.isNotEmpty) {
-      familyLine = 'Người nhà: ${session.fullName!} (Con gái)';
+      familyLine = 'Người giám hộ: ${session.fullName!} (Con gái)';
     } else {
-      familyLine = 'Người nhà: Nguyễn Minh Anh (Con gái)';
+      familyLine = 'Người giám hộ: Nguyễn Minh Anh (Con gái)';
     }
 
     return Column(
@@ -123,7 +125,7 @@ class ProfileScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'CareNest · Gia đình',
+                    'CareNest · Người giám hộ',
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
