@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
+import 'package:carenest_mobile/core/network/api_client.dart';
+import 'package:carenest_mobile/core/network/carenest_session.dart';
+import 'package:carenest_mobile/features/auth/new_password_screen.dart';
 import 'package:carenest_mobile/features/auth/security_pin_screen.dart';
 import 'package:carenest_mobile/shared/widgets/auth_ui.dart';
 
-/// Màn hình quên mật khẩu để nhập số điện thoại nhận mã xác minh SMS.
+/// Màn hình quên mật khẩu để nhập số điện thoại nhận mã xác minh OTP.
 class ForgotPasswordScreen extends StatefulWidget {
   const ForgotPasswordScreen({
     super.key,
@@ -25,6 +28,7 @@ class ForgotPasswordScreen extends StatefulWidget {
 class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   late final TextEditingController _phoneController;
+  bool _sending = false;
 
   @override
   void initState() {
@@ -38,7 +42,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     super.dispose();
   }
 
-  void _handleSubmit() {
+  Future<void> _handleSubmit() async {
     FocusScope.of(context).unfocus();
     if (!(_formKey.currentState?.validate() ?? false)) {
       return;
@@ -50,11 +54,61 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       return;
     }
 
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => SecurityPinScreen(phoneNumber: phone),
-      ),
-    );
+    if (_sending) return;
+    setState(() => _sending = true);
+    try {
+      await CareNestSession.instance.sendForgotPasswordOtp(phone);
+      if (!mounted) return;
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (BuildContext pinContext) => SecurityPinScreen(
+            phoneNumber: phone,
+            helperHint:
+                'Mã OTP 6 số ngẫu nhiên đã được gửi về Terminal trên Visual Studio Code.',
+            onVerify: (String pin) async {
+              await CareNestSession.instance.verifyForgotPasswordOtp(
+                phone: phone,
+                otpCode: pin,
+              );
+              if (!pinContext.mounted) return;
+              Navigator.of(pinContext).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => NewPasswordScreen(
+                    phone: phone,
+                    otpCode: pin,
+                  ),
+                ),
+              );
+            },
+            onResend: () async {
+              await CareNestSession.instance.sendForgotPasswordOtp(phone);
+              if (!pinContext.mounted) return;
+              ScaffoldMessenger.of(pinContext)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'Đã gửi mã OTP 6 số mới về Terminal Visual Studio Code.',
+                    ),
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+            },
+          ),
+        ),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(e.message), behavior: SnackBarBehavior.floating),
+        );
+    } finally {
+      if (mounted) {
+        setState(() => _sending = false);
+      }
+    }
   }
 
   @override
@@ -66,7 +120,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         TextSpan(
           children: [
             TextSpan(
-              text: 'Nhập số điện thoại đã đăng ký, chúng tôi sẽ gửi mã xác minh ',
+              text: 'Nhập số điện thoại đã đăng ký, hệ thống sẽ gửi mã OTP ',
             ),
             TextSpan(
               text: 'gồm 6 số',
@@ -75,7 +129,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                 color: AppColors.textPrimary,
               ),
             ),
-            TextSpan(text: ' qua tin nhắn SMS.'),
+            TextSpan(text: ' về Terminal.'),
           ],
         ),
       ),
@@ -94,8 +148,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             ),
             const SizedBox(height: 18),
             AuthPrimaryButton(
-              label: 'Gửi mã xác minh',
-              onPressed: _handleSubmit,
+              label: _sending ? 'Đang gửi mã OTP...' : 'Gửi mã xác minh',
+              onPressed: _sending ? () {} : _handleSubmit,
             ),
           ],
         ),

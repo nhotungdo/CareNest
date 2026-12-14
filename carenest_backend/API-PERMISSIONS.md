@@ -67,12 +67,13 @@ Only ACTIVE accounts authenticate. An identifier matching two different accounts
 | `PATCH /feedbacks/{id}/acknowledge` | `ADMIN` (for `AI`/`SYSTEM`) or `MANAGER` (for `CAREGIVER`) marks feedback `REVIEWED` (or `RESOLVED`). |
 | `GET /server-maintenances` | `ADMIN` only. Lists server maintenance logs ordered by `performedAt` descending. |
 | `POST /server-maintenances` | `ADMIN` only. Records a server/AI maintenance operation. |
-| `GET /admins/accounts` | `ADMIN` only. Lists accounts across roles (or filtered by `role` / `accountType` and `search`), including Staff operational attributes and effective `permissions` (UC-43). |
-| `POST /admins/accounts` | `ADMIN` only. Creates a new account (`STAFF`, `MANAGER`, etc.) with BCrypt password and optional custom `permissions` (UC-43). |
-| `PUT /admins/accounts/{role}/{id}` | `ADMIN` only. Updates account details, optional password reset, account status, `STAFF ↔ MANAGER` role reassignment (`newRole`), and per-account `permissions` (UC-43). |
+| `GET /admins/accounts` | `ADMIN` only. Lists accounts across roles (or filtered by `role` / `accountType` and `search`), including Staff operational attributes (UC-43). |
+| `POST /admins/accounts` | `ADMIN` only. Creates a new account (`STAFF`, `MANAGER`, etc.) with BCrypt password (UC-43). |
+| `PUT /admins/accounts/{role}/{id}` | `ADMIN` only. Updates account info, optional password reset, account status, and `STAFF ↔ MANAGER` role reassignment (`newRole`, UC-43). |
 | `PATCH /admins/accounts/{accountType}/{id}/status` | `ADMIN` only. Locks or unlocks non-`ADMIN` accounts (`ACTIVE` / `LOCKED`). |
-| `GET /admins/roles-permissions` | `ADMIN` only. Reads the role & permission matrix persisted in `role_permissions` (UC-43). |
-| `PUT /admins/roles-permissions/{role}` | `ADMIN` only. Updates `displayName`, `summary`, `allowedPermissions`, and `restrictedPermissions` for non-`ADMIN` roles (`MANAGER`, `STAFF`, etc., UC-43). |
+| `GET /admins/roles-permissions` | `ADMIN` only. Reads the role & fixed page-permission catalog persisted in `permissions` & `role_permissions` (UC-43). |
+| `PUT /admins/roles-permissions/{role}` | `ADMIN` only. Toggles fixed page permissions for `STAFF` or `MANAGER` only (rejects adding unknown permissions or editing `USER`/`ADMIN`, UC-43). |
+| `GET /auth/permissions` | `ADMIN`, `MANAGER`, or `STAFF`. Returns active page permissions and fixed page catalog for the authenticated role. |
 
 ## AI Voice Companion (UC-21 & UC-22)
 

@@ -2,6 +2,44 @@ export const Icon = ({ name, size = 18, className = '' }) => (
   <span className={`material-symbols-outlined ${className}`} style={{ fontSize: size }} aria-hidden="true">{name}</span>
 );
 
+function buildGoogleMapsSearchUrl(address) {
+  const clean = String(address || '').trim();
+  if (!clean || clean === '—' || clean === 'Chưa cập nhật' || clean === 'Chưa cập nhật địa chỉ') {
+    return '';
+  }
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(clean)}`;
+}
+
+export const GoogleMapLink = ({ address, label = 'Map', className = '' }) => {
+  const url = buildGoogleMapsSearchUrl(address);
+  if (!url) {
+    return (
+      <span
+        className={`map-pin-btn disabled ${className}`}
+        title="Nhập địa chỉ nhà để mở tìm kiếm trên Google Maps"
+        aria-disabled="true"
+      >
+        <Icon name="location_on" size={14} />
+        {label && <span>{label}</span>}
+      </span>
+    );
+  }
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={`map-pin-btn ${className}`}
+      title={`Mở Google Maps tìm kiếm: ${String(address).trim()}`}
+      aria-label={`Mở Google Maps tìm kiếm địa chỉ ${String(address).trim()}`}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <Icon name="location_on" size={14} />
+      {label && <span>{label}</span>}
+    </a>
+  );
+};
+
 export const Badge = ({ tone = 'teal', children }) => <span className={`badge ${tone}`}>{children}</span>;
 
 export const Button = ({ variant = 'soft', icon, children, className = '', ...props }) => (

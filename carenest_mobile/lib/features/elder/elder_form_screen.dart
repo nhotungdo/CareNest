@@ -8,17 +8,14 @@ import 'package:carenest_mobile/features/elder/elder_profile_model.dart';
 import 'package:carenest_mobile/shared/widgets/auth_ui.dart';
 
 /// Biểu mẫu Tạo mới / Chỉnh sửa Hồ sơ Người cao tuổi & SĐT Khẩn cấp (UC-05).
-/// Hỗ trợ cả ngữ cảnh Thành viên Gia đình (`isSoloElder == false`) và Người cao tuổi tự sử dụng (`isSoloElder == true`).
 class ElderFormScreen extends StatefulWidget {
   const ElderFormScreen({
     super.key,
     this.existing,
-    this.isSoloElder = false,
     this.onSubmitOverride,
   });
 
   final ElderProfileModel? existing;
-  final bool isSoloElder;
   final Future<void> Function(Map<String, dynamic> payload)? onSubmitOverride;
 
   @override
@@ -39,8 +36,6 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
   bool _saving = false;
 
   bool get _isEditing => widget.existing != null;
-  bool get _soloMode =>
-      widget.isSoloElder || CareNestSession.instance.isSoloElder;
 
   @override
   void initState() {
@@ -50,7 +45,7 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
     _dobCtrl = TextEditingController(text: e?.dateOfBirth ?? '1950-05-15');
     _gender = e?.gender ?? 'FEMALE';
     _relationshipCtrl = TextEditingController(
-      text: _soloMode ? '' : (e?.relationshipWithFamily ?? 'Mẹ ruột'),
+      text: e?.relationshipWithFamily ?? 'Mẹ ruột',
     );
     _addressCtrl = TextEditingController(text: e?.homeAddress ?? '');
     _emergencyPhoneCtrl = TextEditingController(
@@ -105,11 +100,9 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
       'fullName': formattedName,
       'dateOfBirth': _dobCtrl.text.trim(),
       'gender': _gender,
-      'relationshipWithFamily': _soloMode
+      'relationshipWithFamily': _relationshipCtrl.text.trim().isEmpty
           ? null
-          : (_relationshipCtrl.text.trim().isEmpty
-              ? null
-              : _relationshipCtrl.text.trim()),
+          : _relationshipCtrl.text.trim(),
       'homeAddress': _addressCtrl.text.trim(),
       'localEmergencyPhone':
           _emergencyPhoneCtrl.text.replaceAll(RegExp(r'\s+'), '').trim(),
@@ -135,11 +128,9 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
         ..showSnackBar(
           SnackBar(
             content: Text(
-              _soloMode
-                  ? 'Đã cập nhật thông tin cá nhân của bạn thành công.'
-                  : (_isEditing
-                      ? 'Đã cập nhật hồ sơ Người cao tuổi thành công.'
-                      : 'Đã tạo mới hồ sơ Người cao tuổi thành công.'),
+              _isEditing
+                  ? 'Đã cập nhật hồ sơ Người cao tuổi thành công.'
+                  : 'Đã tạo mới hồ sơ Người cao tuổi thành công.',
             ),
             behavior: SnackBarBehavior.floating,
           ),
@@ -171,11 +162,9 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
           backgroundColor: AppColors.card,
           surfaceTintColor: Colors.transparent,
           title: Text(
-            _soloMode
-                ? 'Thông tin cá nhân & Cấp cứu của tôi'
-                : (_isEditing
-                    ? 'Chỉnh sửa Hồ sơ Người cao tuổi'
-                    : 'Tạo mới Hồ sơ Người cao tuổi'),
+            _isEditing
+                ? 'Chỉnh sửa Hồ sơ Người cao tuổi'
+                : 'Tạo mới Hồ sơ Người cao tuổi',
             style: AppTextStyles.heading2,
           ),
         ),
@@ -193,17 +182,13 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Text(
-                            _soloMode
-                                ? 'Thông tin của tôi (tự thêm "$honorific")'
-                                : 'Thông tin cá nhân Người cao tuổi',
+                          const Text(
+                            'Thông tin cá nhân Người cao tuổi',
                             style: AppTextStyles.heading2,
                           ),
                           const SizedBox(height: 14),
-                          AuthFieldLabel(
-                            _soloMode
-                                ? 'Họ và tên của tôi *'
-                                : 'Họ và tên Người cao tuổi *',
+                          const AuthFieldLabel(
+                            'Họ và tên Người cao tuổi *',
                           ),
                           const SizedBox(height: 6),
                           TextFormField(
@@ -217,10 +202,10 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
                                   : 'Bà Nguyễn Thị Lan',
                               prefixIcon: Icons.elderly_rounded,
                             ),
-                            validator: (String? v) =>
-                                (v == null || v.trim().isEmpty)
-                                    ? 'Vui lòng nhập họ tên'
-                                    : null,
+                            validator: (String? v) => validateVietnameseName(
+                              v,
+                              label: 'họ tên Người cao tuổi',
+                            ),
                           ),
                           const SizedBox(height: 14),
                           Row(
@@ -288,7 +273,6 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
                               ),
                             ],
                           ),
-                          if (!_soloMode) ...[
                             const SizedBox(height: 14),
                             const AuthFieldLabel('Mối quan hệ với bạn *'),
                             const SizedBox(height: 6),
@@ -306,12 +290,9 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
                                       ? 'Vui lòng nhập mối quan hệ'
                                       : null,
                             ),
-                          ],
                           const SizedBox(height: 14),
-                          AuthFieldLabel(
-                            _soloMode
-                                ? 'Địa chỉ nhà của tôi *'
-                                : 'Địa chỉ nơi ở & lắp thiết bị *',
+                          const AuthFieldLabel(
+                            'Địa chỉ nơi ở & lắp thiết bị *',
                           ),
                           const SizedBox(height: 6),
                           TextFormField(
@@ -341,10 +322,8 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
                             style: AppTextStyles.heading2,
                           ),
                           const SizedBox(height: 4),
-                          Text(
-                            _soloMode
-                                ? 'Khi có cảnh báo SOS, Staff trực Camera sẽ gọi tới SĐT này hoặc điều phối cấp cứu 115 tới nhà bạn.'
-                                : 'Monitoring Staff trực Camera sẽ gọi SĐT khẩn cấp này đầu tiên khi phát hiện té ngã hoặc cảnh báo SOS.',
+                          const Text(
+                            'Monitoring Staff trực Camera sẽ gọi SĐT khẩn cấp này đầu tiên khi phát hiện té ngã hoặc cảnh báo SOS.',
                             style: AppTextStyles.caption,
                           ),
                           const SizedBox(height: 14),
@@ -388,11 +367,9 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
                     AuthPrimaryButton(
                       label: _saving
                           ? 'Đang lưu hồ sơ...'
-                          : (_soloMode
-                              ? 'Lưu thông tin của tôi'
-                              : (_isEditing
-                                  ? 'Lưu cập nhật hồ sơ'
-                                  : 'Tạo hồ sơ Người cao tuổi')),
+                          : (_isEditing
+                              ? 'Lưu cập nhật hồ sơ'
+                              : 'Tạo hồ sơ Người cao tuổi'),
                       onPressed: _saving ? () {} : _handleSave,
                     ),
                   ],

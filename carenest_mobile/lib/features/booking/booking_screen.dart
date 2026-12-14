@@ -8,11 +8,9 @@ class BookingScreen extends StatefulWidget {
   const BookingScreen({
     super.key,
     this.elderName = 'Bà Nguyễn Thị Lan',
-    this.isSoloElder = false,
   });
 
   final String elderName;
-  final bool isSoloElder;
 
   @override
   State<BookingScreen> createState() => _BookingScreenState();
@@ -83,9 +81,8 @@ class _BookingScreenState extends State<BookingScreen> {
     final _ServiceOption service = _services[_selectedService];
     final String caregiver =
         _selectedCaregiver == 0 ? 'Người chăm sóc Nguyễn Hoa' : 'Cô Lan Anh';
-    final String msg = widget.isSoloElder
-        ? 'Đã đặt lịch "${service.title}" (${_days[_selectedDay]} · ${_times[_selectedTime]}) với $caregiver thành công!'
-        : 'Đã phê duyệt lịch "${service.title}" (${_days[_selectedDay]} · ${_times[_selectedTime]}) với $caregiver!';
+    final String msg =
+        'Đã phê duyệt lịch "${service.title}" (${_days[_selectedDay]} · ${_times[_selectedTime]}) với $caregiver!';
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -138,11 +135,9 @@ class _BookingScreenState extends State<BookingScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          widget.isSoloElder
-                              ? 'Đặt dịch vụ tại nhà'
-                              : 'Đặt & Duyệt dịch vụ',
-                          style: const TextStyle(
+                        const Text(
+                          'Đặt & Duyệt dịch vụ',
+                          style: TextStyle(
                             fontSize: 20,
                             fontWeight: FontWeight.w700,
                             color: AppColors.textPrimary,
@@ -150,9 +145,7 @@ class _BookingScreenState extends State<BookingScreen> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          widget.isSoloElder
-                              ? 'Phục vụ trực tiếp cho ${widget.elderName}'
-                              : 'Cho ${widget.elderName} (Mẹ)',
+                          'Cho ${widget.elderName} (Mẹ)',
                           style: const TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w500,
@@ -174,52 +167,8 @@ class _BookingScreenState extends State<BookingScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        // 1. Solo Direct Booking Banner vs Family Approval Draft Banner
-                        if (widget.isSoloElder)
-                          Container(
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF0FDFA),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: const Color(0xFF99F6E4)),
-                            ),
-                            child: const Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Icon(
-                                      Icons.verified_outlined,
-                                      size: 20,
-                                      color: AppColors.primary,
-                                    ),
-                                    SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        'Đặt lịch trực tiếp · Không cần chờ duyệt',
-                                        style: TextStyle(
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.w700,
-                                          color: AppColors.primary,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                SizedBox(height: 6),
-                                Text(
-                                  'Lịch chăm sóc do bạn chọn sẽ được xác nhận ngay lập tức và gửi thẳng tới Người chăm sóc.',
-                                  style: TextStyle(
-                                    fontSize: 13.5,
-                                    color: AppColors.textPrimary,
-                                    height: 1.4,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          )
-                        else
-                          Container(
+                        // 1. Family Approval Draft Banner
+                        Container(
                             padding: const EdgeInsets.all(16),
                             decoration: BoxDecoration(
                               color: const Color(0xFFFFF8F3),
@@ -542,9 +491,8 @@ class _BookingScreenState extends State<BookingScreen> {
                           maxLines: 2,
                           style: AppTextStyles.inputText,
                           decoration: InputDecoration(
-                            hintText: widget.isSoloElder
-                                ? 'Ví dụ: Nhờ cô bấm chuông cửa và hỗ trợ tôi chuẩn bị bữa ăn...'
-                                : 'Ví dụ: Chuẩn bị nước ấm và dọn gọn phòng khách giúp Bác...',
+                            hintText:
+                                'Ví dụ: Chuẩn bị nước ấm và dọn gọn phòng khách giúp Bác...',
                             hintStyle: AppTextStyles.inputHint,
                             filled: true,
                             fillColor: AppColors.card,
@@ -594,9 +542,7 @@ class _BookingScreenState extends State<BookingScreen> {
                       textStyle: AppTextStyles.button,
                     ),
                     child: Text(
-                      widget.isSoloElder
-                          ? 'Xác nhận đặt dịch vụ · ${currentService.price}'
-                          : 'Phê duyệt lịch · ${currentService.price}',
+                      'Phê duyệt lịch · ${currentService.price}',
                     ),
                   ),
                 ),

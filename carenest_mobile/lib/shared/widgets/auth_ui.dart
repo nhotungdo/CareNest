@@ -4,14 +4,35 @@ import 'package:flutter/services.dart';
 import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/constants/app_text_styles.dart';
 
+final RegExp _vietnameseNameRegExp = RegExp(
+  r'^[\p{L}]+(?:\s+[\p{L}]+)*$',
+  unicode: true,
+);
+
+/// Kiểm tra họ tên theo chuẩn tiếng Việt (chỉ chữ cái và khoảng trắng).
+String? validateVietnameseName(String? value, {String label = 'Họ và tên'}) {
+  final String normalized = (value ?? '').trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (normalized.isEmpty) {
+    return 'Vui lòng nhập $label';
+  }
+  if (normalized.length < 2 || normalized.length > 120) {
+    return '$label phải từ 2 đến 120 ký tự';
+  }
+  if (!_vietnameseNameRegExp.hasMatch(normalized)) {
+    return '$label chỉ được chứa chữ cái tiếng Việt và khoảng trắng';
+  }
+  return null;
+}
+
 /// Tạo [InputDecoration] chuẩn cho các trường nhập liệu xác thực.
 InputDecoration buildAuthInputDecoration({
   required BuildContext context,
   required String hintText,
-  required IconData prefixIcon,
+  IconData? prefixIcon,
   Widget? suffixIcon,
+  double borderRadius = 10,
 }) {
-  const BorderRadius borderRadius = BorderRadius.all(Radius.circular(10));
+  final BorderRadius radius = BorderRadius.all(Radius.circular(borderRadius));
   final Color errorColor = Theme.of(context).colorScheme.error;
 
   return InputDecoration(
@@ -21,41 +42,45 @@ InputDecoration buildAuthInputDecoration({
     fillColor: AppColors.card,
     isDense: true,
     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-    prefixIcon: Padding(
-      padding: const EdgeInsets.only(left: 14, right: 10),
-      child: Icon(
-        prefixIcon,
-        size: 20,
-        color: AppColors.textSecondary,
-      ),
-    ),
-    prefixIconConstraints: const BoxConstraints(
-      minWidth: 44,
-      minHeight: 48,
-    ),
+    prefixIcon: prefixIcon == null
+        ? null
+        : Padding(
+            padding: const EdgeInsets.only(left: 14, right: 10),
+            child: Icon(
+              prefixIcon,
+              size: 20,
+              color: AppColors.textSecondary,
+            ),
+          ),
+    prefixIconConstraints: prefixIcon == null
+        ? null
+        : const BoxConstraints(
+            minWidth: 44,
+            minHeight: 48,
+          ),
     suffixIcon: suffixIcon,
     suffixIconConstraints: const BoxConstraints(
       minWidth: 44,
       minHeight: 48,
     ),
-    border: const OutlineInputBorder(
-      borderRadius: borderRadius,
-      borderSide: BorderSide(color: AppColors.inputBorder, width: 1),
+    border: OutlineInputBorder(
+      borderRadius: radius,
+      borderSide: const BorderSide(color: AppColors.inputBorder, width: 1),
     ),
-    enabledBorder: const OutlineInputBorder(
-      borderRadius: borderRadius,
-      borderSide: BorderSide(color: AppColors.inputBorder, width: 1),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: radius,
+      borderSide: const BorderSide(color: AppColors.inputBorder, width: 1),
     ),
-    focusedBorder: const OutlineInputBorder(
-      borderRadius: borderRadius,
-      borderSide: BorderSide(color: AppColors.primary, width: 1.5),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: radius,
+      borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
     ),
     errorBorder: OutlineInputBorder(
-      borderRadius: borderRadius,
+      borderRadius: radius,
       borderSide: BorderSide(color: errorColor, width: 1),
     ),
     focusedErrorBorder: OutlineInputBorder(
-      borderRadius: borderRadius,
+      borderRadius: radius,
       borderSide: BorderSide(color: errorColor, width: 1.5),
     ),
   );
@@ -218,11 +243,15 @@ class AuthPhoneField extends StatelessWidget {
   const AuthPhoneField({
     super.key,
     required this.controller,
+    this.hintText = '0912345678',
+    this.borderRadius = 10,
     this.textInputAction = TextInputAction.next,
     this.onFieldSubmitted,
   });
 
   final TextEditingController controller;
+  final String hintText;
+  final double borderRadius;
   final TextInputAction textInputAction;
   final ValueChanged<String>? onFieldSubmitted;
 
@@ -251,8 +280,9 @@ class AuthPhoneField extends StatelessWidget {
       style: AppTextStyles.inputText,
       decoration: buildAuthInputDecoration(
         context: context,
-        hintText: '0912345678',
+        hintText: hintText,
         prefixIcon: Icons.phone_outlined,
+        borderRadius: borderRadius,
       ),
       validator: (String? value) {
         final String digits = (value ?? '').trim();
@@ -274,6 +304,7 @@ class AuthPasswordField extends StatefulWidget {
     super.key,
     required this.controller,
     this.hintText = '12345678',
+    this.borderRadius = 10,
     this.textInputAction = TextInputAction.done,
     this.autofillHints = const [AutofillHints.password],
     this.onFieldSubmitted,
@@ -282,6 +313,7 @@ class AuthPasswordField extends StatefulWidget {
 
   final TextEditingController controller;
   final String hintText;
+  final double borderRadius;
   final TextInputAction textInputAction;
   final Iterable<String>? autofillHints;
   final ValueChanged<String>? onFieldSubmitted;
@@ -313,6 +345,7 @@ class _AuthPasswordFieldState extends State<AuthPasswordField> {
         context: context,
         hintText: widget.hintText,
         prefixIcon: Icons.lock_outline_rounded,
+        borderRadius: widget.borderRadius,
         suffixIcon: IconButton(
           onPressed: _toggleVisibility,
           tooltip: _obscureText ? 'Hiện mật khẩu' : 'Ẩn mật khẩu',

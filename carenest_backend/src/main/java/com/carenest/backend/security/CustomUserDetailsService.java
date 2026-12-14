@@ -2,7 +2,6 @@ package com.carenest.backend.security;
 
 import com.carenest.backend.entity.Admin;
 import com.carenest.backend.entity.Caregiver;
-import com.carenest.backend.entity.Elder;
 import com.carenest.backend.entity.FamilyMember;
 import com.carenest.backend.entity.Manager;
 import com.carenest.backend.entity.Staff;
@@ -11,7 +10,6 @@ import com.carenest.backend.enums.AdminStatus;
 import com.carenest.backend.enums.UserRole;
 import com.carenest.backend.repository.AdminRepository;
 import com.carenest.backend.repository.CaregiverRepository;
-import com.carenest.backend.repository.ElderRepository;
 import com.carenest.backend.repository.FamilyMemberRepository;
 import com.carenest.backend.repository.ManagerRepository;
 import com.carenest.backend.repository.StaffRepository;
@@ -31,7 +29,6 @@ public class CustomUserDetailsService implements UserDetailsService {
     private final StaffRepository staffs;
     private final ManagerRepository managers;
     private final FamilyMemberRepository familyMembers;
-    private final ElderRepository elders;
     private final CaregiverRepository caregivers;
 
     /** Tải thông tin tài khoản theo vai trò và số điện thoại (Phone-Only). */
@@ -77,9 +74,6 @@ public class CustomUserDetailsService implements UserDetailsService {
                     .map(this::principal);
             case FAMILY_MEMBER -> familyMembers.findByIdAndAccountStatus(id, AccountStatus.ACTIVE)
                     .map(this::principal);
-            case ELDER -> elders.findByIdAndAccountStatus(id, AccountStatus.ACTIVE)
-                    .filter(e -> e.getPhone() != null && e.getPasswordHash() != null)
-                    .map(this::principal);
             case CAREGIVER -> caregivers.findByIdAndAccountStatus(id, AccountStatus.ACTIVE)
                     .map(this::principal);
         };
@@ -91,9 +85,6 @@ public class CustomUserDetailsService implements UserDetailsService {
             case STAFF -> staffs.findByPhone(phone).map(this::principal);
             case MANAGER -> managers.findByPhone(phone).map(this::principal);
             case FAMILY_MEMBER -> familyMembers.findByPhone(phone).map(this::principal);
-            case ELDER -> elders.findByPhone(phone)
-                    .filter(e -> e.getPasswordHash() != null && !e.getPasswordHash().isBlank())
-                    .map(this::principal);
             case CAREGIVER -> caregivers.findByPhone(phone).map(this::principal);
         };
     }
@@ -118,12 +109,6 @@ public class CustomUserDetailsService implements UserDetailsService {
 
     private CustomUserDetails principal(FamilyMember account) {
         return new CustomUserDetails(account.getId(), account.getPhone(), UserRole.FAMILY_MEMBER,
-                account.getAccountStatus() == AccountStatus.ACTIVE,
-                account.getAccountStatus() == AccountStatus.LOCKED, account.getPasswordHash(), account.getFullName());
-    }
-
-    private CustomUserDetails principal(Elder account) {
-        return new CustomUserDetails(account.getId(), account.getPhone(), UserRole.ELDER,
                 account.getAccountStatus() == AccountStatus.ACTIVE,
                 account.getAccountStatus() == AccountStatus.LOCKED, account.getPasswordHash(), account.getFullName());
     }

@@ -11,7 +11,7 @@ import Thresholds from './pages/Thresholds.jsx';
 import { StaffList, StaffProfile } from './pages/StaffManagement.jsx';
 import { ShiftPlanner } from './pages/ShiftPlanner.jsx';
 import { VerificationTemplates } from './pages/VerificationTemplates.jsx';
-import { AdminHome, Accounts, RolesPermissions, Maintenance, AiFeedback, Settings } from './pages/Admin.jsx';
+import { AdminHome, Accounts, RolesPermissions, ApiKeyManagement, SystemAuditLogs, Maintenance, AiFeedback, Settings } from './pages/Admin.jsx';
 
 export default function App() {
   return (
@@ -42,6 +42,8 @@ export default function App() {
         <Route index element={<AdminHome />} />
         <Route path="accounts" element={<Accounts />} />
         <Route path="roles" element={<RolesPermissions />} />
+        <Route path="api-keys" element={<ApiKeyManagement />} />
+        <Route path="audit-logs" element={<SystemAuditLogs />} />
         <Route path="maintenance" element={<Maintenance />} />
         <Route path="feedback" element={<AiFeedback />} />
         <Route path="settings" element={<Settings />} />

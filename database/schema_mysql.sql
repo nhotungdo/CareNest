@@ -13,12 +13,18 @@ USE elder_care_db;
 SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS = 0;
 
+DROP TABLE IF EXISTS database_backups;
+DROP TABLE IF EXISTS system_updates;
+DROP TABLE IF EXISTS website_settings;
+DROP TABLE IF EXISTS system_audit_logs;
+DROP TABLE IF EXISTS api_keys;
 DROP TABLE IF EXISTS ai_conversation_turns;
 DROP TABLE IF EXISTS ai_companion_sessions;
 DROP TABLE IF EXISTS ai_companion_settings;
 DROP TABLE IF EXISTS ai_prompt_templates;
 DROP TABLE IF EXISTS ai_voice_profiles;
 DROP TABLE IF EXISTS role_permissions;
+DROP TABLE IF EXISTS permissions;
 DROP TABLE IF EXISTS feedbacks;
 DROP TABLE IF EXISTS server_maintenances;
 DROP TABLE IF EXISTS service_requests;
@@ -32,11 +38,14 @@ DROP TABLE IF EXISTS smartwatches;
 DROP TABLE IF EXISTS cameras;
 DROP TABLE IF EXISTS monitoring_shift_elders;
 DROP TABLE IF EXISTS monitoring_shifts;
+DROP TABLE IF EXISTS elder_medical_attachments;
+DROP TABLE IF EXISTS elder_medical_records;
 DROP TABLE IF EXISTS elders;
 DROP TABLE IF EXISTS family_members;
 DROP TABLE IF EXISTS managers;
 DROP TABLE IF EXISTS staffs;
 DROP TABLE IF EXISTS admins;
+DROP TABLE IF EXISTS shift_handovers;
 
 SET FOREIGN_KEY_CHECKS = 1;
 
@@ -72,7 +81,6 @@ CREATE TABLE staffs (
     emergency_skills VARCHAR(255) NULL,
     max_concurrent_elders INT NOT NULL DEFAULT 10,
     dispatch_notes TEXT NULL,
-    permissions JSON NULL,
     is_online_on_duty BOOLEAN NOT NULL DEFAULT FALSE,
     account_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -95,7 +103,6 @@ CREATE TABLE managers (
     password_hash TEXT NOT NULL,
     full_name VARCHAR(120) NOT NULL,
     phone VARCHAR(20) NOT NULL,
-    permissions JSON NULL,
     account_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
@@ -127,20 +134,17 @@ CREATE TABLE family_members (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =============================================================================
--- 5. BẢNG ELDERS (Hồ sơ & Tài khoản Người cao tuổi - hỗ trợ cả tự đăng ký cô đơn hoặc có gia đình)
+-- 5. BẢNG ELDERS (Hồ sơ Người cao tuổi thuộc quyền quản lý của Thành viên gia đình; Người cao tuổi chỉ dùng Smartwatch)
 -- =============================================================================
 CREATE TABLE elders (
     id CHAR(36) NOT NULL DEFAULT (UUID()),
-    family_member_id CHAR(36) NULL,
+    family_member_id CHAR(36) NOT NULL,
     managed_by_manager_id CHAR(36) NULL,
     assigned_staff_id CHAR(36) NULL,
-    phone VARCHAR(20) NULL,
-    password_hash TEXT NULL,
-    account_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
     full_name VARCHAR(120) NOT NULL,
     date_of_birth DATE NOT NULL,
     gender VARCHAR(10) NOT NULL,
-    relationship_with_family VARCHAR(50) NULL,
+    relationship_with_family VARCHAR(50) NOT NULL DEFAULT 'Người thân',
     home_address TEXT NOT NULL,
     medical_history_notes TEXT NULL,
     local_emergency_phone VARCHAR(20) NULL,
@@ -148,7 +152,6 @@ CREATE TABLE elders (
     profile_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
-    UNIQUE KEY uk_elders_phone (phone),
     KEY idx_elders_family (family_member_id),
     KEY idx_elders_manager (managed_by_manager_id),
     KEY idx_elders_staff (assigned_staff_id),
@@ -158,10 +161,58 @@ CREATE TABLE elders (
         FOREIGN KEY (managed_by_manager_id) REFERENCES managers(id) ON DELETE SET NULL,
     CONSTRAINT fk_elders_staff
         FOREIGN KEY (assigned_staff_id) REFERENCES staffs(id) ON DELETE SET NULL,
-    CONSTRAINT chk_elders_phone CHECK (phone IS NULL OR phone REGEXP '^0[0-9]{9}$'),
-    CONSTRAINT chk_elders_account_status CHECK (account_status IN ('ACTIVE', 'LOCKED')),
     CONSTRAINT chk_elders_gender CHECK (gender IN ('MALE', 'FEMALE', 'OTHER')),
     CONSTRAINT chk_elders_status CHECK (profile_status IN ('ACTIVE', 'INACTIVE', 'PENDING_VERIFY'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- =============================================================================
+-- 5A. BẢNG ELDER_MEDICAL_RECORDS (Hồ sơ bệnh án của Người cao tuổi do Family Member / Manager nộp)
+-- =============================================================================
+CREATE TABLE elder_medical_records (
+    id CHAR(36) NOT NULL DEFAULT (UUID()),
+    elder_id CHAR(36) NOT NULL,
+    uploaded_by_family_id CHAR(36) NULL,
+    title VARCHAR(160) NOT NULL,
+    record_type VARCHAR(40) NOT NULL DEFAULT 'GENERAL',
+    hospital_name VARCHAR(160) NULL,
+    record_date DATE NULL,
+    notes TEXT NULL,
+    file_name VARCHAR(255) NULL,
+    content_type VARCHAR(120) NULL,
+    file_data LONGBLOB NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_medical_records_elder (elder_id, created_at DESC),
+    CONSTRAINT fk_medical_records_elder
+        FOREIGN KEY (elder_id) REFERENCES elders(id) ON DELETE CASCADE,
+    CONSTRAINT fk_medical_records_family
+        FOREIGN KEY (uploaded_by_family_id) REFERENCES family_members(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- =============================================================================
+-- 5A-1. BẢNG ELDER_MEDICAL_ATTACHMENTS (Mỗi tệp bệnh án đính kèm 1 dòng, lưu file trên GCS)
+-- =============================================================================
+CREATE TABLE elder_medical_attachments (
+    id CHAR(36) NOT NULL DEFAULT (UUID()),
+    elder_id CHAR(36) NOT NULL,
+    storage_object_key VARCHAR(255) NOT NULL,
+    original_file_name VARCHAR(255) NOT NULL,
+    content_type VARCHAR(120) NOT NULL,
+    file_size BIGINT NOT NULL DEFAULT 0,
+    sheet_object_key VARCHAR(255) NULL,
+    extracted_spo2 DOUBLE NULL,
+    extracted_heart_rate INT NULL,
+    extracted_pulse INT NULL,
+    extracted_info_summary TEXT NULL,
+    uploaded_by_id CHAR(36) NULL,
+    uploaded_by_role VARCHAR(30) NULL,
+    uploaded_by_name VARCHAR(120) NULL,
+    uploaded_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_elder_medical_att_key (storage_object_key),
+    KEY idx_elder_medical_att_elder (elder_id, uploaded_at DESC),
+    CONSTRAINT fk_elder_medical_att_elder
+        FOREIGN KEY (elder_id) REFERENCES elders(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =============================================================================
@@ -458,6 +509,118 @@ CREATE TABLE server_maintenances (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =============================================================================
+-- 14C. BẢNG WEBSITE_SETTINGS (Cấu hình nền tảng Website do Admin quản lý)
+-- =============================================================================
+CREATE TABLE website_settings (
+    id CHAR(36) NOT NULL DEFAULT (UUID()),
+    site_name VARCHAR(160) NOT NULL DEFAULT 'CareNest — Cổng Quản trị & Trực Camera',
+    language_tz VARCHAR(60) NOT NULL DEFAULT 'Tiếng Việt (UTC+07:00)',
+    maintenance_mode BOOLEAN NOT NULL DEFAULT FALSE,
+    auto_refresh BOOLEAN NOT NULL DEFAULT TRUE,
+    fall_alert_push BOOLEAN NOT NULL DEFAULT TRUE,
+    family_parallel_alert BOOLEAN NOT NULL DEFAULT TRUE,
+    auto_dispatch_caregiver BOOLEAN NOT NULL DEFAULT TRUE,
+    ai_confidence_threshold VARCHAR(40) NOT NULL DEFAULT '88% (Khuyên dùng)',
+    two_factor_required BOOLEAN NOT NULL DEFAULT TRUE,
+    camera_access_audit BOOLEAN NOT NULL DEFAULT TRUE,
+    announcement_banner TEXT NULL,
+    updated_by_admin_id CHAR(36) NULL,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    CONSTRAINT fk_website_settings_admin
+        FOREIGN KEY (updated_by_admin_id) REFERENCES admins(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- =============================================================================
+-- 14D. BẢNG SYSTEM_UPDATES (Quản lý bản cập nhật & triển khai hệ thống)
+-- =============================================================================
+CREATE TABLE system_updates (
+    id CHAR(36) NOT NULL DEFAULT (UUID()),
+    version_tag VARCHAR(40) NOT NULL,
+    title VARCHAR(160) NOT NULL,
+    environment VARCHAR(30) NOT NULL DEFAULT 'PRODUCTION',
+    changelog TEXT NOT NULL,
+    deployment_status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+    deployed_by_admin_id CHAR(36) NULL,
+    deployed_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_system_updates_created (created_at DESC),
+    CONSTRAINT fk_system_updates_admin
+        FOREIGN KEY (deployed_by_admin_id) REFERENCES admins(id) ON DELETE SET NULL,
+    CONSTRAINT chk_system_updates_env CHECK (environment IN ('PRODUCTION', 'STAGING', 'MOBILE', 'WATCH')),
+    CONSTRAINT chk_system_updates_status CHECK (deployment_status IN ('PENDING', 'DEPLOYING', 'DEPLOYED', 'ROLLED_BACK'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- =============================================================================
+-- 14E. BẢNG DATABASE_BACKUPS (Sao lưu & Khôi phục CSDL MySQL)
+-- =============================================================================
+CREATE TABLE database_backups (
+    id CHAR(36) NOT NULL DEFAULT (UUID()),
+    backup_name VARCHAR(160) NOT NULL,
+    backup_type VARCHAR(20) NOT NULL DEFAULT 'MANUAL',
+    file_size_bytes BIGINT NOT NULL DEFAULT 0,
+    table_count INT NOT NULL DEFAULT 0,
+    total_rows BIGINT NOT NULL DEFAULT 0,
+    checksum VARCHAR(64) NOT NULL,
+    snapshot_json LONGTEXT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'COMPLETED',
+    created_by_admin_id CHAR(36) NULL,
+    restored_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_database_backups_created (created_at DESC),
+    CONSTRAINT fk_database_backups_admin
+        FOREIGN KEY (created_by_admin_id) REFERENCES admins(id) ON DELETE SET NULL,
+    CONSTRAINT chk_database_backups_type CHECK (backup_type IN ('MANUAL', 'SCHEDULED', 'PRE_UPDATE')),
+    CONSTRAINT chk_database_backups_status CHECK (status IN ('COMPLETED', 'RESTORED', 'FAILED'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- =============================================================================
+-- 14A. BẢNG API_KEYS (Admin quản lý API Keys hệ thống & tích hợp)
+-- =============================================================================
+CREATE TABLE api_keys (
+    id CHAR(36) NOT NULL DEFAULT (UUID()),
+    name VARCHAR(120) NOT NULL,
+    key_prefix VARCHAR(24) NOT NULL,
+    key_mask VARCHAR(40) NOT NULL,
+    key_hash VARCHAR(128) NOT NULL,
+    scope VARCHAR(60) NOT NULL DEFAULT 'ALL',
+    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    created_by_admin_id CHAR(36) NULL,
+    last_used_at DATETIME NULL,
+    revoked_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_api_keys_status (status),
+    CONSTRAINT fk_api_keys_admin
+        FOREIGN KEY (created_by_admin_id) REFERENCES admins(id) ON DELETE SET NULL,
+    CONSTRAINT chk_api_keys_status CHECK (status IN ('ACTIVE', 'REVOKED'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- =============================================================================
+-- 14B. BẢNG SYSTEM_AUDIT_LOGS (Nhật ký thao tác toàn hệ thống cho Admin)
+-- =============================================================================
+CREATE TABLE system_audit_logs (
+    id CHAR(36) NOT NULL DEFAULT (UUID()),
+    actor_id CHAR(36) NULL,
+    actor_role VARCHAR(30) NULL,
+    actor_name VARCHAR(120) NULL,
+    action VARCHAR(80) NOT NULL,
+    http_method VARCHAR(10) NOT NULL,
+    endpoint VARCHAR(255) NOT NULL,
+    resource_type VARCHAR(60) NULL,
+    resource_id VARCHAR(64) NULL,
+    details TEXT NULL,
+    ip_address VARCHAR(64) NULL,
+    status_code INT NOT NULL DEFAULT 200,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_audit_logs_created_at (created_at DESC),
+    KEY idx_audit_logs_actor_role (actor_role, created_at DESC)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- =============================================================================
 -- 15. BẢNG FEEDBACKS (Admin nhận feedback AI/System; Manager nhận feedback Caregiver)
 -- =============================================================================
 CREATE TABLE feedbacks (
@@ -469,6 +632,8 @@ CREATE TABLE feedbacks (
     sender_id CHAR(36) NOT NULL,
     content TEXT NOT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'NEW',
+    resolution_note TEXT NULL,
+    resolved_at DATETIME NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     KEY idx_feedbacks_category_status (category, status),
@@ -642,7 +807,22 @@ CREATE TABLE ai_conversation_turns (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =============================================================================
--- 22. BẢNG ROLE_PERMISSIONS (UC-43: Quản lý Vai trò & Phân quyền hệ thống của Admin)
+-- 21B. BẢNG PERMISSIONS (Danh mục quyền cố định gắn với từng trang Web của Staff & Manager)
+-- =============================================================================
+CREATE TABLE permissions (
+    code VARCHAR(60) NOT NULL,
+    role_code VARCHAR(30) NOT NULL,
+    page_path VARCHAR(120) NOT NULL,
+    page_title VARCHAR(120) NOT NULL,
+    description VARCHAR(255) NOT NULL,
+    sort_order INT NOT NULL DEFAULT 0,
+    PRIMARY KEY (code),
+    UNIQUE KEY uk_permissions_role_path (role_code, page_path),
+    CONSTRAINT chk_permissions_role CHECK (role_code IN ('MANAGER', 'STAFF'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- =============================================================================
+-- 22. BẢNG ROLE_PERMISSIONS (UC-43: Quản lý Vai trò & Phân quyền động của Admin)
 -- =============================================================================
 CREATE TABLE role_permissions (
     id CHAR(36) NOT NULL DEFAULT (UUID()),
@@ -658,7 +838,7 @@ CREATE TABLE role_permissions (
     UNIQUE KEY uk_role_permissions_code (role_code),
     CONSTRAINT fk_role_permissions_admin
         FOREIGN KEY (updated_by_admin_id) REFERENCES admins(id) ON DELETE SET NULL,
-    CONSTRAINT chk_role_permissions_code CHECK (role_code IN ('ADMIN', 'MANAGER', 'STAFF', 'FAMILY_MEMBER', 'ELDER', 'CAREGIVER'))
+    CONSTRAINT chk_role_permissions_code CHECK (role_code IN ('ADMIN', 'MANAGER', 'STAFF', 'FAMILY_MEMBER', 'CAREGIVER'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =============================================================================
@@ -677,14 +857,9 @@ VALUES ('c0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-0000000
 INSERT INTO family_members (id, managed_by_admin_id, phone, password_hash, full_name)
 VALUES ('d0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', '0912345678', '$2a$10$NOBESZtdrN4VCRYvIHAqBevLyarqVOeNw/ap2Y2M.vKMQdRqH02Ke', 'Nguyễn Quốc Hùng');
 
-INSERT INTO elders (id, family_member_id, managed_by_manager_id, assigned_staff_id, phone, password_hash, full_name, date_of_birth, gender, relationship_with_family, home_address, medical_history_notes, local_emergency_phone)
+INSERT INTO elders (id, family_member_id, managed_by_manager_id, assigned_staff_id, full_name, date_of_birth, gender, relationship_with_family, home_address, medical_history_notes, local_emergency_phone)
 VALUES ('e0000000-0000-0000-0000-000000000001', 'd0000000-0000-0000-0000-000000000001', 'c0000000-0000-0000-0000-000000000001', 'b0000000-0000-0000-0000-000000000001',
-        NULL, NULL, 'Ông Nguyễn Văn An', '1948-05-15', 'MALE', 'Bố ruột', 'Số 18 Cầu Giấy, Hà Nội', 'Tiền sử tăng huyết áp, nguy cơ đột quỵ cao', '0912345678');
-
--- Hồ sơ mẫu Người cao tuổi cô đơn (tự đăng ký bằng SĐT riêng, không có thành viên gia đình, mật khẩu mặc định: 12345678)
-INSERT INTO elders (id, family_member_id, managed_by_manager_id, assigned_staff_id, phone, password_hash, full_name, date_of_birth, gender, relationship_with_family, home_address, medical_history_notes, local_emergency_phone)
-VALUES ('e0000000-0000-0000-0000-000000000002', NULL, 'c0000000-0000-0000-0000-000000000001', 'b0000000-0000-0000-0000-000000000001',
-        '0918889999', '$2a$10$NOBESZtdrN4VCRYvIHAqBevLyarqVOeNw/ap2Y2M.vKMQdRqH02Ke', 'Bà Trần Thị Hoa', '1951-08-20', 'FEMALE', NULL, '128 Võ Văn Tần, Quận 3, TP.HCM', 'Sống một mình, cần theo dõi huyết áp sáng', '0918889999');
+        'Ông Nguyễn Văn An', '1948-05-15', 'MALE', 'Bố ruột', 'Số 18 Cầu Giấy, Hà Nội', 'Tiền sử tăng huyết áp, nguy cơ đột quỵ cao', '0912345678');
 
 INSERT INTO cameras (id, elder_id, serial_number, room_name, stream_rtsp_or_webrtc_url)
 VALUES ('f0000000-0000-0000-0000-000000000001', 'e0000000-0000-0000-0000-000000000001', 'CAM-AI-HN-001', 'Phòng khách', 'webrtc://stream.eldercare.vn/live/cam-001');
@@ -702,6 +877,16 @@ VALUES
     ('50000000-0000-0000-0000-000000000001', 'vi_north_female_warm', 'Mai Linh (Nữ Miền Bắc - Ấm áp)', 'vi-VN', 'NORTH', 'FEMALE', 'vi-VN-Neural2-A', 0.90),
     ('50000000-0000-0000-0000-000000000002', 'vi_south_female_sweet', 'Thảo Vy (Nữ Miền Nam - Ngọt ngào)', 'vi-VN', 'SOUTH', 'FEMALE', 'vi-VN-Wavenet-C', 0.90);
 
+INSERT INTO website_settings (id, site_name, updated_by_admin_id)
+VALUES
+    ('70000000-0000-0000-0000-000000000001', 'CareNest — Cổng Quản trị & Trực Camera', 'a0000000-0000-0000-0000-000000000001');
+
+INSERT INTO system_updates (id, version_tag, title, environment, changelog, deployment_status, deployed_by_admin_id, deployed_at)
+VALUES
+    ('80000000-0000-0000-0000-000000000001', 'v2.4.0', 'Bản phát hành ổn định CareNest Platform', 'PRODUCTION',
+     'Đồng bộ giám sát Camera AI, Smartwatch SOS và quản lý hồ sơ bệnh án.', 'DEPLOYED',
+     'a0000000-0000-0000-0000-000000000001', CURRENT_TIMESTAMP);
+
 INSERT INTO ai_prompt_templates (id, code, name, style_category, system_prompt, safety_guardrails, sample_greeting, current_version, status, is_default)
 VALUES
     ('40000000-0000-0000-0000-000000000001', 'family_warm_default', 'Con cháu ân cần trong gia đình', 'FAMILY_WARM',
@@ -716,27 +901,44 @@ VALUES
      '40000000-0000-0000-0000-000000000001', '50000000-0000-0000-0000-000000000001',
      'An Nhiên', 'Bố', 'Con', 'Nhắc bố uống thuốc huyết áp lúc 8h sáng và uống đủ nước ấm.', 'd0000000-0000-0000-0000-000000000001');
 
+INSERT INTO permissions (code, role_code, page_path, page_title, description, sort_order)
+VALUES
+    ('MANAGER_ELDERS', 'MANAGER', '/manager/elders', 'Người cao tuổi & SĐT Khẩn', 'Quản lý, tạo mới & chỉnh sửa tài khoản/hồ sơ Người cao tuổi và Liên hệ khẩn cấp (UC-05)', 1),
+    ('MANAGER_STAFFS', 'MANAGER', '/manager/staffs', 'Quản lý Staff', 'Quản lý hồ sơ Monitoring Staff trực Camera AI (UC-37)', 2),
+    ('MANAGER_SHIFTS', 'MANAGER', '/manager/shifts', 'Lịch ca trực', 'Lập lịch và điều phối ca trực 3 ca Sáng/Chiều/Đêm (UC-37)', 3),
+    ('MANAGER_TEMPLATES', 'MANAGER', '/manager/templates', 'Mẫu câu hỏi xác minh', 'Quản lý bộ câu hỏi xác minh giọng nói AI trên Đồng hồ', 4),
+    ('MANAGER_APPROVALS', 'MANAGER', '/manager/approvals', 'Phê duyệt hồ sơ', 'Xét duyệt hồ sơ tuyển dụng Người chăm sóc (UC-07)', 5),
+    ('MANAGER_ASSIGNMENTS', 'MANAGER', '/manager/assignments', 'Phân công công việc', 'Theo dõi Staff theo ca và phân công yêu cầu dịch vụ Người chăm sóc', 6),
+    ('MANAGER_DEVICES', 'MANAGER', '/manager/devices', 'Quản lý thiết bị', 'Liên kết & quản lý Camera AI và Smartwatch theo hồ sơ Người cao tuổi (UC-08)', 7),
+    ('MANAGER_THRESHOLDS', 'MANAGER', '/manager/thresholds', 'Ngưỡng sức khỏe', 'Cấu hình ngưỡng nhịp tim & SpO2 cho Smartwatch (UC-13)', 8),
+    ('MANAGER_PROFILES', 'MANAGER', '/manager/profiles', 'Hồ sơ chung', 'Xem tổng hợp hồ sơ Người cao tuổi, Staff và Người chăm sóc', 9),
+    ('MANAGER_FEEDBACK', 'MANAGER', '/manager/feedback', 'Feedback Caregiver', 'Tiếp nhận & xử lý phản hồi về chất lượng Người chăm sóc', 10),
+    ('MANAGER_IMPORT', 'MANAGER', '/manager/import', 'Nhập Excel', 'Nhập dữ liệu danh sách từ tệp Excel', 11),
+    ('STAFF_ALERTS', 'STAFF', '/staff', 'Cảnh báo AI & SOS', 'Giám sát luồng Camera, cảnh báo SOS từ Đồng hồ AI và xử lý sự cố (UC-16, UC-17, UC-18)', 1),
+    ('STAFF_BRIEFING', 'STAFF', '/staff/briefing', 'Họp ca & Bàn giao', 'Lập, xem và xác nhận biên bản họp ca & bàn giao ca trực', 2),
+    ('STAFF_FAMILIES', 'STAFF', '/staff/families', 'Hộ được phân công', 'Xem danh sách hộ Người cao tuổi & SĐT khẩn cấp được phân công', 3);
+
 INSERT INTO role_permissions (id, role_code, display_name, portal, summary, allowed_permissions, restricted_permissions, updated_by_admin_id)
 VALUES
     ('60000000-0000-0000-0000-000000000001', 'ADMIN', 'Admin · Quản trị hệ thống', 'Web Portal',
      'Quản lý tài khoản Staff & Manager cùng toàn hệ thống, cấu hình phân quyền vai trò (UC-43), bảo trì Server & API AI, tiếp nhận Feedback hệ thống/AI.',
-     JSON_ARRAY('Tạo, chỉnh sửa, đổi vai trò và khóa/mở khóa tài khoản Staff & Manager (UC-43)', 'Chỉnh sửa ma trận quyền hạn Vai trò & Quyền hạn tài khoản (UC-43)', 'Bảo trì Server & Cụm API AI', 'Tiếp nhận Feedback về AI & Hệ thống'),
+     JSON_ARRAY('Tạo, chỉnh sửa, đổi vai trò và khóa/mở khóa tài khoản Staff & Manager (UC-43)', 'Chỉnh sửa phân quyền trang của Staff & Manager (UC-43)', 'Bảo trì Server & Cụm API AI', 'Tiếp nhận Feedback về AI & Hệ thống'),
      JSON_ARRAY('Không tự ý truy cập luồng Camera riêng tư của hộ gia đình', 'Không trực tiếp xử lý ca trực SOS thay Staff'),
      'a0000000-0000-0000-0000-000000000001'),
     ('60000000-0000-0000-0000-000000000002', 'MANAGER', 'Manager · Quản lý hồ sơ & Điều phối', 'Web Portal',
      'Quản lý & chỉnh sửa hồ sơ/tài khoản Người cao tuổi và liên hệ khẩn cấp (UC-05), điều phối Staff & ca trực, quản lý thiết bị & ngưỡng sinh hiệu, xét duyệt Người chăm sóc.',
-     JSON_ARRAY('Quản lý, tạo mới & chỉnh sửa tài khoản/hồ sơ Người cao tuổi và Liên hệ khẩn cấp (UC-05)', 'Quản lý Monitoring Staff & Lập lịch ca trực 3 ca (UC-37)', 'Quản lý thiết bị Camera/Watch & cấu hình ngưỡng sinh hiệu (UC-08, UC-13)', 'Phê duyệt hồ sơ tuyển dụng Người chăm sóc (UC-07)', 'Tiếp nhận Feedback về chất lượng Người chăm sóc'),
+     JSON_ARRAY('MANAGER_ELDERS', 'MANAGER_STAFFS', 'MANAGER_SHIFTS', 'MANAGER_TEMPLATES', 'MANAGER_APPROVALS', 'MANAGER_ASSIGNMENTS', 'MANAGER_DEVICES', 'MANAGER_THRESHOLDS', 'MANAGER_PROFILES', 'MANAGER_FEEDBACK', 'MANAGER_IMPORT'),
      JSON_ARRAY('Không thay đổi cấu hình bảo trì Server & khóa tài khoản Admin', 'Không xem/quản lý biên bản họp ca nội bộ của Staff'),
      'a0000000-0000-0000-0000-000000000001'),
     ('60000000-0000-0000-0000-000000000003', 'STAFF', 'Monitoring Staff · Nhân viên trực Camera', 'Web Portal',
      'Chuyên trách giám sát Camera & Đồng hồ AI, xử lý sự cố SOS/xác minh giọng nói/gọi 115 và bàn giao biên bản họp ca.',
-     JSON_ARRAY('Giám sát luồng Camera & Cảnh báo SOS từ Đồng hồ AI theo ca trực (UC-16)', 'Xác minh giọng nói, điều phối 115 và ghi nhận Problem Solving (UC-17, UC-18, UC-19)', 'Lập và xác nhận biên bản họp ca & bàn giao ca trực'),
+     JSON_ARRAY('STAFF_ALERTS', 'STAFF_BRIEFING', 'STAFF_FAMILIES'),
      JSON_ARRAY('Không tạo, chỉnh sửa hay xóa hồ sơ Người cao tuổi hoặc Người chăm sóc', 'Không truy cập hồ sơ ngoài danh sách hộ gia đình được phân công'),
      'a0000000-0000-0000-0000-000000000001'),
-    ('60000000-0000-0000-0000-000000000004', 'FAMILY_MEMBER', 'User · Người cao tuổi / Thành viên gia đình', 'Mobile App',
-     'Hỗ trợ cả Người cao tuổi sống độc lập tự đăng ký bằng SĐT và Gia đình đăng ký theo dõi cùng Người cao tuổi.',
-     JSON_ARRAY('Đăng ký tài khoản qua SĐT 10 số & xác thực OTP ngẫu nhiên (UC-01)', 'Tạo mới & chỉnh sửa hồ sơ Người cao tuổi và SĐT khẩn cấp (UC-05)', 'Theo dõi chỉ số sinh tồn, cài đặt AI Companion và đặt lịch Người chăm sóc'),
-     JSON_ARRAY('Không truy cập cổng quản trị Web', 'Không xem hồ sơ của người dùng khác'),
+    ('60000000-0000-0000-0000-000000000004', 'FAMILY_MEMBER', 'Family Member · Thành viên gia đình', 'Mobile App',
+     'Tài khoản Thành viên gia đình sử dụng Mobile App để theo dõi sức khỏe, Camera AI, Đồng hồ AI và nộp hồ sơ bệnh án cho Người cao tuổi.',
+     JSON_ARRAY('Đăng ký tài khoản qua SĐT 10 số & xác thực OTP ngẫu nhiên (UC-01)', 'Tạo mới & chỉnh sửa hồ sơ Người cao tuổi, nộp hồ sơ bệnh án và SĐT khẩn cấp (UC-05)', 'Theo dõi chỉ số sinh tồn, cài đặt AI Companion và đặt lịch Người chăm sóc'),
+     JSON_ARRAY('Không truy cập cổng quản trị Web', 'Không xem hồ sơ của gia đình khác'),
      'a0000000-0000-0000-0000-000000000001'),
     ('60000000-0000-0000-0000-000000000005', 'CAREGIVER', 'Caregiver · Đối tác Người chăm sóc', 'Mobile App',
      'Đăng ký đối tác Người chăm sóc tại nhà qua Mobile, nộp hồ sơ xác minh và nhận ca dịch vụ.',

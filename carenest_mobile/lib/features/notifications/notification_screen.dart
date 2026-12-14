@@ -10,12 +10,10 @@ class NotificationScreen extends StatefulWidget {
   const NotificationScreen({
     super.key,
     this.elderName = 'Bà Nguyễn Thị Lan',
-    this.isSoloElder = false,
     this.onNavigateTab,
   });
 
   final String elderName;
-  final bool isSoloElder;
   final ValueChanged<int>? onNavigateTab;
 
   @override
@@ -289,11 +287,9 @@ class _NotificationScreenState extends State<NotificationScreen> {
                                             ),
                                           ),
                                           const SizedBox(height: 4),
-                                          Text(
-                                            widget.isSoloElder
-                                                ? 'Đồng hồ AI đã hỏi thăm và bạn xác nhận vẫn ổn. Staff trực camera đã ghi nhận an toàn.'
-                                                : 'Đồng hồ AI đã hỏi thăm và Bà Lan xác nhận ổn. Staff trực camera đã ghi nhận an toàn.',
-                                            style: const TextStyle(
+                                          const Text(
+                                            'Đồng hồ AI đã hỏi thăm và Bà Lan xác nhận ổn. Staff trực camera đã ghi nhận an toàn.',
+                                            style: TextStyle(
                                               fontSize: 13,
                                               color: AppColors.textSecondary,
                                               height: 1.4,
@@ -311,7 +307,6 @@ class _NotificationScreenState extends State<NotificationScreen> {
                                       MaterialPageRoute<void>(
                                         builder: (_) => CameraScreen(
                                           elderName: widget.elderName,
-                                          isSoloElder: widget.isSoloElder,
                                         ),
                                       ),
                                     );
@@ -440,7 +435,6 @@ class _NotificationScreenState extends State<NotificationScreen> {
                                       MaterialPageRoute<void>(
                                         builder: (_) => HealthScreen(
                                           elderName: widget.elderName,
-                                          isSoloElder: widget.isSoloElder,
                                         ),
                                       ),
                                     );
@@ -491,9 +485,8 @@ class _NotificationScreenState extends State<NotificationScreen> {
                             meta: '14:30 · Lịch sử thanh toán',
                             badgeText: 'Thành công',
                             title: '350.000đ · Dịch vụ Tắm rửa',
-                            body: widget.isSoloElder
-                                ? 'Mã đơn #CN-2412 · Đã thanh toán cho ca dịch vụ chăm sóc tại nhà bạn đã đặt.'
-                                : 'Mã đơn #CN-2412 · Đã thanh toán cho ca hỗ trợ tại nhà đã duyệt.',
+                            body:
+                                'Mã đơn #CN-2412 · Đã thanh toán cho ca hỗ trợ tại nhà đã duyệt.',
                           ),
                           const SizedBox(height: 12),
                         ],
@@ -506,9 +499,8 @@ class _NotificationScreenState extends State<NotificationScreen> {
                             meta: '10:15 · Chỉ số bất thường',
                             metaColor: const Color(0xFFD97706),
                             title: 'Oxy máu SpO2 giảm nhẹ 93%',
-                            body: widget.isSoloElder
-                                ? 'Đồng hồ AI đã nhắc bạn ngồi nghỉ và hít thở sâu. Hiện tại SpO2 ổn định 98%.'
-                                : 'Đồng hồ AI đã nhắc Bà Lan ngồi nghỉ và hít thở sâu. Hiện tại SpO2 ổn định 98%.',
+                            body:
+                                'Đồng hồ AI đã nhắc Bà Lan ngồi nghỉ và hít thở sâu. Hiện tại SpO2 ổn định 98%.',
                           ),
                           const SizedBox(height: 18),
                         ],

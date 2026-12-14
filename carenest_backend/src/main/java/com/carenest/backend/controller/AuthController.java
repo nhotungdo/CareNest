@@ -1,15 +1,18 @@
 package com.carenest.backend.controller;
 
 import com.carenest.backend.dto.request.AutoLoginRequest;
+import com.carenest.backend.dto.request.ForgotPasswordOtpRequest;
 import com.carenest.backend.dto.request.LoginOtpSendRequest;
 import com.carenest.backend.dto.request.LoginOtpVerifyRequest;
 import com.carenest.backend.dto.request.LoginRequest;
 import com.carenest.backend.dto.request.OtpSendRequest;
 import com.carenest.backend.dto.request.OtpVerifyRequest;
 import com.carenest.backend.dto.request.RegisterRequest;
+import com.carenest.backend.dto.request.ResetPasswordRequest;
 import com.carenest.backend.dto.response.ApiResponse;
 import com.carenest.backend.dto.response.AuthResponse;
 import com.carenest.backend.dto.response.CurrentAccountResponse;
+import com.carenest.backend.dto.response.MyPermissionsResponse;
 import com.carenest.backend.dto.response.OtpSendResponse;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.AuthService;
@@ -79,10 +82,32 @@ public class AuthController {
 
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary = "Register an elderly care account (with optional family member) or caregiver account with OTP")
+    @Operation(summary = "Register a family member or caregiver account with OTP")
     public ApiResponse<AuthResponse> register(
             @Valid @RequestBody RegisterRequest request) {
         return ApiResponse.ok(service.register(request));
+    }
+
+    @PostMapping("/forgot-password/send-otp")
+    @Operation(summary = "Generate a random 6-digit password reset OTP and print to Backend Terminal")
+    public ApiResponse<OtpSendResponse> sendForgotPasswordOtp(
+            @Valid @RequestBody ForgotPasswordOtpRequest request) {
+        return ApiResponse.ok(service.sendForgotPasswordOtp(request));
+    }
+
+    @PostMapping("/forgot-password/verify-otp")
+    @Operation(summary = "Verify the 6-digit password reset OTP")
+    public ApiResponse<Boolean> verifyForgotPasswordOtp(
+            @Valid @RequestBody OtpVerifyRequest request) {
+        return ApiResponse.ok(service.verifyForgotPasswordOtp(request));
+    }
+
+    @PostMapping("/forgot-password/reset")
+    @Operation(summary = "Reset password using phone and verified 6-digit OTP")
+    public ApiResponse<Void> resetPassword(
+            @Valid @RequestBody ResetPasswordRequest request) {
+        service.resetPassword(request);
+        return ApiResponse.ok(null);
     }
 
     @GetMapping("/me")
@@ -91,6 +116,14 @@ public class AuthController {
     public ApiResponse<CurrentAccountResponse> me(
             @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor) {
         return ApiResponse.ok(service.me(actor));
+    }
+
+    @GetMapping("/permissions")
+    @SecurityRequirement(name = "bearerAuth")
+    @Operation(summary = "Read effective page permissions for the authenticated web role")
+    public ApiResponse<MyPermissionsResponse> myPermissions(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor) {
+        return ApiResponse.ok(service.myPermissions(actor));
     }
 
     @PostMapping("/logout")

@@ -1,13 +1,20 @@
 import 'package:flutter/material.dart';
 
+import 'package:carenest_mobile/core/network/api_client.dart';
+import 'package:carenest_mobile/core/network/carenest_session.dart';
 import 'package:carenest_mobile/shared/widgets/auth_ui.dart';
 
 /// Màn hình tạo mật khẩu mới và xác nhận lại mật khẩu.
 class NewPasswordScreen extends StatefulWidget {
   const NewPasswordScreen({
     super.key,
+    this.phone,
+    this.otpCode,
     this.onSave,
   });
+
+  final String? phone;
+  final String? otpCode;
 
   /// Callback khi người dùng nhấn "Lưu mật khẩu mới" và mật khẩu hợp lệ.
   final void Function(String newPassword)? onSave;
@@ -21,6 +28,7 @@ class _NewPasswordScreenState extends State<NewPasswordScreen> {
   final TextEditingController _newPasswordController = TextEditingController();
   final TextEditingController _confirmPasswordController =
       TextEditingController();
+  bool _saving = false;
 
   @override
   void dispose() {
@@ -29,7 +37,7 @@ class _NewPasswordScreenState extends State<NewPasswordScreen> {
     super.dispose();
   }
 
-  void _handleSave() {
+  Future<void> _handleSave() async {
     FocusScope.of(context).unfocus();
     if (!(_formKey.currentState?.validate() ?? false)) {
       return;
@@ -41,6 +49,31 @@ class _NewPasswordScreenState extends State<NewPasswordScreen> {
       return;
     }
 
+    if (widget.phone != null && widget.otpCode != null) {
+      if (_saving) return;
+      setState(() => _saving = true);
+      try {
+        await CareNestSession.instance.resetPassword(
+          phone: widget.phone!,
+          otpCode: widget.otpCode!,
+          newPassword: newPassword,
+        );
+      } on ApiException catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(content: Text(e.message), behavior: SnackBarBehavior.floating),
+          );
+        setState(() => _saving = false);
+        return;
+      }
+      if (mounted) {
+        setState(() => _saving = false);
+      }
+    }
+
+    if (!mounted) return;
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     Navigator.of(context).popUntil((Route<dynamic> route) => route.isFirst);
     messenger
@@ -94,8 +127,8 @@ class _NewPasswordScreenState extends State<NewPasswordScreen> {
             ),
             const SizedBox(height: 18),
             AuthPrimaryButton(
-              label: 'Lưu mật khẩu mới',
-              onPressed: _handleSave,
+              label: _saving ? 'Đang lưu mật khẩu...' : 'Lưu mật khẩu mới',
+              onPressed: _saving ? () {} : _handleSave,
             ),
           ],
         ),

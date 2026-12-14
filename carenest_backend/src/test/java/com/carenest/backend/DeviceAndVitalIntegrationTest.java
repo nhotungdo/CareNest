@@ -1,5 +1,6 @@
 package com.carenest.backend;
 
+import com.carenest.backend.ai.*;
 import com.carenest.backend.config.SecurityConfig;
 import com.carenest.backend.entity.Camera;
 import com.carenest.backend.entity.Elder;
@@ -38,13 +39,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import({SecurityConfig.class, JwtTokenProvider.class, ApiAuthenticationEntryPoint.class, ApiAccessDeniedHandler.class,
         CustomUserDetailsService.class, UserDataAccess.class, AuthServiceImpl.class, AdminServiceImpl.class,
         StaffServiceImpl.class, MonitoringShiftServiceImpl.class, ManagerServiceImpl.class, FamilyMemberServiceImpl.class,
-        ElderServiceImpl.class, CameraServiceImpl.class, SmartwatchServiceImpl.class, VitalRecordServiceImpl.class,
+        ElderServiceImpl.class, ElderMedicalDocumentStorage.class, MedicalRecordParserService.class, MedicalSheetExportService.class, ElderMedicalRecordServiceImpl.class, CameraServiceImpl.class, SmartwatchServiceImpl.class, VitalRecordServiceImpl.class,
         AlertStreamServiceImpl.class, EmergencyAlertServiceImpl.class, ProblemSolvingServiceImpl.class,
         VerificationTemplateServiceImpl.class, ShiftHandoverServiceImpl.class,
         ReminderServiceImpl.class, CaregiverServiceImpl.class, CaregiverProfileServiceImpl.class,
         CaregiverDocServiceImpl.class,
         ServiceRequestServiceImpl.class, ServerMaintenanceServiceImpl.class, FeedbackServiceImpl.class,
-        CompanionServiceImpl.class, AdminAiConfigServiceImpl.class})
+        CompanionServiceImpl.class, AdminAiConfigServiceImpl.class,
+        CompanionResponseGuardrail.class, CompanionSafetyClassifier.class,
+        FewShotDatasetLoader.class, VoiceCareRequestParser.class,
+        WatchReminderDeliveryService.class})
 class DeviceAndVitalIntegrationTest {
     private static final String MANAGER_ID = "c0000000-0000-0000-0000-000000000001";
     private static final String FAMILY_ID = "d0000000-0000-0000-0000-000000000001";
@@ -63,6 +67,8 @@ class DeviceAndVitalIntegrationTest {
     @MockitoBean CaregiverRepository caregivers;
     @MockitoBean CaregiverDocRepository caregiverDocs;
     @MockitoBean ElderRepository elders;
+    @MockitoBean ElderMedicalRecordRepository elderMedicalRecords;
+    @MockitoBean ElderMedicalAttachmentRepository elderMedicalAttachments;
     @MockitoBean CameraRepository cameras;
     @MockitoBean SmartwatchRepository smartwatches;
     @MockitoBean VitalRecordRepository vitalRecords;
@@ -79,6 +85,13 @@ class DeviceAndVitalIntegrationTest {
     @MockitoBean AiCompanionSessionRepository companionSessions;
     @MockitoBean AiConversationTurnRepository conversationTurns;
     @MockitoBean RolePermissionRepository rolePermissions;
+    @MockitoBean PermissionRepository permissions;
+    @MockitoBean ApiKeyRepository apiKeys;
+    @MockitoBean SystemAuditLogRepository auditLogs;
+    @MockitoBean WebsiteSettingRepository websiteSettings;
+    @MockitoBean SystemUpdateRepository systemUpdates;
+    @MockitoBean DatabaseBackupRepository databaseBackups;
+    @MockitoBean ReminderRepository reminders;
     @MockitoBean GeminiClient geminiClient;
     @MockitoBean GoogleCloudSpeechClient speechClient;
 

@@ -132,7 +132,9 @@ class _RegisterRoleScreenState extends State<RegisterRoleScreen> {
                                   ),
                                   const SizedBox(height: 8),
                                   DropdownButtonFormField<String>(
-                                    key: const ValueKey<String>('role-dropdown'),
+                                    key: const ValueKey<String>(
+                                      'role-dropdown',
+                                    ),
                                     initialValue: _selectedRole,
                                     isExpanded: true,
                                     decoration: buildAuthInputDecoration(
@@ -146,7 +148,7 @@ class _RegisterRoleScreenState extends State<RegisterRoleScreen> {
                                       DropdownMenuItem<String>(
                                         value: 'FAMILY_MEMBER',
                                         child: Text(
-                                          'Người cao tuổi (Tự đăng ký / Gia đình)',
+                                          'Người cao tuổi (Thành viên gia đình đăng ký) ',
                                           overflow: TextOverflow.ellipsis,
                                         ),
                                       ),
@@ -180,8 +182,9 @@ class _RegisterRoleScreenState extends State<RegisterRoleScreen> {
                                           height: 44,
                                           decoration: BoxDecoration(
                                             color: AppColors.mintBadge,
-                                            borderRadius:
-                                                BorderRadius.circular(16),
+                                            borderRadius: BorderRadius.circular(
+                                              16,
+                                            ),
                                           ),
                                           alignment: Alignment.center,
                                           child: Icon(
@@ -200,15 +203,15 @@ class _RegisterRoleScreenState extends State<RegisterRoleScreen> {
                                             children: [
                                               Text(
                                                 isElderly
-                                                    ? 'Tài khoản Người cao tuổi'
+                                                    ? 'Tài khoản Gia đình'
                                                     : 'Tài khoản Đối tác Người chăm sóc',
                                                 style: AppTextStyles.heading2,
                                               ),
                                               const SizedBox(height: 4),
                                               Text(
                                                 isElderly
-                                                    ? 'Người cao tuổi tự đăng ký chăm sóc (có thể thêm thành viên gia đình hoặc không), kết nối Camera AI & Đồng hồ AI.'
-                                                    : 'Bước 1 nhập số điện thoại 10 số & mật khẩu xác thực OTP (UC-01), sau đó chuyển sang màn hình nộp hồ sơ.',
+                                                    ? 'Đăng ký tài khoản Gia đình để quản lý hồ sơ Người cao tuổi, kết nối Camera AI & Đồng hồ thông minh.'
+                                                    : 'Nhập số điện thoại 10 số, mật khẩu và xác thực OTP, sau đó chuyển sang màn hình nộp hồ sơ.',
                                                 style: AppTextStyles.subtitle,
                                               ),
                                             ],
@@ -227,8 +230,9 @@ class _RegisterRoleScreenState extends State<RegisterRoleScreen> {
                                         foregroundColor: Colors.white,
                                         elevation: 0,
                                         shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(16),
+                                          borderRadius: BorderRadius.circular(
+                                            16,
+                                          ),
                                         ),
                                         textStyle: AppTextStyles.button,
                                       ),

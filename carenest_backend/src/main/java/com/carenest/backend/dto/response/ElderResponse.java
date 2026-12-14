@@ -1,6 +1,5 @@
 package com.carenest.backend.dto.response;
 
-import com.carenest.backend.enums.AccountStatus;
 import com.carenest.backend.enums.ElderProfileStatus;
 import com.carenest.backend.enums.Gender;
 import java.time.LocalDate;
@@ -10,7 +9,6 @@ import java.util.List;
 public record ElderResponse(
         String id,
         String fullName,
-        String phone,
         LocalDate dateOfBirth,
         Gender gender,
         String relationshipWithFamily,
@@ -18,7 +16,6 @@ public record ElderResponse(
         String medicalHistoryNotes,
         String localEmergencyPhone,
         ElderProfileStatus profileStatus,
-        boolean selfRegistered,
         String familyMemberId,
         String familyMemberName,
         String familyMemberPhone,
@@ -37,14 +34,12 @@ public record ElderResponse(
         Integer watchBatteryPercent,
         Boolean watchConnected,
         LocalDateTime createdAt,
-        AccountStatus accountStatus,
-        boolean hasLoginAccount,
         List<EmergencyContactResponse> emergencyContacts) {
 
     public ElderResponse(String id, String fullName, Gender gender, ElderProfileStatus profileStatus) {
-        this(id, fullName, null, null, gender, null, null, null, null, profileStatus, false,
+        this(id, fullName, null, gender, null, null, null, null, profileStatus,
                 null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null,
-                AccountStatus.ACTIVE, false, List.of());
+                List.of());
     }
 }

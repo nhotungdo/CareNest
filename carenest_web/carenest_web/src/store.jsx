@@ -21,6 +21,7 @@ export function StoreProvider({ children }) {
   const [feedbacks, setFeedbacks] = useState([]);
   const [accounts, setAccounts] = useState([]);
   const [rolePermissions, setRolePermissions] = useState([]);
+  const [myPermissions, setMyPermissions] = useState(null);
   const [maintenances, setMaintenances] = useState([]);
 
   const [currentStaffId, setCurrentStaffId] = useState('');
@@ -94,6 +95,11 @@ export function StoreProvider({ children }) {
           apiRequest('/server-maintenances?page=0&size=50').then((page) => ({ key: 'maintenances', data: page?.items || [] }))
         );
       }
+      if (activeRole === 'staff' || activeRole === 'manager') {
+        tasks.push(
+          apiRequest('/auth/permissions').then((data) => ({ key: 'myPermissions', data }))
+        );
+      }
       if (activeRole === 'staff' && currentSession?.userId) {
         tasks.push(
           staffService.getStaffById(currentSession.userId).then((me) => ({ key: 'staffs', data: [me] })),
@@ -137,6 +143,8 @@ export function StoreProvider({ children }) {
             setAccounts(data);
           } else if (key === 'rolePermissions') {
             setRolePermissions(data);
+          } else if (key === 'myPermissions') {
+            setMyPermissions(data);
           } else if (key === 'maintenances') {
             setMaintenances(data);
           }
@@ -181,6 +189,7 @@ export function StoreProvider({ children }) {
     setFeedbacks([]);
     setAccounts([]);
     setRolePermissions([]);
+    setMyPermissions(null);
     setMaintenances([]);
     setCurrentStaffId('');
     setError('');
@@ -487,13 +496,23 @@ export function StoreProvider({ children }) {
   );
 
   const acknowledgeFb = useCallback(
-    async (feedbackId) => {
+    async (feedbackId, payload = null) => {
       const updated = await apiRequest(`/feedbacks/${feedbackId}/acknowledge`, {
         method: 'PATCH',
+        body: payload || undefined,
       });
       setFeedbacks((prev) => prev.map((item) => (item.id === feedbackId ? updated : item)));
-      notify('Đã ghi nhận phản hồi trên hệ thống.');
+      notify('Đã cập nhật xử lý phản hồi trên hệ thống.');
       return updated;
+    },
+    [notify]
+  );
+
+  const resolveAndDeleteFb = useCallback(
+    async (feedbackId) => {
+      await apiRequest(`/feedbacks/${feedbackId}`, { method: 'DELETE' });
+      setFeedbacks((prev) => prev.filter((item) => item.id !== feedbackId));
+      notify('Đã xử lý xong và xóa phản hồi khỏi database.');
     },
     [notify]
   );
@@ -519,6 +538,18 @@ export function StoreProvider({ children }) {
     }));
   }, []);
 
+  const refreshMyPermissions = useCallback(async () => {
+    if (!getAuthToken()) return;
+    const role = String(getAuthSession()?.role || '').toLowerCase();
+    if (role !== 'staff' && role !== 'manager') return;
+    try {
+      const data = await apiRequest('/auth/permissions');
+      setMyPermissions(data);
+    } catch {
+      // giữ nguyên trạng thái hiện tại nếu lỗi mạng tạm thời
+    }
+  }, []);
+
   const value = {
     families,
     elders,
@@ -534,6 +565,8 @@ export function StoreProvider({ children }) {
     setAccounts,
     rolePermissions,
     setRolePermissions,
+    myPermissions,
+    refreshMyPermissions,
     maintenances,
     currentStaffId,
     setCurrentStaffId,
@@ -567,6 +600,7 @@ export function StoreProvider({ children }) {
     updateElderProfile,
     patchElderManagement,
     acknowledgeFb,
+    resolveAndDeleteFb,
     runMaintenance,
     imported,
     importRows,

@@ -14,10 +14,10 @@ import 'package:carenest_mobile/features/auth/security_pin_screen.dart';
 import 'package:carenest_mobile/features/booking/booking_screen.dart';
 import 'package:carenest_mobile/features/camera/camera_screen.dart';
 import 'package:carenest_mobile/features/elder/elder_list_screen.dart';
+import 'package:carenest_mobile/features/elder/medical_record_screen.dart';
 import 'package:carenest_mobile/features/emergency/emergency_screen.dart';
 import 'package:carenest_mobile/features/health/health_screen.dart';
 import 'package:carenest_mobile/features/home/home_screen.dart';
-import 'package:carenest_mobile/features/home/solo_elder_home_screen.dart';
 import 'package:carenest_mobile/features/medication/medication_screen.dart';
 import 'package:carenest_mobile/features/notifications/notification_screen.dart';
 import 'package:carenest_mobile/features/profile/profile_screen.dart';
@@ -36,8 +36,8 @@ abstract final class AppRoutes {
   static const String securityPin = '/security-pin';
   static const String newPassword = '/new-password';
   static const String home = '/home';
-  static const String soloElderHome = '/solo-elder-home';
   static const String elders = '/elders';
+  static const String medicalRecords = '/medical-records';
   static const String health = '/health';
   static const String camera = '/camera';
   static const String booking = '/booking';
@@ -111,14 +111,14 @@ abstract final class AppRoutes {
           builder: (_) => const HomeScreen(),
           settings: settings,
         );
-      case soloElderHome:
-        return MaterialPageRoute<void>(
-          builder: (_) => const SoloElderHomeScreen(),
-          settings: settings,
-        );
       case elders:
         return MaterialPageRoute<void>(
           builder: (_) => const ElderListScreen(),
+          settings: settings,
+        );
+      case medicalRecords:
+        return MaterialPageRoute<void>(
+          builder: (_) => const MedicalRecordScreen(),
           settings: settings,
         );
       case health:

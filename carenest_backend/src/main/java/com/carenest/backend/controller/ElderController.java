@@ -66,7 +66,7 @@ public class ElderController {
     }
 
     @PutMapping("/{id}")
-    @Operation(summary = "Update an elderly profile, account status, and emergency contacts (FAMILY_MEMBER, ELDER, or MANAGER)")
+    @Operation(summary = "Update an elderly profile and emergency contacts (FAMILY_MEMBER or MANAGER)")
     public ApiResponse<ElderResponse> updateByFamily(
             @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
             @PathVariable @Pattern(regexp = UUID_REGEX) String id,

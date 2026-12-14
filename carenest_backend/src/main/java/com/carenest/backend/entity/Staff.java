@@ -2,7 +2,6 @@ package com.carenest.backend.entity;
 
 import com.carenest.backend.enums.AccountStatus;
 import com.carenest.backend.enums.WorkShift;
-import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 import lombok.Getter;
@@ -62,10 +61,6 @@ public class Staff {
 
     @Column(name = "dispatch_notes", columnDefinition = "TEXT")
     private String dispatchNotes;
-
-    @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "permissions")
-    private JsonNode permissions;
 
     @Column(name = "is_online_on_duty", nullable = false)
     private Boolean isOnlineOnDuty = false;

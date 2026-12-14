@@ -8,12 +8,10 @@ class HealthScreen extends StatelessWidget {
   const HealthScreen({
     super.key,
     this.elderName = 'Bà Nguyễn Thị Lan',
-    this.isSoloElder = false,
     this.onBackToHome,
   });
 
   final String elderName;
-  final bool isSoloElder;
   final VoidCallback? onBackToHome;
 
   @override
@@ -58,9 +56,9 @@ class HealthScreen extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      isSoloElder ? 'Đồng hồ AI của tôi' : 'Chi tiết Đồng hồ AI',
-                      style: const TextStyle(
+                    const Text(
+                      'Chi tiết Đồng hồ AI',
+                      style: TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.w700,
                         color: AppColors.textPrimary,
@@ -364,11 +362,9 @@ class HealthScreen extends StatelessWidget {
                                         ),
                                       ),
                                       const SizedBox(height: 4),
-                                      Text(
-                                        isSoloElder
-                                            ? 'Bạn đã xác nhận uống thuốc huyết áp buổi sáng qua đồng hồ.'
-                                            : 'Bà Lan đã xác nhận uống thuốc huyết áp buổi sáng.',
-                                        style: const TextStyle(
+                                      const Text(
+                                        'Bà Lan đã xác nhận uống thuốc huyết áp buổi sáng.',
+                                        style: TextStyle(
                                           fontSize: 13,
                                           color: AppColors.textSecondary,
                                           height: 1.35,
@@ -387,7 +383,6 @@ class HealthScreen extends StatelessWidget {
                                 MaterialPageRoute<void>(
                                   builder: (_) => BookingScreen(
                                     elderName: elderName,
-                                    isSoloElder: isSoloElder,
                                   ),
                                 ),
                               );
@@ -396,48 +391,38 @@ class HealthScreen extends StatelessWidget {
                             child: Container(
                               padding: const EdgeInsets.all(13),
                               decoration: BoxDecoration(
-                                color: isSoloElder
-                                    ? const Color(0xFFF0FDFA)
-                                    : const Color(0xFFFFF8F3),
+                                color: const Color(0xFFFFF8F3),
                                 borderRadius: BorderRadius.circular(16),
                                 border: Border.all(
-                                  color: isSoloElder
-                                      ? const Color(0xFF99F6E4)
-                                      : const Color(0xFFFED7AA),
+                                  color: const Color(0xFFFED7AA),
                                 ),
                               ),
                               child: Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Icon(
+                                  const Icon(
                                     Icons.mic_none_rounded,
                                     size: 20,
-                                    color: isSoloElder
-                                        ? AppColors.primary
-                                        : const Color(0xFFC2410C),
+                                    color: Color(0xFFC2410C),
                                   ),
                                   const SizedBox(width: 10),
-                                  Expanded(
+                                  const Expanded(
                                     child: Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          isSoloElder
-                                              ? '14:15 · Đặt dịch vụ trực tiếp bằng giọng nói'
-                                              : '14:15 · Yêu cầu đặt dịch vụ bằng giọng nói',
-                                          style: const TextStyle(
+                                          '14:15 · Yêu cầu đặt dịch vụ bằng giọng nói',
+                                          style: TextStyle(
                                             fontSize: 13.5,
                                             fontWeight: FontWeight.w700,
                                             color: AppColors.textPrimary,
                                           ),
                                         ),
-                                        const SizedBox(height: 4),
+                                        SizedBox(height: 4),
                                         Text(
-                                          isSoloElder
-                                              ? '“Nhờ người tắm rửa chiều mai 14:00” · Đã tự động đặt lịch (không cần chờ duyệt).'
-                                              : '“Nhờ người tắm rửa chiều mai 14:00” · Đã gửi Gia đình duyệt.',
-                                          style: const TextStyle(
+                                          '“Nhờ người tắm rửa chiều mai 14:00” · Đã gửi Gia đình duyệt.',
+                                          style: TextStyle(
                                             fontSize: 13,
                                             color: AppColors.textSecondary,
                                             height: 1.35,

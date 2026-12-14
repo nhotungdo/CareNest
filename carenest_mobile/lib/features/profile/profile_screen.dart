@@ -8,6 +8,7 @@ import 'package:carenest_mobile/features/camera/camera_screen.dart';
 import 'package:carenest_mobile/features/elder/elder_list_screen.dart';
 import 'package:carenest_mobile/features/elder/elder_profile_model.dart';
 import 'package:carenest_mobile/features/feedback/feedback_screen.dart';
+import 'package:carenest_mobile/features/feedback/simple_feedback_screen.dart';
 import 'package:carenest_mobile/features/health/health_screen.dart';
 import 'package:carenest_mobile/features/medication/medication_screen.dart';
 import 'package:carenest_mobile/features/notifications/notification_screen.dart';
@@ -362,6 +363,17 @@ class ProfileScreen extends StatelessWidget {
                           ),
                           const Divider(height: 1, color: Color(0x4DBDC9C6)),
                           _SimpleMenuRow(
+                            icon: Icons.medical_information_outlined,
+                            iconColor: AppColors.primary,
+                            title: 'Nộp hồ sơ bệnh án',
+                            onTap: () {
+                              Navigator.of(context).pushNamed(
+                                AppRoutes.medicalRecords,
+                              );
+                            },
+                          ),
+                          const Divider(height: 1, color: Color(0x4DBDC9C6)),
+                          _SimpleMenuRow(
                             icon: Icons.star_outline_rounded,
                             iconColor: const Color(0xFFD97706),
                             title: 'Đánh giá Sản phẩm AI & Người chăm sóc',
@@ -369,6 +381,19 @@ class ProfileScreen extends StatelessWidget {
                               Navigator.of(context).push(
                                 MaterialPageRoute<void>(
                                   builder: (_) => const FeedbackScreen(),
+                                ),
+                              );
+                            },
+                          ),
+                          const Divider(height: 1, color: Color(0x4DBDC9C6)),
+                          _SimpleMenuRow(
+                            icon: Icons.feedback_outlined,
+                            iconColor: AppColors.primary,
+                            title: 'Gửi góp ý',
+                            onTap: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const SimpleFeedbackScreen(),
                                 ),
                               );
                             },

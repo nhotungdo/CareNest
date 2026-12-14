@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/constants/app_text_styles.dart';
+import 'package:carenest_mobile/core/network/api_client.dart';
+import 'package:carenest_mobile/core/network/carenest_session.dart';
 
 /// Màn hình Đánh giá Sản phẩm AI & Caregiver theo Figma gốc (78:1115).
 class FeedbackScreen extends StatefulWidget {
@@ -16,11 +18,63 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
   int _stars = 5;
   final Set<String> _tags = <String>{'Chu đáo', 'Đúng giờ'};
   final TextEditingController _commentCtrl = TextEditingController();
+  bool _submitting = false;
 
   @override
   void dispose() {
     _commentCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _submitFeedback(List<String> tabTagChoices) async {
+    if (_submitting) return;
+    FocusScope.of(context).unfocus();
+
+    final String category = _tab == 0 ? 'CAREGIVER' : 'AI';
+    final List<String> selectedTabTags =
+        tabTagChoices.where(_tags.contains).toList();
+    final String comment = _commentCtrl.text.trim();
+    final StringBuffer contentBuffer = StringBuffer('Đánh giá $_stars/5 sao');
+    if (selectedTabTags.isNotEmpty) {
+      contentBuffer.write(' (${selectedTabTags.join(', ')})');
+    }
+    if (comment.isNotEmpty) {
+      contentBuffer.write(': $comment');
+    }
+
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    setState(() => _submitting = true);
+    try {
+      await CareNestSession.instance.submitFeedback(
+        contentBuffer.toString(),
+        category: category,
+      );
+      if (!mounted) return;
+      Navigator.of(context).maybePop();
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Đã gửi đánh giá và lưu vào hệ thống!'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(e.message),
+            backgroundColor: AppColors.danger,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+    } finally {
+      if (mounted) {
+        setState(() => _submitting = false);
+      }
+    }
   }
 
   @override
@@ -296,17 +350,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                   width: double.infinity,
                   height: 52,
                   child: ElevatedButton(
-                    onPressed: () {
-                      ScaffoldMessenger.of(context)
-                        ..hideCurrentSnackBar()
-                        ..showSnackBar(
-                          const SnackBar(
-                            content: Text('Cảm ơn bạn đã gửi đánh giá!'),
-                            behavior: SnackBarBehavior.floating,
-                          ),
-                        );
-                      Navigator.of(context).maybePop();
-                    },
+                    onPressed: _submitting ? null : () => _submitFeedback(tagChoices),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.primary,
                       foregroundColor: Colors.white,
@@ -316,7 +360,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                       ),
                       textStyle: AppTextStyles.button,
                     ),
-                    child: const Text('Gửi đánh giá'),
+                    child: Text(_submitting ? 'Đang gửi...' : 'Gửi đánh giá'),
                   ),
                 ),
               ),
