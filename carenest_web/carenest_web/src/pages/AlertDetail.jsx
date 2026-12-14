@@ -19,7 +19,6 @@ import {
   requestVoiceSupportSession,
   sendVoiceSupportMessage,
 } from '../services/voiceSupportService.js';
-import { startWavVoiceRecorder } from '../services/voiceRecorder.js';
 import { useStore } from '../store.jsx';
 import cameraImg from '../assets/camera.jpg';
 
@@ -52,10 +51,10 @@ export function AlertDetail() {
   const [voiceRecording, setVoiceRecording] = useState(false);
   const [voiceSending, setVoiceSending] = useState(false);
   const [voiceSeconds, setVoiceSeconds] = useState(0);
-  const [voiceLevel, setVoiceLevel] = useState(0);
   const [voiceSubtitle, setVoiceSubtitle] = useState('');
-  const voiceRecorderRef = useRef(null);
+  const [voiceTextInput, setVoiceTextInput] = useState('');
   const voiceTimerRef = useRef(null);
+  const voiceStartedAtRef = useRef(0);
   const voiceSpeechRef = useRef(null);
   const voiceSubtitleRef = useRef('');
 
@@ -351,6 +350,63 @@ export function AlertDetail() {
     notify(`Đang kết nối gọi ${elder.relative} · ${elder.phone}`);
   };
 
+  const stopVoiceSpeechAndFlush = () =>
+    new Promise((resolve) => {
+      const speech = voiceSpeechRef.current;
+      voiceSpeechRef.current = null;
+      if (!speech) {
+        resolve();
+        return;
+      }
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+      const timer = setTimeout(done, 600);
+      speech.onend = () => {
+        clearTimeout(timer);
+        done();
+      };
+      try {
+        speech.stop();
+      } catch {
+        clearTimeout(timer);
+        done();
+      }
+    });
+
+  const sendDirectVoiceText = async (rawText, durationSec = null) => {
+    const transcript = String(rawText || '').trim();
+    if (!transcript || !alert?.elderlyId) return;
+    setErrMsg('');
+    setVoiceSending(true);
+    try {
+      let activeSession = voiceSession;
+      if (!activeSession || !['REQUESTED', 'CONNECTED'].includes(activeSession.sessionStatus)) {
+        activeSession = await requestVoiceSupportSession({
+          elderId: alert.elderlyId,
+          requestReason: `Staff nói trực tiếp sau cảnh báo ${alert.sourceType} (${alert.id}).`,
+        });
+      }
+      const updated = await sendVoiceSupportMessage(activeSession.id, {
+        messageText: transcript,
+        audioDurationSec: durationSec ?? Math.max(2, Math.round(transcript.length / 12)),
+      });
+      setVoiceSession(updated);
+      setVoiceSubtitle('');
+      voiceSubtitleRef.current = '';
+      setVoiceTextInput('');
+      await addLocalTimelineEntry(`Đã gửi lời thoại tới Đồng hồ: "${transcript}".`);
+      notify('Đã gửi lời thoại tới Đồng hồ!');
+    } catch (err) {
+      setErrMsg(err?.message || 'Không gửi được lời thoại tới Đồng hồ.');
+    } finally {
+      setVoiceSending(false);
+    }
+  };
+
   const handleToggleDirectVoice = async () => {
     if (!alert?.elderlyId || voiceSending) return;
     setErrMsg('');
@@ -358,60 +414,57 @@ export function AlertDetail() {
     if (voiceRecording) {
       setVoiceRecording(false);
       clearInterval(voiceTimerRef.current);
-      setVoiceLevel(0);
-      if (voiceSpeechRef.current) {
-        try {
-          voiceSpeechRef.current.stop();
-        } catch {
-          // ignore
-        }
-        voiceSpeechRef.current = null;
-      }
-
-      const activeRec = voiceRecorderRef.current;
-      voiceRecorderRef.current = null;
-      if (!activeRec) return;
-
       setVoiceSending(true);
       try {
-        const { durationSec } = await activeRec.stop();
-        const transcript = (voiceSubtitleRef.current || '').trim();
+        await stopVoiceSpeechAndFlush();
+        const durationSec = Math.max(
+          1,
+          Math.round((Date.now() - (voiceStartedAtRef.current || Date.now())) / 1000)
+        );
+        const transcript = (voiceSubtitleRef.current || voiceTextInput).trim();
         if (!transcript) {
-          setErrMsg('Chưa nhận diện được lời nói — vui lòng nói rõ hơn.');
+          setErrMsg('Chưa nhận diện được lời nói — vui lòng nói rõ hơn hoặc nhập chữ bên dưới.');
+          setVoiceSending(false);
           return;
         }
-        let activeSession = voiceSession;
-        if (!activeSession || !['REQUESTED', 'CONNECTED'].includes(activeSession.sessionStatus)) {
-          activeSession = await requestVoiceSupportSession({
-            elderId: alert.elderlyId,
-            requestReason: `Staff nói trực tiếp sau cảnh báo ${alert.sourceType} (${alert.id}).`,
-          });
-        }
-        const updated = await sendVoiceSupportMessage(activeSession.id, {
-          messageText: transcript,
-          audioDurationSec: durationSec,
-        });
-        setVoiceSession(updated);
-        setVoiceSubtitle('');
-        voiceSubtitleRef.current = '';
-        await addLocalTimelineEntry(
-          `Đã gửi lời thoại tới Đồng hồ: "${transcript}".`
-        );
-        notify('Đã gửi lời thoại tới Đồng hồ (lưu text trong MySQL)!');
-      } catch (err) {
-        setErrMsg(err?.message || 'Không gửi được lời thoại tới Đồng hồ.');
+        await sendDirectVoiceText(transcript, durationSec);
       } finally {
-        setVoiceSending(false);
         setVoiceSeconds(0);
       }
       return;
     }
 
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setErrMsg('Trình duyệt không hỗ trợ nhận diện giọng nói — vui lòng dùng Chrome/Edge hoặc nhập chữ bên dưới.');
+      return;
+    }
+
     try {
-      const rec = await startWavVoiceRecorder({
-        onLevel: (lvl) => setVoiceLevel(lvl),
-      });
-      voiceRecorderRef.current = rec;
+      const speech = new SpeechRec();
+      speech.lang = 'vi-VN';
+      speech.continuous = true;
+      speech.interimResults = true;
+      speech.onresult = (e) => {
+        let full = '';
+        for (let i = 0; i < e.results.length; i += 1) {
+          full += e.results[i][0].transcript;
+        }
+        voiceSubtitleRef.current = full.trim();
+        setVoiceSubtitle(full.trim());
+      };
+      speech.onerror = (e) => {
+        if (e?.error === 'not-allowed' || e?.error === 'service-not-allowed') {
+          setErrMsg('Trình duyệt chưa được cấp quyền Micro. Hãy cho phép Micro hoặc nhập chữ gửi trực tiếp.');
+        } else if (e?.error === 'audio-capture') {
+          setErrMsg('Không tìm thấy Micro trên máy tính.');
+        } else if (e?.error === 'network') {
+          setErrMsg('Lỗi mạng nhận diện giọng nói — vui lòng nhập chữ bên dưới để gửi ngay.');
+        }
+      };
+      speech.start();
+      voiceSpeechRef.current = speech;
+      voiceStartedAtRef.current = Date.now();
       setVoiceSeconds(0);
       setVoiceSubtitle('');
       voiceSubtitleRef.current = '';
@@ -419,29 +472,6 @@ export function AlertDetail() {
       voiceTimerRef.current = setInterval(() => {
         setVoiceSeconds((s) => s + 1);
       }, 1000);
-
-      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (SpeechRec) {
-        try {
-          const speech = new SpeechRec();
-          speech.lang = 'vi-VN';
-          speech.continuous = true;
-          speech.interimResults = true;
-          speech.onresult = (e) => {
-            let full = '';
-            for (let i = 0; i < e.results.length; i += 1) {
-              full += e.results[i][0].transcript;
-            }
-            voiceSubtitleRef.current = full.trim();
-            setVoiceSubtitle(full.trim());
-          };
-          speech.onerror = () => {};
-          speech.start();
-          voiceSpeechRef.current = speech;
-        } catch {
-          // Bỏ qua nếu trình duyệt không hỗ trợ STT phụ đề
-        }
-      }
     } catch (err) {
       setErrMsg(err?.message || 'Không mở được Micro trên trình duyệt.');
     }
@@ -812,14 +842,35 @@ export function AlertDetail() {
 
                     {voiceRecording && (
                       <div className="stack" style={{ gap: 5 }}>
-                        <div className="voice-meter">
-                          <div className="voice-meter-fill" style={{ width: `${Math.max(8, voiceLevel)}%` }} />
-                        </div>
-                        {voiceSubtitle && (
-                          <small className="danger-text"><b>Phụ đề:</b> {voiceSubtitle}</small>
-                        )}
+                        <small className="danger-text">
+                          <b>Phụ đề:</b> {voiceSubtitle || 'Đang lắng nghe giọng nói tiếng Việt...'}
+                        </small>
                       </div>
                     )}
+
+                    <div className="voice-input-row">
+                      <input
+                        className="voice-text-input"
+                        value={voiceTextInput}
+                        disabled={voiceRecording || voiceSending}
+                        onChange={(e) => setVoiceTextInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.shiftKey) {
+                            e.preventDefault();
+                            sendDirectVoiceText(voiceTextInput);
+                          }
+                        }}
+                        placeholder="Hoặc nhập câu nhắn để Đồng hồ đọc thành tiếng..."
+                      />
+                      <Button
+                        variant="tint"
+                        icon="send"
+                        disabled={voiceRecording || voiceSending || !voiceTextInput.trim()}
+                        onClick={() => sendDirectVoiceText(voiceTextInput)}
+                      >
+                        Gửi
+                      </Button>
+                    </div>
 
                     {voiceSession?.messages?.filter((m) => m.senderRole !== 'SYSTEM').length > 0 && (
                       <div className="voice-mini-feed">

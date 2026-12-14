@@ -12,7 +12,6 @@ import {
   listVoiceSupportSessions,
   sendVoiceSupportMessage,
 } from '../services/voiceSupportService.js';
-import { startWavVoiceRecorder } from '../services/voiceRecorder.js';
 import { useStore } from '../store.jsx';
 
 const WEEKDAYS_VI = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
@@ -82,11 +81,10 @@ export function VoiceSupport() {
   const [ttsEnabled, setTtsEnabled] = useState(true);
   const [recording, setRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
-  const [micLevel, setMicLevel] = useState(0);
   const [liveSubtitle, setLiveSubtitle] = useState('');
 
-  const recorderRef = useRef(null);
   const recordTimerRef = useRef(null);
+  const recordStartedAtRef = useRef(0);
   const recognitionRef = useRef(null);
   const liveSubtitleRef = useRef('');
   const spokenIdsRef = useRef(new Set());
@@ -246,32 +244,49 @@ export function VoiceSupport() {
     }
   };
 
+  const stopRecognitionAndFlush = () =>
+    new Promise((resolve) => {
+      const speech = recognitionRef.current;
+      recognitionRef.current = null;
+      if (!speech) {
+        resolve();
+        return;
+      }
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+      const timer = setTimeout(done, 600);
+      speech.onend = () => {
+        clearTimeout(timer);
+        done();
+      };
+      try {
+        speech.stop();
+      } catch {
+        clearTimeout(timer);
+        done();
+      }
+    });
+
   const handleToggleDirectVoice = async () => {
     if (!detail || busy) return;
 
     if (recording) {
       setRecording(false);
       clearInterval(recordTimerRef.current);
-      setMicLevel(0);
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.stop();
-        } catch {
-          // ignore
-        }
-        recognitionRef.current = null;
-      }
-
-      const activeRec = recorderRef.current;
-      recorderRef.current = null;
-      if (!activeRec) return;
-
       setBusy(true);
       try {
-        const { durationSec } = await activeRec.stop();
+        await stopRecognitionAndFlush();
+        const durationSec = Math.max(
+          1,
+          Math.round((Date.now() - (recordStartedAtRef.current || Date.now())) / 1000)
+        );
         const subtitle = (liveSubtitleRef.current || messageInput).trim();
         if (!subtitle) {
-          notify('Chưa nhận diện được lời nói — vui lòng nói rõ hơn hoặc nhập văn bản.');
+          notify('Chưa nhận diện được lời nói — vui lòng nói rõ hơn hoặc nhập chữ ở ô bên dưới.');
           return;
         }
         const updated = await sendVoiceSupportMessage(detail.id, {
@@ -293,11 +308,37 @@ export function VoiceSupport() {
       return;
     }
 
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      notify('Trình duyệt không hỗ trợ nhận diện giọng nói — vui lòng dùng Chrome/Edge hoặc nhập chữ ở ô bên dưới.');
+      return;
+    }
+
     try {
-      const rec = await startWavVoiceRecorder({
-        onLevel: (lvl) => setMicLevel(lvl),
-      });
-      recorderRef.current = rec;
+      const speech = new SpeechRec();
+      speech.lang = 'vi-VN';
+      speech.continuous = true;
+      speech.interimResults = true;
+      speech.onresult = (e) => {
+        let fullText = '';
+        for (let i = 0; i < e.results.length; i += 1) {
+          fullText += e.results[i][0].transcript;
+        }
+        liveSubtitleRef.current = fullText.trim();
+        setLiveSubtitle(fullText.trim());
+      };
+      speech.onerror = (e) => {
+        if (e?.error === 'not-allowed' || e?.error === 'service-not-allowed') {
+          notify('Trình duyệt chưa được cấp quyền Micro. Hãy cho phép Micro hoặc nhập chữ gửi trực tiếp.');
+        } else if (e?.error === 'audio-capture') {
+          notify('Không tìm thấy Micro trên máy tính.');
+        } else if (e?.error === 'network') {
+          notify('Lỗi mạng nhận diện giọng nói — vui lòng nhập chữ ở ô bên dưới để gửi ngay.');
+        }
+      };
+      speech.start();
+      recognitionRef.current = speech;
+      recordStartedAtRef.current = Date.now();
       setRecordSeconds(0);
       setLiveSubtitle('');
       liveSubtitleRef.current = '';
@@ -305,29 +346,6 @@ export function VoiceSupport() {
       recordTimerRef.current = setInterval(() => {
         setRecordSeconds((s) => s + 1);
       }, 1000);
-
-      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (SpeechRec) {
-        try {
-          const speech = new SpeechRec();
-          speech.lang = 'vi-VN';
-          speech.continuous = true;
-          speech.interimResults = true;
-          speech.onresult = (e) => {
-            let fullText = '';
-            for (let i = 0; i < e.results.length; i += 1) {
-              fullText += e.results[i][0].transcript;
-            }
-            liveSubtitleRef.current = fullText.trim();
-            setLiveSubtitle(fullText.trim());
-          };
-          speech.onerror = () => {};
-          speech.start();
-          recognitionRef.current = speech;
-        } catch {
-          // ignore STT error
-        }
-      }
     } catch (err) {
       notify(err?.message || 'Không mở được Micro trên trình duyệt.');
     }
@@ -337,20 +355,15 @@ export function VoiceSupport() {
     setRecording(false);
     clearInterval(recordTimerRef.current);
     setRecordSeconds(0);
-    setMicLevel(0);
     setLiveSubtitle('');
     liveSubtitleRef.current = '';
     if (recognitionRef.current) {
       try {
-        recognitionRef.current.stop();
+        recognitionRef.current.abort();
       } catch {
         // ignore
       }
       recognitionRef.current = null;
-    }
-    if (recorderRef.current) {
-      await recorderRef.current.cancel();
-      recorderRef.current = null;
     }
   };
 
@@ -452,7 +465,7 @@ export function VoiceSupport() {
           <div>
             <small>Tổng phiên đã lưu</small>
             <strong>{sessions.length}</strong>
-            <small>Lưu đầy đủ audio & lịch sử thoại</small>
+            <small>Lưu đầy đủ lịch sử thoại trong MySQL</small>
           </div>
         </div>
       </div>
@@ -687,14 +700,9 @@ export function VoiceSupport() {
 
                     {recording && (
                       <div className="stack" style={{ gap: 6 }}>
-                        <div className="voice-meter">
-                          <div className="voice-meter-fill" style={{ width: `${Math.max(8, micLevel)}%` }} />
-                        </div>
-                        {liveSubtitle && (
-                          <small className="danger-text">
-                            <b>Phụ đề đang nhận diện:</b> {liveSubtitle}
-                          </small>
-                        )}
+                        <small className="danger-text">
+                          <b>Phụ đề đang nhận diện:</b> {liveSubtitle || 'Đang lắng nghe giọng nói tiếng Việt...'}
+                        </small>
                       </div>
                     )}
                   </div>

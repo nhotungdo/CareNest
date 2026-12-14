@@ -91,7 +91,7 @@ export function StaffList() {
   return (
     <>
       <PageHead
-        title="Quản lý Nhân viên Trực ca (Monitoring Staff)"
+        title="Quản lý Nhân viên Trực ca"
         sub="Quản lý hồ sơ Staff trực Camera AI, trạng thái trực ca (Online/Offline) và phạm vi theo dõi"
       >
         <div className="row">
@@ -124,7 +124,7 @@ export function StaffList() {
       <div className="grid-4">
         <div className="card stat">
           <div>
-            <small>Tổng Monitoring Staff</small>
+            <small>Tổng nhân viên trực</small>
             <strong>{staffs.length}</strong>
             <small className="ok-text">{staffs.length - lockedCount} đang hoạt động</small>
           </div>
@@ -161,7 +161,7 @@ export function StaffList() {
       {showCreate && (
         <section className="card">
           <div className="card-head">
-            <h2><Icon name="person_add" size={20} />Tạo hồ sơ Monitoring Staff mới</h2>
+            <h2><Icon name="person_add" size={20} />Tạo hồ sơ Staff mới</h2>
             <Badge tone="teal">Tạo mới Staff</Badge>
           </div>
           <form className="form" onSubmit={handleCreate}>

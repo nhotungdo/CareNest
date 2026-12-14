@@ -5,6 +5,27 @@ import 'package:carenest_mobile/core/constants/app_text_styles.dart';
 import 'package:carenest_mobile/core/network/api_client.dart';
 import 'package:carenest_mobile/features/emergency/emergency_service.dart';
 
+/// Mở BottomSheet xem chi tiết báo cáo & timeline xử lý của 1 sự cố (dùng chung cho EmergencyScreen & IncidentReportScreen).
+Future<void> showIncidentDetailSheet(
+  BuildContext context, {
+  required EmergencyAlertResult alert,
+  required EmergencyService service,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: AppColors.card,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+    ),
+    builder: (BuildContext ctx) => _IncidentDetailSheet(
+      alertId: alert.id,
+      initialAlert: alert,
+      service: service,
+    ),
+  );
+}
+
 /// UC-20: Màn hình Báo cáo & Lịch sử xử lý sự cố chuẩn thiết kế CareNest Mobile.
 class IncidentReportScreen extends StatefulWidget {
   const IncidentReportScreen({
@@ -71,18 +92,10 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
   }
 
   Future<void> _openDetail(EmergencyAlertResult item) async {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.card,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
-      builder: (BuildContext ctx) => _IncidentDetailSheet(
-        alertId: item.id,
-        initialAlert: item,
-        service: _service,
-      ),
+    await showIncidentDetailSheet(
+      context,
+      alert: item,
+      service: _service,
     );
   }
 

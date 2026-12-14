@@ -14,6 +14,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.Base64
 import android.util.Log
 import io.flutter.embedding.android.FlutterActivity
@@ -33,6 +34,9 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
     private var ttsReady: Boolean = false
     private var pendingSpeech: Triple<String, Float, Float>? = null
+    private var pendingSpeakResult: MethodChannel.Result? = null
+    private var pendingSpeakUtteranceId: String? = null
+    private var speakTimeoutRunnable: Runnable? = null
     private var mediaPlayer: MediaPlayer? = null
     private var speechRecognizer: SpeechRecognizer? = null
     private var pendingListenResult: MethodChannel.Result? = null
@@ -60,16 +64,44 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
             if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
                 engine.setLanguage(Locale.getDefault())
             }
+            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {}
+                override fun onDone(utteranceId: String?) {
+                    mainHandler.post {
+                        if (utteranceId == pendingSpeakUtteranceId) {
+                            finishSpeak("tts")
+                        }
+                    }
+                }
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    mainHandler.post {
+                        if (utteranceId == pendingSpeakUtteranceId) {
+                            finishSpeak("error")
+                        }
+                    }
+                }
+                override fun onError(utteranceId: String?, errorCode: Int) {
+                    mainHandler.post {
+                        if (utteranceId == pendingSpeakUtteranceId) {
+                            finishSpeak("error")
+                        }
+                    }
+                }
+            })
             ttsReady = true
             pendingSpeech?.let { (text, rate, vol) ->
                 pendingSpeech = null
-                speakWithTts(text, rate, vol)
+                if (!speakWithTts(text, rate, vol)) {
+                    finishSpeak("tone")
+                }
             }
         } else {
             ttsReady = false
             if (pendingSpeech != null) {
                 pendingSpeech = null
                 playTone("greeting")
+                finishSpeak("tone")
             }
         }
     }
@@ -84,7 +116,7 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
                         val rate = (call.argument<Double>("speechRate") ?: 0.9).toFloat()
                         val volume = (call.argument<Double>("volume") ?: 0.9).toFloat().coerceIn(0.1f, 1.0f)
                         val audioBase64 = call.argument<String>("audioBase64") ?: ""
-                        result.success(handleSpeak(text, rate, volume, audioBase64))
+                        handleSpeak(text, rate, volume, audioBase64, result)
                     }
                     "playChime" -> {
                         val kind = call.argument<String>("kind") ?: "greeting"
@@ -110,26 +142,56 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
             }
     }
 
-    private fun handleSpeak(text: String, rate: Float, volume: Float, audioBase64: String): String {
+    private fun handleSpeak(
+        text: String,
+        rate: Float,
+        volume: Float,
+        audioBase64: String,
+        result: MethodChannel.Result
+    ) {
+        finishSpeak("interrupted")
         if (audioBase64.isNotBlank()) {
             try {
                 playMp3Base64(audioBase64, volume)
-                return "mp3"
+                result.success("mp3")
+                return
             } catch (_: Exception) {
             }
         }
-        if (text.isBlank()) return "empty"
+        if (text.isBlank()) {
+            result.success("empty")
+            return
+        }
+        pendingSpeakResult = result
         if (ttsReady) {
-            if (speakWithTts(text, rate, volume)) {
-                return "tts"
+            if (!speakWithTts(text, rate, volume)) {
+                playTone("greeting")
+                finishSpeak("tone")
             }
-        } else if (tts != null) {
+            return
+        }
+        if (tts != null) {
             pendingSpeech = Triple(text, rate, volume)
-            playTone("greeting")
-            return "queued"
+            val fallback = Runnable { finishSpeak("queued_timeout") }
+            speakTimeoutRunnable = fallback
+            mainHandler.postDelayed(fallback, 5000L)
+            return
         }
         playTone("greeting")
-        return "tone"
+        finishSpeak("tone")
+    }
+
+    private fun cancelSpeakTimeout() {
+        speakTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        speakTimeoutRunnable = null
+    }
+
+    private fun finishSpeak(mode: String) {
+        cancelSpeakTimeout()
+        pendingSpeakUtteranceId = null
+        val pending = pendingSpeakResult ?: return
+        pendingSpeakResult = null
+        pending.success(mode)
     }
 
     private fun speakWithTts(text: String, rate: Float, volume: Float): Boolean {
@@ -139,14 +201,33 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
             val params = Bundle().apply {
                 putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume)
             }
+            val utteranceId = "carenest_${System.currentTimeMillis()}"
+            pendingSpeakUtteranceId = utteranceId
+            val estimatedMs = maxOf(5000L, text.length * 160L)
+            cancelSpeakTimeout()
+            val timeoutTask = Runnable {
+                if (pendingSpeakUtteranceId == utteranceId) {
+                    finishSpeak("tts_timeout")
+                }
+            }
+            speakTimeoutRunnable = timeoutTask
+            mainHandler.postDelayed(timeoutTask, estimatedMs)
             val code = engine.speak(
                 text,
                 TextToSpeech.QUEUE_FLUSH,
                 params,
-                "carenest_${System.currentTimeMillis()}"
+                utteranceId
             )
-            code == TextToSpeech.SUCCESS
+            if (code != TextToSpeech.SUCCESS) {
+                cancelSpeakTimeout()
+                pendingSpeakUtteranceId = null
+                false
+            } else {
+                true
+            }
         } catch (_: Exception) {
+            cancelSpeakTimeout()
+            pendingSpeakUtteranceId = null
             false
         }
     }
@@ -348,6 +429,7 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
 
     private fun stopPlaybackOnly() {
         pendingSpeech = null
+        finishSpeak("stopped")
         try {
             tts?.stop()
         } catch (_: Exception) {

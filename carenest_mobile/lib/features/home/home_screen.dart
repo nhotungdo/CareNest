@@ -9,6 +9,7 @@ import 'package:carenest_mobile/core/network/carenest_session.dart';
 import 'package:carenest_mobile/features/booking/draft_requests_screen.dart';
 import 'package:carenest_mobile/features/camera/camera_screen.dart';
 import 'package:carenest_mobile/features/elder/elder_profile_model.dart';
+import 'package:carenest_mobile/features/emergency/emergency_screen.dart';
 import 'package:carenest_mobile/features/health/health_screen.dart';
 import 'package:carenest_mobile/features/medication/medication_screen.dart';
 import 'package:carenest_mobile/features/notifications/notification_screen.dart';
@@ -115,6 +116,7 @@ class _HomeScreenState extends State<HomeScreen> {
         elderName: elderName,
         onBackToHome: () => _switchTab(0),
       ),
+      const EmergencyScreen(),
       ProfileScreen(
         activeElder: _activeElder,
         onReloadElders: _loadActiveElder,
