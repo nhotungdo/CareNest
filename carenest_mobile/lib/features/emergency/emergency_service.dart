@@ -217,6 +217,12 @@ class ProblemSolvingEntry {
     this.falseAlarmReason,
     this.resolutionNotes,
     this.solvedAt,
+    this.confirmQuestions = const <String>[],
+    this.verificationSentAt,
+    this.verificationRepliedAt,
+    this.familyContacted = false,
+    this.emergencyDispatched = false,
+    this.remeasureRequested = false,
   });
 
   final String id;
@@ -228,18 +234,128 @@ class ProblemSolvingEntry {
   final String? falseAlarmReason;
   final String? resolutionNotes;
   final String? solvedAt;
+  final List<String> confirmQuestions;
+  final String? verificationSentAt;
+  final String? verificationRepliedAt;
+  final bool familyContacted;
+  final bool emergencyDispatched;
+  final bool remeasureRequested;
 
   factory ProblemSolvingEntry.fromJson(Map<String, dynamic> json) {
+    final List<dynamic> rawQ =
+        (json['confirmQuestions'] as List<dynamic>?) ?? const <dynamic>[];
     return ProblemSolvingEntry(
       id: (json['id'] as String?) ?? '',
       staffName: json['staffName'] as String?,
       actionTaken: json['actionTaken'] as String?,
-      resolutionStatus: json['resolutionStatus'] as String?,
+      resolutionStatus: (json['solvingStatus'] ?? json['resolutionStatus']) as String?,
       verificationStatus: json['verificationStatus'] as String?,
       elderConfirmReply: json['elderConfirmReply'] as String?,
       falseAlarmReason: json['falseAlarmReason'] as String?,
-      resolutionNotes: json['resolutionNotes'] as String?,
+      resolutionNotes: (json['resolutionNote'] ?? json['resolutionNotes']) as String?,
       solvedAt: json['solvedAt'] as String?,
+      confirmQuestions: rawQ
+          .map((dynamic e) => e?.toString().trim() ?? '')
+          .where((String q) => q.isNotEmpty)
+          .toList(),
+      verificationSentAt: json['verificationSentAt'] as String?,
+      verificationRepliedAt: json['verificationRepliedAt'] as String?,
+      familyContacted: (json['familyContacted'] as bool?) ?? false,
+      emergencyDispatched: (json['emergencyDispatched'] as bool?) ?? false,
+      remeasureRequested: (json['remeasureRequested'] as bool?) ?? false,
+    );
+  }
+}
+
+/// Thông tin Người cao tuổi đính kèm trong báo cáo chi tiết sự cố (`EmergencyAlertDetailResponse.ElderSummary`).
+class IncidentElderInfo {
+  const IncidentElderInfo({
+    required this.id,
+    required this.fullName,
+    this.dateOfBirth,
+    this.homeAddress,
+    this.medicalHistoryNotes,
+    this.localEmergencyPhone,
+    this.familyMemberName,
+    this.familyMemberPhone,
+  });
+
+  final String id;
+  final String fullName;
+  final String? dateOfBirth;
+  final String? homeAddress;
+  final String? medicalHistoryNotes;
+  final String? localEmergencyPhone;
+  final String? familyMemberName;
+  final String? familyMemberPhone;
+
+  factory IncidentElderInfo.fromJson(Map<String, dynamic> json) {
+    return IncidentElderInfo(
+      id: (json['id'] as String?) ?? '',
+      fullName: (json['fullName'] as String?) ?? 'Người cao tuổi',
+      dateOfBirth: json['dateOfBirth'] as String?,
+      homeAddress: json['homeAddress'] as String?,
+      medicalHistoryNotes: json['medicalHistoryNotes'] as String?,
+      localEmergencyPhone: json['localEmergencyPhone'] as String?,
+      familyMemberName: json['familyMemberName'] as String?,
+      familyMemberPhone: json['familyMemberPhone'] as String?,
+    );
+  }
+}
+
+/// Thông tin Camera AI đính kèm trong báo cáo chi tiết sự cố (`EmergencyAlertDetailResponse.CameraSummary`).
+class IncidentCameraInfo {
+  const IncidentCameraInfo({
+    required this.id,
+    this.serialNumber,
+    this.roomName,
+    this.status,
+  });
+
+  final String id;
+  final String? serialNumber;
+  final String? roomName;
+  final String? status;
+
+  factory IncidentCameraInfo.fromJson(Map<String, dynamic> json) {
+    return IncidentCameraInfo(
+      id: (json['id'] as String?) ?? '',
+      serialNumber: json['serialNumber'] as String?,
+      roomName: json['roomName'] as String?,
+      status: json['status'] as String?,
+    );
+  }
+}
+
+/// Chỉ số sinh tồn & trạng thái Đồng hồ AI tại thời điểm sự cố (`EmergencyAlertDetailResponse.WatchVitalSummary`).
+class IncidentVitalSnapshot {
+  const IncidentVitalSnapshot({
+    this.smartwatchId,
+    this.batteryPercent,
+    this.isConnected,
+    this.heartRate,
+    this.spo2,
+    this.isViolated = false,
+    this.measuredAt,
+  });
+
+  final String? smartwatchId;
+  final int? batteryPercent;
+  final bool? isConnected;
+  final int? heartRate;
+  final int? spo2;
+  final bool isViolated;
+  final String? measuredAt;
+
+  factory IncidentVitalSnapshot.fromJson(Map<String, dynamic> json) {
+    return IncidentVitalSnapshot(
+      smartwatchId: json['smartwatchId'] as String?,
+      batteryPercent: (json['batteryPercent'] as num?)?.toInt(),
+      isConnected: json['isConnected'] as bool?,
+      heartRate: (json['heartRate'] as num?)?.toInt(),
+      spo2: (json['spo2'] as num?)?.toInt(),
+      isViolated: (json['isViolated'] as bool?) ?? false,
+      measuredAt: json['measuredAt'] as String?,
     );
   }
 }
@@ -250,19 +366,51 @@ class IncidentReportDetail {
     required this.alert,
     required this.problemSolvings,
     required this.dispatchLogs,
+    this.elder,
+    this.camera,
+    this.latestVitals,
+    this.activeVerification,
+    this.watchVoiceAsked = false,
+    this.elderRespondedOnWatch,
+    this.isSimulated = false,
   });
 
   final EmergencyAlertResult alert;
   final List<ProblemSolvingEntry> problemSolvings;
   final List<EmergencyDispatchSummary> dispatchLogs;
+  final IncidentElderInfo? elder;
+  final IncidentCameraInfo? camera;
+  final IncidentVitalSnapshot? latestVitals;
+  final PendingVerification? activeVerification;
+  final bool watchVoiceAsked;
+  final bool? elderRespondedOnWatch;
+  final bool isSimulated;
 
   factory IncidentReportDetail.fromJson(Map<String, dynamic> json) {
     final Map<String, dynamic> alertJson =
         (json['alert'] as Map<String, dynamic>?) ?? json;
     final List<dynamic> rawPs =
-        (json['problemSolvings'] as List<dynamic>?) ?? <dynamic>[];
+        (json['solvingHistory'] as List<dynamic>?) ??
+            (json['problemSolvings'] as List<dynamic>?) ??
+            const <dynamic>[];
     final List<dynamic> rawDl =
-        (json['dispatchLogs'] as List<dynamic>?) ?? <dynamic>[];
+        (json['dispatchLogs'] as List<dynamic>?) ?? const <dynamic>[];
+    final Map<String, dynamic>? elderJson =
+        json['elder'] is Map<String, dynamic>
+            ? json['elder'] as Map<String, dynamic>
+            : null;
+    final Map<String, dynamic>? cameraJson =
+        json['camera'] is Map<String, dynamic>
+            ? json['camera'] as Map<String, dynamic>
+            : null;
+    final Map<String, dynamic>? vitalsJson =
+        json['latestVitals'] is Map<String, dynamic>
+            ? json['latestVitals'] as Map<String, dynamic>
+            : null;
+    final Map<String, dynamic>? activeVerJson =
+        json['activeVerification'] is Map<String, dynamic>
+            ? json['activeVerification'] as Map<String, dynamic>
+            : null;
     return IncidentReportDetail(
       alert: EmergencyAlertResult.fromJson(alertJson),
       problemSolvings: rawPs
@@ -273,6 +421,16 @@ class IncidentReportDetail {
           .whereType<Map<String, dynamic>>()
           .map(EmergencyDispatchSummary.fromJson)
           .toList(),
+      elder: elderJson != null ? IncidentElderInfo.fromJson(elderJson) : null,
+      camera: cameraJson != null ? IncidentCameraInfo.fromJson(cameraJson) : null,
+      latestVitals:
+          vitalsJson != null ? IncidentVitalSnapshot.fromJson(vitalsJson) : null,
+      activeVerification: activeVerJson != null
+          ? PendingVerification.fromJson(activeVerJson)
+          : null,
+      watchVoiceAsked: (json['watchVoiceAsked'] as bool?) ?? false,
+      elderRespondedOnWatch: json['elderRespondedOnWatch'] as bool?,
+      isSimulated: (json['isSimulated'] as bool?) ?? false,
     );
   }
 }

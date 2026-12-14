@@ -269,6 +269,8 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
       context,
       alert: alert,
       service: _service,
+      elderId: _selectedElder?.id,
+      elderName: _selectedElder?.fullName,
     );
   }
 

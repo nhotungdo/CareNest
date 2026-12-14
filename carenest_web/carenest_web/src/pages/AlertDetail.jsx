@@ -503,10 +503,15 @@ export function AlertDetail() {
   const hrHigh = typeof vitals.bpm === 'number' && (vitals.bpm >= 105 || vitals.bpm <= 50);
   const spo2Low = typeof vitals.spo2 === 'number' && vitals.spo2 <= 93;
 
+  const cleanSummary =
+    alert.description && alert.description.trim() && alert.description.trim() !== (alert.title || '').trim()
+      ? `${alert.title} · ${alert.description}`
+      : alert.title || alert.description || '';
+
   return (
     <>
       <PageHead
-        title={`Chi tiết Cảnh báo ${alert.id}`}
+        title={`Xử lý Cảnh báo · ${elder?.name || alert.elderFullName || 'Người cao tuổi'}`}
         sub={`${srcMeta.label} · Phát lúc ${formatTimeHHMM(alert.createdAt)} (${formatRelativeTime(alert.lastTriggeredAt)})`}
       >
         <div className="row wrap">
@@ -539,59 +544,35 @@ export function AlertDetail() {
         </div>
       )}
 
-      <div className={`card alert-hero ${isClosed ? 'resolved' : alert.severity === 'CRITICAL' ? 'critical' : ''}`}>
+      <div className={`card alert-hero ${isClosed ? 'resolved' : alert.severity === 'CRITICAL' ? 'critical' : ''}`} style={{ padding: '12px 16px' }}>
         <div className="row between wrap">
           <div className="row">
-            {elder && <Avatar src={elder.avatar} letter={elder.letter} tone={elder.tone} size={46} />}
+            {elder && <Avatar src={elder.avatar} letter={elder.letter} tone={elder.tone} size={40} />}
             <div>
               <div className="row tight wrap">
-                <h2 style={{ fontSize: 19 }}>{elder?.name || alert.elderFullName || 'Người cao tuổi'}</h2>
+                <h2 style={{ fontSize: 17 }}>{elder?.name || alert.elderFullName || 'Người cao tuổi'}</h2>
                 {elder?.age != null && <Badge tone="teal">{elder.age} tuổi</Badge>}
                 <Badge tone={srcMeta.tone}>{srcMeta.short}</Badge>
-                <Badge tone={sevMeta.tone}>{sevMeta.label}</Badge>
+                {sevMeta.label !== srcMeta.short && <Badge tone={sevMeta.tone}>{sevMeta.label}</Badge>}
                 <Badge tone={stMeta.tone}>{stMeta.label}</Badge>
                 {alert.occurrenceCount > 1 && (
-                  <Badge tone="purple">Lặp lại ×{alert.occurrenceCount}</Badge>
+                  <Badge tone="purple">×{alert.occurrenceCount} lần</Badge>
                 )}
                 {dispatchLogs.length > 0 && <Badge tone="red">Đã gọi 115</Badge>}
               </div>
-              <small style={{ marginTop: 2 }}>
-                {alert.title} · {alert.description}
-              </small>
+              {cleanSummary && (
+                <small style={{ marginTop: 2, display: 'block' }}>{cleanSummary}</small>
+              )}
             </div>
           </div>
 
           <small className="strong">
-            Phụ trách ca: <b className="dark">{assignedLabel}</b>
-            {alert.acknowledgedBy && (
-              <> · Tiếp nhận: <b className="ok-text">{alert.acknowledgedBy}</b></>
+            {alert.acknowledgedBy ? (
+              <>Đang xử lý: <b className="ok-text">{alert.acknowledgedBy}</b></>
+            ) : (
+              <>Phụ trách ca: <b className="dark">{assignedLabel}</b></>
             )}
           </small>
-        </div>
-
-        {/* Thanh tiến trình 3 bước xử lý sự cố */}
-        <div className="alert-stepper">
-          <div className={`alert-step ${alert.status !== 'NEW' ? 'done' : 'current'}`}>
-            <span className="alert-step-num">{alert.status !== 'NEW' ? '✓' : '1'}</span>
-            <div>
-              <b style={{ display: 'block', fontSize: 13 }}>Tiếp nhận sự cố</b>
-              <small>{alert.acknowledgedBy ? `Đã nhận bởi ${alert.acknowledgedBy}` : 'Chờ Staff xác nhận nhận ca'}</small>
-            </div>
-          </div>
-          <div className={`alert-step ${verification ? 'done' : alert.status !== 'NEW' ? 'current' : ''}`}>
-            <span className="alert-step-num">{verification ? '✓' : '2'}</span>
-            <div>
-              <b style={{ display: 'block', fontSize: 13 }}>Xác minh &amp; Nói trực tiếp</b>
-              <small>{verification ? verificationMeta.label : 'Gửi mẫu xác minh 1 lần tới Đồng hồ'}</small>
-            </div>
-          </div>
-          <div className={`alert-step ${isClosed ? 'done' : verification ? 'current' : ''}`}>
-            <span className="alert-step-num">{isClosed ? '✓' : '3'}</span>
-            <div>
-              <b style={{ display: 'block', fontSize: 13 }}>Điều phối 115 / Đóng sự cố</b>
-              <small>{isClosed ? stMeta.label : dispatchLogs.length > 0 ? 'Đã gọi 115 — chờ đóng' : 'Gọi 115 hoặc đóng cảnh báo'}</small>
-            </div>
-          </div>
         </div>
       </div>
 
@@ -697,9 +678,101 @@ export function AlertDetail() {
           )}
 
           {/* BƯỚC 1: Xác minh 1 lần qua Đồng hồ (Confirm 1x) */}
+          {/* BƯỚC 1: Điều phối cấp cứu 115 & Thông báo người giám hộ */}
           <section className="card side-card">
             <div className="card-head" style={{ marginBottom: 6 }}>
-              <h2><Icon name="record_voice_over" size={20} />1. Xác minh 1 lần qua Đồng hồ</h2>
+              <h2><Icon name="e911_emergency" size={20} />1. Điều phối Cấp cứu 115</h2>
+              <Badge tone={dispatchLogs.length > 0 ? 'red' : 'teal'}>
+                {dispatchLogs.length > 0 ? `${dispatchLogs.length} lượt điều phối` : 'Sẵn sàng'}
+              </Badge>
+            </div>
+
+            {!isClosed && (
+              <form className="form" onSubmit={handleDispatch115}>
+                <div className="grid-2">
+                  <label>
+                    Đầu số cấp cứu
+                    <input
+                      value={dispatchHotline}
+                      onChange={(e) => setDispatchHotline(e.target.value)}
+                      placeholder="115"
+                      disabled={lockedByOther || dispatching}
+                    />
+                  </label>
+                  <label>
+                    Đơn vị tiếp nhận
+                    <input
+                      value={dispatchUnit}
+                      onChange={(e) => setDispatchUnit(e.target.value)}
+                      placeholder="Trung tâm Cấp cứu 115"
+                      disabled={lockedByOther || dispatching}
+                    />
+                  </label>
+                </div>
+
+                <label>
+                  Tình trạng hiện trường / Triệu chứng
+                  <input
+                    value={symptomsNote}
+                    onChange={(e) => setSymptomsNote(e.target.value)}
+                    placeholder="VD: Bác ngã tại phòng khách, đau chân trái, tỉnh táo..."
+                    disabled={lockedByOther || dispatching}
+                  />
+                </label>
+
+                <label className="row tight" style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <input
+                    type="checkbox"
+                    checked={guardianNotified}
+                    onChange={(e) => setGuardianNotified(e.target.checked)}
+                    disabled={lockedByOther || dispatching}
+                    style={{ width: 16, height: 16 }}
+                  />
+                  <span>
+                    Đồng thời gửi thông báo cho Người giám hộ ({elder?.relative || 'Người thân'} · {elder?.phone || 'N/A'})
+                  </span>
+                </label>
+
+                <Button
+                  type="submit"
+                  variant="danger-soft"
+                  icon="ambulance"
+                  className="big block"
+                  disabled={lockedByOther || dispatching}
+                >
+                  {dispatching ? 'Đang ghi nhận điều phối...' : `Ghi nhận điều phối ${dispatchHotline || '115'} & Báo người giám hộ`}
+                </Button>
+              </form>
+            )}
+
+            {dispatchLogs.length > 0 && (
+              <div className="stack" style={{ gap: 8, marginTop: 8 }}>
+                {dispatchLogs.map((log) => (
+                  <div className="info-box" key={log.id}>
+                    <div className="row between wrap" style={{ marginBottom: 4 }}>
+                      <b>{log.dispatchUnit || 'Trung tâm 115'} ({log.dispatchHotline})</b>
+                      <Badge tone="red">{formatTimeHHMM(log.dispatchedAt)}</Badge>
+                    </div>
+                    <div style={{ fontSize: 13 }}>
+                      Địa chỉ: <b>{log.elderAddressSnapshot || 'N/A'}</b>
+                    </div>
+                    {log.symptomsNote && (
+                      <div style={{ fontSize: 13, marginTop: 2 }}>Triệu chứng: {log.symptomsNote}</div>
+                    )}
+                    <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>
+                      Người giám hộ: {log.guardianName || 'N/A'} ({log.guardianPhone || 'N/A'}) ·{' '}
+                      {log.guardianNotified ? 'Đã thông báo' : 'Chưa thông báo'}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* BƯỚC 2: Xác minh 1 lần qua Đồng hồ */}
+          <section className="card side-card">
+            <div className="card-head" style={{ marginBottom: 6 }}>
+              <h2><Icon name="record_voice_over" size={20} />2. Xác minh 1 lần qua Đồng hồ</h2>
               <Badge tone={verification ? verificationMeta.tone : 'teal'}>
                 {verification ? 'Đã gửi (1/1)' : 'Chưa gửi'}
               </Badge>
@@ -891,97 +964,6 @@ export function AlertDetail() {
                     )}
                   </div>
                 )}
-              </div>
-            )}
-          </section>
-
-          {/* BƯỚC 2: Điều phối cấp cứu 115 & Thông báo người giám hộ */}
-          <section className="card side-card">
-            <div className="card-head" style={{ marginBottom: 6 }}>
-              <h2><Icon name="e911_emergency" size={20} />2. Điều phối Cấp cứu 115</h2>
-              <Badge tone={dispatchLogs.length > 0 ? 'red' : 'teal'}>
-                {dispatchLogs.length > 0 ? `${dispatchLogs.length} lượt điều phối` : 'Sẵn sàng'}
-              </Badge>
-            </div>
-
-            {!isClosed && (
-              <form className="form" onSubmit={handleDispatch115}>
-                <div className="grid-2">
-                  <label>
-                    Đầu số cấp cứu
-                    <input
-                      value={dispatchHotline}
-                      onChange={(e) => setDispatchHotline(e.target.value)}
-                      placeholder="115"
-                      disabled={lockedByOther || dispatching}
-                    />
-                  </label>
-                  <label>
-                    Đơn vị tiếp nhận
-                    <input
-                      value={dispatchUnit}
-                      onChange={(e) => setDispatchUnit(e.target.value)}
-                      placeholder="Trung tâm Cấp cứu 115"
-                      disabled={lockedByOther || dispatching}
-                    />
-                  </label>
-                </div>
-
-                <label>
-                  Tình trạng hiện trường / Triệu chứng
-                  <input
-                    value={symptomsNote}
-                    onChange={(e) => setSymptomsNote(e.target.value)}
-                    placeholder="VD: Bác ngã tại phòng khách, đau chân trái, tỉnh táo..."
-                    disabled={lockedByOther || dispatching}
-                  />
-                </label>
-
-                <label className="row tight" style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <input
-                    type="checkbox"
-                    checked={guardianNotified}
-                    onChange={(e) => setGuardianNotified(e.target.checked)}
-                    disabled={lockedByOther || dispatching}
-                    style={{ width: 16, height: 16 }}
-                  />
-                  <span>
-                    Đồng thời gửi thông báo cho Người giám hộ ({elder?.relative || 'Người thân'} · {elder?.phone || 'N/A'})
-                  </span>
-                </label>
-
-                <Button
-                  type="submit"
-                  variant="danger-soft"
-                  icon="ambulance"
-                  className="big block"
-                  disabled={lockedByOther || dispatching}
-                >
-                  {dispatching ? 'Đang ghi nhận điều phối...' : `Ghi nhận điều phối ${dispatchHotline || '115'} & Báo người giám hộ`}
-                </Button>
-              </form>
-            )}
-
-            {dispatchLogs.length > 0 && (
-              <div className="stack" style={{ gap: 8, marginTop: 8 }}>
-                {dispatchLogs.map((log) => (
-                  <div className="info-box" key={log.id}>
-                    <div className="row between wrap" style={{ marginBottom: 4 }}>
-                      <b>{log.dispatchUnit || 'Trung tâm 115'} ({log.dispatchHotline})</b>
-                      <Badge tone="red">{formatTimeHHMM(log.dispatchedAt)}</Badge>
-                    </div>
-                    <div style={{ fontSize: 13 }}>
-                      Địa chỉ: <b>{log.elderAddressSnapshot || 'N/A'}</b>
-                    </div>
-                    {log.symptomsNote && (
-                      <div style={{ fontSize: 13, marginTop: 2 }}>Triệu chứng: {log.symptomsNote}</div>
-                    )}
-                    <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>
-                      Người giám hộ: {log.guardianName || 'N/A'} ({log.guardianPhone || 'N/A'}) ·{' '}
-                      {log.guardianNotified ? 'Đã thông báo' : 'Chưa thông báo'}
-                    </div>
-                  </div>
-                ))}
               </div>
             )}
           </section>

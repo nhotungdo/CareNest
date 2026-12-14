@@ -42,6 +42,13 @@ function CameraTile({
 
   const videoRef = useRef(null);
   const simImgRef = useRef(null);
+  const refreshDevicesRef = useRef(onRefreshDevices);
+  const hasUnlabeledDeviceRef = useRef(false);
+
+  useEffect(() => {
+    refreshDevicesRef.current = onRefreshDevices;
+    hasUnlabeledDeviceRef.current = usableDevices.some((d) => !d.label);
+  }, [onRefreshDevices, usableDevices]);
   const activeDeviceId = useMemo(() => {
     if (selectedDeviceId === SIMULATED_SOURCE) return SIMULATED_SOURCE;
     if (selectedDeviceId && usableDevices.some((d) => d.deviceId === selectedDeviceId)) {
@@ -133,8 +140,8 @@ function CameraTile({
         if (videoRef.current) {
           videoRef.current.srcObject = activeStream;
         }
-        if (usableDevices.some((d) => !d.label)) {
-          onRefreshDevices?.();
+        if (hasUnlabeledDeviceRef.current) {
+          refreshDevicesRef.current?.();
         }
         snapshotTimer = window.setTimeout(pushCurrentFrame, 120);
       } catch (err) {

@@ -859,9 +859,11 @@ export function Maintenance() {
   const [backupName, setBackupName] = useState('');
   const [backupType, setBackupType] = useState('MANUAL');
 
-  const loadHealthAndBackups = async () => {
-    setHealthLoading(true);
-    setBackupsLoading(true);
+  const loadHealthAndBackups = async (showSpinner = true) => {
+    if (showSpinner) {
+      setHealthLoading(true);
+      setBackupsLoading(true);
+    }
     try {
       const [h, b] = await Promise.all([
         apiRequest('/server-maintenances/health'),
@@ -878,8 +880,29 @@ export function Maintenance() {
   };
 
   useEffect(() => {
-    loadHealthAndBackups();
-  }, []);
+    let cancelled = false;
+    Promise.all([
+      apiRequest('/server-maintenances/health'),
+      apiRequest('/server-maintenances/backups'),
+    ])
+      .then(([h, b]) => {
+        if (cancelled) return;
+        setHealth(h);
+        setBackups(Array.isArray(b) ? b : []);
+      })
+      .catch((err) => {
+        if (!cancelled) notify(err?.message || 'Không thể tải trạng thái Server & Backup.');
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setHealthLoading(false);
+          setBackupsLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [notify]);
 
   const trigger = async (serverModule, actionTitle, status = 'COMPLETED', technicalLog = '') => {
     const key = `${serverModule}-${actionTitle}`;
@@ -1387,25 +1410,27 @@ export function Settings() {
   const adminPhone = authSession?.phone || user.phone || '0901000111';
   const set = (k, v) => setS((x) => ({ ...x, [k]: v }));
 
-  const loadAll = async () => {
-    setLoading(true);
-    try {
-      const [ws, su] = await Promise.all([
-        apiRequest('/admins/website-settings'),
-        apiRequest('/admins/system-updates'),
-      ]);
-      if (ws) setS({ ...defaults, ...ws, announcementBanner: ws.announcementBanner || '' });
-      setUpdates(Array.isArray(su) ? su : []);
-    } catch (err) {
-      notify(err?.message || 'Không thể tải cấu hình Website & Bản cập nhật.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    loadAll();
-  }, []);
+    let cancelled = false;
+    Promise.all([
+      apiRequest('/admins/website-settings'),
+      apiRequest('/admins/system-updates'),
+    ])
+      .then(([ws, su]) => {
+        if (cancelled) return;
+        if (ws) setS({ ...defaults, ...ws, announcementBanner: ws.announcementBanner || '' });
+        setUpdates(Array.isArray(su) ? su : []);
+      })
+      .catch((err) => {
+        if (!cancelled) notify(err?.message || 'Không thể tải cấu hình Website & Bản cập nhật.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [notify]);
 
   const save = async () => {
     setSaving(true);
@@ -1652,8 +1677,21 @@ export function ApiKeyManagement() {
   };
 
   useEffect(() => {
-    loadKeys();
-  }, []);
+    let cancelled = false;
+    apiRequest('/admins/api-keys')
+      .then((data) => {
+        if (!cancelled) setKeys(Array.isArray(data) ? data : []);
+      })
+      .catch((err) => {
+        if (!cancelled) notify(err?.message || 'Không thể tải danh sách API Key.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [notify]);
 
   const handleCreate = async (e) => {
     e.preventDefault();
@@ -1816,8 +1854,29 @@ export function SystemAuditLogs() {
   };
 
   useEffect(() => {
-    loadLogs(page, size, roleFilter, search);
-  }, [page, size, roleFilter, search]);
+    let cancelled = false;
+    const params = new URLSearchParams({
+      page: String(page),
+      size: String(size),
+    });
+    if (roleFilter && roleFilter !== 'ALL') params.set('actorRole', roleFilter);
+    if (search && search.trim()) params.set('search', search.trim());
+    apiRequest(`/admins/audit-logs?${params.toString()}`)
+      .then((res) => {
+        if (cancelled) return;
+        setLogs(Array.isArray(res?.items) ? res.items : []);
+        setTotalItems(Number(res?.totalItems || 0));
+      })
+      .catch((err) => {
+        if (!cancelled) notify(err?.message || 'Không thể tải System Audit Log.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [page, size, roleFilter, search, notify]);
 
   return (
     <>

@@ -8,10 +8,12 @@ class CareNestBottomNavBar extends StatelessWidget {
     super.key,
     required this.currentIndex,
     required this.onTap,
+    this.alertBadgeCount = 0,
   });
 
   final int currentIndex;
   final ValueChanged<int> onTap;
+  final int alertBadgeCount;
 
   @override
   Widget build(BuildContext context) {
@@ -49,6 +51,7 @@ class CareNestBottomNavBar extends StatelessWidget {
                 selectedIcon: Icons.warning_amber_rounded,
                 label: 'Cảnh báo',
                 selected: currentIndex == 2,
+                badgeCount: alertBadgeCount,
                 onTap: () => onTap(2),
               ),
               const SizedBox(width: 4),
@@ -74,6 +77,7 @@ class _NavItem extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.badgeCount = 0,
   });
 
   final IconData icon;
@@ -81,6 +85,7 @@ class _NavItem extends StatelessWidget {
   final String label;
   final bool selected;
   final VoidCallback onTap;
+  final int badgeCount;
 
   @override
   Widget build(BuildContext context) {
@@ -94,10 +99,45 @@ class _NavItem extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                selected ? selectedIcon : icon,
-                size: 25,
-                color: color,
+              Stack(
+                clipBehavior: Clip.none,
+                children: <Widget>[
+                  Icon(
+                    selected ? selectedIcon : icon,
+                    size: 25,
+                    color: color,
+                  ),
+                  if (badgeCount > 0)
+                    Positioned(
+                      right: -8,
+                      top: -4,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 1,
+                        ),
+                        constraints: const BoxConstraints(
+                          minWidth: 16,
+                          minHeight: 16,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFDC2626),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: Colors.white, width: 1.5),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          badgeCount > 9 ? '9+' : '$badgeCount',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w800,
+                            height: 1.0,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
               const SizedBox(height: 4),
               Text(

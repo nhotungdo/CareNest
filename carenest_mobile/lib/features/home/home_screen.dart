@@ -4,12 +4,13 @@ import 'package:flutter/material.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/constants/app_text_styles.dart';
-import 'package:carenest_mobile/core/network/api_client.dart';
 import 'package:carenest_mobile/core/network/carenest_session.dart';
 import 'package:carenest_mobile/features/booking/draft_requests_screen.dart';
 import 'package:carenest_mobile/features/camera/camera_screen.dart';
 import 'package:carenest_mobile/features/elder/elder_profile_model.dart';
+import 'package:carenest_mobile/features/emergency/emergency_alert_popup.dart';
 import 'package:carenest_mobile/features/emergency/emergency_screen.dart';
+import 'package:carenest_mobile/features/emergency/emergency_service.dart';
 import 'package:carenest_mobile/features/health/health_screen.dart';
 import 'package:carenest_mobile/features/medication/medication_screen.dart';
 import 'package:carenest_mobile/features/notifications/notification_screen.dart';
@@ -17,83 +18,230 @@ import 'package:carenest_mobile/features/profile/profile_screen.dart';
 import 'package:carenest_mobile/features/watch/companion_settings_screen.dart';
 import 'package:carenest_mobile/shared/widgets/bottom_nav_bar.dart';
 
-/// Màn hình chính CareNest Mobile chuẩn Figma gốc (78:1804) với 3 tab: Trang chủ · Chỉ số · Hồ sơ.
+/// Màn hình chính CareNest Mobile chuẩn Figma gốc (78:1804) với 4 tab: Trang chủ · Chỉ số · Cảnh báo · Hồ sơ.
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({
+    super.key,
+    this.emergencyService,
+  });
+
+  final EmergencyService? emergencyService;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   int _currentIndex = 0;
+  List<ElderProfileModel> _elders = <ElderProfileModel>[];
   ElderProfileModel? _activeElder;
   bool _hasCameraAlert = false;
+  int _openAlertCount = 0;
   Timer? _alertTimer;
+
+  bool _isCheckingAlerts = false;
+  bool _isAlertPopupOpen = false;
+  final Set<String> _dismissedAlertSignatures = <String>{};
+
+  late final EmergencyService _emergencyService =
+      widget.emergencyService ?? EmergencyService();
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadActiveElder();
-    if (CareNestSession.instance.isAuthenticated) {
+    if (CareNestSession.instance.isAuthenticated ||
+        widget.emergencyService != null) {
       _alertTimer = Timer.periodic(
         const Duration(seconds: 5),
-        (_) => _checkCameraAlert(),
+        (_) => _checkOpenAlerts(),
       );
     }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _alertTimer?.cancel();
     super.dispose();
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_checkOpenAlerts());
+    }
+  }
+
   Future<void> _loadActiveElder() async {
-    if (!CareNestSession.instance.isAuthenticated) {
+    if (!CareNestSession.instance.isAuthenticated &&
+        widget.emergencyService == null) {
       return;
     }
     try {
-      final List<ElderProfileModel> list =
-          await CareNestSession.instance.listElders();
-      if (mounted && list.isNotEmpty) {
-        setState(() => _activeElder = list.first);
-        unawaited(_checkCameraAlert());
+      if (CareNestSession.instance.isAuthenticated) {
+        final List<ElderProfileModel> list =
+            await CareNestSession.instance.listElders();
+        if (mounted && list.isNotEmpty) {
+          setState(() {
+            _elders = list;
+            _activeElder = list.first;
+          });
+        }
       }
     } catch (_) {
       // Fallback gracefully to default Figma display when offline
     }
+    unawaited(_checkOpenAlerts());
   }
 
-  Future<void> _checkCameraAlert() async {
-    final String? elderId = _activeElder?.id;
-    if (!CareNestSession.instance.isAuthenticated ||
-        elderId == null ||
-        elderId.isEmpty) {
+  int _alertPriority(EmergencyAlertResult alert) {
+    if (alert.isDispatched115) return 4;
+    if (alert.severity.toUpperCase() == 'CRITICAL' ||
+        alert.triggerSource == 'WATCH_SOS' ||
+        alert.triggerSource == 'CAMERA_STROKE') {
+      return 3;
+    }
+    if (alert.severity.toUpperCase() == 'HIGH') return 2;
+    return 1;
+  }
+
+  DateTime _alertTime(EmergencyAlertResult alert) {
+    final String? raw = alert.lastTriggeredAt ?? alert.createdAt;
+    if (raw == null || raw.isEmpty) {
+      return DateTime.fromMillisecondsSinceEpoch(0);
+    }
+    return DateTime.tryParse(raw) ?? DateTime.fromMillisecondsSinceEpoch(0);
+  }
+
+  String _alertSignature(EmergencyAlertResult alert) =>
+      '${alert.id}:${alert.alertStatus}:${alert.latestActionTaken ?? ''}:${alert.occurrenceCount}';
+
+  Future<void> _checkOpenAlerts() async {
+    if (_isCheckingAlerts) return;
+    if (!CareNestSession.instance.isAuthenticated &&
+        widget.emergencyService == null) {
       return;
     }
+    _isCheckingAlerts = true;
     try {
-      final Map<String, dynamic> res = await ApiClient.instance.get(
-        '/emergency-alerts?elderId=$elderId&triggerSource=CAMERA_STROKE&page=0&size=5',
-      );
-      final dynamic data = res['data'] ?? res;
-      final List<dynamic> items = data is Map<String, dynamic>
-          ? ((data['items'] ?? data['content'] ?? const <dynamic>[])
-              as List<dynamic>)
-          : (data is List<dynamic> ? data : const <dynamic>[]);
-      final bool active = items.whereType<Map<String, dynamic>>().any(
-            (a) =>
-                a['triggerSource'] == 'CAMERA_STROKE' &&
-                (a['alertStatus'] == 'NEW' ||
-                    a['alertStatus'] == 'PROCESSING') &&
-                (a['latestActionTaken'] == 'DISPATCH_AMBULANCE' ||
-                    a['latestActionTaken'] == 'FIRST_AID_GUIDE'),
-          );
-      if (mounted && active != _hasCameraAlert) {
-        setState(() => _hasCameraAlert = active);
+      final List<({String id, String name})> targetElders =
+          <({String id, String name})>[];
+      if (_elders.isNotEmpty) {
+        for (final ElderProfileModel e in _elders) {
+          if (e.id.isNotEmpty) {
+            targetElders.add((id: e.id, name: e.displayName));
+          }
+        }
+      } else {
+        final List<ElderSummary> summaries =
+            await _emergencyService.fetchMyElders();
+        for (final ElderSummary s in summaries) {
+          if (s.id.isNotEmpty) {
+            targetElders.add((id: s.id, name: s.fullName));
+          }
+        }
       }
+      if (targetElders.isEmpty) return;
+
+      final List<({EmergencyAlertResult alert, String elderName})> openAlerts =
+          <({EmergencyAlertResult alert, String elderName})>[];
+
+      for (final ({String id, String name}) elder in targetElders) {
+        try {
+          final List<EmergencyAlertResult> history =
+              await _emergencyService.fetchIncidentHistory(elder.id);
+          for (final EmergencyAlertResult a in history) {
+            if (a.alertStatus == 'NEW' || a.alertStatus == 'PROCESSING') {
+              openAlerts.add((alert: a, elderName: elder.name));
+            }
+          }
+        } catch (_) {
+          // Ignore per-elder transient errors
+        }
+      }
+
+      final bool cameraActive = openAlerts.any(
+        (({EmergencyAlertResult alert, String elderName}) entry) =>
+            entry.alert.triggerSource == 'CAMERA_STROKE' &&
+            (entry.alert.latestActionTaken == 'DISPATCH_AMBULANCE' ||
+                entry.alert.latestActionTaken == 'FIRST_AID_GUIDE'),
+      );
+
+      if (mounted &&
+          (cameraActive != _hasCameraAlert ||
+              openAlerts.length != _openAlertCount)) {
+        setState(() {
+          _hasCameraAlert = cameraActive;
+          _openAlertCount = openAlerts.length;
+        });
+      }
+
+      if (!mounted || openAlerts.isEmpty || _isAlertPopupOpen) return;
+
+      openAlerts.sort(
+        (
+          ({EmergencyAlertResult alert, String elderName}) a,
+          ({EmergencyAlertResult alert, String elderName}) b,
+        ) {
+          final int pDiff =
+              _alertPriority(b.alert).compareTo(_alertPriority(a.alert));
+          if (pDiff != 0) return pDiff;
+          return _alertTime(b.alert).compareTo(_alertTime(a.alert));
+        },
+      );
+
+      final ({EmergencyAlertResult alert, String elderName}) top =
+          openAlerts.first;
+      final String sig = _alertSignature(top.alert);
+      if (_dismissedAlertSignatures.contains(sig)) return;
+
+      await _presentAlertPopup(
+        alert: top.alert,
+        elderName: top.elderName,
+        signature: sig,
+        additionalOpenCount: openAlerts.length - 1,
+      );
     } catch (_) {
       // Ignore transient network errors during background poll
+    } finally {
+      _isCheckingAlerts = false;
+    }
+  }
+
+  Future<void> _presentAlertPopup({
+    required EmergencyAlertResult alert,
+    required String elderName,
+    required String signature,
+    required int additionalOpenCount,
+  }) async {
+    if (!mounted || _isAlertPopupOpen) return;
+    _isAlertPopupOpen = true;
+    try {
+      final EmergencyAlertPopupAction? action = await showEmergencyAlertPopup(
+        context: context,
+        alert: alert,
+        elderName: elderName,
+        additionalOpenCount: additionalOpenCount,
+      );
+      _dismissedAlertSignatures.add(signature);
+      if (!mounted) return;
+      if (action == EmergencyAlertPopupAction.viewDetails) {
+        _switchTab(2);
+      } else if (action == EmergencyAlertPopupAction.openCamera) {
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => CameraScreen(
+              elderId: alert.elderId,
+              elderName: elderName,
+            ),
+          ),
+        );
+        unawaited(_checkOpenAlerts());
+      }
+    } finally {
+      _isAlertPopupOpen = false;
     }
   }
 
@@ -109,7 +257,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _HomeDashboardTab(
         elderName: elderName,
         hasCameraAlert: _hasCameraAlert,
-        onReturnFromCamera: _checkCameraAlert,
+        onReturnFromCamera: _checkOpenAlerts,
         onNavigateTab: _switchTab,
       ),
       HealthScreen(
@@ -129,6 +277,7 @@ class _HomeScreenState extends State<HomeScreen> {
       body: SafeArea(child: tabs[_currentIndex]),
       bottomNavigationBar: CareNestBottomNavBar(
         currentIndex: _currentIndex,
+        alertBadgeCount: _openAlertCount,
         onTap: _switchTab,
       ),
     );

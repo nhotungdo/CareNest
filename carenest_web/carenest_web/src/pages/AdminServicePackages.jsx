@@ -95,7 +95,7 @@ function formatDateTime(iso) {
 
 function CreatePackageModal({ existingCodes, onCreate, onClose }) {
   const [kind, setKind] = useState('STANDARD');
-  const [code, setCode] = useState(`PKG_${Date.now().toString().slice(-4)}`);
+  const [code, setCode] = useState(() => `PKG_${Date.now().toString().slice(-4)}`);
   const [name, setName] = useState('');
   const [devicePrice, setDevicePrice] = useState(6000000);
   const [monthlyFee, setMonthlyFee] = useState(500000);
@@ -400,8 +400,21 @@ export default function AdminServicePackages() {
   }, []);
 
   useEffect(() => {
-    loadInventory();
-  }, [loadInventory]);
+    let cancelled = false;
+    carenestApi.getDeviceInventory()
+      .then((data) => {
+        if (!cancelled) setInventory(data || null);
+      })
+      .catch((err) => {
+        if (!cancelled) setInvError(err?.message || 'Không thể tải kho thiết bị từ máy chủ.');
+      })
+      .finally(() => {
+        if (!cancelled) setInvLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Derived calculations matching Plan v1.0
   const basicInitialPayment =

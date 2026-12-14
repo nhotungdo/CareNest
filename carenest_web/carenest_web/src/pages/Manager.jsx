@@ -1038,7 +1038,6 @@ function ElderMedicalRecordsModal({ elder, onClose }) {
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
     apiRequest(`/elders/${elder.id}/medical-records`)
       .then((list) => {
         if (!cancelled) setRecords(Array.isArray(list) ? list : []);

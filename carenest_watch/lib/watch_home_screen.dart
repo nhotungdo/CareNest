@@ -176,8 +176,29 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
 
       final Map<String, dynamic>? session = await _api.getActiveVoiceSupport();
       if (!mounted) return;
+      final List<dynamic> rawMsgs = session != null
+          ? ((session['messages'] as List<dynamic>?) ?? const <dynamic>[])
+          : const <dynamic>[];
+      final List<Map<String, dynamic>> allMsgs =
+          rawMsgs.whereType<Map<String, dynamic>>().toList();
+
+      // Chỉ chuyển hướng nút ♥ sang Staff nếu kênh Staff mới có hoạt động trong vòng 5 phút gần nhất,
+      // tránh phiên Staff cũ chưa đóng làm kẹt tính năng trò chuyện với AI trên đồng hồ.
+      bool isRecentStaffChannel = false;
+      if (session != null) {
+        final String lastTsRaw = allMsgs.isNotEmpty
+            ? (allMsgs.last['createdAt'] ?? '').toString()
+            : ((session['acceptedAt'] ?? session['requestedAt'] ?? '')
+                .toString());
+        final DateTime? lastTs = DateTime.tryParse(lastTsRaw);
+        isRecentStaffChannel = lastTs != null &&
+            DateTime.now().difference(lastTs).inMinutes.abs() <= 5;
+      }
+
       final String? openSid =
-          session != null ? (session['id'] ?? '').toString() : null;
+          (session != null && isRecentStaffChannel)
+              ? (session['id'] ?? '').toString()
+              : null;
       if (openSid != _activeStaffVoiceSessionId) {
         setState(() {
           _activeStaffVoiceSessionId =
@@ -194,10 +215,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
         _emergencyVoiceBaselineSynced = true;
         return;
       }
-      final List<dynamic> rawMsgs =
-          (session['messages'] as List<dynamic>?) ?? const <dynamic>[];
-      final List<Map<String, dynamic>> staffMsgs = rawMsgs
-          .whereType<Map<String, dynamic>>()
+      final List<Map<String, dynamic>> staffMsgs = allMsgs
           .where((Map<String, dynamic> m) => m['senderRole'] == 'STAFF')
           .toList();
 

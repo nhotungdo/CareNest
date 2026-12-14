@@ -15,7 +15,9 @@ import 'package:carenest_mobile/features/auth/new_password_screen.dart';
 import 'package:carenest_mobile/features/auth/register_role_screen.dart';
 import 'package:carenest_mobile/features/auth/security_pin_screen.dart';
 import 'package:carenest_mobile/features/elder/elder_form_screen.dart';
+import 'package:carenest_mobile/features/emergency/emergency_alert_popup.dart';
 import 'package:carenest_mobile/features/emergency/emergency_service.dart';
+import 'package:carenest_mobile/features/emergency/incident_report_screen.dart';
 import 'package:carenest_mobile/features/home/caregiver_home_screen.dart';
 import 'package:carenest_mobile/features/home/home_screen.dart';
 import 'package:carenest_mobile/features/home/solo_elder_home_screen.dart';
@@ -47,6 +49,107 @@ class _FakeVerificationEmergencyService extends EmergencyService {
         httpStatusCode: 200,
         acknowledgedByStaffName: 'Trần Minh Trực',
       );
+
+  @override
+  Future<List<EmergencyAlertResult>> fetchIncidentHistory(
+    String elderId, {
+    String? status,
+    int size = 30,
+  }) async =>
+      const <EmergencyAlertResult>[
+        EmergencyAlertResult(
+          id: '90000000-0000-0000-0000-000000000010',
+          elderId: 'e0000000-0000-0000-0000-000000000001',
+          elderFullName: 'Nguyễn Văn An',
+          triggerSource: 'WATCH_SOS',
+          alertStatus: 'PROCESSING',
+          severity: 'CRITICAL',
+          occurrenceCount: 2,
+          deduplicated: false,
+          httpStatusCode: 200,
+          acknowledgedByStaffName: 'Trần Minh Trực',
+          description: 'Người cao tuổi bấm nút SOS khẩn cấp trên Đồng hồ CareNest.',
+        ),
+      ];
+
+  @override
+  Future<IncidentReportDetail> fetchIncidentDetail(String alertId) async {
+    return IncidentReportDetail.fromJson(<String, dynamic>{
+      'id': alertId,
+      'elderId': 'e0000000-0000-0000-0000-000000000001',
+      'triggerSource': 'WATCH_SOS',
+      'severity': 'CRITICAL',
+      'alertStatus': 'PROCESSING',
+      'occurrenceCount': 2,
+      'createdAt': '2026-12-14T10:20:00',
+      'lastTriggeredAt': '2026-12-14T10:24:00',
+      'description': 'Từ hội thoại AI (khan_cap): Tôi khó chịu',
+      'acknowledgedByStaffName': 'Đỗ Văn Huy',
+      'watchVoiceAsked': true,
+      'elderRespondedOnWatch': true,
+      'elder': <String, dynamic>{
+        'id': 'e0000000-0000-0000-0000-000000000001',
+        'fullName': 'Nguyễn Văn An',
+        'homeAddress': '128 Võ Văn Tần, Quận 3',
+        'localEmergencyPhone': '0911223344',
+        'medicalHistoryNotes': 'Cao huyết áp nhẹ',
+      },
+      'camera': <String, dynamic>{
+        'id': 'cam-1',
+        'serialNumber': 'CAM-AI-HN-001',
+        'roomName': 'Phòng khách',
+        'status': 'ONLINE',
+      },
+      'latestVitals': <String, dynamic>{
+        'smartwatchId': 'watch-1',
+        'batteryPercent': 84,
+        'isConnected': true,
+        'heartRate': 112,
+        'spo2': 93,
+        'isViolated': true,
+        'measuredAt': '2026-12-14T10:23:00',
+      },
+      'activeVerification': <String, dynamic>{
+        'alertId': alertId,
+        'elderId': 'e0000000-0000-0000-0000-000000000001',
+        'staffName': 'Đỗ Văn Huy',
+        'verificationStatus': 'REPLIED_NEED_HELP',
+        'questions': <String>['Bác có đang tỉnh táo không?'],
+        'elderConfirmReply': 'Tôi hơi chóng mặt, cần hỗ trợ',
+      },
+      'dispatchLogs': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': 'disp-1',
+          'alertId': alertId,
+          'staffName': 'Đỗ Văn Huy',
+          'dispatchHotline': '115',
+          'dispatchUnit': 'Trung tâm 115 Quận 3',
+          'elderAddressSnapshot': '128 Võ Văn Tần, Quận 3',
+          'symptomsNote': 'Chóng mặt, nhịp tim cao 112 bpm',
+          'guardianName': 'Nguyễn Minh Anh',
+          'guardianPhone': '0905556666',
+          'guardianNotified': true,
+          'dispatchStatus': 'DISPATCHED',
+          'dispatchedAt': '2026-12-14T10:26:00',
+        },
+      ],
+      'solvingHistory': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': 'ps-1',
+          'staffName': 'Đỗ Văn Huy',
+          'actionTaken': 'DISPATCH_AMBULANCE',
+          'solvingStatus': 'IN_PROGRESS',
+          'solvedAt': '2026-12-14T10:26:00',
+          'resolutionNote': 'Đã điều phối xe 115 và gọi điện báo người nhà.',
+          'familyContacted': true,
+          'emergencyDispatched': true,
+          'confirmQuestions': <String>['Bác có đang tỉnh táo không?'],
+          'elderConfirmReply': 'Tôi hơi chóng mặt, cần hỗ trợ',
+          'verificationStatus': 'REPLIED_NEED_HELP',
+        },
+      ],
+    });
+  }
 
   @override
   Future<PendingVerification?> fetchPendingVerification(String elderId) async {
@@ -685,6 +788,102 @@ void main() {
     await tester.pumpAndSettle(const Duration(seconds: 2));
 
     expect(find.byType(WatchSosScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('HomeScreen immediately shows EmergencyAlertPopup on launch when open alert exists', (
+    WidgetTester tester,
+  ) async {
+    final _FakeVerificationEmergencyService fakeService =
+        _FakeVerificationEmergencyService();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomeScreen(emergencyService: fakeService),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.byType(EmergencyAlertPopup), findsOneWidget);
+    expect(find.text('SOS KHẨN CẤP TỪ ĐỒNG HỒ'), findsOneWidget);
+    expect(find.text('Nguyễn Văn An'), findsOneWidget);
+    expect(find.text('×2 lần'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('alert-popup-view-details')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('alert-popup-open-camera')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey<String>('alert-popup-dismiss')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.byType(EmergencyAlertPopup), findsNothing);
+    // Polling again after 5s must NOT re-open the same dismissed alert
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.byType(EmergencyAlertPopup), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('IncidentDetailSheet parses solvingHistory and renders all 6 detailed sections', (
+    WidgetTester tester,
+  ) async {
+    final _FakeVerificationEmergencyService fakeService =
+        _FakeVerificationEmergencyService();
+    const EmergencyAlertResult sampleAlert = EmergencyAlertResult(
+      id: '90000000-0000-0000-0000-000000000010',
+      elderId: 'e0000000-0000-0000-0000-000000000001',
+      elderFullName: 'Nguyễn Văn An',
+      triggerSource: 'WATCH_SOS',
+      alertStatus: 'PROCESSING',
+      severity: 'CRITICAL',
+      occurrenceCount: 2,
+      deduplicated: false,
+      httpStatusCode: 200,
+      acknowledgedByStaffName: 'Đỗ Văn Huy',
+      description: 'Từ hội thoại AI (khan_cap): Tôi khó chịu',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (BuildContext context) => ElevatedButton(
+              onPressed: () => showIncidentDetailSheet(
+                context,
+                alert: sampleAlert,
+                service: fakeService,
+                elderId: sampleAlert.elderId,
+                elderName: sampleAlert.elderFullName,
+              ),
+              child: const Text('Mở chi tiết'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Mở chi tiết'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Chỉ số sinh tồn & Thiết bị giám sát'), findsOneWidget);
+    expect(find.text('112 bpm'), findsOneWidget);
+    expect(find.text('93%'), findsOneWidget);
+    expect(find.text('84%'), findsOneWidget);
+    expect(find.text('Phòng khách · CAM-AI-HN-001'), findsOneWidget);
+    expect(find.text('Xác minh giọng nói với Đồng hồ'), findsOneWidget);
+    expect(find.text('Nhật ký Điều phối Cấp cứu 115 (1)'), findsOneWidget);
+    expect(find.text('Tiến trình xử lý của Nhân viên trực (1)'), findsOneWidget);
+    expect(find.text('Đã liên hệ gia đình'), findsOneWidget);
+    expect(find.text('Đã gọi 115'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('incident-detail-open-camera')),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 }

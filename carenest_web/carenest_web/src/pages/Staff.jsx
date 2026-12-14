@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Avatar, Badge, Button, Icon, PageHead, Table, Tabs } from '../components/ui.jsx';
 import {
@@ -72,39 +72,138 @@ export function StaffAlerts() {
 
   const [sourceTab, setSourceTab] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('OPEN');
+  const [sortMode, setSortMode] = useState('PRIORITY'); // PRIORITY | LATEST
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(6);
   const [ackingId, setAckingId] = useState(null);
+
+  const isMyActiveAlert = useCallback(
+    (a) => {
+      if (a.status !== 'ACKNOWLEDGED' || !currentStaff) return false;
+      if (a.acknowledgedById && currentStaff.id) {
+        return a.acknowledgedById === currentStaff.id;
+      }
+      return Boolean(a.acknowledgedBy && a.acknowledgedBy === currentStaff.fullName);
+    },
+    [currentStaff]
+  );
 
   const myElderly = useMemo(
     () => getAssignedElderlyForStaff(currentStaff?.id, shifts, families),
     [currentStaff, shifts, families]
   );
 
-  const openAlerts = alerts.filter((a) => a.status === 'NEW' || a.status === 'ACKNOWLEDGED');
-  const newCount = alerts.filter((a) => a.status === 'NEW').length;
-  const ackCount = alerts.filter((a) => a.status === 'ACKNOWLEDGED').length;
-  const closedCount = alerts.filter((a) => a.status === 'RESOLVED' || a.status === 'FALSE_ALARM').length;
+  const openAlerts = useMemo(
+    () => alerts.filter((a) => a.status === 'NEW' || a.status === 'ACKNOWLEDGED'),
+    [alerts]
+  );
+  const newAlerts = useMemo(
+    () =>
+      alerts
+        .filter((a) => a.status === 'NEW')
+        .sort((a, b) => {
+          const sevRank = (s) => (s === 'CRITICAL' ? 3 : s === 'HIGH' ? 2 : 1);
+          const diff = sevRank(b.severity) - sevRank(a.severity);
+          if (diff !== 0) return diff;
+          return new Date(b.lastTriggeredAt || b.createdAt || 0) - new Date(a.lastTriggeredAt || a.createdAt || 0);
+        }),
+    [alerts]
+  );
+  const myProcessingAlerts = useMemo(
+    () => alerts.filter((a) => isMyActiveAlert(a)),
+    [alerts, isMyActiveAlert]
+  );
+  const closedCount = useMemo(
+    () => alerts.filter((a) => a.status === 'RESOLVED' || a.status === 'FALSE_ALARM').length,
+    [alerts]
+  );
 
-  const list = alerts.filter((a) => {
-    if (sourceTab !== 'ALL' && a.sourceType !== sourceTab) return false;
-    if (statusFilter === 'OPEN' && !(a.status === 'NEW' || a.status === 'ACKNOWLEDGED')) return false;
-    if (statusFilter === 'NEW' && a.status !== 'NEW') return false;
-    if (statusFilter === 'ACKNOWLEDGED' && a.status !== 'ACKNOWLEDGED') return false;
-    if (statusFilter === 'CLOSED' && !(a.status === 'RESOLVED' || a.status === 'FALSE_ALARM')) return false;
+  const statusScopedAlerts = useMemo(
+    () =>
+      alerts.filter((a) => {
+        if (statusFilter === 'OPEN' && !(a.status === 'NEW' || a.status === 'ACKNOWLEDGED')) return false;
+        if (statusFilter === 'NEW' && a.status !== 'NEW') return false;
+        if (statusFilter === 'MINE' && !isMyActiveAlert(a)) return false;
+        if (statusFilter === 'ACKNOWLEDGED' && a.status !== 'ACKNOWLEDGED') return false;
+        if (statusFilter === 'CLOSED' && !(a.status === 'RESOLVED' || a.status === 'FALSE_ALARM')) return false;
 
-    const f = families.find((x) => x.id === a.elderlyId);
-    const assigned = staffs.find((s) => s.id === a.assignedStaffId);
-    return match(
-      a.id,
-      a.title,
-      a.description,
-      a.sourceType,
-      f?.name,
-      f?.cam,
-      f?.phone,
-      f?.relative,
-      assigned?.fullName
-    );
-  });
+        const f = families.find((x) => x.id === a.elderlyId);
+        const assigned = staffs.find((s) => s.id === a.assignedStaffId);
+        return match(
+          a.id,
+          a.title,
+          a.description,
+          a.sourceType,
+          f?.name,
+          f?.cam,
+          f?.phone,
+          f?.relative,
+          f?.address,
+          assigned?.fullName
+        );
+      }),
+    [alerts, statusFilter, families, staffs, isMyActiveAlert, match]
+  );
+
+  const sourceCounts = useMemo(() => {
+    const counts = { ALL: statusScopedAlerts.length, WATCH_SOS: 0, WATCH_VITAL: 0, CAMERA_STROKE: 0, NO_RESPONSE: 0 };
+    statusScopedAlerts.forEach((a) => {
+      if (counts[a.sourceType] != null) counts[a.sourceType] += 1;
+    });
+    return counts;
+  }, [statusScopedAlerts]);
+
+  const list = useMemo(() => {
+    const filtered =
+      sourceTab === 'ALL'
+        ? statusScopedAlerts
+        : statusScopedAlerts.filter((a) => a.sourceType === sourceTab);
+
+    return [...filtered].sort((a, b) => {
+      const timeA = new Date(a.lastTriggeredAt || a.createdAt || 0).getTime();
+      const timeB = new Date(b.lastTriggeredAt || b.createdAt || 0).getTime();
+      if (sortMode === 'LATEST') {
+        return timeB - timeA;
+      }
+      const statusRank = (st) => (st === 'NEW' ? 3 : st === 'ACKNOWLEDGED' ? 2 : 1);
+      const sDiff = statusRank(b.status) - statusRank(a.status);
+      if (sDiff !== 0) return sDiff;
+      const sevRank = (sv) => (sv === 'CRITICAL' ? 3 : sv === 'HIGH' ? 2 : 1);
+      const vDiff = sevRank(b.severity) - sevRank(a.severity);
+      if (vDiff !== 0) return vDiff;
+      return timeB - timeA;
+    });
+  }, [statusScopedAlerts, sourceTab, sortMode]);
+
+  const totalPages = Math.max(1, Math.ceil(list.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pagedList = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return list.slice(start, start + pageSize);
+  }, [list, safePage, pageSize]);
+
+  const sortedMyElderly = useMemo(() => {
+    const openElderIds = new Set(openAlerts.map((a) => a.elderlyId));
+    return [...myElderly].sort((a, b) => {
+      const aHas = openElderIds.has(a.id) ? 1 : 0;
+      const bHas = openElderIds.has(b.id) ? 1 : 0;
+      return bHas - aHas;
+    });
+  }, [myElderly, openAlerts]);
+
+  const topUrgent = newAlerts[0] || null;
+  const topUrgentElder = topUrgent ? families.find((x) => x.id === topUrgent.elderlyId) : null;
+  const topUrgentSrc = topUrgent ? ALERT_SOURCES[topUrgent.sourceType] || ALERT_SOURCES.WATCH_SOS : null;
+
+  const changeStatusFilter = (next) => {
+    setStatusFilter(next);
+    setPage(1);
+  };
+
+  const changeSourceTab = (next) => {
+    setSourceTab(next);
+    setPage(1);
+  };
 
   const handleAck = async (alertId) => {
     if (ackingId) return;
@@ -124,7 +223,7 @@ export function StaffAlerts() {
     <>
       <PageHead
         title="Cảnh báo & SOS Thời gian thực"
-        sub="Tiếp nhận tín hiệu SOS, sinh tồn và theo dõi Camera gia đình trực tiếp theo ca trực"
+        sub="Tiếp nhận tín hiệu SOS, sinh tồn và điều phối hỗ trợ người cao tuổi theo mức độ ưu tiên"
       >
         <div className="row wrap">
           <Badge tone={liveConnected ? 'green' : 'orange'}>
@@ -136,56 +235,114 @@ export function StaffAlerts() {
           <select
             className="compact-select"
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => changeStatusFilter(e.target.value)}
             aria-label="Lọc trạng thái cảnh báo"
           >
             <option value="OPEN">Đang mở ({openAlerts.length})</option>
-            <option value="NEW">Chờ tiếp nhận ({newCount})</option>
-            <option value="ACKNOWLEDGED">Đang xử lý ({ackCount})</option>
+            <option value="NEW">Chờ tiếp nhận ({newAlerts.length})</option>
+            <option value="MINE">Của tôi đang xử lý ({myProcessingAlerts.length})</option>
             <option value="CLOSED">Đã đóng ({closedCount})</option>
             <option value="ALL">Tất cả ({alerts.length})</option>
           </select>
         </div>
       </PageHead>
 
-      {/* Dải 4 KPI bấm lọc nhanh */}
+      {/* Tầng 1: Dải phản ứng khẩn cấp 1 chạm khi có cảnh báo chờ tiếp nhận */}
+      {topUrgent && (
+        <div className="urgent-sos-strip" role="alert">
+          <div className="urgent-sos-info">
+            <span className="urgent-sos-icon">
+              <Icon name="emergency_home" size={22} />
+            </span>
+            <div className="grow">
+              <div className="row tight wrap">
+                <b className="danger-text" style={{ fontSize: 14.5 }}>
+                  Đang có {newAlerts.length} cảnh báo CHỜ TIẾP NHẬN
+                </b>
+                <Badge tone="red">{topUrgentSrc?.short || 'Khẩn cấp'}</Badge>
+                <small className="strong">
+                  {formatTimeHHMM(topUrgent.lastTriggeredAt)} · {formatRelativeTime(topUrgent.lastTriggeredAt)}
+                </small>
+              </div>
+              <div style={{ fontSize: 13.2, marginTop: 2, color: 'var(--text)' }}>
+                Ưu tiên nhất: <b>{topUrgentElder?.name || topUrgent.elderFullName || 'Người cao tuổi'}</b> —{' '}
+                {topUrgent.title}
+                {topUrgentElder?.address ? ` · ${topUrgentElder.address}` : ''}
+              </div>
+            </div>
+          </div>
+          <div className="row tight wrap">
+            <Button
+              variant="danger"
+              icon="how_to_reg"
+              className="lg"
+              disabled={ackingId === topUrgent.id}
+              onClick={() => handleAck(topUrgent.id)}
+            >
+              {ackingId === topUrgent.id ? 'Đang tiếp nhận...' : 'Tiếp nhận xử lý ngay'}
+            </Button>
+            {statusFilter !== 'NEW' && (
+              <Button variant="outline" icon="filter_list" className="lg" onClick={() => changeStatusFilter('NEW')}>
+                Xem {newAlerts.length} ca chờ
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Tầng 2: 4 KPI bấm lọc nhanh */}
       <div className="grid-4">
         <button
           type="button"
           className={`card voice-kpi kpi-btn ${statusFilter === 'NEW' ? 'active' : ''}`}
-          onClick={() => setStatusFilter(statusFilter === 'NEW' ? 'OPEN' : 'NEW')}
+          onClick={() => changeStatusFilter(statusFilter === 'NEW' ? 'OPEN' : 'NEW')}
         >
-          <span className={`square lg ${newCount > 0 ? 'red' : 'green'}`}>
+          <span className={`square lg ${newAlerts.length > 0 ? 'red' : 'green'}`}>
             <Icon name="notifications_active" size={22} />
           </span>
           <div>
             <small>Chờ tiếp nhận</small>
-            <strong>{newCount}</strong>
-            <small className={newCount > 0 ? 'danger-text' : 'ok-text'}>
-              {newCount > 0 ? 'Cần nhận xử lý ngay' : 'Không có cảnh báo mới'}
+            <strong>{newAlerts.length}</strong>
+            <small className={newAlerts.length > 0 ? 'danger-text' : 'ok-text'}>
+              {newAlerts.length > 0 ? 'Cần nhận xử lý ngay' : 'Không có ca chờ mới'}
             </small>
           </div>
         </button>
 
         <button
           type="button"
-          className={`card voice-kpi kpi-btn ${statusFilter === 'ACKNOWLEDGED' ? 'active' : ''}`}
-          onClick={() => setStatusFilter(statusFilter === 'ACKNOWLEDGED' ? 'OPEN' : 'ACKNOWLEDGED')}
+          className={`card voice-kpi kpi-btn ${statusFilter === 'MINE' ? 'active' : ''}`}
+          onClick={() => changeStatusFilter(statusFilter === 'MINE' ? 'OPEN' : 'MINE')}
         >
           <span className="square lg orange">
+            <Icon name="person_play" size={22} />
+          </span>
+          <div>
+            <small>Của tôi đang xử lý</small>
+            <strong>{myProcessingAlerts.length}</strong>
+            <small>{currentStaff?.fullName || 'Ca trực hiện tại'}</small>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          className={`card voice-kpi kpi-btn ${statusFilter === 'OPEN' ? 'active' : ''}`}
+          onClick={() => changeStatusFilter('OPEN')}
+        >
+          <span className="square lg teal">
             <Icon name="pending_actions" size={22} />
           </span>
           <div>
-            <small>Đang xử lý</small>
-            <strong>{ackCount}</strong>
-            <small>Đã khóa bởi Staff trực</small>
+            <small>Tổng ca đang mở</small>
+            <strong>{openAlerts.length}</strong>
+            <small>Chờ nhận &amp; Đang xử lý</small>
           </div>
         </button>
 
         <button
           type="button"
           className={`card voice-kpi kpi-btn ${statusFilter === 'CLOSED' ? 'active' : ''}`}
-          onClick={() => setStatusFilter(statusFilter === 'CLOSED' ? 'OPEN' : 'CLOSED')}
+          onClick={() => changeStatusFilter(statusFilter === 'CLOSED' ? 'OPEN' : 'CLOSED')}
         >
           <span className="square lg green">
             <Icon name="task_alt" size={22} />
@@ -196,38 +353,40 @@ export function StaffAlerts() {
             <small>Hoàn tất hoặc báo động giả</small>
           </div>
         </button>
-
-        <Link to="/staff/families" className="card voice-kpi kpi-btn">
-          <span className="square lg teal">
-            <Icon name="family_restroom" size={22} />
-          </span>
-          <div>
-            <small>Hộ trong ca {currentStaff?.staffCode || ''}</small>
-            <strong>{myElderly.length}</strong>
-            <small>Đang giám sát Camera &amp; Đồng hồ</small>
-          </div>
-        </Link>
       </div>
 
-      {/* Thanh lọc nguồn cảnh báo */}
+      {/* Thanh lọc nguồn & sắp xếp */}
       <div className="row between wrap">
         <Tabs
           value={sourceTab}
-          onChange={setSourceTab}
+          onChange={changeSourceTab}
           items={[
-            ['ALL', `Tất cả nguồn (${alerts.length})`],
-            ['WATCH_SOS', 'SOS Đồng hồ'],
-            ['WATCH_VITAL', 'Sinh tồn Đồng hồ'],
-            ['CAMERA_STROKE', 'Camera'],
-            ['NO_RESPONSE', 'Không phản hồi'],
+            ['ALL', `Tất cả (${sourceCounts.ALL})`],
+            ['WATCH_SOS', `SOS Đồng hồ (${sourceCounts.WATCH_SOS})`],
+            ['WATCH_VITAL', `Sinh tồn (${sourceCounts.WATCH_VITAL})`],
+            ['CAMERA_STROKE', `Camera (${sourceCounts.CAMERA_STROKE})`],
+            ['NO_RESPONSE', `Không phản hồi (${sourceCounts.NO_RESPONSE})`],
           ]}
         />
-        <small className="strong">
-          Ưu tiên: <b className="danger-text">Chờ tiếp nhận &amp; SOS Khẩn cấp</b> luôn ghim trên cùng
-        </small>
+        <div className="row tight">
+          <small className="strong">Sắp xếp:</small>
+          <select
+            className="compact-select"
+            value={sortMode}
+            onChange={(e) => {
+              setSortMode(e.target.value);
+              setPage(1);
+            }}
+            aria-label="Sắp xếp cảnh báo"
+          >
+            <option value="PRIORITY">Ưu tiên khẩn cấp (Chờ nhận → SOS)</option>
+            <option value="LATEST">Mới nhất lên đầu</option>
+          </select>
+        </div>
       </div>
 
-      <div className="alert-grid">
+      {/* Tầng 3: Bố cục 2 cột 72/28 */}
+      <div className="alert-grid alert-grid-v2">
         <div className="stack">
           {!list.length && (
             <div className="card empty" style={{ padding: '44px 24px' }}>
@@ -239,7 +398,7 @@ export function StaffAlerts() {
             </div>
           )}
 
-          {list.map((a) => {
+          {pagedList.map((a) => {
             const elder = families.find((x) => x.id === a.elderlyId);
             const assigned = staffs.find((s) => s.id === a.assignedStaffId);
             const srcMeta = ALERT_SOURCES[a.sourceType] || ALERT_SOURCES.WATCH_SOS;
@@ -252,11 +411,17 @@ export function StaffAlerts() {
               a.acknowledgedById &&
               currentStaff &&
               a.acknowledgedById !== currentStaff.id;
+            const lockedByMe = isMyActiveAlert(a);
             const cardToneClass = isClosed
               ? 'sev-closed'
               : a.severity === 'CRITICAL'
                 ? 'sev-critical'
                 : 'sev-high';
+
+            const bpm = a.vitalsSnapshot?.bpm ?? elder?.bpm;
+            const spo2 = a.vitalsSnapshot?.spo2 ?? elder?.spo2;
+            const hrAbnormal = typeof bpm === 'number' && (bpm >= 105 || bpm <= 50);
+            const spo2Abnormal = typeof spo2 === 'number' && spo2 <= 93;
 
             return (
               <article className={`card alert-card alert-card-v2 ${cardToneClass} ${isCriticalOpen ? 'sos' : ''}`} key={a.id}>
@@ -264,19 +429,14 @@ export function StaffAlerts() {
                   {isCriticalOpen ? (
                     <button
                       type="button"
-                      className="snapshot"
+                      className="snapshot snapshot-compact"
                       onClick={() => navigate(`/staff/alerts/${a.id}`)}
                       aria-label={`Xem chi tiết cảnh báo ${a.id}`}
                     >
                       <img src={camera} alt={elder?.room || 'Camera giám sát'} />
-                      <span className="cam-id">{elder?.cam || 'CAM'} · {srcMeta.short}</span>
+                      <span className="cam-id">{elder?.cam || 'CAM'}</span>
                       <span className="cam-time">{formatTimeHHMM(a.lastTriggeredAt)}</span>
-                      <span className="cam-caption">
-                        {elder?.room || 'Camera phòng'}
-                        {(a.vitalsSnapshot?.bpm ?? elder?.bpm) != null
-                          ? ` · ${a.vitalsSnapshot?.bpm ?? elder?.bpm} bpm / SpO2 ${a.vitalsSnapshot?.spo2 ?? elder?.spo2}%`
-                          : ''}
-                      </span>
+                      <span className="cam-caption">{elder?.room || 'Camera phòng'}</span>
                     </button>
                   ) : (
                     <span className={`square lg ${srcMeta.tone}`}>
@@ -304,41 +464,69 @@ export function StaffAlerts() {
                       {elder?.name || a.elderFullName || a.elderlyId}{' '}
                       <span className="alert-sub">— {a.title}</span>
                     </h3>
-                    <p style={{ marginTop: 3, color: 'var(--muted)' }}>{a.description}</p>
+                    <p style={{ marginTop: 3, color: 'var(--muted)', fontSize: 13.5 }}>{a.description}</p>
 
-                    <div className="alert-meta-bar">
-                      <span>
-                        <Icon name="badge" size={15} />
-                        Phụ trách: <b className="dark">{assigned ? `${assigned.fullName} (${assigned.staffCode})` : (a.assignedStaffName || 'Chưa gán')}</b>
-                      </span>
+                    {/* Hộp thông số nhanh 1 ánh nhìn: Sinh tồn, Camera, Địa chỉ, SĐT người thân, Staff */}
+                    <div className="alert-meta-bar alert-vitals-row">
+                      {bpm != null && (
+                        <span className={hrAbnormal ? 'danger-text' : ''}>
+                          <Icon name="favorite" size={14} />
+                          Nhịp tim: <b>{bpm} bpm</b>
+                        </span>
+                      )}
+                      {spo2 != null && (
+                        <span className={spo2Abnormal ? 'danger-text' : ''}>
+                          <Icon name="spo2" size={14} />
+                          SpO2: <b>{spo2}%</b>
+                        </span>
+                      )}
+                      {elder?.address && (
+                        <span>
+                          <Icon name="location_on" size={14} />
+                          <b className="dark">{elder.address}</b>
+                        </span>
+                      )}
                       {elder && (
                         <span>
-                          <Icon name="call" size={15} />
+                          <Icon name="call" size={14} />
                           Người thân: <b className="dark">{elder.relative}</b> ({elder.phone})
                         </span>
                       )}
+                      <span>
+                        <Icon name="badge" size={14} />
+                        Phụ trách:{' '}
+                        <b className="dark">
+                          {assigned ? `${assigned.fullName} (${assigned.staffCode})` : (a.assignedStaffName || 'Chưa gán')}
+                        </b>
+                      </span>
                       {a.acknowledgedBy && (
                         <span className={lockedByOther ? 'warn-text' : 'ok-text'}>
                           <Icon name="lock" size={14} />
-                          Đã tiếp nhận: <b>{a.acknowledgedBy}</b>
+                          Đang khóa: <b>{a.acknowledgedBy}</b>
                         </span>
                       )}
                     </div>
                   </div>
                 </div>
 
+                {/* Thanh hành động phân cấp rõ ràng */}
                 <div className="card-actions between">
                   <div className="row tight wrap">
                     {a.status === 'NEW' ? (
                       <Button
-                        variant="primary"
+                        variant="danger"
                         icon="how_to_reg"
                         className="lg"
                         disabled={ackingId === a.id}
                         onClick={() => handleAck(a.id)}
                       >
-                        {ackingId === a.id ? 'Đang tiếp nhận...' : 'Tiếp nhận xử lý'}
+                        {ackingId === a.id ? 'Đang tiếp nhận...' : 'Tiếp nhận xử lý ngay'}
                       </Button>
+                    ) : lockedByMe ? (
+                      <Link to={`/staff/alerts/${a.id}`} className="btn primary lg">
+                        <Icon name="e911_emergency" size={16} />
+                        Tiếp tục xử lý / Gọi 115
+                      </Link>
                     ) : lockedByOther ? (
                       <Button variant="ghost" icon="lock" className="lg" disabled>
                         Đã khóa bởi {a.acknowledgedBy}
@@ -360,59 +548,164 @@ export function StaffAlerts() {
                         Hồ sơ nhanh
                       </Button>
                     )}
-                    <Link to={`/staff/alerts/${a.id}`} className="btn primary lg">
-                      <Icon name="open_in_new" size={16} />
-                      Mở xử lý chi tiết
-                    </Link>
+                    {!lockedByMe && (
+                      <Link to={`/staff/alerts/${a.id}`} className="btn outline lg">
+                        <Icon name="open_in_new" size={16} />
+                        {isClosed ? 'Xem báo cáo' : 'Xem chi tiết'}
+                      </Link>
+                    )}
                   </div>
                 </div>
               </article>
             );
           })}
-        </div>
 
-        {/* Cột phải: Hộ đang giao cho Staff */}
-        <section className="card flush">
-          <div className="card-head line">
-            <h2><Icon name="family_restroom" size={20} />Hộ đang trực ({currentStaff?.staffCode})</h2>
-            <Badge tone="teal">{myElderly.length} hộ</Badge>
-          </div>
-          {!myElderly.length && (
-            <div className="empty">
-              <b>{currentStaff?.fullName}</b> hiện chưa có hộ gia đình nào trong ca trực đang mở.
-              <div style={{ marginTop: 8 }}>
-                <Link to="/staff/families" className="link">Xem tất cả hồ sơ gia đình →</Link>
+          {/* Phân trang gọn */}
+          {list.length > 0 && (
+            <div className="card flush">
+              <div className="pagination">
+                <div className="pagination-info">
+                  <span>
+                    Hiển thị {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, list.length)} / {list.length} cảnh báo
+                  </span>
+                  <select
+                    className="compact-select"
+                    value={pageSize}
+                    onChange={(e) => {
+                      setPageSize(Number(e.target.value));
+                      setPage(1);
+                    }}
+                    aria-label="Số cảnh báo mỗi trang"
+                  >
+                    <option value={6}>6 / trang</option>
+                    <option value={10}>10 / trang</option>
+                    <option value={20}>20 / trang</option>
+                  </select>
+                </div>
+                <div className="pagination-controls">
+                  <button
+                    type="button"
+                    className="page-btn"
+                    disabled={safePage <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  >
+                    ‹ Trước
+                  </button>
+                  {Array.from({ length: totalPages }, (_, idx) => idx + 1)
+                    .filter((p) => p === 1 || p === totalPages || Math.abs(p - safePage) <= 1)
+                    .map((p, i, arr) => (
+                      <span key={p} className="row tight">
+                        {i > 0 && p - arr[i - 1] > 1 && <span style={{ padding: '0 4px', color: 'var(--muted)' }}>…</span>}
+                        <button
+                          type="button"
+                          className={`page-btn num ${p === safePage ? 'active' : ''}`}
+                          onClick={() => setPage(p)}
+                        >
+                          {p}
+                        </button>
+                      </span>
+                    ))}
+                  <button
+                    type="button"
+                    className="page-btn"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  >
+                    Sau ›
+                  </button>
+                </div>
               </div>
             </div>
           )}
-          {myElderly.map((f) => {
-            const hasAlert = openAlerts.some((a) => a.elderlyId === f.id);
-            return (
-              <div className={`family ${hasAlert ? 'alert-highlight' : ''}`} key={f.id}>
-                <div className="row">
-                  <Avatar src={f.avatar} letter={f.letter} tone={f.tone} />
-                  <div className="grow">
-                    <b>{f.name}</b>
-                    <small>
-                      {f.cam} · {f.bpm} bpm · SpO2 {f.spo2}% · Ca {f.activeShift.shiftStart}–{f.activeShift.shiftEnd}
+        </div>
+
+        {/* Cột phải (28%, sticky): Bảng Hỗ trợ nhanh */}
+        <aside className="stack staff-side-sticky">
+          {myProcessingAlerts.length > 0 && (
+            <section className="card flush">
+              <div className="card-head line">
+                <h2><Icon name="person_play" size={19} />Ca tôi đang xử lý</h2>
+                <Badge tone="orange">{myProcessingAlerts.length}</Badge>
+              </div>
+              {myProcessingAlerts.slice(0, 3).map((a) => {
+                const elder = families.find((x) => x.id === a.elderlyId);
+                const srcMeta = ALERT_SOURCES[a.sourceType] || ALERT_SOURCES.WATCH_SOS;
+                return (
+                  <div className="family alert-highlight" key={a.id}>
+                    <div className="row between tight">
+                      <b style={{ fontSize: 13.5 }}>{elder?.name || a.elderFullName || 'Người cao tuổi'}</b>
+                      <Badge tone={srcMeta.tone}>{srcMeta.short}</Badge>
+                    </div>
+                    <small style={{ marginTop: 2 }}>
+                      {formatTimeHHMM(a.lastTriggeredAt)} · {formatRelativeTime(a.lastTriggeredAt)}
                     </small>
+                    <div className="row tight" style={{ marginTop: 8 }}>
+                      <Link to={`/staff/alerts/${a.id}`} className="btn primary" style={{ flex: 1, justifyContent: 'center' }}>
+                        <Icon name="open_in_new" size={14} />
+                        Vào xử lý
+                      </Link>
+                      {elder && (
+                        <Button variant="outline" onClick={() => call(elder.id)}>Gọi</Button>
+                      )}
+                    </div>
                   </div>
-                  <Badge tone={hasAlert ? 'red' : statusTone[f.status]}>
-                    {hasAlert ? 'Có cảnh báo' : f.status}
-                  </Badge>
-                </div>
-                <div className="row between">
-                  <small>Người thân: {f.relative} · {f.phone}</small>
-                  <div className="row tight">
-                    <Button variant="outline" onClick={() => detail(f.id)}>Hồ sơ</Button>
-                    <Button variant="tint" onClick={() => watch(f.id)}>Camera</Button>
-                    <Button variant="primary" onClick={() => call(f.id)}>Gọi</Button>
-                  </div>
+                );
+              })}
+            </section>
+          )}
+
+          <section className="card flush">
+            <div className="card-head line">
+              <h2><Icon name="family_restroom" size={19} />Hộ đang trực ({currentStaff?.staffCode})</h2>
+              <Badge tone="teal">{sortedMyElderly.length} hộ</Badge>
+            </div>
+            {!sortedMyElderly.length ? (
+              <div className="empty" style={{ padding: '18px 16px' }}>
+                <small style={{ display: 'block', marginBottom: 10 }}>
+                  <b>{currentStaff?.fullName}</b> hiện chưa có hộ nào trong ca trực đang mở.
+                </small>
+                <div className="stack" style={{ gap: 8 }}>
+                  <Link to="/staff/camera-wall" className="btn tint" style={{ justifyContent: 'center' }}>
+                    <Icon name="grid_view" size={15} />
+                    Mở Camera Wall
+                  </Link>
+                  <Link to="/staff/families" className="btn outline" style={{ justifyContent: 'center' }}>
+                    <Icon name="family_restroom" size={15} />
+                    Xem tất cả hộ gia đình
+                  </Link>
                 </div>
               </div>
-            );
-          })}
-        </section>
+            ) : (
+              sortedMyElderly.map((f) => {
+                const hasAlert = openAlerts.some((a) => a.elderlyId === f.id);
+                return (
+                  <div className={`family ${hasAlert ? 'alert-highlight' : ''}`} key={f.id}>
+                    <div className="row">
+                      <Avatar src={f.avatar} letter={f.letter} tone={f.tone} />
+                      <div className="grow">
+                        <b>{f.name}</b>
+                        <small>
+                          {f.bpm} bpm · SpO2 {f.spo2}% · Ca {f.activeShift.shiftStart}–{f.activeShift.shiftEnd}
+                        </small>
+                      </div>
+                      <Badge tone={hasAlert ? 'red' : statusTone[f.status]}>
+                        {hasAlert ? 'Có cảnh báo' : f.status}
+                      </Badge>
+                    </div>
+                    <div className="row between" style={{ marginTop: 6 }}>
+                      <small>{f.relative} · {f.phone}</small>
+                      <div className="row tight">
+                        <Button variant="outline" onClick={() => detail(f.id)}>Hồ sơ</Button>
+                        <Button variant="tint" onClick={() => watch(f.id)}>Cam</Button>
+                        <Button variant="primary" onClick={() => call(f.id)}>Gọi</Button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </section>
+        </aside>
       </div>
     </>
   );
