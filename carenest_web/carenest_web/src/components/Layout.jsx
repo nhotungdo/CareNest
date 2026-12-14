@@ -73,9 +73,11 @@ const config = {
       ['/admin/accounts', 'manage_accounts', 'Quản lý tài khoản', s.accounts.filter((a) => a.accountType === 'STAFF' || a.accountType === 'MANAGER').length || s.accounts.length, 'teal', true],
       ['/admin/roles', 'verified_user', 'Vai trò & Phân quyền', s.rolePermissions.length || 5, 'purple', true],
       ['/admin/packages', 'inventory_2', 'Cấu hình gói dịch vụ', 2, 'teal', true],
-      ['/admin/maintenance', 'dns', 'Bảo trì Server & API', s.maintenances.length, 'green', true],
-      ['/admin/feedback', 'reviews', 'Feedback về AI', s.feedbacks.filter((f) => f.status === 'NEW').length, 'orange', true],
-      ['/admin/settings', 'settings', 'Cài đặt Web', 0, '', true],
+      ['/admin/api-keys', 'key', 'Quản lý API Key', 0, 'teal', true],
+      ['/admin/audit-logs', 'history', 'Nhật ký hệ thống', 0, 'blue', true],
+      ['/admin/maintenance', 'dns', 'Server & DB Backup', s.maintenances.length, 'green', true],
+      ['/admin/feedback', 'reviews', 'Feedback User & AI', s.feedbacks.filter((f) => f.status === 'NEW').length, 'orange', true],
+      ['/admin/settings', 'settings', 'Cài đặt Web & Updates', 0, '', true],
       ['/admin/import', 'upload_file', 'Nhập Excel', 0, '', true],
     ],
     search: {
@@ -83,6 +85,8 @@ const config = {
       accounts: 'Tìm SĐT tài khoản, họ tên, mã STF hoặc vai trò phân quyền...',
       roles: 'Tìm tên vai trò, quyền được cấp hoặc giới hạn phân quyền...',
       packages: 'Tìm mã Serial Camera/Watch, model thiết bị hoặc người cao tuổi được gán...',
+      'api-keys': 'Tìm tên API Key, phạm vi, trạng thái...',
+      'audit-logs': 'Tìm người thao tác, hành động, endpoint...',
       maintenance: 'Tìm dịch vụ Server, module AI, nhật ký bảo trì...',
       feedback: 'Tìm phản hồi về Đồng hồ AI, Camera AI, hệ thống...',
       settings: 'Tìm cài đặt Web, ngưỡng AI, bảo mật...',
@@ -97,12 +101,19 @@ export default function Layout({ role }) {
   const c = config[role];
   const page = pathname.split('/')[2] || '';
 
-  const { setSearch, setModal } = store;
+  const { setSearch, setModal, myPermissions, refreshMyPermissions } = store;
 
   useEffect(() => {
     setSearch('');
     setModal(null);
-  }, [pathname, setSearch, setModal]);
+    refreshMyPermissions();
+  }, [pathname, setSearch, setModal, refreshMyPermissions]);
+
+  useEffect(() => {
+    const onFocus = () => refreshMyPermissions();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [refreshMyPermissions]);
 
   const activeStaff = role === 'staff' ? store.currentStaff : null;
   const activeShift = activeStaff
@@ -123,6 +134,27 @@ export default function Layout({ role }) {
     Boolean(store.authSession) &&
     ((role === 'manager' && sessionRole !== 'manager' && sessionRole !== 'admin') ||
       (role === 'admin' && sessionRole !== 'admin'));
+
+  const pageBlocked = (() => {
+    if (role !== 'staff' && role !== 'manager') return false;
+    if (sessionRole !== role) return false;
+    if (!myPermissions || String(myPermissions.role || '').toLowerCase() !== role) return false;
+    const catalog = myPermissions.pageCatalog || [];
+    if (!catalog.length) return false;
+    const allowedSet = new Set(myPermissions.allowedPermissions || []);
+    let matched = catalog.find((p) => pathname === p.pagePath);
+    if (!matched) {
+      if (role === 'staff' && pathname.startsWith('/staff/alerts/')) {
+        matched = catalog.find((p) => p.pagePath === '/staff');
+      } else {
+        matched = catalog
+          .filter((p) => p.pagePath !== `/${role}` && pathname.startsWith(`${p.pagePath}/`))
+          .sort((a, b) => b.pagePath.length - a.pagePath.length)[0];
+      }
+    }
+    if (!matched) return false;
+    return !allowedSet.has(matched.code);
+  })();
 
   return (
     <div className="shell">
@@ -221,7 +253,26 @@ export default function Layout({ role }) {
               Lỗi kết nối Backend: {store.error}
             </div>
           )}
-          <Outlet />
+          <div className="content-guard">
+            <div
+              className={`content-guard-body${pageBlocked ? ' is-blocked' : ''}`}
+              aria-hidden={pageBlocked ? 'true' : undefined}
+              inert={pageBlocked ? 'true' : undefined}
+            >
+              <Outlet />
+            </div>
+            {pageBlocked && (
+              <div className="permission-lock-overlay" role="alert" aria-live="polite">
+                <div className="permission-lock-card">
+                  <span className="permission-lock-icon">
+                    <Icon name="lock" size={28} />
+                  </span>
+                  <h2>Bạn chưa có quyền để truy cập</h2>
+                  <p>Admin đã tạm tắt quyền truy cập trang này cho vai trò của bạn.</p>
+                </div>
+              </div>
+            )}
+          </div>
         </main>
       </div>
 

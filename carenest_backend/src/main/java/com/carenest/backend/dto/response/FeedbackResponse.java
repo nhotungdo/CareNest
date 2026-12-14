@@ -11,4 +11,20 @@ public record FeedbackResponse(
         FeedbackSenderType senderType,
         FeedbackStatus status,
         LocalDateTime createdAt,
-        String content) {}
+        String content,
+        String senderId,
+        String senderName,
+        String resolutionNote,
+        String handledByName,
+        LocalDateTime resolvedAt) {
+
+    public FeedbackResponse(
+            String id,
+            FeedbackCategory category,
+            FeedbackSenderType senderType,
+            FeedbackStatus status,
+            LocalDateTime createdAt,
+            String content) {
+        this(id, category, senderType, status, createdAt, content, null, null, null, null, null);
+    }
+}

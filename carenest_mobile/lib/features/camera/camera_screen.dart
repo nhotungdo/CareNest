@@ -414,11 +414,9 @@ class _CameraScreenState extends State<CameraScreen> {
             '3. Staff trực camera: Tiếp nhận khi không có phản hồi.',
           ]
         : isStrokeWarning
-            ? <String>[
+            ? const <String>[
                 '1. Camera AI: Phát hiện dáng đứng bất thường (89%).',
-                widget.isSoloElder
-                    ? '2. Đồng hồ AI: Đang phát giọng nói hỏi thăm sức khỏe của bạn.'
-                    : '2. Đồng hồ AI: Đang phát giọng nói hỏi thăm Bác.',
+                '2. Đồng hồ AI: Đang phát giọng nói hỏi thăm Bác.',
                 '3. Staff trực camera: Đang mở luồng trực tiếp để theo dõi.',
               ]
             : const <String>[
@@ -467,7 +465,7 @@ class _CameraScreenState extends State<CameraScreen> {
                         Text(
                           widget.isSoloElder
                               ? 'Camera tại nhà'
-                              : 'Camera trực tiếp',
+                              : 'Camera AI & Sự cố',
                           style: const TextStyle(
                             fontSize: 20,
                             fontWeight: FontWeight.w700,

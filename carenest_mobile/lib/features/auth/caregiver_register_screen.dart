@@ -91,7 +91,7 @@ class _CaregiverRegisterScreenState extends State<CaregiverRegisterScreen> {
           builder: (BuildContext pinContext) => SecurityPinScreen(
             phoneNumber: cleanPhone,
             helperHint:
-                'Mã OTP 6 số ngẫu nhiên đã được gửi về Terminal trên Visual Studio Code.',
+                'Mã OTP đã được gửi',
             onVerify: (String pin) async {
               await CareNestSession.instance.registerMobile(
                 <String, dynamic>{...payload, 'otpCode': pin},
@@ -118,7 +118,7 @@ class _CaregiverRegisterScreenState extends State<CaregiverRegisterScreen> {
                 ..showSnackBar(
                   const SnackBar(
                     content: Text(
-                      'Đã gửi mã OTP 6 số mới về Terminal Visual Studio Code.',
+                      'Đã gửi mã OTP mới ',
                     ),
                     behavior: SnackBarBehavior.floating,
                   ),
@@ -249,10 +249,10 @@ class _CaregiverRegisterScreenState extends State<CaregiverRegisterScreen> {
                                 hintText: 'Nguyễn Thị Hoa',
                                 prefixIcon: Icons.person_outline_rounded,
                               ),
-                              validator: (String? v) =>
-                                  (v == null || v.trim().isEmpty)
-                                      ? 'Vui lòng nhập họ và tên'
-                                      : null,
+                              validator: (String? v) => validateVietnameseName(
+                                v,
+                                label: 'họ và tên',
+                              ),
                             ),
                             const SizedBox(height: 14),
                             const AuthFieldLabel('Số điện thoại'),

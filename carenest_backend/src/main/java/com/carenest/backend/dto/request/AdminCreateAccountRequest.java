@@ -9,7 +9,6 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
-import java.util.List;
 
 public record AdminCreateAccountRequest(
         @NotNull UserRole role,
@@ -24,8 +23,7 @@ public record AdminCreateAccountRequest(
         String backupPhone,
         @Size(max = 120) String monitoringZone,
         @Size(max = 255) String emergencySkills,
-        @Min(1) @Max(50) Integer maxConcurrentElders,
-        @Size(max = 30) List<@NotBlank @Size(max = 255) String> permissions) {
+        @Min(1) @Max(50) Integer maxConcurrentElders) {
 
     public AdminCreateAccountRequest(
             UserRole role,
@@ -33,7 +31,7 @@ public record AdminCreateAccountRequest(
             String phone,
             String password,
             WorkShift workShift) {
-        this(role, fullName, phone, password, workShift, null, null, null, null, null, null);
+        this(role, fullName, phone, password, workShift, null, null, null, null, null);
     }
 
     @Override

@@ -1,0 +1,21 @@
+services:
+  fake-gcs-server:
+    image: fsouza/fake-gcs-server:1.49
+    container_name: carenest-fake-gcs
+    ports:
+      - "4443:4443"
+    command:
+      - -scheme
+      - http
+      - -port
+      - "4443"
+      - -external-url
+      - http://localhost:4443
+      - -data
+      - /data
+    volumes:
+      - fake_gcs_data:/data
+    restart: unless-stopped
+
+volumes:
+  fake_gcs_data:

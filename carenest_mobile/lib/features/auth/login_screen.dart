@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
@@ -6,13 +5,12 @@ import 'package:carenest_mobile/core/constants/app_text_styles.dart';
 import 'package:carenest_mobile/core/network/api_client.dart';
 import 'package:carenest_mobile/core/network/carenest_session.dart';
 import 'package:carenest_mobile/core/routes/app_routes.dart';
-import 'package:carenest_mobile/features/auth/auth_service.dart';
 import 'package:carenest_mobile/features/auth/forgot_password_screen.dart';
 import 'package:carenest_mobile/features/auth/register_role_screen.dart';
 import 'package:carenest_mobile/features/auth/security_pin_screen.dart';
 import 'package:carenest_mobile/shared/widgets/auth_ui.dart';
 
-/// Màn hình đăng nhập bằng số điện thoại 10 số + mật khẩu + OTP ngẫu nhiên về Terminal VS Code (UC-02 · Figma 46:121).
+/// Màn hình đăng nhập bằng số điện thoại 10 số, mật khẩu và OTP.
 class LoginScreen extends StatefulWidget {
   const LoginScreen({
     super.key,
@@ -41,55 +39,6 @@ class _LoginScreenState extends State<LoginScreen> {
   final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
   bool _isLoading = false;
-  bool _caregiver = false;
-  bool _signingIn = false;
-
-  Future<void> _loginCaregiver(String phone, String password) async {
-    if (_signingIn) return;
-    setState(() => _signingIn = true);
-    final session = CareNestSession.instance;
-    final client = session.apiClient;
-    try {
-      await AuthService(apiClient: client).authenticate(
-        identifier: phone,
-        password: password,
-        accountType: 'CAREGIVER',
-      );
-      await session.signInCaregiver(token: client.authToken!, identifier: phone);
-      if (!mounted) return;
-      if (!session.isAuthenticated) {
-        throw const ApiException(message: 'Phiên đăng nhập không hợp lệ.');
-      }
-      _passwordController.clear();
-      const previewRegistration =
-          kDebugMode && bool.fromEnvironment('CARENEST_TEST_UC06_REGISTRATION');
-      if (previewRegistration && !session.isApprovedCaregiver) {
-        await Navigator.of(context).pushNamed<void>(
-          AppRoutes.caregiverRegistrationDocuments,
-          arguments: client,
-        );
-      } else {
-        Navigator.of(context).pushNamedAndRemoveUntil(
-          AppRoutes.caregiverEntry(session),
-          (_) => false,
-        );
-      }
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            error is ApiException
-                ? error.message
-                : 'Không thể kết nối máy chủ.',
-          ),
-        ),
-      );
-    } finally {
-      client.close();
-      if (mounted) setState(() => _signingIn = false);
-    }
-  }
 
   @override
   void dispose() {
@@ -109,11 +58,6 @@ class _LoginScreenState extends State<LoginScreen> {
 
     if (widget.onLogin != null) {
       widget.onLogin!(phone, password);
-      return;
-    }
-
-    if (_caregiver) {
-      await _loginCaregiver(phone, password);
       return;
     }
 
@@ -316,27 +260,9 @@ class _LoginScreenState extends State<LoginScreen> {
               onFieldSubmitted: (_) => _handleSubmit(),
             ),
             const SizedBox(height: 18),
-            if (widget.onLogin == null)
-              Material(
-                type: MaterialType.transparency,
-                child: CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Đăng nhập với vai trò người chăm sóc'),
-                  value: _caregiver,
-                  onChanged: _signingIn
-                      ? null
-                      : (selected) {
-                          setState(() => _caregiver = selected ?? false);
-                        },
-                ),
-              ),
             AuthPrimaryButton(
-              label: _signingIn
-                  ? 'Đang đăng nhập…'
-                  : _isLoading
-                      ? 'Đang gửi mã OTP...'
-                      : 'Đăng nhập',
-              onPressed: (_isLoading || _signingIn) ? () {} : _handleSubmit,
+              label: _isLoading ? 'Đang gửi mã OTP...' : 'Đăng nhập',
+              onPressed: _isLoading ? () {} : _handleSubmit,
             ),
           ],
         ),

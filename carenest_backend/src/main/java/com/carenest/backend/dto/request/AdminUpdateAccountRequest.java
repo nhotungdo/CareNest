@@ -9,7 +9,6 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
-import java.util.List;
 
 public record AdminUpdateAccountRequest(
         @NotBlank @Size(max = 120) String fullName,
@@ -25,11 +24,10 @@ public record AdminUpdateAccountRequest(
         String backupPhone,
         @Size(max = 120) String monitoringZone,
         @Size(max = 255) String emergencySkills,
-        @Min(1) @Max(50) Integer maxConcurrentElders,
-        @Size(max = 30) List<@NotBlank @Size(max = 255) String> permissions) {
+        @Min(1) @Max(50) Integer maxConcurrentElders) {
 
     public AdminUpdateAccountRequest(String fullName, String phone, WorkShift workShift) {
-        this(fullName, phone, workShift, null, null, null, null, null, null, null, null, null);
+        this(fullName, phone, workShift, null, null, null, null, null, null, null, null);
     }
 
     @Override

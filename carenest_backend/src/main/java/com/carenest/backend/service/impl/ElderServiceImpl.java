@@ -13,12 +13,9 @@ import com.carenest.backend.entity.Manager;
 import com.carenest.backend.entity.Smartwatch;
 import com.carenest.backend.entity.Staff;
 import com.carenest.backend.entity.VitalRecord;
-import com.carenest.backend.enums.AccountStatus;
 import com.carenest.backend.enums.ElderProfileStatus;
 import com.carenest.backend.enums.Gender;
 import com.carenest.backend.enums.UserRole;
-import com.carenest.backend.exception.BadRequestException;
-import com.carenest.backend.exception.ConflictException;
 import com.carenest.backend.exception.ForbiddenException;
 import com.carenest.backend.exception.ResourceNotFoundException;
 import com.carenest.backend.repository.CameraRepository;
@@ -29,17 +26,15 @@ import com.carenest.backend.repository.SmartwatchRepository;
 import com.carenest.backend.repository.StaffRepository;
 import com.carenest.backend.repository.VitalRecordRepository;
 import com.carenest.backend.security.CustomUserDetails;
+import com.carenest.backend.security.VietnameseNameValidator;
 import com.carenest.backend.service.ElderService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageImpl;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -47,8 +42,6 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class ElderServiceImpl implements ElderService {
-    private static final String DEFAULT_ELDER_PASSWORD = "12345678";
-
     private final ElderRepository repository;
     private final FamilyMemberRepository familyMembers;
     private final ManagerRepository managers;
@@ -56,7 +49,6 @@ public class ElderServiceImpl implements ElderService {
     private final CameraRepository cameras;
     private final SmartwatchRepository smartwatches;
     private final VitalRecordRepository vitalRecords;
-    private final PasswordEncoder passwordEncoder;
     private final ObjectMapper objectMapper;
 
     public static String formatElderHonorificName(String rawName, Gender gender) {
@@ -93,9 +85,6 @@ public class ElderServiceImpl implements ElderService {
         var pageRequest = ApiPage.of(page, size);
         Page<Elder> elders = switch (actor.role()) {
             case FAMILY_MEMBER -> repository.findByFamilyMember_Id(actor.id(), pageRequest);
-            case ELDER -> repository.findById(actor.id())
-                    .map(e -> (Page<Elder>) new PageImpl<>(List.of(e), pageRequest, 1))
-                    .orElseGet(() -> Page.empty(pageRequest));
             case STAFF -> repository.findByAssignedStaff_Id(actor.id(), pageRequest);
             case MANAGER -> repository.findAll(pageRequest);
             default -> throw new ForbiddenException();
@@ -108,11 +97,6 @@ public class ElderServiceImpl implements ElderService {
         switch (actor.role()) {
             case FAMILY_MEMBER -> {
                 if (!repository.existsByIdAndFamilyMember_Id(id, actor.id())) {
-                    throw new ForbiddenException();
-                }
-            }
-            case ELDER -> {
-                if (!actor.id().equals(id)) {
                     throw new ForbiddenException();
                 }
             }
@@ -136,32 +120,24 @@ public class ElderServiceImpl implements ElderService {
             FamilyMember family = familyMembers.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
             Elder elder = new Elder();
             elder.setFamilyMember(family);
-            applyElderFields(elder, request, family.getPhone(), false, false);
+            applyElderFields(elder, request, family.getPhone(), false);
             elder.setProfileStatus(ElderProfileStatus.ACTIVE);
-            elder.setAccountStatus(AccountStatus.ACTIVE);
             return toResponse(repository.save(elder));
         }
 
         if (actor.role() == UserRole.MANAGER) {
+            if (request.familyMemberId() == null || request.familyMemberId().isBlank()) {
+                throw new IllegalArgumentException("Vui lòng chọn tài khoản Gia đình liên kết cho Người cao tuổi");
+            }
             Manager manager = managers.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
+            FamilyMember linkedFamily = familyMembers.findById(request.familyMemberId().trim())
+                    .orElseThrow(ResourceNotFoundException::new);
             Elder elder = new Elder();
             elder.setManagedByManager(manager);
+            elder.setFamilyMember(linkedFamily);
 
-            FamilyMember linkedFamily = null;
-            if (request.familyMemberId() != null && !request.familyMemberId().isBlank()) {
-                linkedFamily = familyMembers.findById(request.familyMemberId().trim())
-                        .orElseThrow(ResourceNotFoundException::new);
-                elder.setFamilyMember(linkedFamily);
-            }
-
-            String fallbackPhone = linkedFamily != null ? linkedFamily.getPhone() : request.phone();
-            applyElderFields(elder, request, fallbackPhone, true, true);
+            applyElderFields(elder, request, linkedFamily.getPhone(), true);
             elder.setProfileStatus(request.profileStatus() != null ? request.profileStatus() : ElderProfileStatus.ACTIVE);
-            elder.setAccountStatus(request.accountStatus() != null ? request.accountStatus() : AccountStatus.ACTIVE);
-            if (elder.getPhone() != null && !elder.getPhone().isBlank()
-                    && (elder.getPasswordHash() == null || elder.getPasswordHash().isBlank())) {
-                elder.setPasswordHash(passwordEncoder.encode(DEFAULT_ELDER_PASSWORD));
-            }
             return toResponse(repository.save(elder));
         }
 
@@ -171,31 +147,26 @@ public class ElderServiceImpl implements ElderService {
     @Override
     @Transactional
     public ElderResponse updateByFamily(CustomUserDetails actor, String id, ElderUpsertRequest request) {
-        boolean isSoloSelf = actor.role() == UserRole.ELDER && actor.id().equals(id);
         boolean isFamilyOwner = actor.role() == UserRole.FAMILY_MEMBER
                 && repository.existsByIdAndFamilyMember_Id(id, actor.id());
         boolean isManager = actor.role() == UserRole.MANAGER;
-        if (!isSoloSelf && !isFamilyOwner && !isManager) {
+        if (!isFamilyOwner && !isManager) {
             throw new ForbiddenException();
         }
         Elder elder = repository.findById(id).orElseThrow(ResourceNotFoundException::new);
         if (isManager) {
             Manager manager = managers.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
             elder.setManagedByManager(manager);
-            if (request.familyMemberId() != null) {
-                if (request.familyMemberId().isBlank()) {
-                    elder.setFamilyMember(null);
-                } else {
-                    FamilyMember linkedFamily = familyMembers.findById(request.familyMemberId().trim())
-                            .orElseThrow(ResourceNotFoundException::new);
-                    elder.setFamilyMember(linkedFamily);
-                }
+            if (request.familyMemberId() != null && !request.familyMemberId().isBlank()) {
+                FamilyMember linkedFamily = familyMembers.findById(request.familyMemberId().trim())
+                        .orElseThrow(ResourceNotFoundException::new);
+                elder.setFamilyMember(linkedFamily);
             }
         }
         String fallbackPhone = elder.getFamilyMember() != null
                 ? elder.getFamilyMember().getPhone()
-                : elder.getPhone();
-        applyElderFields(elder, request, fallbackPhone, isSoloSelf || isManager, isManager);
+                : elder.getLocalEmergencyPhone();
+        applyElderFields(elder, request, fallbackPhone, isManager);
         return toResponse(repository.save(elder));
     }
 
@@ -226,9 +197,6 @@ public class ElderServiceImpl implements ElderService {
         if (request.profileStatus() != null) {
             elder.setProfileStatus(request.profileStatus());
         }
-        if (request.accountStatus() != null) {
-            elder.setAccountStatus(request.accountStatus());
-        }
         return toResponse(repository.save(elder));
     }
 
@@ -236,52 +204,22 @@ public class ElderServiceImpl implements ElderService {
             Elder elder,
             ElderUpsertRequest request,
             String fallbackEmergencyPhone,
-            boolean allowPhoneUpdate,
             boolean allowManagerFields) {
+        String validatedName = VietnameseNameValidator.normalizeAndValidate(request.fullName(), "Họ và tên Người cao tuổi");
         elder.setGender(request.gender());
-        elder.setFullName(formatElderHonorificName(request.fullName(), request.gender()));
+        elder.setFullName(formatElderHonorificName(validatedName, request.gender()));
         elder.setDateOfBirth(request.dateOfBirth());
         elder.setRelationshipWithFamily(
                 request.relationshipWithFamily() != null && !request.relationshipWithFamily().isBlank()
                         ? request.relationshipWithFamily().trim()
-                        : null);
+                        : "Người thân");
         elder.setHomeAddress(request.homeAddress().trim());
         elder.setMedicalHistoryNotes(
                 request.medicalHistoryNotes() != null && !request.medicalHistoryNotes().isBlank()
                         ? request.medicalHistoryNotes().trim()
                         : null);
 
-        if (allowPhoneUpdate && request.phone() != null) {
-            String newPhone = request.phone().trim();
-            if (newPhone.isEmpty()) {
-                if (allowManagerFields && elder.getFamilyMember() != null) {
-                    elder.setPhone(null);
-                }
-            } else {
-                boolean phoneTakenByElder = elder.getId() == null
-                        ? repository.existsByPhone(newPhone)
-                        : repository.existsByPhoneAndIdNot(newPhone, elder.getId());
-                if (phoneTakenByElder || familyMembers.existsByPhone(newPhone)) {
-                    throw new ConflictException("Số điện thoại " + newPhone + " đã được sử dụng bởi tài khoản khác.");
-                }
-                elder.setPhone(newPhone);
-            }
-        }
-
         if (allowManagerFields) {
-            if (request.password() != null && !request.password().isBlank()) {
-                String rawPwd = request.password().trim();
-                if (rawPwd.length() < 8 || rawPwd.getBytes(StandardCharsets.UTF_8).length > 72) {
-                    throw new BadRequestException("Mật khẩu tài khoản Người cao tuổi phải từ 8 đến 72 ký tự.");
-                }
-                elder.setPasswordHash(passwordEncoder.encode(rawPwd));
-            } else if (elder.getPhone() != null && !elder.getPhone().isBlank()
-                    && (elder.getPasswordHash() == null || elder.getPasswordHash().isBlank())) {
-                elder.setPasswordHash(passwordEncoder.encode(DEFAULT_ELDER_PASSWORD));
-            }
-            if (request.accountStatus() != null) {
-                elder.setAccountStatus(request.accountStatus());
-            }
             if (request.profileStatus() != null) {
                 elder.setProfileStatus(request.profileStatus());
             }
@@ -421,10 +359,8 @@ public class ElderServiceImpl implements ElderService {
             }
         } else if (localPhone != null && !localPhone.isBlank()) {
             synthesized.add(new EmergencyContactResponse(
-                    localPhone.equals(entity.getPhone())
-                            ? (entity.getFullName() + " (Tự liên hệ)")
-                            : "Liên hệ khẩn cấp chính",
-                    localPhone.equals(entity.getPhone()) ? "Người cao tuổi tự đăng ký" : "Hỗ trợ khẩn cấp / Y tế",
+                    "Liên hệ khẩn cấp chính",
+                    "Hỗ trợ khẩn cấp / Y tế",
                     localPhone,
                     true,
                     null));
@@ -448,12 +384,9 @@ public class ElderServiceImpl implements ElderService {
                 : (familyPhone != null ? familyPhone : entity.getLocalEmergencyPhone());
         String camSerial = cam != null ? cam.getSerialNumber() : null;
         String camRoom = cam != null ? cam.getRoomName() : null;
-        boolean hasLoginAccount = entity.getPhone() != null && !entity.getPhone().isBlank()
-                && entity.getPasswordHash() != null && !entity.getPasswordHash().isBlank();
         return new ElderResponse(
                 entity.getId(),
                 entity.getFullName(),
-                entity.getPhone(),
                 entity.getDateOfBirth(),
                 entity.getGender(),
                 entity.getRelationshipWithFamily(),
@@ -461,7 +394,6 @@ public class ElderServiceImpl implements ElderService {
                 entity.getMedicalHistoryNotes(),
                 entity.getLocalEmergencyPhone(),
                 entity.getProfileStatus(),
-                family == null,
                 family != null ? family.getId() : null,
                 familyName,
                 familyPhone,
@@ -480,8 +412,6 @@ public class ElderServiceImpl implements ElderService {
                 watch != null ? watch.getBatteryPercent() : null,
                 watch != null ? watch.getIsConnected() : null,
                 entity.getCreatedAt(),
-                entity.getAccountStatus() != null ? entity.getAccountStatus() : AccountStatus.ACTIVE,
-                hasLoginAccount,
                 contacts);
     }
 }

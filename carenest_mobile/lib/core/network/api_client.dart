@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
@@ -146,10 +147,14 @@ class ApiClient {
   Future<Map<String, dynamic>> postMultipart(
     String path, {
     Map<String, String> fields = const <String, String>{},
+    String fileField = 'file',
+    String? fileName,
+    String? fileContentType,
+    List<int>? fileBytes,
   }) async {
     final Uri uri = Uri.parse('$baseUrl$path');
     final String boundary =
-        '----CareNestWatch${DateTime.now().millisecondsSinceEpoch}';
+        '----CareNestMultipart${DateTime.now().millisecondsSinceEpoch}';
     final HttpClientRequest request = await _httpClient.postUrl(uri);
     request.headers.set(
       HttpHeaders.contentTypeHeader,
@@ -158,15 +163,27 @@ class ApiClient {
     request.headers.set(HttpHeaders.acceptHeader, 'application/json');
     _applyAuthHeader(request);
 
-    final StringBuffer buffer = StringBuffer();
+    final BytesBuilder builder = BytesBuilder();
     for (final MapEntry<String, String> entry in fields.entries) {
-      buffer
-        ..write('--$boundary\r\n')
-        ..write('Content-Disposition: form-data; name="${entry.key}"\r\n\r\n')
-        ..write('${entry.value}\r\n');
+      builder.add(utf8.encode(
+        '--$boundary\r\n'
+        'Content-Disposition: form-data; name="${entry.key}"\r\n\r\n'
+        '${entry.value}\r\n',
+      ));
     }
-    buffer.write('--$boundary--\r\n');
-    request.add(utf8.encode(buffer.toString()));
+    if (fileBytes != null && fileBytes.isNotEmpty) {
+      final String safeName = (fileName ?? 'attachment.bin').replaceAll('"', '');
+      final String safeType = fileContentType ?? 'application/octet-stream';
+      builder.add(utf8.encode(
+        '--$boundary\r\n'
+        'Content-Disposition: form-data; name="$fileField"; filename="$safeName"\r\n'
+        'Content-Type: $safeType\r\n\r\n',
+      ));
+      builder.add(fileBytes);
+      builder.add(utf8.encode('\r\n'));
+    }
+    builder.add(utf8.encode('--$boundary--\r\n'));
+    request.add(builder.takeBytes());
 
     final ApiHttpResult result = await _decodeResponse(await request.close());
     return _asMap(result.data);

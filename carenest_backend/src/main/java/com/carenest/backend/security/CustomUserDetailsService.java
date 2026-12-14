@@ -91,9 +91,7 @@ public class CustomUserDetailsService implements UserDetailsService {
             case STAFF -> staffs.findByPhone(phone).map(this::principal);
             case MANAGER -> managers.findByPhone(phone).map(this::principal);
             case FAMILY_MEMBER -> familyMembers.findByPhone(phone).map(this::principal);
-            case ELDER -> elders.findByPhone(phone)
-                    .filter(e -> e.getPasswordHash() != null && !e.getPasswordHash().isBlank())
-                    .map(this::principal);
+            case ELDER -> elders.findByPhone(phone).map(this::principal);
             case CAREGIVER -> caregivers.findByPhone(phone).map(this::principal);
         };
     }

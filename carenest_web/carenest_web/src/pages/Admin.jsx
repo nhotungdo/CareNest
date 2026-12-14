@@ -1,11 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Badge, Button, Icon, PageHead, Pagination, Table, Tabs } from '../components/ui.jsx';
+import { apiRequest } from '../services/apiClient.js';
 import { SHIFT_TYPES } from '../data/constants.js';
 import { useStore } from '../store.jsx';
 import { Overview } from './shared.jsx';
 
 const PHONE_REGEX = /^0\d{9}$/;
+const VIETNAMESE_NAME_REGEX = /^[\p{L}]+(?:\s+[\p{L}]+)*$/u;
 
 const roleLabel = {
   ADMIN: 'Admin',
@@ -13,7 +15,6 @@ const roleLabel = {
   STAFF: 'Staff trực camera',
   CAREGIVER: 'Người chăm sóc',
   FAMILY_MEMBER: 'Thành viên gia đình',
-  ELDER: 'Người cao tuổi',
 };
 
 const roleTone = {
@@ -22,26 +23,6 @@ const roleTone = {
   STAFF: 'blue',
   CAREGIVER: 'green',
   FAMILY_MEMBER: 'orange',
-  ELDER: 'green',
-};
-
-const PERMISSION_CATALOG = {
-  MANAGER: [
-    'Quản lý, tạo mới & chỉnh sửa tài khoản/hồ sơ Người cao tuổi và Liên hệ khẩn cấp',
-    'Quản lý Monitoring Staff & Lập lịch ca trực 3 ca',
-    'Quản lý thiết bị Camera/Watch & cấu hình ngưỡng sinh hiệu',
-    'Phê duyệt hồ sơ tuyển dụng Người chăm sóc',
-    'Phân công yêu cầu dịch vụ chăm sóc tại nhà',
-    'Quản lý mẫu câu hỏi xác minh giọng nói AI',
-    'Tiếp nhận Feedback về chất lượng Người chăm sóc',
-  ],
-  STAFF: [
-    'Giám sát luồng Camera & Cảnh báo SOS từ Đồng hồ AI theo ca trực',
-    'Xác minh giọng nói, điều phối 115 và ghi nhận Problem Solving',
-    'Lập và xác nhận biên bản họp ca & bàn giao ca trực',
-    'Xem danh sách hộ Người cao tuổi & SĐT khẩn cấp được phân công',
-    'Kích hoạt đo lại sinh hiệu từ xa trên Đồng hồ AI',
-  ],
 };
 
 const moduleLabel = {
@@ -64,18 +45,12 @@ function formatDateTime(iso) {
   return d.toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' });
 }
 
-function defaultRolePerms(roleCode, rolePermissions) {
-  const found = (rolePermissions || []).find((r) => r.role === roleCode);
-  if (found?.allowedPermissions?.length) return found.allowedPermissions;
-  return PERMISSION_CATALOG[roleCode] || [];
-}
-
-function StaffManagerAccountModal({ existing, rolePermissions, onSave }) {
+function StaffManagerAccountModal({ existing, onSave }) {
   const isEditing = Boolean(existing);
   const currentRole = existing ? (existing.role || existing.accountType) : 'STAFF';
   const isStaffOrManager = currentRole === 'STAFF' || currentRole === 'MANAGER';
 
-  const [selectedRole, setSelectedRole] = useState(isStaffOrManager ? currentRole : currentRole);
+  const [selectedRole, setSelectedRole] = useState(currentRole);
   const [fullName, setFullName] = useState(existing?.fullName || '');
   const [phone, setPhone] = useState(existing?.phone || existing?.identifier || '');
   const [password, setPassword] = useState('');
@@ -90,52 +65,25 @@ function StaffManagerAccountModal({ existing, rolePermissions, onSave }) {
     existing?.emergencySkills || 'Giám sát Camera AI, Xử lý SOS, Điều phối 115'
   );
   const [maxConcurrentElders, setMaxConcurrentElders] = useState(existing?.maxConcurrentElders || 10);
-  const [permissions, setPermissions] = useState(() => {
-    if (existing?.permissions?.length) return existing.permissions;
-    return defaultRolePerms(currentRole, rolePermissions);
-  });
-  const [customPerm, setCustomPerm] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const availablePerms = useMemo(() => {
-    const base = [
-      ...defaultRolePerms(selectedRole, rolePermissions),
-      ...(PERMISSION_CATALOG[selectedRole] || []),
-      ...permissions,
-    ];
-    return Array.from(new Set(base.filter(Boolean)));
-  }, [selectedRole, rolePermissions, permissions]);
-
   const handleRoleSwitch = (nextRole) => {
     setSelectedRole(nextRole);
-    setPermissions(defaultRolePerms(nextRole, rolePermissions));
     setError('');
-  };
-
-  const togglePerm = (perm) => {
-    setPermissions((prev) =>
-      prev.includes(perm) ? prev.filter((p) => p !== perm) : [...prev, perm]
-    );
-  };
-
-  const addCustomPerm = () => {
-    const clean = customPerm.trim();
-    if (!clean) return;
-    if (!permissions.includes(clean)) {
-      setPermissions((prev) => [...prev, clean]);
-    }
-    setCustomPerm('');
   };
 
   const submit = async (e) => {
     e.preventDefault();
     setError('');
-    const cleanName = fullName.trim();
+    const cleanName = fullName.trim().replace(/\s+/g, ' ');
     const cleanPhone = phone.replace(/\s+/g, '').trim();
     const cleanBackup = backupPhone.replace(/\s+/g, '').trim();
 
     if (!cleanName) return setError('Vui lòng nhập họ và tên.');
+    if (cleanName.length < 2 || !VIETNAMESE_NAME_REGEX.test(cleanName)) {
+      return setError('Họ và tên chỉ được chứa chữ cái tiếng Việt và khoảng trắng, không chứa số hoặc ký tự đặc biệt.');
+    }
     if (!PHONE_REGEX.test(cleanPhone)) {
       return setError('Số điện thoại phải bắt đầu bằng số 0 và gồm đúng 10 chữ số.');
     }
@@ -150,9 +98,6 @@ function StaffManagerAccountModal({ existing, rolePermissions, onSave }) {
     }
     if (isEditing && password.trim() && password.trim().length < 8) {
       return setError('Mật khẩu đặt lại (nếu nhập) phải có ít nhất 8 ký tự.');
-    }
-    if ((selectedRole === 'STAFF' || selectedRole === 'MANAGER') && permissions.length === 0) {
-      return setError('Vui lòng chọn ít nhất 1 quyền hạn cho tài khoản.');
     }
 
     setBusy(true);
@@ -174,7 +119,6 @@ function StaffManagerAccountModal({ existing, rolePermissions, onSave }) {
               monitoringZone: selectedRole === 'STAFF' ? monitoringZone.trim() : undefined,
               emergencySkills: selectedRole === 'STAFF' ? emergencySkills.trim() : undefined,
               maxConcurrentElders: selectedRole === 'STAFF' ? Number(maxConcurrentElders) || 10 : undefined,
-              permissions: selectedRole === 'STAFF' || selectedRole === 'MANAGER' ? permissions : undefined,
             }
           : {
               role: selectedRole,
@@ -187,7 +131,6 @@ function StaffManagerAccountModal({ existing, rolePermissions, onSave }) {
               monitoringZone: selectedRole === 'STAFF' ? monitoringZone.trim() : undefined,
               emergencySkills: selectedRole === 'STAFF' ? emergencySkills.trim() : undefined,
               maxConcurrentElders: selectedRole === 'STAFF' ? Number(maxConcurrentElders) || 10 : undefined,
-              permissions: selectedRole === 'STAFF' || selectedRole === 'MANAGER' ? permissions : undefined,
             },
       });
     } catch (err) {
@@ -204,7 +147,7 @@ function StaffManagerAccountModal({ existing, rolePermissions, onSave }) {
       {(!isEditing || isStaffOrManager) && (
         <div>
           <span className="field-label">
-            {isEditing ? '1. Vai trò tài khoản (có thể chuyển đổi giữa Staff ↔ Manager)' : '1. Chọn vai trò cần cấp tài khoản'}
+            {isEditing ? '1. Vai trò tài khoản (chuyển đổi qua lại Staff ↔ Manager)' : '1. Chọn vai trò cần cấp tài khoản'}
           </span>
           <div className="segment role" style={{ marginTop: 6 }}>
             <button
@@ -228,14 +171,14 @@ function StaffManagerAccountModal({ existing, rolePermissions, onSave }) {
             <div className="alert-banner warn" style={{ marginTop: 8 }}>
               <Icon name="swap_horiz" size={18} />
               <span>
-                Tài khoản sẽ được chuyển vai trò từ <b>{roleLabel[currentRole]}</b> sang <b>{roleLabel[selectedRole]}</b> và tự động cập nhật bộ quyền tương ứng trên MySQL.
+                Tài khoản sẽ được chuyển từ <b>{roleLabel[currentRole]}</b> sang <b>{roleLabel[selectedRole]}</b> và hưởng bộ quyền của vai trò mới.
               </span>
             </div>
           )}
         </div>
       )}
 
-      <div className="section-divider">2. Thông tin định danh & bảo mật đăng nhập</div>
+      <div className="section-divider">2. Thông tin tài khoản & trạng thái khóa</div>
       <div className="grid-2">
         <label>
           Họ và tên *
@@ -285,7 +228,7 @@ function StaffManagerAccountModal({ existing, rolePermissions, onSave }) {
 
       {selectedRole === 'STAFF' && (
         <>
-          <div className="section-divider">3. Cấu hình ca trực & địa bàn Monitoring Staff</div>
+          <div className="section-divider">3. Thông tin ca trực & địa bàn Monitoring Staff</div>
           <div className="grid-2">
             <label>
               Mã nhân viên trực
@@ -343,96 +286,29 @@ function StaffManagerAccountModal({ existing, rolePermissions, onSave }) {
         </>
       )}
 
-      {(selectedRole === 'STAFF' || selectedRole === 'MANAGER') && (
-        <>
-          <div className="row between" style={{ paddingTop: 4 }}>
-            <span className="section-divider" style={{ borderTop: 0, paddingTop: 0 }}>
-              {selectedRole === 'STAFF' ? '4.' : '3.'} Phân quyền chức năng cho tài khoản ({permissions.length} quyền)
-            </span>
-            <button
-              type="button"
-              className="link"
-              onClick={() => setPermissions(defaultRolePerms(selectedRole, rolePermissions))}
-            >
-              Khôi phục mặc định vai trò
-            </button>
-          </div>
-          <div className="perm-box">
-            {availablePerms.map((perm) => {
-              const checked = permissions.includes(perm);
-              return (
-                <label key={perm} className={`perm-check ${checked ? 'on' : ''}`}>
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => togglePerm(perm)}
-                  />
-                  <span>{perm}</span>
-                </label>
-              );
-            })}
-            <div className="row">
-              <input
-                placeholder="Thêm quyền tùy chỉnh khác cho tài khoản này..."
-                value={customPerm}
-                onChange={(e) => setCustomPerm(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    addCustomPerm();
-                  }
-                }}
-              />
-              <Button variant="outline" className="lg" icon="add" onClick={addCustomPerm}>
-                Thêm quyền
-              </Button>
-            </div>
-          </div>
-        </>
-      )}
-
       <Button type="submit" variant="primary" icon="save" className="block big" disabled={busy}>
-        {busy ? 'Đang lưu lên MySQL...' : isEditing ? 'Lưu cập nhật Tài khoản & Phân quyền' : `Tạo tài khoản ${roleLabel[selectedRole]}`}
+        {busy ? 'Đang lưu lên MySQL...' : isEditing ? 'Lưu thay đổi tài khoản' : `Tạo tài khoản ${roleLabel[selectedRole]}`}
       </Button>
     </form>
   );
 }
 
 function EditRolePermissionModal({ roleItem, onSave }) {
+  const pageCatalog = roleItem.pageCatalog || [];
   const [displayName, setDisplayName] = useState(roleItem.displayName || '');
   const [summary, setSummary] = useState(roleItem.summary || '');
-  const [allowed, setAllowed] = useState(() => roleItem.allowedPermissions || []);
-  const [restricted, setRestricted] = useState(() => roleItem.restrictedPermissions || []);
-  const [newAllowed, setNewAllowed] = useState('');
-  const [newRestricted, setNewRestricted] = useState('');
+  const [allowed, setAllowed] = useState(() =>
+    (roleItem.allowedPermissions || []).filter((code) => pageCatalog.some((p) => p.code === code))
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const catalog = useMemo(() => {
-    const base = [...(PERMISSION_CATALOG[roleItem.role] || []), ...allowed];
-    return Array.from(new Set(base.filter(Boolean)));
-  }, [roleItem.role, allowed]);
-
-  const toggleAllowed = (perm) => {
-    setAllowed((prev) => (prev.includes(perm) ? prev.filter((p) => p !== perm) : [...prev, perm]));
+  const toggleAllowed = (code) => {
+    setAllowed((prev) => (prev.includes(code) ? prev.filter((p) => p !== code) : [...prev, code]));
   };
 
-  const addAllowed = () => {
-    const clean = newAllowed.trim();
-    if (!clean) return;
-    if (!allowed.includes(clean)) setAllowed((prev) => [...prev, clean]);
-    setNewAllowed('');
-  };
-
-  const addRestricted = () => {
-    const clean = newRestricted.trim();
-    if (!clean) return;
-    if (!restricted.includes(clean)) setRestricted((prev) => [...prev, clean]);
-    setNewRestricted('');
-  };
-
-  const removeRestricted = (item) => {
-    setRestricted((prev) => prev.filter((r) => r !== item));
+  const enableAll = () => {
+    setAllowed(pageCatalog.map((p) => p.code));
   };
 
   const submit = async (e) => {
@@ -440,7 +316,6 @@ function EditRolePermissionModal({ roleItem, onSave }) {
     setError('');
     if (!displayName.trim()) return setError('Vui lòng nhập tên hiển thị vai trò.');
     if (!summary.trim()) return setError('Vui lòng nhập mô tả phạm vi vai trò.');
-    if (allowed.length === 0) return setError('Vai trò phải có ít nhất 1 quyền được phép.');
     setBusy(true);
     try {
       await onSave(roleItem.role, {
@@ -448,7 +323,7 @@ function EditRolePermissionModal({ roleItem, onSave }) {
         portal: roleItem.portal || 'Web Portal',
         summary: summary.trim(),
         allowedPermissions: allowed,
-        restrictedPermissions: restricted,
+        restrictedPermissions: roleItem.restrictedPermissions || [],
       });
     } catch (err) {
       setError(err?.message || 'Không thể lưu phân quyền vai trò.');
@@ -479,59 +354,41 @@ function EditRolePermissionModal({ roleItem, onSave }) {
         <textarea rows={2} required maxLength={1000} value={summary} onChange={(e) => setSummary(e.target.value)} />
       </label>
 
-      <div className="section-divider">Danh sách Quyền hạn được cấp phép ({allowed.length})</div>
+      <div className="row between" style={{ paddingTop: 4 }}>
+        <span className="section-divider" style={{ borderTop: 0, paddingTop: 0 }}>
+          Phân quyền theo từng trang của {roleItem.role} ({allowed.length}/{pageCatalog.length} trang đang bật)
+        </span>
+        <button type="button" className="link" onClick={enableAll}>
+          Bật tất cả quyền gốc
+        </button>
+      </div>
+      <div className="alert-banner warn">
+        <Icon name="info" size={18} />
+        <span>
+          Mỗi quyền gắn cố định với 1 trang (không thể thêm quyền mới). Khi tắt quyền của trang nào và lưu, trang đó vẫn hiển thị trên thanh bên của {roleItem.role} nhưng sẽ bị phủ lớp khóa <b>&quot;Bạn chưa có quyền để truy cập&quot;</b>.
+        </span>
+      </div>
       <div className="perm-box">
-        {catalog.map((perm) => {
-          const checked = allowed.includes(perm);
+        {pageCatalog.map((perm) => {
+          const checked = allowed.includes(perm.code);
           return (
-            <label key={perm} className={`perm-check ${checked ? 'on' : ''}`}>
-              <input type="checkbox" checked={checked} onChange={() => toggleAllowed(perm)} />
-              <span>{perm}</span>
+            <label key={perm.code} className={`perm-check ${checked ? 'on' : ''}`}>
+              <input type="checkbox" checked={checked} onChange={() => toggleAllowed(perm.code)} />
+              <div className="grow">
+                <div className="row between wrap">
+                  <b>{perm.pageTitle}</b>
+                  <span className="mini-chip">{perm.pagePath}</span>
+                </div>
+                <small>{perm.description}</small>
+              </div>
+              <Badge tone={checked ? 'green' : 'red'}>{checked ? 'Đang bật' : 'Đã tắt'}</Badge>
             </label>
           );
         })}
-        <div className="row">
-          <input
-            placeholder="Nhập thêm quyền hạn mới cho vai trò này..."
-            value={newAllowed}
-            onChange={(e) => setNewAllowed(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                addAllowed();
-              }
-            }}
-          />
-          <Button variant="outline" className="lg" icon="add" onClick={addAllowed}>Thêm quyền</Button>
-        </div>
-      </div>
-
-      <div className="section-divider">Giới hạn bảo mật & Phạm vi bị chặn ({restricted.length})</div>
-      <div className="perm-box">
-        {restricted.map((item) => (
-          <div className="row between" key={item} style={{ background: '#fff', padding: '6px 10px', borderRadius: 8, border: '1px solid var(--line)' }}>
-            <span style={{ fontSize: 13 }}>{item}</span>
-            <button type="button" className="link danger-text" onClick={() => removeRestricted(item)}>Xóa</button>
-          </div>
-        ))}
-        <div className="row">
-          <input
-            placeholder="Thêm quy tắc giới hạn quyền truy cập..."
-            value={newRestricted}
-            onChange={(e) => setNewRestricted(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                addRestricted();
-              }
-            }}
-          />
-          <Button variant="outline" className="lg" icon="add" onClick={addRestricted}>Thêm giới hạn</Button>
-        </div>
       </div>
 
       <Button type="submit" variant="primary" icon="save" className="block big" disabled={busy}>
-        {busy ? 'Đang lưu cấu hình...' : `Lưu phân quyền vai trò ${roleItem.role}`}
+        {busy ? 'Đang lưu lên MySQL...' : `Lưu phân quyền vai trò ${roleItem.role}`}
       </Button>
     </form>
   );
@@ -549,11 +406,11 @@ export function AdminHome() {
       tag="Tổng quan quản trị Admin"
       tagTone="purple"
       title="Quản trị Tài khoản Staff/Manager, Phân quyền & Hạ tầng"
-      text="Admin quản lý tài khoản nhân sự vận hành (Manager & Staff trực camera), cấu hình ma trận Vai trò & Quyền hạn, bảo trì Server/AI và tiếp nhận phản hồi hệ thống trực tiếp trên MySQL."
+      text="Admin quản lý thông tin tài khoản, khóa/mở khóa và chuyển đổi vai trò qua lại giữa Staff ↔ Manager, cấu hình phân quyền động theo trang cho Staff và Manager, quản lý API Key, theo dõi Audit Log, bảo trì Server/AI và tiếp nhận phản hồi hệ thống trực tiếp trên MySQL."
       side={['Nhân sự Web vận hành', `${staffManagerTotal} tài khoản`, `${countBy('MANAGER')} Manager · ${countBy('STAFF')} Staff`, 'ok-text']}
       stats={[
         ['Staff & Manager', staffManagerTotal, `${countBy('MANAGER')} Manager · ${countBy('STAFF')} Staff`, 'manage_accounts', 'teal', '', 'ok-text'],
-        ['Vai trò & Phân quyền', rolePermissions.length || 5, 'Ma trận RBAC lưu trên MySQL', 'verified_user', 'purple', '', 'ok-text'],
+        ['Vai trò & Phân quyền', rolePermissions.filter((r) => r.editable).length || 2, 'Staff & Manager · Gắn theo trang', 'verified_user', 'purple', '', 'ok-text'],
         ['Tác vụ bảo trì', maintenances.length, latestMaint ? formatDateTime(latestMaint.performedAt) : 'Hệ thống ổn định', 'dns', 'green', 'ok-text'],
         ['Feedback AI & System', feedbacks.length, `${newFb} phản hồi chờ ghi nhận`, 'reviews', 'orange', newFb > 0 ? 'warn-text' : 'ok-text'],
       ]}
@@ -568,20 +425,20 @@ export function AdminHome() {
           rows: [
             ['Manager điều phối', `${countBy('MANAGER')} tài khoản`],
             ['Monitoring Staff trực camera', `${countBy('STAFF')} tài khoản`, 'ok-text'],
-            ['Tổng tài khoản toàn hệ thống', `${accounts.length} tài khoản`],
+            ['Thao tác hỗ trợ', 'Đổi thông tin · Khóa TK · Staff ↔ Manager'],
           ],
         },
         {
-          title: 'Vai trò & Quyền hạn',
+          title: 'Vai trò & Phân quyền',
           icon: 'verified_user',
-          badge: 'RBAC MySQL',
+          badge: 'Phân quyền trang',
           tone: 'purple',
           to: '/admin/roles',
-          link: 'Chỉnh sửa Vai trò & Quyền',
+          link: 'Chỉnh sửa quyền Staff & Manager',
           rows: [
-            ['Quyền Manager', 'Quản lý Elder/SĐT khẩn, Staff & Ca trực'],
-            ['Quyền Staff', 'Trực Camera AI, xác minh SOS & gọi 115'],
-            ['Tùy biến quyền', 'Hỗ trợ sửa theo vai trò & từng tài khoản', 'ok-text'],
+            ['Manager điều phối', 'Bật/tắt quyền từng trang Manager'],
+            ['Staff trực camera', 'Bật/tắt quyền từng trang Staff'],
+            ['User Mobile', 'Mặc định hệ thống (không chỉnh sửa)', 'ok-text'],
           ],
         },
         {
@@ -605,7 +462,6 @@ export function AdminHome() {
 export function Accounts() {
   const {
     accounts,
-    rolePermissions,
     createAdminAccount,
     updateAdminAccount,
     toggleAccountStatus,
@@ -649,7 +505,6 @@ export function Accounts() {
         <StaffManagerAccountModal
           existing={initialRole === 'MANAGER' ? null : undefined}
           key={`create-${initialRole}-${Date.now()}`}
-          rolePermissions={rolePermissions}
           onSave={async ({ payload }) => {
             await createAdminAccount(payload);
             setModal(null);
@@ -661,13 +516,12 @@ export function Accounts() {
 
   const openEditModal = (acc) => {
     setModal({
-      title: `Chỉnh sửa tài khoản & phân quyền: ${acc.fullName}`,
+      title: `Chỉnh sửa tài khoản: ${acc.fullName}`,
       className: 'modal-wide',
       content: (
         <StaffManagerAccountModal
           key={`${getRole(acc)}-${acc.id}`}
           existing={acc}
-          rolePermissions={rolePermissions}
           onSave={async ({ currentRole, id, payload }) => {
             await updateAdminAccount(currentRole, id, payload);
             setModal(null);
@@ -693,7 +547,7 @@ export function Accounts() {
     <>
       <PageHead
         title="Quản lý Tài khoản Staff & Manager"
-        sub="Tạo mới, chỉnh sửa thông tin, chuyển đổi vai trò (Staff ↔ Manager), tùy biến quyền hạn và khóa/mở khóa tài khoản trực tiếp trên MySQL"
+        sub="Thay đổi thông tin tài khoản, khóa/mở khóa và chuyển đổi vai trò qua lại giữa Staff ↔ Manager trực tiếp trên MySQL"
       >
         <div className="row wrap">
           <Link to="/admin/roles" className="btn outline lg">
@@ -719,7 +573,7 @@ export function Accounts() {
           <div>
             <small>Manager điều phối</small>
             <strong>{countBy('MANAGER')}</strong>
-            <small>Quản lý hồ sơ Elder, Staff & Thiết bị</small>
+            <small>Điều hành hồ sơ, Staff & Thiết bị</small>
           </div>
           <span className="square lg purple"><Icon name="supervisor_account" size={22} /></span>
         </div>
@@ -735,7 +589,7 @@ export function Accounts() {
           <div>
             <small>Toàn bộ tài khoản hệ thống</small>
             <strong>{accounts.length}</strong>
-            <small>{countBy('ELDER') + countBy('FAMILY_MEMBER')} User · {countBy('CAREGIVER')} Người chăm sóc</small>
+            <small>{countBy('FAMILY_MEMBER')} User · {countBy('CAREGIVER')} Người chăm sóc</small>
           </div>
           <span className="square lg green"><Icon name="groups" size={22} /></span>
         </div>
@@ -743,7 +597,7 @@ export function Accounts() {
 
       <div className="card flush">
         <div className="card-head pad">
-          <h2><Icon name="manage_accounts" size={20} />Danh sách tài khoản & quyền truy cập</h2>
+          <h2><Icon name="manage_accounts" size={20} />Danh sách tài khoản</h2>
           <Tabs
             value={tab}
             onChange={(next) => {
@@ -755,14 +609,13 @@ export function Accounts() {
               ['MANAGER', `Manager (${countBy('MANAGER')})`],
               ['STAFF', `Staff (${countBy('STAFF')})`],
               ['all', `Tất cả (${accounts.length})`],
-              ['ELDER', `Người cao tuổi (${countBy('ELDER')})`],
               ['FAMILY_MEMBER', `Gia đình (${countBy('FAMILY_MEMBER')})`],
               ['CAREGIVER', `Người chăm sóc (${countBy('CAREGIVER')})`],
             ]}
           />
         </div>
         <Table
-          head={['Họ tên & Số điện thoại', 'Vai trò', 'Ca trực / Quyền hạn được cấp', 'Ngày tạo', 'Trạng thái', 'Thao tác']}
+          head={['Họ tên & Số điện thoại', 'Vai trò', 'Thông tin vận hành', 'Ngày tạo', 'Trạng thái', 'Thao tác']}
           empty={loading ? 'Đang tải danh sách tài khoản từ MySQL...' : 'Không tìm thấy tài khoản phù hợp.'}
         >
           {pagedList.map((a) => {
@@ -770,9 +623,6 @@ export function Accounts() {
             const key = `${r}-${a.id}`;
             const isLocked = a.locked || a.status === 'LOCKED' || a.status === 'INACTIVE';
             const isAdmin = r === 'ADMIN';
-            const perms = Array.isArray(a.permissions) && a.permissions.length
-              ? a.permissions
-              : (r === 'STAFF' || r === 'MANAGER' ? defaultRolePerms(r, rolePermissions) : []);
             const shiftMeta = a.workShift ? SHIFT_TYPES[a.workShift] : null;
 
             return (
@@ -790,23 +640,16 @@ export function Accounts() {
                 <td>
                   <Badge tone={roleTone[r] || 'teal'}>{roleLabel[r] || r}</Badge>
                 </td>
-                <td style={{ maxWidth: 320 }}>
-                  {r === 'STAFF' && (
-                    <div className="row tight wrap" style={{ marginBottom: 4 }}>
+                <td style={{ maxWidth: 280 }}>
+                  {r === 'STAFF' ? (
+                    <div className="row tight wrap">
                       {shiftMeta && <Badge tone={shiftMeta.tone}>{shiftMeta.label}</Badge>}
-                      {a.monitoringZone && <small>{a.monitoringZone}</small>}
+                      <small>{a.monitoringZone || 'Cụm Camera AI Trung tâm'}</small>
                     </div>
-                  )}
-                  {perms.length > 0 ? (
-                    <div className="chip-list">
-                      <span className="mini-chip">{perms.length} quyền hạn</span>
-                      <small style={{ width: '100%' }}>
-                        {perms.slice(0, 2).join(' · ')}
-                        {perms.length > 2 ? ` (+${perms.length - 2} quyền khác)` : ''}
-                      </small>
-                    </div>
+                  ) : r === 'MANAGER' ? (
+                    <small>Điều phối hồ sơ, Staff & Thiết bị (Cổng Web)</small>
                   ) : (
-                    <small>{isAdmin ? 'Toàn quyền quản trị hệ thống' : 'Quyền chuẩn ứng dụng Mobile'}</small>
+                    <small>{isAdmin ? 'Quản trị hệ thống Web' : 'Tài khoản ứng dụng Mobile'}</small>
                   )}
                 </td>
                 <td>{formatDateTime(a.createdAt)}</td>
@@ -823,7 +666,7 @@ export function Accounts() {
                         icon="edit"
                         onClick={() => openEditModal(a)}
                       >
-                        {r === 'STAFF' || r === 'MANAGER' ? 'Sửa & Phân quyền' : 'Chỉnh sửa'}
+                        {r === 'STAFF' || r === 'MANAGER' ? 'Sửa & Đổi vai trò' : 'Chỉnh sửa'}
                       </Button>
                       <Button
                         variant={isLocked ? 'primary' : 'danger-soft'}
@@ -855,28 +698,20 @@ export function Accounts() {
 
 export function RolesPermissions() {
   const { rolePermissions, accounts, updateRolePermissionMatrix, match, setModal } = useStore();
-  const [filter, setFilter] = useState('WEB_OPS');
+  const [filter, setFilter] = useState('EDITABLE');
 
-  const countAccounts = (roleCode) => {
-    if (roleCode === 'FAMILY_MEMBER') {
-      return accounts.filter((a) => (a.role || a.accountType) === 'FAMILY_MEMBER' || (a.role || a.accountType) === 'ELDER').length;
-    }
-    return accounts.filter((a) => (a.role || a.accountType) === roleCode).length;
-  };
+  const countAccounts = (roleCode) =>
+    accounts.filter((a) => (a.role || a.accountType) === roleCode).length;
 
   const roles = (rolePermissions || []).filter((item) => {
-    const tabOk =
-      filter === 'all'
-        ? true
-        : filter === 'WEB_OPS'
-          ? item.role === 'MANAGER' || item.role === 'STAFF' || item.role === 'ADMIN'
-          : item.portal === 'Mobile App';
+    const isEditable = item.role === 'MANAGER' || item.role === 'STAFF';
+    const tabOk = filter === 'all' ? true : isEditable;
     return tabOk && match(item.role, item.displayName, item.portal, item.summary, ...(item.allowedPermissions || []));
   });
 
   const openEditRole = (roleItem) => {
     setModal({
-      title: `Chỉnh sửa Vai trò & Quyền hạn: ${roleItem.displayName}`,
+      title: `Phân quyền trang cho vai trò: ${roleItem.displayName}`,
       className: 'modal-wide',
       content: (
         <EditRolePermissionModal
@@ -894,17 +729,16 @@ export function RolesPermissions() {
   return (
     <>
       <PageHead
-        title="Quản lý Vai trò & Phân quyền Hệ thống"
-        sub="Xem và chỉnh sửa bộ quyền hạn chuẩn của Manager, Monitoring Staff và các vai trò hệ thống lưu trực tiếp trong bảng role_permissions"
+        title="Vai trò & Phân quyền Động"
+        sub="Chỉ chỉnh sửa quyền của Staff và Manager (không sửa quyền User). Mỗi quyền gắn với 1 trang cố định; khi tắt quyền của trang nào, trang đó trên cổng Staff/Manager sẽ bị khóa bằng lớp phủ."
       >
         <div className="row wrap">
           <Tabs
             value={filter}
             onChange={setFilter}
             items={[
-              ['WEB_OPS', 'Staff, Manager & Admin (Web)'],
+              ['EDITABLE', 'Staff & Manager (Chỉnh sửa quyền)'],
               ['all', `Tất cả vai trò (${rolePermissions.length})`],
-              ['MOBILE', 'Mobile App'],
             ]}
           />
           <Link to="/admin/accounts" className="btn primary lg">
@@ -915,13 +749,16 @@ export function RolesPermissions() {
       </PageHead>
 
       {!roles.length && (
-        <div className="card empty">Đang tải ma trận phân quyền từ Backend MySQL...</div>
+        <div className="card empty">Đang tải cấu hình phân quyền từ Backend MySQL...</div>
       )}
 
       <div className="grid-2 start">
         {roles.map((r) => {
-          const editable = r.role !== 'ADMIN' && r.editable !== false;
+          const editable = r.role === 'MANAGER' || r.role === 'STAFF';
           const accCount = countAccounts(r.role);
+          const pageCatalog = r.pageCatalog || [];
+          const allowedSet = new Set(r.allowedPermissions || []);
+
           return (
             <section className="card role-card" key={r.role}>
               <div className="row between wrap">
@@ -931,11 +768,11 @@ export function RolesPermissions() {
                   <Badge tone="gray">{accCount} tài khoản</Badge>
                 </div>
                 {editable ? (
-                  <Button variant="primary" icon="edit_note" onClick={() => openEditRole(r)}>
-                    Chỉnh sửa quyền vai trò
+                  <Button variant="primary" icon="tune" onClick={() => openEditRole(r)}>
+                    Chỉnh sửa phân quyền
                   </Button>
                 ) : (
-                  <Badge tone="purple">Quyền quản trị gốc</Badge>
+                  <Badge tone="gray">Mặc định (Không chỉnh sửa)</Badge>
                 )}
               </div>
 
@@ -944,16 +781,49 @@ export function RolesPermissions() {
                 <p className="muted" style={{ marginTop: 4 }}>{r.summary}</p>
               </div>
 
-              <div>
-                <small className="strong ok-text" style={{ marginBottom: 4 }}>
-                  Quyền hạn được cấp phép ({r.allowedPermissions?.length || 0})
-                </small>
-                <ul className="role-list">
-                  {(r.allowedPermissions || []).map((perm) => (
-                    <li key={perm}>{perm}</li>
-                  ))}
-                </ul>
-              </div>
+              {editable && pageCatalog.length > 0 ? (
+                <div>
+                  <small className="strong ok-text" style={{ marginBottom: 6 }}>
+                    Quyền truy cập theo từng trang ({allowedSet.size}/{pageCatalog.length} trang đang bật)
+                  </small>
+                  <div className="stack" style={{ gap: 6 }}>
+                    {pageCatalog.map((perm) => {
+                      const active = allowedSet.has(perm.code);
+                      return (
+                        <div
+                          key={perm.code}
+                          className="line-item"
+                          style={{
+                            border: active ? '1px solid #99e0d3' : '1px solid #efb4ae',
+                            background: active ? '#f0fdfa' : '#fff5f5',
+                          }}
+                        >
+                          <div style={{ minWidth: 0 }}>
+                            <b style={{ display: 'block', textAlign: 'left', color: 'var(--text)' }}>
+                              {perm.pageTitle} <span className="muted-code">({perm.pagePath})</span>
+                            </b>
+                            <small>{perm.description}</small>
+                          </div>
+                          <Badge tone={active ? 'green' : 'red'}>
+                            {active ? 'Được truy cập' : 'Đã khóa'}
+                          </Badge>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <small className="strong ok-text" style={{ marginBottom: 4 }}>
+                    Quyền mặc định ({r.allowedPermissions?.length || 0})
+                  </small>
+                  <ul className="role-list">
+                    {(r.allowedPermissions || []).map((perm) => (
+                      <li key={perm}>{perm}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
               {(r.restrictedPermissions || []).length > 0 && (
                 <div>
@@ -982,14 +852,81 @@ export function RolesPermissions() {
 export function Maintenance() {
   const { maintenances, runMaintenance, notify, match } = useStore();
   const [busy, setBusy] = useState('');
+  const [health, setHealth] = useState(null);
+  const [healthLoading, setHealthLoading] = useState(true);
+  const [backups, setBackups] = useState([]);
+  const [backupsLoading, setBackupsLoading] = useState(true);
+  const [backupName, setBackupName] = useState('');
+  const [backupType, setBackupType] = useState('MANUAL');
+
+  const loadHealthAndBackups = async () => {
+    setHealthLoading(true);
+    setBackupsLoading(true);
+    try {
+      const [h, b] = await Promise.all([
+        apiRequest('/server-maintenances/health'),
+        apiRequest('/server-maintenances/backups'),
+      ]);
+      setHealth(h);
+      setBackups(Array.isArray(b) ? b : []);
+    } catch (err) {
+      notify(err?.message || 'Không thể tải trạng thái Server & Backup.');
+    } finally {
+      setHealthLoading(false);
+      setBackupsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadHealthAndBackups();
+  }, []);
 
   const trigger = async (serverModule, actionTitle, status = 'COMPLETED', technicalLog = '') => {
     const key = `${serverModule}-${actionTitle}`;
     setBusy(key);
     try {
       await runMaintenance({ serverModule, actionTitle, status, technicalLog });
+      await loadHealthAndBackups();
     } catch (err) {
       notify(err.message || 'Không thể ghi nhận tác vụ bảo trì.');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const handleCreateBackup = async (e) => {
+    e.preventDefault();
+    setBusy('CREATE_BACKUP');
+    try {
+      const created = await apiRequest('/server-maintenances/backups', {
+        method: 'POST',
+        body: { backupName: backupName.trim() || undefined, backupType },
+      });
+      setBackups((prev) => [created, ...prev]);
+      setBackupName('');
+      notify('Đã sao lưu CSDL MySQL thành công.');
+      await loadHealthAndBackups();
+    } catch (err) {
+      notify(err?.message || 'Không thể tạo bản sao lưu CSDL.');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const handleRestoreBackup = async (b) => {
+    if (!window.confirm(`Xác nhận khôi phục & kiểm tra toàn vẹn từ bản sao lưu "${b.backupName}"?`)) {
+      return;
+    }
+    setBusy(`RESTORE_${b.id}`);
+    try {
+      const updated = await apiRequest(`/server-maintenances/backups/${b.id}/restore`, {
+        method: 'POST',
+      });
+      setBackups((prev) => prev.map((x) => (x.id === b.id ? updated : x)));
+      notify(`Đã khôi phục thành công bản sao lưu ${b.backupName}.`);
+      await loadHealthAndBackups();
+    } catch (err) {
+      notify(err?.message || 'Không thể khôi phục bản sao lưu.');
     } finally {
       setBusy('');
     }
@@ -1019,9 +956,9 @@ export function Maintenance() {
     {
       module: 'DATABASE',
       name: 'MySQL Database & Gateway',
-      badge: 'Ổn định',
-      text: 'Cơ sở dữ liệu elder_care_db (27 bảng)',
-      actions: [['Sao lưu & Kiểm tra Schema', 'COMPLETED', 'Manual database integrity backup logged']],
+      badge: health?.databaseConnected === false ? 'Degraded' : 'Ổn định',
+      text: `Cơ sở dữ liệu elder_care_db (${health?.tableCount ?? '—'} bảng · ${health?.totalRows ?? '—'} bản ghi)`,
+      actions: [['Kiểm tra toàn vẹn Schema', 'COMPLETED', 'Manual database integrity check logged']],
     },
   ];
 
@@ -1030,26 +967,68 @@ export function Maintenance() {
   return (
     <>
       <PageHead
-        title="Thao tác Bảo trì Server & Cụm API AI"
-        sub="Ghi nhận kiểm tra sức khỏe dịch vụ, khởi động lại module và lưu nhật ký trực tiếp vào bảng server_maintenances"
+        title="Giám sát Trạng thái Server, Bảo trì & Sao lưu CSDL"
+        sub="Theo dõi sức khỏe Server trực tiếp, thao tác bảo trì dịch vụ và sao lưu / khôi phục MySQL"
       >
-        <Button
-          variant="primary"
-          icon="build"
-          className="lg"
-          disabled={Boolean(busy)}
-          onClick={() =>
-            trigger('WEB_PORTAL', 'Kiểm tra toàn bộ hệ thống & API', 'COMPLETED', 'Full health check from Admin Portal')
-          }
-        >
-          {busy ? 'Đang ghi nhận...' : 'Kiểm tra Server & API'}
-        </Button>
+        <div className="row wrap">
+          <Button variant="outline" icon="refresh" onClick={loadHealthAndBackups} disabled={healthLoading}>
+            Làm mới trạng thái
+          </Button>
+          <Button
+            variant="primary"
+            icon="build"
+            className="lg"
+            disabled={Boolean(busy)}
+            onClick={() =>
+              trigger('WEB_PORTAL', 'Kiểm tra toàn bộ hệ thống & API', 'COMPLETED', 'Full health check from Admin Portal')
+            }
+          >
+            {busy ? 'Đang thực hiện...' : 'Kiểm tra Server & API'}
+          </Button>
+        </div>
       </PageHead>
+
+      <div className="grid-4" style={{ marginBottom: 16 }}>
+        <div className="card stat">
+          <div>
+            <small>Trạng thái tổng thể</small>
+            <strong>{health?.overallStatus || (healthLoading ? '...' : 'HEALTHY')}</strong>
+            <small className="ok-text">Uptime: {health ? `${health.uptimeSeconds}s` : '—'}</small>
+          </div>
+          <span className="square lg green"><Icon name="dns" size={22} /></span>
+        </div>
+        <div className="card stat">
+          <div>
+            <small>JVM Memory / Heap</small>
+            <strong>{health ? `${health.heapUsedMb} / ${health.heapMaxMb} MB` : '—'}</strong>
+            <small>{health ? `${health.heapUsagePercent}% sử dụng · ${health.availableProcessors} CPU` : '—'}</small>
+          </div>
+          <span className="square lg teal"><Icon name="memory" size={22} /></span>
+        </div>
+        <div className="card stat">
+          <div>
+            <small>Ổ đĩa trống</small>
+            <strong>{health ? `${health.diskFreeGb} / ${health.diskTotalGb} GB` : '—'}</strong>
+            <small>CPU Load: {health ? `${health.systemCpuLoadPercent}%` : '—'}</small>
+          </div>
+          <span className="square lg purple"><Icon name="storage" size={22} /></span>
+        </div>
+        <div className="card stat">
+          <div>
+            <small>MySQL Database</small>
+            <strong>{health?.databaseConnected ? `${health.databaseLatencyMs} ms` : '—'}</strong>
+            <small className="ok-text">
+              {health ? `${health.tableCount} bảng · ${health.totalRows} dòng` : 'Đang kiểm tra...'}
+            </small>
+          </div>
+          <span className="square lg blue"><Icon name="database" size={22} /></span>
+        </div>
+      </div>
 
       <div className="grid-3">
         {apis.map((api) => (
           <section className="card api" key={api.module}>
-            <div className="row between"><b>{api.name}</b><Badge tone="green">{api.badge}</Badge></div>
+            <div className="row between"><b>{api.name}</b><Badge tone={api.badge === 'Degraded' ? 'red' : 'green'}>{api.badge}</Badge></div>
             <p>{api.text}</p>
             <div className="card-actions">
               {api.actions.map(([title, st, logText], idx) => (
@@ -1060,13 +1039,77 @@ export function Maintenance() {
                   disabled={Boolean(busy)}
                   onClick={() => trigger(api.module, title, st, logText)}
                 >
-                  {idx === 0 && api.actions.length > 1 ? 'Kiểm tra / Restart' : idx === 1 ? 'Bảo trì' : 'Sao lưu ngay'}
+                  {idx === 0 && api.actions.length > 1 ? 'Kiểm tra / Restart' : idx === 1 ? 'Bảo trì' : 'Kiểm tra Schema'}
                 </Button>
               ))}
             </div>
           </section>
         ))}
       </div>
+
+      <section className="card" style={{ marginTop: 16, marginBottom: 16 }}>
+        <div className="card-head">
+          <h2><Icon name="backup" size={20} />Sao lưu & Khôi phục CSDL (DB Backup / Restore)</h2>
+        </div>
+        <form className="row wrap" style={{ gap: 12, alignItems: 'flex-end', marginBottom: 14 }} onSubmit={handleCreateBackup}>
+          <label style={{ flex: 2, minWidth: 220 }}>
+            Tên bản sao lưu (tùy chọn)
+            <input
+              placeholder="VD: backup_truoc_nang_cap"
+              value={backupName}
+              onChange={(e) => setBackupName(e.target.value)}
+            />
+          </label>
+          <label style={{ flex: 1, minWidth: 160 }}>
+            Loại sao lưu
+            <select value={backupType} onChange={(e) => setBackupType(e.target.value)}>
+              <option value="MANUAL">Thủ công (MANUAL)</option>
+              <option value="PRE_UPDATE">Trước cập nhật (PRE_UPDATE)</option>
+              <option value="SCHEDULED">Định kỳ (SCHEDULED)</option>
+            </select>
+          </label>
+          <Button variant="primary" icon="cloud_download" type="submit" disabled={Boolean(busy)}>
+            {busy === 'CREATE_BACKUP' ? 'Đang sao lưu...' : 'Tạo bản sao lưu'}
+          </Button>
+        </form>
+        <Table
+          head={['Tên bản sao lưu', 'Loại', 'Quy mô & Checksum', 'Trạng thái', 'Thời gian', 'Thao tác']}
+          empty={backupsLoading ? 'Đang tải danh sách sao lưu...' : 'Chưa có bản sao lưu nào.'}
+        >
+          {backups.map((b) => (
+            <tr key={b.id}>
+              <td>
+                <b>{b.backupName}</b>
+                <small>Tạo bởi: {b.createdByAdminName || 'Admin'}</small>
+              </td>
+              <td><Badge tone="blue">{b.backupType}</Badge></td>
+              <td>
+                <b>{b.tableCount} bảng · {b.totalRows} dòng</b>
+                <small>{(b.fileSizeBytes / 1024).toFixed(2)} KB · SHA256: {b.checksum?.slice(0, 12)}...</small>
+              </td>
+              <td>
+                <Badge tone={b.status === 'RESTORED' ? 'teal' : 'green'}>
+                  {b.status === 'RESTORED' ? 'Đã khôi phục' : b.status}
+                </Badge>
+              </td>
+              <td>
+                <small>Tạo: {formatDateTime(b.createdAt)}</small>
+                {b.restoredAt && <small style={{ display: 'block' }}>Restore: {formatDateTime(b.restoredAt)}</small>}
+              </td>
+              <td>
+                <Button
+                  variant="outline"
+                  icon="restore"
+                  disabled={Boolean(busy)}
+                  onClick={() => handleRestoreBackup(b)}
+                >
+                  {busy === `RESTORE_${b.id}` ? 'Đang khôi phục...' : 'Khôi phục'}
+                </Button>
+              </td>
+            </tr>
+          ))}
+        </Table>
+      </section>
 
       <div className="card flush">
         <div className="card-head pad">
@@ -1091,43 +1134,192 @@ export function Maintenance() {
   );
 }
 
+function FeedbackResolutionModal({ feedbackId, initialData, onResolve, onResolveDelete, onClose }) {
+  const [detail, setDetail] = useState(initialData);
+  const [loading, setLoading] = useState(true);
+  const [status, setStatus] = useState(
+    initialData?.status === 'NEW' ? 'RESOLVED' : (initialData?.status || 'RESOLVED')
+  );
+  const [resolutionNote, setResolutionNote] = useState(initialData?.resolutionNote || '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    apiRequest(`/feedbacks/${feedbackId}`)
+      .then((res) => {
+        if (!cancelled && res) {
+          setDetail(res);
+          setStatus(res.status === 'NEW' ? 'RESOLVED' : res.status);
+          setResolutionNote(res.resolutionNote || '');
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err?.message || 'Không thể tải chi tiết phản hồi.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [feedbackId]);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    setError('');
+    try {
+      await onResolve(feedbackId, { status, resolutionNote: resolutionNote.trim() || null });
+      onClose();
+    } catch (err) {
+      setError(err?.message || 'Không thể cập nhật xử lý phản hồi.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form className="form" onSubmit={submit}>
+      {error && <div className="alert-banner danger">{error}</div>}
+      {loading ? (
+        <div className="note-box">Đang tải chi tiết phản hồi...</div>
+      ) : (
+        <>
+          <div className="info-box" style={{ marginBottom: 14 }}>
+            <div className="row between"><span>Loại phản hồi</span><b>{detail?.category}</b></div>
+            <div className="row between"><span>Người gửi</span><b>{detail?.senderName || detail?.senderType} ({detail?.senderType})</b></div>
+            <div className="row between"><span>Thời gian gửi</span><b>{formatDateTime(detail?.createdAt)}</b></div>
+            <div className="row between"><span>Trạng thái hiện tại</span><b>{detail?.status}</b></div>
+            {detail?.handledByName && (
+              <div className="row between"><span>Người xử lý</span><b>{detail.handledByName}</b></div>
+            )}
+            {detail?.resolvedAt && (
+              <div className="row between"><span>Thời gian xử lý</span><b>{formatDateTime(detail.resolvedAt)}</b></div>
+            )}
+          </div>
+          <label>
+            Nội dung phản hồi
+            <textarea rows={3} readOnly value={detail?.content || ''} />
+          </label>
+          <label>
+            Trạng thái xử lý *
+            <select value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option value="REVIEWED">Đã xem xét (REVIEWED)</option>
+              <option value="RESOLVED">Đã giải quyết (RESOLVED)</option>
+            </select>
+          </label>
+          <label>
+            Ghi chú hướng xử lý / Phản hồi cho người dùng
+            <textarea
+              rows={3}
+              placeholder="Nhập ghi chú xử lý..."
+              value={resolutionNote}
+              onChange={(e) => setResolutionNote(e.target.value)}
+            />
+          </label>
+        </>
+      )}
+      <div className="modal-actions">
+        <Button type="button" variant="ghost" onClick={onClose}>Đóng</Button>
+        {onResolveDelete && (
+          <Button
+            type="button"
+            variant="danger"
+            disabled={loading || saving}
+            onClick={async () => {
+              setSaving(true);
+              setError('');
+              try {
+                await onResolveDelete(feedbackId);
+                onClose();
+              } catch (err) {
+                setError(err?.message || 'Không thể xóa phản hồi đã xử lý.');
+                setSaving(false);
+              }
+            }}
+          >
+            Đã xử lý (Xóa DB)
+          </Button>
+        )}
+        <Button type="submit" variant="primary" disabled={loading || saving}>
+          {saving ? 'Đang lưu...' : 'Lưu kết quả xử lý'}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 export function AiFeedback() {
-  const { feedbacks, acknowledgeFb, match, notify } = useStore();
-  const [tab, setTab] = useState('all');
+  const { feedbacks, acknowledgeFb, resolveAndDeleteFb, match, setModal, notify } = useStore();
+  const [catTab, setCatTab] = useState('all');
+  const [statusTab, setStatusTab] = useState('all');
   const [busyId, setBusyId] = useState(null);
 
   const list = feedbacks.filter(
-    (f) => (tab === 'all' || f.category === tab) && match(f.category, f.senderType, f.content, f.status),
+    (f) =>
+      (catTab === 'all' || f.category === catTab) &&
+      (statusTab === 'all' || f.status === statusTab) &&
+      match(f.category, f.senderType, f.senderName, f.content, f.status, f.resolutionNote),
   );
 
-  const handleAck = async (id) => {
+  const handleDoneDelete = async (id) => {
     setBusyId(id);
     try {
-      await acknowledgeFb(id);
+      await resolveAndDeleteFb(id);
     } catch (err) {
-      notify(err.message || 'Không thể ghi nhận phản hồi.');
+      notify(err?.message || 'Không thể xóa phản hồi.');
     } finally {
       setBusyId(null);
     }
   };
 
+  const openDetailModal = (f) => {
+    setModal({
+      title: `Chi tiết & Xử lý Feedback (${f.category})`,
+      className: 'modal-wide',
+      content: (
+        <FeedbackResolutionModal
+          key={f.id}
+          feedbackId={f.id}
+          initialData={f}
+          onResolve={acknowledgeFb}
+          onResolveDelete={resolveAndDeleteFb}
+          onClose={() => setModal(null)}
+        />
+      ),
+    });
+  };
+
   return (
     <>
       <PageHead
-        title="Thao tác Ghi nhận Feedback về AI & Hệ thống"
-        sub="Tiếp nhận đánh giá về Đồng hồ AI, Camera AI và Hạ tầng hệ thống từ bảng feedbacks"
+        title="Tiếp nhận & Xử lý Feedback AI / Hệ thống"
+        sub="Admin xem phản hồi về AI và Hệ thống trong bảng feedbacks; bấm Đã xử lý để xóa khỏi database"
       >
-        <Tabs
-          value={tab}
-          onChange={setTab}
-          items={[
-            ['all', `Tất cả (${feedbacks.length})`],
-            ['AI', `AI (${feedbacks.filter((f) => f.category === 'AI').length})`],
-            ['SYSTEM', `Hệ thống (${feedbacks.filter((f) => f.category === 'SYSTEM').length})`],
-          ]}
-        />
+        <div className="row wrap">
+          <Tabs
+            value={catTab}
+            onChange={setCatTab}
+            items={[
+              ['all', `Tất cả (${feedbacks.length})`],
+              ['AI', `AI (${feedbacks.filter((f) => f.category === 'AI').length})`],
+              ['SYSTEM', `Hệ thống (${feedbacks.filter((f) => f.category === 'SYSTEM').length})`],
+            ]}
+          />
+          <Tabs
+            value={statusTab}
+            onChange={setStatusTab}
+            items={[
+              ['all', 'Mọi trạng thái'],
+              ['NEW', `Chờ xử lý (${feedbacks.filter((f) => f.status === 'NEW').length})`],
+              ['REVIEWED', 'Đang xem xét'],
+              ['RESOLVED', 'Đã giải quyết'],
+            ]}
+          />
+        </div>
       </PageHead>
-      {!list.length && <div className="card empty">Chưa có phản hồi AI / Hệ thống nào trong CSDL.</div>}
+      {!list.length && <div className="card empty">Chưa có phản hồi nào phù hợp.</div>}
       <div className="grid-2 start">
         {list.map((f) => {
           const isDone = f.status !== 'NEW';
@@ -1135,18 +1327,26 @@ export function AiFeedback() {
             <article className="card feedback" key={f.id}>
               <div className="row between">
                 <b>Feedback · {f.category}</b>
-                <Badge tone={isDone ? 'green' : 'orange'}>{isDone ? `Đã ghi nhận (${f.status})` : 'Chờ ghi nhận'}</Badge>
+                <Badge tone={f.status === 'RESOLVED' ? 'green' : isDone ? 'teal' : 'orange'}>
+                  {f.status === 'RESOLVED' ? 'Đã giải quyết' : isDone ? 'Đã xem xét' : 'Chờ xử lý'}
+                </Badge>
               </div>
               <p>"{f.content}"</p>
-              <small>Người gửi: {f.senderType} · {formatDateTime(f.createdAt)}</small>
-              <div className="card-actions">
-                {isDone ? (
-                  <b className="ok-text saved">Đã lưu trạng thái {f.status}</b>
-                ) : (
-                  <Button variant="primary" disabled={busyId === f.id} onClick={() => handleAck(f.id)}>
-                    {busyId === f.id ? 'Đang lưu...' : 'Ghi nhận phản hồi'}
-                  </Button>
-                )}
+              <small>
+                Người gửi: {f.senderName || f.senderType} ({f.senderType}) · {formatDateTime(f.createdAt)}
+              </small>
+              {f.resolutionNote && (
+                <div className="note-box teal" style={{ marginTop: 8 }}>
+                  <b>Hướng xử lý:</b> {f.resolutionNote}
+                </div>
+              )}
+              <div className="card-actions row wrap" style={{ gap: 8 }}>
+                <Button variant="primary" disabled={busyId === f.id} onClick={() => handleDoneDelete(f.id)}>
+                  {busyId === f.id ? 'Đang xóa...' : 'Đã xử lý'}
+                </Button>
+                <Button variant="outline" onClick={() => openDetailModal(f)}>
+                  {isDone ? 'Xem chi tiết & Cập nhật' : 'Xem chi tiết'}
+                </Button>
               </div>
             </article>
           );
@@ -1157,68 +1357,254 @@ export function AiFeedback() {
 }
 
 const defaults = {
-  name: 'CareNest — Cổng Quản trị & Trực Camera',
-  lang: 'Tiếng Việt (UTC+07:00)',
-  refresh: true,
-  maintain: false,
-  fall: true,
-  family: true,
-  auto: true,
-  threshold: '88% (Khuyên dùng)',
-  twoFa: true,
-  log: true,
+  siteName: 'CareNest — Cổng Quản trị & Trực Camera',
+  languageTz: 'Tiếng Việt (UTC+07:00)',
+  autoRefresh: true,
+  maintenanceMode: false,
+  fallAlertPush: true,
+  familyParallelAlert: true,
+  autoDispatchCaregiver: true,
+  aiConfidenceThreshold: '88% (Khuyên dùng)',
+  twoFactorRequired: true,
+  cameraAccessAudit: true,
+  announcementBanner: '',
 };
-
-function loadSettings() {
-  try { return { ...defaults, ...JSON.parse(localStorage.getItem('carenest.settings')) }; } catch { return defaults; }
-}
 
 export function Settings() {
   const { authSession, session, notify, match } = useStore();
-  const [s, setS] = useState(loadSettings);
+  const [s, setS] = useState(defaults);
+  const [updates, setUpdates] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  const [versionTag, setVersionTag] = useState('');
+  const [updateTitle, setUpdateTitle] = useState('');
+  const [environment, setEnvironment] = useState('PRODUCTION');
+  const [changelog, setChangelog] = useState('');
+  const [updateBusy, setUpdateBusy] = useState('');
+
   const user = session?.user || {};
   const adminPhone = authSession?.phone || user.phone || '0901000111';
   const set = (k, v) => setS((x) => ({ ...x, [k]: v }));
-  const save = () => {
-    try { localStorage.setItem('carenest.settings', JSON.stringify(s)); notify('Đã lưu cấu hình giao diện trên trình duyệt.'); }
-    catch { notify('Trình duyệt không cho phép lưu cấu hình.'); }
+
+  const loadAll = async () => {
+    setLoading(true);
+    try {
+      const [ws, su] = await Promise.all([
+        apiRequest('/admins/website-settings'),
+        apiRequest('/admins/system-updates'),
+      ]);
+      if (ws) setS({ ...defaults, ...ws, announcementBanner: ws.announcementBanner || '' });
+      setUpdates(Array.isArray(su) ? su : []);
+    } catch (err) {
+      notify(err?.message || 'Không thể tải cấu hình Website & Bản cập nhật.');
+    } finally {
+      setLoading(false);
+    }
   };
+
+  useEffect(() => {
+    loadAll();
+  }, []);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const updated = await apiRequest('/admins/website-settings', {
+        method: 'PUT',
+        body: {
+          siteName: s.siteName,
+          languageTz: s.languageTz,
+          maintenanceMode: Boolean(s.maintenanceMode),
+          autoRefresh: Boolean(s.autoRefresh),
+          fallAlertPush: Boolean(s.fallAlertPush),
+          familyParallelAlert: Boolean(s.familyParallelAlert),
+          autoDispatchCaregiver: Boolean(s.autoDispatchCaregiver),
+          aiConfidenceThreshold: s.aiConfidenceThreshold,
+          twoFactorRequired: Boolean(s.twoFactorRequired),
+          cameraAccessAudit: Boolean(s.cameraAccessAudit),
+          announcementBanner: s.announcementBanner || '',
+        },
+      });
+      if (updated) setS({ ...defaults, ...updated, announcementBanner: updated.announcementBanner || '' });
+      notify('Đã lưu cấu hình Website vào MySQL.');
+    } catch (err) {
+      notify(err?.message || 'Không thể lưu cấu hình Website.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleCreateUpdate = async (e) => {
+    e.preventDefault();
+    if (!versionTag.trim() || !updateTitle.trim() || !changelog.trim()) {
+      notify('Vui lòng nhập đầy đủ Phiên bản, Tiêu đề và Nội dung cập nhật.');
+      return;
+    }
+    setUpdateBusy('CREATE');
+    try {
+      const created = await apiRequest('/admins/system-updates', {
+        method: 'POST',
+        body: {
+          versionTag: versionTag.trim(),
+          title: updateTitle.trim(),
+          environment,
+          changelog: changelog.trim(),
+        },
+      });
+      setUpdates((prev) => [created, ...prev]);
+      setVersionTag('');
+      setUpdateTitle('');
+      setChangelog('');
+      notify('Đã tạo gói cập nhật mới.');
+    } catch (err) {
+      notify(err?.message || 'Không thể tạo gói cập nhật.');
+    } finally {
+      setUpdateBusy('');
+    }
+  };
+
+  const handleDeploy = async (u) => {
+    setUpdateBusy(`DEPLOY_${u.id}`);
+    try {
+      const updated = await apiRequest(`/admins/system-updates/${u.id}/deploy`, { method: 'POST' });
+      setUpdates((prev) => prev.map((x) => (x.id === u.id ? updated : x)));
+      notify(`Đã triển khai phiên bản ${u.versionTag} (${u.environment}).`);
+    } catch (err) {
+      notify(err?.message || 'Không thể triển khai bản cập nhật.');
+    } finally {
+      setUpdateBusy('');
+    }
+  };
+
+  const handleRollback = async (u) => {
+    setUpdateBusy(`ROLLBACK_${u.id}`);
+    try {
+      const updated = await apiRequest(`/admins/system-updates/${u.id}/rollback`, { method: 'POST' });
+      setUpdates((prev) => prev.map((x) => (x.id === u.id ? updated : x)));
+      notify(`Đã rollback phiên bản ${u.versionTag}.`);
+    } catch (err) {
+      notify(err?.message || 'Không thể rollback bản cập nhật.');
+    } finally {
+      setUpdateBusy('');
+    }
+  };
+
   const row = (k, title, text, options) => match(title, text) && (
     <div className="setting" key={k}>
       <div><b>{title}</b><small>{text}</small></div>
       {options
         ? <select value={s[k]} onChange={(e) => set(k, e.target.value)} aria-label={title}>{options.map((o) => <option key={o}>{o}</option>)}</select>
-        : <button type="button" role="switch" aria-checked={s[k]} aria-label={title} className={`switch ${s[k] ? 'on' : ''}`} onClick={() => set(k, !s[k])} />}
+        : <button type="button" role="switch" aria-checked={Boolean(s[k])} aria-label={title} className={`switch ${s[k] ? 'on' : ''}`} onClick={() => set(k, !s[k])} />}
     </div>
   );
 
   return (
     <>
-      <PageHead title="Cài đặt Web & Hệ thống" sub="Cấu hình cổng vận hành Web và thông tin phiên quản trị hiện tại">
-        <Button variant="primary" icon="save" className="lg" onClick={save}>Lưu cấu hình</Button>
+      <PageHead title="Quản lý Nền tảng Website & Triển khai Cập nhật" sub="Cấu hình hệ thống trên MySQL và quản lý phát hành phiên bản mới">
+        <Button variant="primary" icon="save" className="lg" onClick={save} disabled={loading || saving}>
+          {saving ? 'Đang lưu...' : 'Lưu cấu hình Website'}
+        </Button>
       </PageHead>
       <div className="settings-grid">
         <div className="stack">
           <section className="card">
-            <div className="card-head"><h2><Icon name="language" size={20} />Cấu hình chung cổng Web</h2></div>
+            <div className="card-head"><h2><Icon name="language" size={20} />Cấu hình nền tảng Website</h2></div>
             <div className="grid-2 form">
-              <label>Tên hiển thị cổng Web<input value={s.name} onChange={(e) => set('name', e.target.value)} /></label>
-              <label>Ngôn ngữ & Múi giờ mặc định<select value={s.lang} onChange={(e) => set('lang', e.target.value)}><option>Tiếng Việt (UTC+07:00)</option><option>English (UTC+07:00)</option></select></label>
+              <label>Tên hiển thị cổng Web<input value={s.siteName} onChange={(e) => set('siteName', e.target.value)} /></label>
+              <label>Ngôn ngữ & Múi giờ mặc định<select value={s.languageTz} onChange={(e) => set('languageTz', e.target.value)}><option>Tiếng Việt (UTC+07:00)</option><option>English (UTC+07:00)</option></select></label>
             </div>
-            {row('refresh', 'Tự động làm mới màn hình trực Camera Staff', 'Đồng bộ trạng thái Camera AI và cảnh báo SOS')}
-            {row('maintain', 'Chế độ bảo trì cổng Web', 'Hiển thị thông báo bảo trì khi nâng cấp hệ thống')}
+            <div className="form" style={{ marginTop: 10 }}>
+              <label>Thông báo hệ thống toàn cổng (Announcement Banner)<input placeholder="VD: Hệ thống bảo trì 02:00 - 02:30..." value={s.announcementBanner} onChange={(e) => set('announcementBanner', e.target.value)} /></label>
+            </div>
+            {row('autoRefresh', 'Tự động làm mới màn hình trực Camera Staff', 'Đồng bộ trạng thái Camera AI và cảnh báo SOS')}
+            {row('maintenanceMode', 'Chế độ bảo trì cổng Web', 'Hiển thị thông báo bảo trì khi nâng cấp hệ thống')}
           </section>
           <section className="card">
-            <div className="card-head"><h2><Icon name="smart_toy" size={20} />Luồng Cảnh báo AI & Điều phối</h2><Badge tone="green">API Backend đang kết nối</Badge></div>
-            {row('fall', 'Đẩy cảnh báo té ngã / đột quỵ về trạm Staff', 'Hiển thị luồng SOS ngay khi phát hiện sự cố')}
-            {row('family', 'Gửi cảnh báo song song về App Family Member', 'Đồng bộ tới người thân khi Đồng hồ hoặc Camera AI báo khẩn')}
-            {row('auto', 'Tự động phân công ca Người chăm sóc dịch vụ ngoài', 'Tự động chia ca theo khu vực')}
-            {row('threshold', 'Ngưỡng độ tin cậy tối thiểu của Camera AI', 'Giảm báo động giả trước khi gửi cảnh báo', ['80%', '88% (Khuyên dùng)', '95%'])}
+            <div className="card-head"><h2><Icon name="smart_toy" size={20} />Luồng Cảnh báo AI & Điều phối</h2><Badge tone="green">Đồng bộ MySQL</Badge></div>
+            {row('fallAlertPush', 'Đẩy cảnh báo té ngã / đột quỵ về trạm Staff', 'Hiển thị luồng SOS ngay khi phát hiện sự cố')}
+            {row('familyParallelAlert', 'Gửi cảnh báo song song về App Family Member', 'Đồng bộ tới người thân khi Đồng hồ hoặc Camera AI báo khẩn')}
+            {row('autoDispatchCaregiver', 'Tự động phân công ca Người chăm sóc dịch vụ ngoài', 'Tự động chia ca theo khu vực')}
+            {row('aiConfidenceThreshold', 'Ngưỡng độ tin cậy tối thiểu của Camera AI', 'Giảm báo động giả trước khi gửi cảnh báo', ['80%', '88% (Khuyên dùng)', '95%'])}
           </section>
           <section className="card">
             <div className="card-head"><h2><Icon name="verified_user" size={20} />Bảo mật & Quyền riêng tư Web</h2></div>
-            {row('twoFa', 'Xác thực 2 bước (2FA) cho Admin & Manager', 'Yêu cầu mã OTP khi đăng nhập từ thiết bị lạ')}
-            {row('log', 'Ghi nhật ký xem Camera gia đình', 'Lưu lại mã Staff và thời gian mở luồng Camera')}
+            {row('twoFactorRequired', 'Xác thực 2 bước (OTP) cho Admin & Manager', 'Yêu cầu mã OTP khi đăng nhập')}
+            {row('cameraAccessAudit', 'Ghi nhật ký xem Camera gia đình', 'Lưu lại mã Staff và thời gian mở luồng Camera')}
+          </section>
+
+          <section className="card">
+            <div className="card-head">
+              <h2><Icon name="system_update" size={20} />Quản lý & Triển khai Bản cập nhật Hệ thống</h2>
+            </div>
+            <form className="form" style={{ marginBottom: 16 }} onSubmit={handleCreateUpdate}>
+              <div className="grid-3">
+                <label>
+                  Phiên bản *
+                  <input placeholder="VD: v2.5.0" value={versionTag} onChange={(e) => setVersionTag(e.target.value)} />
+                </label>
+                <label>
+                  Tiêu đề bản cập nhật *
+                  <input placeholder="VD: Cập nhật nhận diện đột quỵ AI" value={updateTitle} onChange={(e) => setUpdateTitle(e.target.value)} />
+                </label>
+                <label>
+                  Môi trường triển khai
+                  <select value={environment} onChange={(e) => setEnvironment(e.target.value)}>
+                    <option value="PRODUCTION">PRODUCTION (Web & API)</option>
+                    <option value="STAGING">STAGING</option>
+                    <option value="MOBILE">MOBILE APP</option>
+                    <option value="WATCH">SMARTWATCH</option>
+                  </select>
+                </label>
+              </div>
+              <label>
+                Ghi chú thay đổi (Changelog) *
+                <textarea rows={2} placeholder="Mô tả các tính năng và bản vá trong lần phát hành..." value={changelog} onChange={(e) => setChangelog(e.target.value)} />
+              </label>
+              <div className="row right">
+                <Button variant="primary" icon="publish" type="submit" disabled={Boolean(updateBusy)}>
+                  {updateBusy === 'CREATE' ? 'Đang tạo...' : 'Tạo gói cập nhật'}
+                </Button>
+              </div>
+            </form>
+
+            <Table
+              head={['Phiên bản & Tiêu đề', 'Môi trường', 'Trạng thái', 'Triển khai', 'Thao tác']}
+              empty={loading ? 'Đang tải danh sách cập nhật...' : 'Chưa có gói cập nhật nào.'}
+            >
+              {updates.map((u) => (
+                <tr key={u.id}>
+                  <td>
+                    <b>{u.versionTag} · {u.title}</b>
+                    <small>{u.changelog}</small>
+                  </td>
+                  <td><Badge tone="blue">{u.environment}</Badge></td>
+                  <td>
+                    <Badge tone={u.deploymentStatus === 'DEPLOYED' ? 'green' : u.deploymentStatus === 'ROLLED_BACK' ? 'red' : 'orange'}>
+                      {u.deploymentStatus}
+                    </Badge>
+                  </td>
+                  <td>
+                    <small>{u.deployedByAdminName || '—'}</small>
+                    {u.deployedAt && <small style={{ display: 'block' }}>{formatDateTime(u.deployedAt)}</small>}
+                  </td>
+                  <td>
+                    <div className="row tight right">
+                      {u.deploymentStatus !== 'DEPLOYED' && (
+                        <Button variant="primary" disabled={Boolean(updateBusy)} onClick={() => handleDeploy(u)}>
+                          {updateBusy === `DEPLOY_${u.id}` ? 'Đang triển khai...' : 'Triển khai'}
+                        </Button>
+                      )}
+                      {u.deploymentStatus === 'DEPLOYED' && (
+                        <Button variant="danger-soft" disabled={Boolean(updateBusy)} onClick={() => handleRollback(u)}>
+                          {updateBusy === `ROLLBACK_${u.id}` ? 'Đang rollback...' : 'Rollback'}
+                        </Button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </Table>
           </section>
         </div>
         <div className="stack">
@@ -1235,9 +1621,273 @@ export function Settings() {
             <div className="info-box">
               <div className="row between"><span>Số điện thoại</span><b>{adminPhone}</b></div>
               <div className="row between"><span>Trạng thái</span><b className="ok-text">{user.status || 'ACTIVE'}</b></div>
+              <div className="row between"><span>Cập nhật gần nhất</span><b>{s.updatedAt ? formatDateTime(s.updatedAt) : 'Mới nhất'}</b></div>
             </div>
           </section>
         </div>
+      </div>
+    </>
+  );
+}
+
+export function ApiKeyManagement() {
+  const { notify, match } = useStore();
+  const [keys, setKeys] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [name, setName] = useState('');
+  const [scope, setScope] = useState('ALL');
+  const [busy, setBusy] = useState(false);
+  const [createdKey, setCreatedKey] = useState(null);
+
+  const loadKeys = async () => {
+    setLoading(true);
+    try {
+      const data = await apiRequest('/admins/api-keys');
+      setKeys(Array.isArray(data) ? data : []);
+    } catch (err) {
+      notify(err?.message || 'Không thể tải danh sách API Key.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadKeys();
+  }, []);
+
+  const handleCreate = async (e) => {
+    e.preventDefault();
+    if (!name.trim()) {
+      notify('Vui lòng nhập tên API Key.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const created = await apiRequest('/admins/api-keys', {
+        method: 'POST',
+        body: { name: name.trim(), scope },
+      });
+      setCreatedKey(created);
+      setName('');
+      setKeys((prev) => [created, ...prev]);
+      notify('Đã tạo API Key mới.');
+    } catch (err) {
+      notify(err?.message || 'Không thể tạo API Key.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRevoke = async (id) => {
+    try {
+      const updated = await apiRequest(`/admins/api-keys/${id}/revoke`, { method: 'PATCH' });
+      setKeys((prev) => prev.map((k) => (k.id === id ? updated : k)));
+      notify('Đã thu hồi API Key.');
+    } catch (err) {
+      notify(err?.message || 'Không thể thu hồi API Key.');
+    }
+  };
+
+  const handleDelete = async (id) => {
+    try {
+      await apiRequest(`/admins/api-keys/${id}`, { method: 'DELETE' });
+      setKeys((prev) => prev.filter((k) => k.id !== id));
+      notify('Đã xóa API Key.');
+    } catch (err) {
+      notify(err?.message || 'Không thể xóa API Key.');
+    }
+  };
+
+  const filtered = keys.filter((k) => match(k.name, k.keyMask, k.scope, k.status));
+
+  return (
+    <>
+      <PageHead
+        title="Quản lý API Key"
+        sub="Tạo, thu hồi và quản lý API Key tích hợp hệ thống"
+      >
+        <Button variant="outline" icon="refresh" onClick={loadKeys}>
+          Làm mới
+        </Button>
+      </PageHead>
+
+      {createdKey?.plainKey && (
+        <div className="alert-banner warn" style={{ marginBottom: 16 }}>
+          <Icon name="key" size={20} />
+          <div style={{ flex: 1 }}>
+            <b>API Key mới ({createdKey.name}):</b>{' '}
+            <code style={{ userSelect: 'all', fontWeight: 700 }}>{createdKey.plainKey}</code>
+            <div><small>Vui lòng sao chép ngay, khóa này chỉ hiển thị một lần.</small></div>
+          </div>
+          <Button variant="ghost" onClick={() => setCreatedKey(null)}>Đóng</Button>
+        </div>
+      )}
+
+      <section className="card" style={{ marginBottom: 16 }}>
+        <form className="row wrap" style={{ gap: 12, alignItems: 'flex-end' }} onSubmit={handleCreate}>
+          <label style={{ flex: 2, minWidth: 220 }}>
+            Tên API Key *
+            <input
+              placeholder="VD: Mobile Gateway / AI Stream Service"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </label>
+          <label style={{ flex: 1, minWidth: 160 }}>
+            Phạm vi
+            <select value={scope} onChange={(e) => setScope(e.target.value)}>
+              <option value="ALL">ALL (Toàn hệ thống)</option>
+              <option value="READ_ONLY">READ_ONLY</option>
+              <option value="AI_STREAM">AI_STREAM</option>
+              <option value="WATCH_SYNC">WATCH_SYNC</option>
+            </select>
+          </label>
+          <Button variant="primary" icon="add" type="submit" disabled={busy}>
+            {busy ? 'Đang tạo...' : 'Tạo API Key'}
+          </Button>
+        </form>
+      </section>
+
+      <div className="card flush">
+        <Table
+          head={['Tên API Key', 'Mã hiển thị', 'Phạm vi', 'Trạng thái', 'Người tạo & Ngày tạo', 'Thao tác']}
+          empty={loading ? 'Đang tải API Key...' : 'Chưa có API Key nào.'}
+        >
+          {filtered.map((k) => (
+            <tr key={k.id}>
+              <td><b>{k.name}</b></td>
+              <td><code>{k.keyMask}</code></td>
+              <td><Badge tone="blue">{k.scope}</Badge></td>
+              <td>
+                <Badge tone={k.status === 'ACTIVE' ? 'green' : 'red'}>
+                  {k.status === 'ACTIVE' ? 'Hoạt động' : 'Đã thu hồi'}
+                </Badge>
+              </td>
+              <td>
+                <b>{k.createdByAdminName || 'Admin'}</b>
+                <small>{formatDateTime(k.createdAt)}</small>
+              </td>
+              <td>
+                <div className="row tight right">
+                  {k.status === 'ACTIVE' && (
+                    <Button variant="danger-soft" onClick={() => handleRevoke(k.id)}>
+                      Thu hồi
+                    </Button>
+                  )}
+                  <Button variant="outline" icon="delete" onClick={() => handleDelete(k.id)}>
+                    Xóa
+                  </Button>
+                </div>
+              </td>
+            </tr>
+          ))}
+        </Table>
+      </div>
+    </>
+  );
+}
+
+export function SystemAuditLogs() {
+  const { notify, search } = useStore();
+  const [logs, setLogs] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [roleFilter, setRoleFilter] = useState('ALL');
+  const [page, setPage] = useState(0);
+  const [size, setSize] = useState(20);
+  const [totalItems, setTotalItems] = useState(0);
+
+  const loadLogs = async (nextPage = page, nextSize = size, nextRole = roleFilter, q = search) => {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams({
+        page: String(nextPage),
+        size: String(nextSize),
+      });
+      if (nextRole && nextRole !== 'ALL') params.set('actorRole', nextRole);
+      if (q && q.trim()) params.set('search', q.trim());
+      const res = await apiRequest(`/admins/audit-logs?${params.toString()}`);
+      setLogs(Array.isArray(res?.items) ? res.items : []);
+      setTotalItems(Number(res?.totalItems || 0));
+    } catch (err) {
+      notify(err?.message || 'Không thể tải System Audit Log.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadLogs(page, size, roleFilter, search);
+  }, [page, size, roleFilter, search]);
+
+  return (
+    <>
+      <PageHead
+        title="System Audit Log"
+        sub="Nhật ký đầy đủ tất cả thao tác trên toàn hệ thống"
+      >
+        <Button variant="outline" icon="refresh" onClick={() => loadLogs(page, size, roleFilter, search)}>
+          Làm mới
+        </Button>
+      </PageHead>
+
+      <div className="card flush">
+        <div className="card-head pad">
+          <h2><Icon name="history" size={20} />Lịch sử thao tác hệ thống ({totalItems})</h2>
+          <Tabs
+            value={roleFilter}
+            onChange={(next) => {
+              setRoleFilter(next);
+              setPage(0);
+            }}
+            items={[
+              ['ALL', 'Tất cả'],
+              ['ADMIN', 'Admin'],
+              ['MANAGER', 'Manager'],
+              ['STAFF', 'Staff'],
+              ['FAMILY_MEMBER', 'Gia đình'],
+              ['CAREGIVER', 'Người chăm sóc'],
+              ['GUEST', 'Khách'],
+            ]}
+          />
+        </div>
+        <Table
+          head={['Thời gian', 'Người thực hiện', 'Hành động', 'Endpoint', 'IP & Kết quả']}
+          empty={loading ? 'Đang tải nhật ký hệ thống...' : 'Chưa có nhật ký thao tác nào.'}
+        >
+          {logs.map((l) => (
+            <tr key={l.id}>
+              <td><small>{formatDateTime(l.createdAt)}</small></td>
+              <td>
+                <b>{l.actorName || 'Hệ thống'}</b>
+                <small>{l.actorRole || 'UNKNOWN'}</small>
+              </td>
+              <td>
+                <Badge tone="teal">{l.action}</Badge>
+                {l.resourceType && <small style={{ display: 'block' }}>{l.resourceType}</small>}
+              </td>
+              <td style={{ maxWidth: 300 }}>
+                <b>{l.httpMethod}</b> <code>{l.endpoint}</code>
+                {l.details && <small style={{ display: 'block' }}>{l.details}</small>}
+              </td>
+              <td>
+                <Badge tone={l.statusCode >= 400 ? 'red' : 'green'}>HTTP {l.statusCode}</Badge>
+                <small style={{ display: 'block' }}>{l.ipAddress || '—'}</small>
+              </td>
+            </tr>
+          ))}
+        </Table>
+        <Pagination
+          page={page + 1}
+          pageSize={size}
+          totalItems={totalItems}
+          onPageChange={(p) => setPage(p - 1)}
+          onPageSizeChange={(s) => {
+            setSize(s);
+            setPage(0);
+          }}
+          pageSizeOptions={[10, 20, 50]}
+          label="bản ghi Audit Log"
+        />
       </div>
     </>
   );

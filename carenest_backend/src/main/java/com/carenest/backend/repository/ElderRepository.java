@@ -14,7 +14,6 @@ public interface ElderRepository extends JpaRepository<Elder, String> {
     Optional<Elder> findByPhone(String phone);
     Optional<Elder> findByIdAndAccountStatus(String id, AccountStatus status);
     boolean existsByPhone(String phone);
-    boolean existsByPhoneAndIdNot(String phone, String id);
     Page<Elder> findByFamilyMember_Id(String id, Pageable page);
     Page<Elder> findByAssignedStaff_Id(String id, Pageable page);
     List<Elder> findByAssignedStaff_Id(String id);

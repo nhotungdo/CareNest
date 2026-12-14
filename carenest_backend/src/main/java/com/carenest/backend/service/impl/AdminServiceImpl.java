@@ -3,21 +3,32 @@ package com.carenest.backend.service.impl;
 import com.carenest.backend.dto.request.AdminAccountStatusRequest;
 import com.carenest.backend.dto.request.AdminCreateAccountRequest;
 import com.carenest.backend.dto.request.AdminUpdateAccountRequest;
+import com.carenest.backend.dto.request.ApiKeyCreateRequest;
+import com.carenest.backend.dto.request.SystemUpdateCreateRequest;
 import com.carenest.backend.dto.request.UpdateRolePermissionRequest;
+import com.carenest.backend.dto.request.WebsiteSettingRequest;
 import com.carenest.backend.dto.response.AdminAccountResponse;
 import com.carenest.backend.dto.response.AdminResponse;
+import com.carenest.backend.dto.response.ApiKeyResponse;
+import com.carenest.backend.dto.response.PagePermissionItemResponse;
 import com.carenest.backend.dto.response.PageResponse;
 import com.carenest.backend.dto.response.RolePermissionMatrixResponse;
+import com.carenest.backend.dto.response.SystemAuditLogResponse;
+import com.carenest.backend.dto.response.SystemUpdateResponse;
+import com.carenest.backend.dto.response.WebsiteSettingResponse;
 import com.carenest.backend.entity.Admin;
+import com.carenest.backend.entity.ApiKey;
 import com.carenest.backend.entity.Caregiver;
-import com.carenest.backend.entity.Elder;
 import com.carenest.backend.entity.FamilyMember;
 import com.carenest.backend.entity.Manager;
+import com.carenest.backend.entity.Permission;
 import com.carenest.backend.entity.RolePermission;
 import com.carenest.backend.entity.Staff;
+import com.carenest.backend.entity.SystemAuditLog;
+import com.carenest.backend.entity.SystemUpdate;
+import com.carenest.backend.entity.WebsiteSetting;
 import com.carenest.backend.enums.AccountStatus;
 import com.carenest.backend.enums.AdminStatus;
-import com.carenest.backend.enums.ElderProfileStatus;
 import com.carenest.backend.enums.Gender;
 import com.carenest.backend.enums.RecruitmentStatus;
 import com.carenest.backend.enums.UserRole;
@@ -27,6 +38,7 @@ import com.carenest.backend.exception.ConflictException;
 import com.carenest.backend.exception.ForbiddenException;
 import com.carenest.backend.exception.ResourceNotFoundException;
 import com.carenest.backend.repository.AdminRepository;
+import com.carenest.backend.repository.ApiKeyRepository;
 import com.carenest.backend.repository.CaregiverRepository;
 import com.carenest.backend.repository.ElderRepository;
 import com.carenest.backend.repository.EmergencyAlertRepository;
@@ -34,21 +46,30 @@ import com.carenest.backend.repository.EmergencyDispatchLogRepository;
 import com.carenest.backend.repository.FamilyMemberRepository;
 import com.carenest.backend.repository.ManagerRepository;
 import com.carenest.backend.repository.MonitoringShiftRepository;
+import com.carenest.backend.repository.PermissionRepository;
 import com.carenest.backend.repository.ProblemSolvingRepository;
 import com.carenest.backend.repository.RolePermissionRepository;
 import com.carenest.backend.repository.ServiceRequestRepository;
 import com.carenest.backend.repository.ShiftHandoverRepository;
 import com.carenest.backend.repository.StaffRepository;
+import com.carenest.backend.repository.SystemAuditLogRepository;
+import com.carenest.backend.repository.SystemUpdateRepository;
+import com.carenest.backend.repository.WebsiteSettingRepository;
 import com.carenest.backend.security.CustomUserDetails;
+import com.carenest.backend.security.VietnameseNameValidator;
 import com.carenest.backend.service.AdminService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -68,11 +89,47 @@ public class AdminServiceImpl implements AdminService {
     private static final Pattern PHONE_PATTERN = Pattern.compile("^0\\d{9}$");
     private static final String ARCHIVED_PROMOTED_NOTE = "[CHUYỂN VAI TRÒ SANG MANAGER]";
     private static final List<UserRole> MATRIX_ROLES = List.of(
-            UserRole.ADMIN,
             UserRole.MANAGER,
             UserRole.STAFF,
+            UserRole.ADMIN,
             UserRole.FAMILY_MEMBER,
             UserRole.CAREGIVER);
+
+    private static final List<PagePermissionItemResponse> DEFAULT_MANAGER_PAGES = List.of(
+            new PagePermissionItemResponse("MANAGER_ELDERS", UserRole.MANAGER, "/manager/elders",
+                    "Người cao tuổi & SĐT Khẩn",
+                    "Quản lý, tạo mới & chỉnh sửa tài khoản/hồ sơ Người cao tuổi và Liên hệ khẩn cấp (UC-05)", 1),
+            new PagePermissionItemResponse("MANAGER_STAFFS", UserRole.MANAGER, "/manager/staffs",
+                    "Quản lý Staff", "Quản lý hồ sơ Monitoring Staff trực Camera AI (UC-37)", 2),
+            new PagePermissionItemResponse("MANAGER_SHIFTS", UserRole.MANAGER, "/manager/shifts",
+                    "Lịch ca trực", "Lập lịch và điều phối ca trực 3 ca Sáng/Chiều/Đêm (UC-37)", 3),
+            new PagePermissionItemResponse("MANAGER_TEMPLATES", UserRole.MANAGER, "/manager/templates",
+                    "Mẫu câu hỏi xác minh", "Quản lý bộ câu hỏi xác minh giọng nói AI trên Đồng hồ", 4),
+            new PagePermissionItemResponse("MANAGER_APPROVALS", UserRole.MANAGER, "/manager/approvals",
+                    "Phê duyệt hồ sơ", "Xét duyệt hồ sơ tuyển dụng Người chăm sóc (UC-07)", 5),
+            new PagePermissionItemResponse("MANAGER_ASSIGNMENTS", UserRole.MANAGER, "/manager/assignments",
+                    "Phân công công việc", "Theo dõi Staff theo ca và phân công yêu cầu dịch vụ Người chăm sóc", 6),
+            new PagePermissionItemResponse("MANAGER_DEVICES", UserRole.MANAGER, "/manager/devices",
+                    "Quản lý thiết bị", "Liên kết & quản lý Camera AI và Smartwatch theo hồ sơ Người cao tuổi (UC-08)", 7),
+            new PagePermissionItemResponse("MANAGER_THRESHOLDS", UserRole.MANAGER, "/manager/thresholds",
+                    "Ngưỡng sức khỏe", "Cấu hình ngưỡng nhịp tim & SpO2 cho Smartwatch (UC-13)", 8),
+            new PagePermissionItemResponse("MANAGER_PROFILES", UserRole.MANAGER, "/manager/profiles",
+                    "Hồ sơ chung", "Xem tổng hợp hồ sơ Người cao tuổi, Staff và Người chăm sóc", 9),
+            new PagePermissionItemResponse("MANAGER_FEEDBACK", UserRole.MANAGER, "/manager/feedback",
+                    "Feedback Caregiver", "Tiếp nhận & xử lý phản hồi về chất lượng Người chăm sóc", 10),
+            new PagePermissionItemResponse("MANAGER_IMPORT", UserRole.MANAGER, "/manager/import",
+                    "Nhập Excel", "Nhập dữ liệu danh sách từ tệp Excel", 11)
+    );
+
+    private static final List<PagePermissionItemResponse> DEFAULT_STAFF_PAGES = List.of(
+            new PagePermissionItemResponse("STAFF_ALERTS", UserRole.STAFF, "/staff",
+                    "Cảnh báo AI & SOS",
+                    "Giám sát luồng Camera, cảnh báo SOS từ Đồng hồ AI và xử lý sự cố (UC-16, UC-17, UC-18)", 1),
+            new PagePermissionItemResponse("STAFF_BRIEFING", UserRole.STAFF, "/staff/briefing",
+                    "Họp ca & Bàn giao", "Lập, xem và xác nhận biên bản họp ca & bàn giao ca trực", 2),
+            new PagePermissionItemResponse("STAFF_FAMILIES", UserRole.STAFF, "/staff/families",
+                    "Hộ được phân công", "Xem danh sách hộ Người cao tuổi & SĐT khẩn cấp được phân công", 3)
+    );
 
     private final AdminRepository repository;
     private final ManagerRepository managers;
@@ -80,6 +137,7 @@ public class AdminServiceImpl implements AdminService {
     private final FamilyMemberRepository familyMembers;
     private final ElderRepository elders;
     private final CaregiverRepository caregivers;
+    private final PermissionRepository permissions;
     private final RolePermissionRepository rolePermissions;
     private final MonitoringShiftRepository monitoringShifts;
     private final EmergencyAlertRepository emergencyAlerts;
@@ -87,6 +145,10 @@ public class AdminServiceImpl implements AdminService {
     private final ProblemSolvingRepository problemSolvings;
     private final ShiftHandoverRepository shiftHandovers;
     private final EmergencyDispatchLogRepository dispatchLogs;
+    private final ApiKeyRepository apiKeys;
+    private final SystemAuditLogRepository auditLogs;
+    private final WebsiteSettingRepository websiteSettings;
+    private final SystemUpdateRepository systemUpdates;
     private final PasswordEncoder passwordEncoder;
     private final ObjectMapper objectMapper;
 
@@ -104,7 +166,6 @@ public class AdminServiceImpl implements AdminService {
         requireAdmin(actor);
         ApiPage.of(page, size);
 
-        Map<UserRole, List<String>> roleDefaults = loadRoleDefaultPermissionsMap();
         List<Manager> managerRows = (role == null || role == UserRole.MANAGER || role == UserRole.STAFF)
                 ? safeList(managers.findAll())
                 : List.of();
@@ -118,22 +179,17 @@ public class AdminServiceImpl implements AdminService {
             safeList(repository.findAll()).forEach(a -> all.add(mapAdmin(a)));
         }
         if (role == null || role == UserRole.MANAGER) {
-            managerRows.forEach(m -> all.add(mapManager(m, roleDefaults.get(UserRole.MANAGER))));
+            managerRows.forEach(m -> all.add(mapManager(m)));
         }
         if (role == null || role == UserRole.STAFF) {
             safeList(staffs.findAll()).stream()
                     .filter(s -> !(s.getAccountStatus() == AccountStatus.LOCKED
                             && ARCHIVED_PROMOTED_NOTE.equals(s.getDispatchNotes())
                             && managerPhones.contains(s.getPhone())))
-                    .forEach(s -> all.add(mapStaff(s, roleDefaults.get(UserRole.STAFF))));
+                    .forEach(s -> all.add(mapStaff(s)));
         }
         if (role == null || role == UserRole.FAMILY_MEMBER) {
             safeList(familyMembers.findAll()).forEach(f -> all.add(mapFamily(f)));
-        }
-        if (role == null || role == UserRole.ELDER) {
-            safeList(elders.findAll()).stream()
-                    .filter(e -> e.getFamilyMember() == null && e.getPhone() != null && !e.getPhone().isBlank())
-                    .forEach(e -> all.add(mapSoloElder(e)));
         }
         if (role == null || role == UserRole.CAREGIVER) {
             safeList(caregivers.findAll()).forEach(c -> all.add(mapCaregiver(c)));
@@ -165,10 +221,9 @@ public class AdminServiceImpl implements AdminService {
             throw new BadRequestException();
         }
         Admin actingAdmin = repository.findById(actor.id()).orElse(null);
-        String fullName = request.fullName().trim();
+        String fullName = VietnameseNameValidator.normalizeAndValidate(request.fullName(), "Họ và tên");
         String phone = normalizeAndValidatePhone(request.phone());
         String passwordHash = passwordEncoder.encode(request.password());
-        Map<UserRole, List<String>> roleDefaults = loadRoleDefaultPermissionsMap();
 
         return switch (request.role()) {
             case ADMIN -> {
@@ -191,9 +246,8 @@ public class AdminServiceImpl implements AdminService {
                 manager.setPhone(phone);
                 manager.setFullName(fullName);
                 manager.setPasswordHash(passwordHash);
-                manager.setPermissions(toPermissionsJson(request.permissions()));
                 manager.setAccountStatus(AccountStatus.ACTIVE);
-                yield mapManager(managers.save(manager), roleDefaults.get(UserRole.MANAGER));
+                yield mapManager(managers.save(manager));
             }
             case STAFF -> {
                 if (staffs.existsByPhone(phone)) {
@@ -213,13 +267,12 @@ public class AdminServiceImpl implements AdminService {
                 staff.setEmergencySkills(normalizeOrDefault(
                         request.emergencySkills(), "Giám sát Camera AI, Xử lý SOS, Điều phối 115"));
                 staff.setMaxConcurrentElders(request.maxConcurrentElders() != null ? request.maxConcurrentElders() : 10);
-                staff.setPermissions(toPermissionsJson(request.permissions()));
                 staff.setIsOnlineOnDuty(false);
                 staff.setAccountStatus(AccountStatus.ACTIVE);
-                yield mapStaff(staffs.save(staff), roleDefaults.get(UserRole.STAFF));
+                yield mapStaff(staffs.save(staff));
             }
             case FAMILY_MEMBER -> {
-                if (familyMembers.existsByPhone(phone) || elders.existsByPhone(phone)) {
+                if (familyMembers.existsByPhone(phone)) {
                     throw new ConflictException();
                 }
                 FamilyMember family = new FamilyMember();
@@ -229,24 +282,6 @@ public class AdminServiceImpl implements AdminService {
                 family.setPasswordHash(passwordHash);
                 family.setAccountStatus(AccountStatus.ACTIVE);
                 yield mapFamily(familyMembers.save(family));
-            }
-            case ELDER -> {
-                if (elders.existsByPhone(phone) || familyMembers.existsByPhone(phone)) {
-                    throw new ConflictException();
-                }
-                Elder elder = new Elder();
-                elder.setFamilyMember(null);
-                elder.setPhone(phone);
-                elder.setPasswordHash(passwordHash);
-                elder.setAccountStatus(AccountStatus.ACTIVE);
-                elder.setGender(Gender.FEMALE);
-                elder.setFullName(ElderServiceImpl.formatElderHonorificName(fullName, Gender.FEMALE));
-                elder.setDateOfBirth(LocalDate.of(1950, 1, 1));
-                elder.setRelationshipWithFamily(null);
-                elder.setHomeAddress("Chưa cập nhật địa chỉ");
-                elder.setLocalEmergencyPhone(phone);
-                elder.setProfileStatus(ElderProfileStatus.ACTIVE);
-                yield mapSoloElder(elders.save(elder));
             }
             case CAREGIVER -> {
                 if (caregivers.existsByPhone(phone)) {
@@ -268,14 +303,13 @@ public class AdminServiceImpl implements AdminService {
     public AdminAccountResponse updateAccount(
             CustomUserDetails actor, UserRole targetRole, String id, AdminUpdateAccountRequest request) {
         requireAdmin(actor);
-        String fullName = request.fullName().trim();
+        String fullName = VietnameseNameValidator.normalizeAndValidate(request.fullName(), "Họ và tên");
         String phone = normalizeAndValidatePhone(request.phone());
         String newPasswordHash = encodeOptionalPassword(request.password());
-        Map<UserRole, List<String>> roleDefaults = loadRoleDefaultPermissionsMap();
 
         if (request.newRole() != null && request.newRole() != targetRole) {
             return switchStaffManagerRole(actor, targetRole, request.newRole(), id, fullName, phone, newPasswordHash,
-                    request, roleDefaults);
+                    request);
         }
 
         return switch (targetRole) {
@@ -304,10 +338,7 @@ public class AdminServiceImpl implements AdminService {
                 if (request.status() != null) {
                     manager.setAccountStatus(request.status());
                 }
-                if (request.permissions() != null) {
-                    manager.setPermissions(toPermissionsJson(request.permissions()));
-                }
-                yield mapManager(managers.save(manager), roleDefaults.get(UserRole.MANAGER));
+                yield mapManager(managers.save(manager));
             }
             case STAFF -> {
                 Staff staff = staffs.findById(id).orElseThrow(ResourceNotFoundException::new);
@@ -348,14 +379,11 @@ public class AdminServiceImpl implements AdminService {
                         staff.setIsOnlineOnDuty(false);
                     }
                 }
-                if (request.permissions() != null) {
-                    staff.setPermissions(toPermissionsJson(request.permissions()));
-                }
-                yield mapStaff(staffs.save(staff), roleDefaults.get(UserRole.STAFF));
+                yield mapStaff(staffs.save(staff));
             }
             case FAMILY_MEMBER -> {
                 FamilyMember family = familyMembers.findById(id).orElseThrow(ResourceNotFoundException::new);
-                if (familyMembers.existsByPhoneAndIdNot(phone, id) || elders.existsByPhone(phone)) {
+                if (familyMembers.existsByPhoneAndIdNot(phone, id)) {
                     throw new ConflictException();
                 }
                 family.setFullName(fullName);
@@ -367,21 +395,6 @@ public class AdminServiceImpl implements AdminService {
                     family.setAccountStatus(request.status());
                 }
                 yield mapFamily(familyMembers.save(family));
-            }
-            case ELDER -> {
-                Elder elder = elders.findById(id).orElseThrow(ResourceNotFoundException::new);
-                if (elders.existsByPhoneAndIdNot(phone, id) || familyMembers.existsByPhone(phone)) {
-                    throw new ConflictException();
-                }
-                elder.setFullName(ElderServiceImpl.formatElderHonorificName(fullName, elder.getGender()));
-                elder.setPhone(phone);
-                if (newPasswordHash != null) {
-                    elder.setPasswordHash(newPasswordHash);
-                }
-                if (request.status() != null) {
-                    elder.setAccountStatus(request.status());
-                }
-                yield mapSoloElder(elders.save(elder));
             }
             case CAREGIVER -> {
                 Caregiver caregiver = caregivers.findById(id).orElseThrow(ResourceNotFoundException::new);
@@ -409,8 +422,7 @@ public class AdminServiceImpl implements AdminService {
             String fullName,
             String phone,
             String newPasswordHash,
-            AdminUpdateAccountRequest request,
-            Map<UserRole, List<String>> roleDefaults) {
+            AdminUpdateAccountRequest request) {
         Admin actingAdmin = repository.findById(actor.id()).orElse(null);
 
         if (currentRole == UserRole.STAFF && nextRole == UserRole.MANAGER) {
@@ -456,13 +468,12 @@ public class AdminServiceImpl implements AdminService {
             manager.setPhone(phone);
             manager.setPasswordHash(passwordHash);
             manager.setAccountStatus(status);
-            manager.setPermissions(toPermissionsJson(request.permissions()));
-            return mapManager(managers.save(manager), roleDefaults.get(UserRole.MANAGER));
+            return mapManager(managers.save(manager));
         }
 
         if (currentRole == UserRole.MANAGER && nextRole == UserRole.STAFF) {
             Manager manager = managers.findById(id).orElseThrow(ResourceNotFoundException::new);
-            OptionalStaffStubCleanup(phone);
+            cleanupArchivedStaffStub(phone);
             if (staffs.existsByPhone(phone)) {
                 throw new ConflictException("Số điện thoại " + phone + " đã tồn tại ở vai trò Staff.");
             }
@@ -497,16 +508,15 @@ public class AdminServiceImpl implements AdminService {
             staff.setEmergencySkills(normalizeOrDefault(
                     request.emergencySkills(), "Giám sát Camera AI, Xử lý SOS, Điều phối 115"));
             staff.setMaxConcurrentElders(request.maxConcurrentElders() != null ? request.maxConcurrentElders() : 10);
-            staff.setPermissions(toPermissionsJson(request.permissions()));
             staff.setIsOnlineOnDuty(false);
             staff.setAccountStatus(status);
-            return mapStaff(staffs.save(staff), roleDefaults.get(UserRole.STAFF));
+            return mapStaff(staffs.save(staff));
         }
 
         throw new BadRequestException("Chỉ hỗ trợ chuyển đổi vai trò giữa Staff trực camera và Manager.");
     }
 
-    private void OptionalStaffStubCleanup(String phone) {
+    private void cleanupArchivedStaffStub(String phone) {
         staffs.findByPhone(phone)
                 .filter(s -> s.getAccountStatus() == AccountStatus.LOCKED
                         && ARCHIVED_PROMOTED_NOTE.equals(s.getDispatchNotes())
@@ -529,7 +539,6 @@ public class AdminServiceImpl implements AdminService {
         if (targetRole == UserRole.ADMIN && actor.id().equals(id) && lock) {
             throw new BadRequestException();
         }
-        Map<UserRole, List<String>> roleDefaults = loadRoleDefaultPermissionsMap();
         return switch (targetRole) {
             case ADMIN -> {
                 Admin admin = repository.findById(id).orElseThrow(ResourceNotFoundException::new);
@@ -539,7 +548,7 @@ public class AdminServiceImpl implements AdminService {
             case MANAGER -> {
                 Manager manager = managers.findById(id).orElseThrow(ResourceNotFoundException::new);
                 manager.setAccountStatus(lock ? AccountStatus.LOCKED : AccountStatus.ACTIVE);
-                yield mapManager(managers.save(manager), roleDefaults.get(UserRole.MANAGER));
+                yield mapManager(managers.save(manager));
             }
             case STAFF -> {
                 Staff staff = staffs.findById(id).orElseThrow(ResourceNotFoundException::new);
@@ -547,17 +556,12 @@ public class AdminServiceImpl implements AdminService {
                 if (lock) {
                     staff.setIsOnlineOnDuty(false);
                 }
-                yield mapStaff(staffs.save(staff), roleDefaults.get(UserRole.STAFF));
+                yield mapStaff(staffs.save(staff));
             }
             case FAMILY_MEMBER -> {
                 FamilyMember family = familyMembers.findById(id).orElseThrow(ResourceNotFoundException::new);
                 family.setAccountStatus(lock ? AccountStatus.LOCKED : AccountStatus.ACTIVE);
                 yield mapFamily(familyMembers.save(family));
-            }
-            case ELDER -> {
-                Elder elder = elders.findById(id).orElseThrow(ResourceNotFoundException::new);
-                elder.setAccountStatus(lock ? AccountStatus.LOCKED : AccountStatus.ACTIVE);
-                yield mapSoloElder(elders.save(elder));
             }
             case CAREGIVER -> {
                 Caregiver caregiver = caregivers.findById(id).orElseThrow(ResourceNotFoundException::new);
@@ -570,7 +574,8 @@ public class AdminServiceImpl implements AdminService {
     @Override
     public List<RolePermissionMatrixResponse> getRolesPermissions(CustomUserDetails actor) {
         requireAdmin(actor);
-        Map<UserRole, RolePermissionMatrixResponse> defaults = defaultRoleMatrixMap();
+        Map<UserRole, List<PagePermissionItemResponse>> catalogByRole = loadPageCatalogByRole();
+        Map<UserRole, RolePermissionMatrixResponse> defaults = defaultRoleMatrixMap(catalogByRole);
         Map<UserRole, RolePermission> persisted = new EnumMap<>(UserRole.class);
         for (RolePermission row : safeList(rolePermissions.findAll())) {
             if (row != null && row.getRoleCode() != null) {
@@ -579,9 +584,10 @@ public class AdminServiceImpl implements AdminService {
         }
         List<RolePermissionMatrixResponse> result = new ArrayList<>();
         for (UserRole roleCode : MATRIX_ROLES) {
+            List<PagePermissionItemResponse> pageCatalog = catalogByRole.getOrDefault(roleCode, List.of());
             RolePermission saved = persisted.get(roleCode);
             if (saved != null) {
-                result.add(toRolePermissionResponse(saved));
+                result.add(toRolePermissionResponse(saved, pageCatalog));
             } else {
                 result.add(defaults.get(roleCode));
             }
@@ -594,17 +600,33 @@ public class AdminServiceImpl implements AdminService {
     public RolePermissionMatrixResponse updateRolePermissions(
             CustomUserDetails actor, UserRole role, UpdateRolePermissionRequest request) {
         requireAdmin(actor);
-        if (role == UserRole.ADMIN) {
-            throw new BadRequestException("Không thể chỉnh sửa hoặc thu hồi quyền quản trị gốc của Admin.");
+        if (role != UserRole.MANAGER && role != UserRole.STAFF) {
+            throw new BadRequestException("Chỉ được phép chỉnh sửa quyền của vai trò Staff hoặc Manager.");
         }
-        RolePermissionMatrixResponse fallback = defaultRoleMatrixMap().get(role);
+        Map<UserRole, List<PagePermissionItemResponse>> catalogByRole = loadPageCatalogByRole();
+        List<PagePermissionItemResponse> pageCatalog = catalogByRole.getOrDefault(role, List.of());
+        Set<String> validCodes = pageCatalog.stream()
+                .map(PagePermissionItemResponse::code)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+
+        List<String> requestedCodes = cleanStringList(request.allowedPermissions());
+        for (String code : requestedCodes) {
+            if (!validCodes.contains(code)) {
+                throw new BadRequestException("Không thể thêm quyền ngoài danh sách quyền trang cố định: " + code);
+            }
+        }
+        // Giữ nguyên thứ tự sortOrder của bảng permissions
+        List<String> orderedAllowed = pageCatalog.stream()
+                .map(PagePermissionItemResponse::code)
+                .filter(requestedCodes::contains)
+                .toList();
+
+        RolePermissionMatrixResponse fallback = defaultRoleMatrixMap(catalogByRole).get(role);
         Admin actingAdmin = repository.findById(actor.id()).orElse(null);
 
-        List<String> cleanAllowed = cleanStringList(request.allowedPermissions());
-        if (cleanAllowed.isEmpty()) {
-            throw new BadRequestException("Vai trò phải có ít nhất 1 quyền được cấp phép.");
-        }
-        List<String> cleanRestricted = cleanStringList(request.restrictedPermissions());
+        List<String> cleanRestricted = request.restrictedPermissions() != null
+                ? cleanStringList(request.restrictedPermissions())
+                : (fallback != null ? fallback.restrictedPermissions() : List.of());
 
         RolePermission entity = rolePermissions.findByRoleCode(role).orElseGet(RolePermission::new);
         entity.setRoleCode(role);
@@ -613,41 +635,112 @@ public class AdminServiceImpl implements AdminService {
                 ? request.portal().trim()
                 : (fallback != null ? fallback.portal() : "Web Portal"));
         entity.setSummary(request.summary().trim());
-        entity.setAllowedPermissions(objectMapper.valueToTree(cleanAllowed));
+        entity.setAllowedPermissions(objectMapper.valueToTree(orderedAllowed));
         entity.setRestrictedPermissions(objectMapper.valueToTree(cleanRestricted));
         entity.setUpdatedByAdmin(actingAdmin);
         entity.setUpdatedAt(LocalDateTime.now());
-        return toRolePermissionResponse(rolePermissions.save(entity));
+        return toRolePermissionResponse(rolePermissions.save(entity), pageCatalog);
     }
 
-    private RolePermissionMatrixResponse toRolePermissionResponse(RolePermission entity) {
+    public List<PagePermissionItemResponse> getCatalogForRole(UserRole role) {
+        return loadPageCatalogByRole().getOrDefault(role, List.of());
+    }
+
+    public List<String> getEffectiveAllowedCodesForRole(UserRole role) {
+        if (role != UserRole.MANAGER && role != UserRole.STAFF) {
+            return List.of();
+        }
+        List<PagePermissionItemResponse> catalog = getCatalogForRole(role);
+        Set<String> validCodes = catalog.stream()
+                .map(PagePermissionItemResponse::code)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+
+        return rolePermissions.findByRoleCode(role)
+                .map(saved -> {
+                    List<String> fromDb = fromJsonStringList(saved.getAllowedPermissions());
+                    return fromDb.stream().filter(validCodes::contains).toList();
+                })
+                .orElseGet(() -> new ArrayList<>(validCodes));
+    }
+
+    private RolePermissionMatrixResponse toRolePermissionResponse(
+            RolePermission entity, List<PagePermissionItemResponse> pageCatalog) {
+        boolean editable = entity.getRoleCode() == UserRole.MANAGER || entity.getRoleCode() == UserRole.STAFF;
+        List<String> allowed = fromJsonStringList(entity.getAllowedPermissions());
+        if (editable && !pageCatalog.isEmpty()) {
+            Set<String> validCodes = pageCatalog.stream()
+                    .map(PagePermissionItemResponse::code)
+                    .collect(Collectors.toSet());
+            allowed = allowed.stream().filter(validCodes::contains).toList();
+        }
         return new RolePermissionMatrixResponse(
                 entity.getRoleCode(),
                 entity.getDisplayName(),
                 entity.getPortal(),
                 entity.getSummary(),
-                fromJsonStringList(entity.getAllowedPermissions()),
+                allowed,
                 fromJsonStringList(entity.getRestrictedPermissions()),
-                entity.getRoleCode() != UserRole.ADMIN,
-                entity.getUpdatedAt());
+                editable,
+                entity.getUpdatedAt(),
+                pageCatalog);
     }
 
-    private Map<UserRole, List<String>> loadRoleDefaultPermissionsMap() {
-        Map<UserRole, List<String>> map = new EnumMap<>(UserRole.class);
-        defaultRoleMatrixMap().forEach((r, item) -> map.put(r, item.allowedPermissions()));
-        for (RolePermission row : safeList(rolePermissions.findAll())) {
-            if (row != null && row.getRoleCode() != null) {
-                List<String> list = fromJsonStringList(row.getAllowedPermissions());
-                if (!list.isEmpty()) {
-                    map.put(row.getRoleCode(), list);
+    private Map<UserRole, List<PagePermissionItemResponse>> loadPageCatalogByRole() {
+        Map<UserRole, List<PagePermissionItemResponse>> map = new EnumMap<>(UserRole.class);
+        List<Permission> dbRows = safeList(permissions.findAllByOrderByRoleCodeAscSortOrderAsc());
+        if (!dbRows.isEmpty()) {
+            for (Permission p : dbRows) {
+                if (p.getRoleCode() == UserRole.MANAGER || p.getRoleCode() == UserRole.STAFF) {
+                    map.computeIfAbsent(p.getRoleCode(), k -> new ArrayList<>())
+                            .add(new PagePermissionItemResponse(
+                                    p.getCode(),
+                                    p.getRoleCode(),
+                                    p.getPagePath(),
+                                    p.getPageTitle(),
+                                    p.getDescription(),
+                                    p.getSortOrder() != null ? p.getSortOrder() : 0));
                 }
             }
         }
+        map.putIfAbsent(UserRole.MANAGER, DEFAULT_MANAGER_PAGES);
+        map.putIfAbsent(UserRole.STAFF, DEFAULT_STAFF_PAGES);
         return map;
     }
 
-    private Map<UserRole, RolePermissionMatrixResponse> defaultRoleMatrixMap() {
+    private Map<UserRole, RolePermissionMatrixResponse> defaultRoleMatrixMap(
+            Map<UserRole, List<PagePermissionItemResponse>> catalogByRole) {
         Map<UserRole, RolePermissionMatrixResponse> map = new EnumMap<>(UserRole.class);
+        List<PagePermissionItemResponse> mgrPages = catalogByRole.getOrDefault(UserRole.MANAGER, DEFAULT_MANAGER_PAGES);
+        List<PagePermissionItemResponse> stfPages = catalogByRole.getOrDefault(UserRole.STAFF, DEFAULT_STAFF_PAGES);
+
+        map.put(UserRole.MANAGER, new RolePermissionMatrixResponse(
+                UserRole.MANAGER,
+                "Manager · Quản lý hồ sơ & Điều phối",
+                "Web Portal",
+                "Quản lý & chỉnh sửa hồ sơ/tài khoản Người cao tuổi và liên hệ khẩn cấp (UC-05), điều phối Staff & ca trực, quản lý thiết bị & ngưỡng sinh hiệu, xét duyệt Người chăm sóc.",
+                mgrPages.stream().map(PagePermissionItemResponse::code).toList(),
+                List.of(
+                        "Không thay đổi cấu hình bảo trì Server & khóa tài khoản Admin",
+                        "Không xem/quản lý biên bản họp ca nội bộ của Staff"
+                ),
+                true,
+                null,
+                mgrPages
+        ));
+        map.put(UserRole.STAFF, new RolePermissionMatrixResponse(
+                UserRole.STAFF,
+                "Monitoring Staff · Nhân viên trực Camera",
+                "Web Portal",
+                "Chuyên trách giám sát Camera & Đồng hồ AI, xử lý sự cố SOS/xác minh giọng nói/gọi 115 và bàn giao biên bản họp ca.",
+                stfPages.stream().map(PagePermissionItemResponse::code).toList(),
+                List.of(
+                        "Không tạo, chỉnh sửa hay xóa hồ sơ Người cao tuổi hoặc Người chăm sóc",
+                        "Không truy cập hồ sơ ngoài danh sách hộ gia đình được phân công"
+                ),
+                true,
+                null,
+                stfPages
+        ));
         map.put(UserRole.ADMIN, new RolePermissionMatrixResponse(
                 UserRole.ADMIN,
                 "Admin · Quản trị hệ thống",
@@ -655,7 +748,7 @@ public class AdminServiceImpl implements AdminService {
                 "Quản lý tài khoản Staff & Manager cùng toàn hệ thống, cấu hình phân quyền vai trò, bảo trì Server & API AI, tiếp nhận Feedback hệ thống/AI.",
                 List.of(
                         "Tạo, chỉnh sửa, đổi vai trò và khóa/mở khóa tài khoản Staff & Manager",
-                        "Chỉnh sửa ma trận quyền hạn Vai trò & Quyền hạn tài khoản",
+                        "Chỉnh sửa phân quyền trang của Staff & Manager",
                         "Bảo trì Server & Cụm API AI",
                         "Tiếp nhận Feedback về AI & Hệ thống"
                 ),
@@ -664,49 +757,14 @@ public class AdminServiceImpl implements AdminService {
                         "Không trực tiếp xử lý ca trực SOS thay Staff"
                 ),
                 false,
-                null
-        ));
-        map.put(UserRole.MANAGER, new RolePermissionMatrixResponse(
-                UserRole.MANAGER,
-                "Manager · Quản lý hồ sơ & Điều phối",
-                "Web Portal",
-                "Quản lý & chỉnh sửa hồ sơ/tài khoản Người cao tuổi và liên hệ khẩn cấp, điều phối Staff & ca trực, quản lý thiết bị & ngưỡng sinh hiệu, xét duyệt Người chăm sóc.",
-                List.of(
-                        "Quản lý, tạo mới & chỉnh sửa tài khoản/hồ sơ Người cao tuổi và Liên hệ khẩn cấp",
-                        "Quản lý Monitoring Staff & Lập lịch ca trực 3 ca",
-                        "Quản lý thiết bị Camera/Watch & cấu hình ngưỡng sinh hiệu",
-                        "Phê duyệt hồ sơ tuyển dụng Người chăm sóc",
-                        "Tiếp nhận Feedback về chất lượng Người chăm sóc"
-                ),
-                List.of(
-                        "Không thay đổi cấu hình bảo trì Server & khóa tài khoản Admin",
-                        "Không xem/quản lý biên bản họp ca nội bộ của Staff"
-                ),
-                true,
-                null
-        ));
-        map.put(UserRole.STAFF, new RolePermissionMatrixResponse(
-                UserRole.STAFF,
-                "Monitoring Staff · Nhân viên trực Camera",
-                "Web Portal",
-                "Chuyên trách giám sát Camera & Đồng hồ AI, xử lý sự cố SOS/xác minh giọng nói/gọi 115 và bàn giao biên bản họp ca.",
-                List.of(
-                        "Giám sát luồng Camera & Cảnh báo SOS từ Đồng hồ AI theo ca trực",
-                        "Xác minh giọng nói, điều phối 115 và ghi nhận Problem Solving",
-                        "Lập và xác nhận biên bản họp ca & bàn giao ca trực"
-                ),
-                List.of(
-                        "Không tạo, chỉnh sửa hay xóa hồ sơ Người cao tuổi hoặc Người chăm sóc",
-                        "Không truy cập hồ sơ ngoài danh sách hộ gia đình được phân công"
-                ),
-                true,
-                null
+                null,
+                List.of()
         ));
         map.put(UserRole.FAMILY_MEMBER, new RolePermissionMatrixResponse(
                 UserRole.FAMILY_MEMBER,
                 "User · Người cao tuổi / Thành viên gia đình",
                 "Mobile App",
-                "Hỗ trợ cả Người cao tuổi sống độc lập tự đăng ký bằng SĐT và Gia đình đăng ký theo dõi cùng Người cao tuổi.",
+                "Hỗ trợ cả Người cao tuổi sống độc lập tự đăng ký bằng SĐT và Gia đình đăng ký theo dõi cùng Người cao tuổi (không chỉnh sửa quyền).",
                 List.of(
                         "Đăng ký tài khoản qua SĐT 10 số & xác thực OTP ngẫu nhiên",
                         "Tạo mới & chỉnh sửa hồ sơ Người cao tuổi và SĐT khẩn cấp",
@@ -716,14 +774,15 @@ public class AdminServiceImpl implements AdminService {
                         "Không truy cập cổng quản trị Web",
                         "Không xem hồ sơ của người dùng khác"
                 ),
-                true,
-                null
+                false,
+                null,
+                List.of()
         ));
         map.put(UserRole.CAREGIVER, new RolePermissionMatrixResponse(
                 UserRole.CAREGIVER,
                 "Caregiver · Đối tác Người chăm sóc",
                 "Mobile App",
-                "Đăng ký đối tác Người chăm sóc tại nhà qua Mobile, nộp hồ sơ xác minh và nhận ca dịch vụ.",
+                "Đăng ký đối tác Người chăm sóc tại nhà qua Mobile, nộp hồ sơ xác minh và nhận ca dịch vụ (không chỉnh sửa quyền).",
                 List.of(
                         "Đăng ký tài khoản Người chăm sóc qua SĐT 10 số & OTP ngẫu nhiên",
                         "Nộp hồ sơ chuyên môn và giấy tờ xác minh để Manager xét duyệt",
@@ -733,8 +792,9 @@ public class AdminServiceImpl implements AdminService {
                         "Không truy cập cổng quản trị Web hoặc Camera giám sát gia đình",
                         "Không tạo/chỉnh sửa hồ sơ Người cao tuổi"
                 ),
-                true,
-                null
+                false,
+                null,
+                List.of()
         ));
         return map;
     }
@@ -765,34 +825,26 @@ public class AdminServiceImpl implements AdminService {
     private AdminAccountResponse mapAdmin(Admin e) {
         return new AdminAccountResponse(e.getId(), UserRole.ADMIN, UserRole.ADMIN, e.getPhone(),
                 e.getPhone(), e.getFullName(), e.getStatus().name(), e.getStatus() == AdminStatus.INACTIVE,
-                null, null, e.getCreatedAt(), null, null, null, null, null, null);
+                null, null, e.getCreatedAt(), null, null, null, null, null);
     }
 
-    private AdminAccountResponse mapManager(Manager e, List<String> fallbackPermissions) {
-        List<String> perms = resolveAccountPermissions(e.getPermissions(), fallbackPermissions);
+    private AdminAccountResponse mapManager(Manager e) {
         return new AdminAccountResponse(e.getId(), UserRole.MANAGER, UserRole.MANAGER, e.getPhone(),
                 e.getPhone(), e.getFullName(), e.getAccountStatus().name(),
                 e.getAccountStatus() == AccountStatus.LOCKED, null, null, e.getCreatedAt(),
-                null, null, null, null, null, perms);
+                null, null, null, null, null);
     }
 
-    private AdminAccountResponse mapStaff(Staff e, List<String> fallbackPermissions) {
-        List<String> perms = resolveAccountPermissions(e.getPermissions(), fallbackPermissions);
+    private AdminAccountResponse mapStaff(Staff e) {
         return new AdminAccountResponse(e.getId(), UserRole.STAFF, UserRole.STAFF, e.getPhone(),
                 e.getPhone(), e.getFullName(), e.getAccountStatus().name(),
                 e.getAccountStatus() == AccountStatus.LOCKED, e.getWorkShift(), null, e.getCreatedAt(),
                 e.getStaffCode(), e.getBackupPhone(), e.getMonitoringZone(), e.getEmergencySkills(),
-                e.getMaxConcurrentElders(), perms);
+                e.getMaxConcurrentElders());
     }
 
     private AdminAccountResponse mapFamily(FamilyMember e) {
         return new AdminAccountResponse(e.getId(), UserRole.FAMILY_MEMBER, UserRole.FAMILY_MEMBER, e.getPhone(),
-                e.getPhone(), e.getFullName(), e.getAccountStatus().name(),
-                e.getAccountStatus() == AccountStatus.LOCKED, null, null, e.getCreatedAt());
-    }
-
-    private AdminAccountResponse mapSoloElder(Elder e) {
-        return new AdminAccountResponse(e.getId(), UserRole.ELDER, UserRole.ELDER, e.getPhone(),
                 e.getPhone(), e.getFullName(), e.getAccountStatus().name(),
                 e.getAccountStatus() == AccountStatus.LOCKED, null, null, e.getCreatedAt());
     }
@@ -871,17 +923,6 @@ public class AdminServiceImpl implements AdminService {
                 .toList();
     }
 
-    private JsonNode toPermissionsJson(List<String> permissions) {
-        if (permissions == null) {
-            return null;
-        }
-        List<String> clean = cleanStringList(permissions);
-        if (clean.isEmpty()) {
-            return null;
-        }
-        return objectMapper.valueToTree(clean);
-    }
-
     private List<String> fromJsonStringList(JsonNode node) {
         if (node == null || !node.isArray()) {
             return List.of();
@@ -895,11 +936,250 @@ public class AdminServiceImpl implements AdminService {
         return result;
     }
 
-    private List<String> resolveAccountPermissions(JsonNode customPermissions, List<String> roleDefaults) {
-        List<String> custom = fromJsonStringList(customPermissions);
-        if (!custom.isEmpty()) {
-            return custom;
+    @Override
+    public List<ApiKeyResponse> listApiKeys(CustomUserDetails actor) {
+        requireAdmin(actor);
+        return safeList(apiKeys.findAllByOrderByCreatedAtDesc()).stream()
+                .map(k -> toApiKeyResponse(k, null))
+                .toList();
+    }
+
+    @Override
+    @Transactional
+    public ApiKeyResponse createApiKey(CustomUserDetails actor, ApiKeyCreateRequest request) {
+        requireAdmin(actor);
+        Admin actingAdmin = repository.findById(actor.id()).orElse(null);
+        String rawSecret = generateApiKeySecret();
+        String prefix = rawSecret.substring(0, 12);
+        String mask = prefix + "••••••••" + rawSecret.substring(rawSecret.length() - 4);
+
+        ApiKey entity = new ApiKey();
+        entity.setName(request.name().trim());
+        entity.setKeyPrefix(prefix);
+        entity.setKeyMask(mask);
+        entity.setKeyHash(sha256Hex(rawSecret));
+        entity.setScope(request.scope() != null && !request.scope().isBlank()
+                ? request.scope().trim().toUpperCase(Locale.ROOT)
+                : "ALL");
+        entity.setStatus("ACTIVE");
+        entity.setCreatedByAdmin(actingAdmin);
+        return toApiKeyResponse(apiKeys.save(entity), rawSecret);
+    }
+
+    @Override
+    @Transactional
+    public ApiKeyResponse revokeApiKey(CustomUserDetails actor, String id) {
+        requireAdmin(actor);
+        ApiKey entity = apiKeys.findById(id).orElseThrow(ResourceNotFoundException::new);
+        entity.setStatus("REVOKED");
+        entity.setRevokedAt(LocalDateTime.now());
+        return toApiKeyResponse(apiKeys.save(entity), null);
+    }
+
+    @Override
+    @Transactional
+    public void deleteApiKey(CustomUserDetails actor, String id) {
+        requireAdmin(actor);
+        ApiKey entity = apiKeys.findById(id).orElseThrow(ResourceNotFoundException::new);
+        apiKeys.delete(entity);
+    }
+
+    @Override
+    public PageResponse<SystemAuditLogResponse> listAuditLogs(
+            CustomUserDetails actor, String actorRole, String search, int page, int size) {
+        requireAdmin(actor);
+        var pageRequest = ApiPage.of(page, size);
+        String normalizedRole = (actorRole != null && !actorRole.isBlank() && !"ALL".equalsIgnoreCase(actorRole))
+                ? actorRole.trim().toUpperCase(Locale.ROOT)
+                : null;
+        var logs = normalizedRole != null
+                ? auditLogs.findByActorRoleOrderByCreatedAtDesc(normalizedRole, pageRequest)
+                : auditLogs.findAllByOrderByCreatedAtDesc(pageRequest);
+        if (search == null || search.isBlank()) {
+            return PageResponse.from(logs.map(this::toAuditLogResponse));
         }
-        return roleDefaults != null ? roleDefaults : List.of();
+        String q = search.trim().toLowerCase(Locale.ROOT);
+        List<SystemAuditLogResponse> filtered = logs.getContent().stream()
+                .map(this::toAuditLogResponse)
+                .filter(l -> (l.actorName() != null && l.actorName().toLowerCase(Locale.ROOT).contains(q))
+                        || (l.action() != null && l.action().toLowerCase(Locale.ROOT).contains(q))
+                        || (l.endpoint() != null && l.endpoint().toLowerCase(Locale.ROOT).contains(q))
+                        || (l.details() != null && l.details().toLowerCase(Locale.ROOT).contains(q)))
+                .toList();
+        return new PageResponse<>(filtered, page, size, filtered.size(), filtered.isEmpty() ? 0 : 1);
+    }
+
+    private ApiKeyResponse toApiKeyResponse(ApiKey k, String plainKey) {
+        return new ApiKeyResponse(
+                k.getId(),
+                k.getName(),
+                k.getKeyPrefix(),
+                k.getKeyMask(),
+                plainKey,
+                k.getScope(),
+                k.getStatus(),
+                k.getCreatedByAdmin() != null ? k.getCreatedByAdmin().getFullName() : "Admin",
+                k.getLastUsedAt(),
+                k.getRevokedAt(),
+                k.getCreatedAt());
+    }
+
+    private SystemAuditLogResponse toAuditLogResponse(SystemAuditLog l) {
+        return new SystemAuditLogResponse(
+                l.getId(),
+                l.getActorId(),
+                l.getActorRole(),
+                l.getActorName(),
+                l.getAction(),
+                l.getHttpMethod(),
+                l.getEndpoint(),
+                l.getResourceType(),
+                l.getResourceId(),
+                l.getDetails(),
+                l.getIpAddress(),
+                l.getStatusCode(),
+                l.getCreatedAt());
+    }
+
+    private String generateApiKeySecret() {
+        byte[] bytes = new byte[16];
+        new SecureRandom().nextBytes(bytes);
+        StringBuilder sb = new StringBuilder("cn_live_");
+        for (byte b : bytes) {
+            sb.append(String.format("%02x", b));
+        }
+        return sb.toString();
+    }
+
+    private String sha256Hex(String input) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(input.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : digest) {
+                sb.append(String.format("%02x", b));
+            }
+            return sb.toString();
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    @Override
+    @Transactional
+    public WebsiteSettingResponse getWebsiteSettings(CustomUserDetails actor) {
+        requireAdmin(actor);
+        WebsiteSetting entity = websiteSettings.findAll().stream()
+                .findFirst()
+                .orElseGet(() -> websiteSettings.save(new WebsiteSetting()));
+        return toWebsiteSettingResponse(entity);
+    }
+
+    @Override
+    @Transactional
+    public WebsiteSettingResponse updateWebsiteSettings(CustomUserDetails actor, WebsiteSettingRequest request) {
+        requireAdmin(actor);
+        Admin actingAdmin = repository.findById(actor.id()).orElse(null);
+        WebsiteSetting entity = websiteSettings.findAll().stream()
+                .findFirst()
+                .orElseGet(WebsiteSetting::new);
+        entity.setSiteName(request.siteName().trim());
+        entity.setLanguageTz(request.languageTz().trim());
+        entity.setMaintenanceMode(request.maintenanceMode());
+        entity.setAutoRefresh(request.autoRefresh());
+        entity.setFallAlertPush(request.fallAlertPush());
+        entity.setFamilyParallelAlert(request.familyParallelAlert());
+        entity.setAutoDispatchCaregiver(request.autoDispatchCaregiver());
+        entity.setAiConfidenceThreshold(request.aiConfidenceThreshold().trim());
+        entity.setTwoFactorRequired(request.twoFactorRequired());
+        entity.setCameraAccessAudit(request.cameraAccessAudit());
+        entity.setAnnouncementBanner(request.announcementBanner() != null && !request.announcementBanner().isBlank()
+                ? request.announcementBanner().trim()
+                : null);
+        entity.setUpdatedByAdmin(actingAdmin);
+        entity.setUpdatedAt(LocalDateTime.now());
+        return toWebsiteSettingResponse(websiteSettings.save(entity));
+    }
+
+    @Override
+    public List<SystemUpdateResponse> listSystemUpdates(CustomUserDetails actor) {
+        requireAdmin(actor);
+        return safeList(systemUpdates.findAllByOrderByCreatedAtDesc()).stream()
+                .map(this::toSystemUpdateResponse)
+                .toList();
+    }
+
+    @Override
+    @Transactional
+    public SystemUpdateResponse createSystemUpdate(CustomUserDetails actor, SystemUpdateCreateRequest request) {
+        requireAdmin(actor);
+        String env = request.environment() != null && !request.environment().isBlank()
+                ? request.environment().trim().toUpperCase(Locale.ROOT)
+                : "PRODUCTION";
+        if (!List.of("PRODUCTION", "STAGING", "MOBILE", "WATCH").contains(env)) {
+            throw new BadRequestException("Môi trường triển khai không hợp lệ");
+        }
+        SystemUpdate entity = new SystemUpdate();
+        entity.setVersionTag(request.versionTag().trim());
+        entity.setTitle(request.title().trim());
+        entity.setEnvironment(env);
+        entity.setChangelog(request.changelog().trim());
+        entity.setDeploymentStatus("PENDING");
+        return toSystemUpdateResponse(systemUpdates.save(entity));
+    }
+
+    @Override
+    @Transactional
+    public SystemUpdateResponse deploySystemUpdate(CustomUserDetails actor, String id) {
+        requireAdmin(actor);
+        Admin actingAdmin = repository.findById(actor.id()).orElse(null);
+        SystemUpdate entity = systemUpdates.findById(id).orElseThrow(ResourceNotFoundException::new);
+        entity.setDeploymentStatus("DEPLOYED");
+        entity.setDeployedByAdmin(actingAdmin);
+        entity.setDeployedAt(LocalDateTime.now());
+        return toSystemUpdateResponse(systemUpdates.save(entity));
+    }
+
+    @Override
+    @Transactional
+    public SystemUpdateResponse rollbackSystemUpdate(CustomUserDetails actor, String id) {
+        requireAdmin(actor);
+        Admin actingAdmin = repository.findById(actor.id()).orElse(null);
+        SystemUpdate entity = systemUpdates.findById(id).orElseThrow(ResourceNotFoundException::new);
+        entity.setDeploymentStatus("ROLLED_BACK");
+        entity.setDeployedByAdmin(actingAdmin);
+        entity.setDeployedAt(LocalDateTime.now());
+        return toSystemUpdateResponse(systemUpdates.save(entity));
+    }
+
+    private WebsiteSettingResponse toWebsiteSettingResponse(WebsiteSetting w) {
+        return new WebsiteSettingResponse(
+                w.getId(),
+                w.getSiteName(),
+                w.getLanguageTz(),
+                w.isMaintenanceMode(),
+                w.isAutoRefresh(),
+                w.isFallAlertPush(),
+                w.isFamilyParallelAlert(),
+                w.isAutoDispatchCaregiver(),
+                w.getAiConfidenceThreshold(),
+                w.isTwoFactorRequired(),
+                w.isCameraAccessAudit(),
+                w.getAnnouncementBanner(),
+                w.getUpdatedByAdmin() != null ? w.getUpdatedByAdmin().getFullName() : "Admin",
+                w.getUpdatedAt());
+    }
+
+    private SystemUpdateResponse toSystemUpdateResponse(SystemUpdate u) {
+        return new SystemUpdateResponse(
+                u.getId(),
+                u.getVersionTag(),
+                u.getTitle(),
+                u.getEnvironment(),
+                u.getChangelog(),
+                u.getDeploymentStatus(),
+                u.getDeployedByAdmin() != null ? u.getDeployedByAdmin().getFullName() : null,
+                u.getDeployedAt(),
+                u.getCreatedAt());
     }
 }

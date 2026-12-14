@@ -29,6 +29,8 @@ class JpaMappingsTest {
             Manager.class,
             FamilyMember.class,
             Elder.class,
+            ElderMedicalRecord.class,
+            ElderMedicalAttachment.class,
             MonitoringShift.class,
             MonitoringShiftElder.class,
             ShiftHandover.class,
@@ -55,13 +57,21 @@ class JpaMappingsTest {
             AiCompanionSetting.class,
             AiCompanionSession.class,
             AiConversationTurn.class,
-            RolePermission.class);
+            RolePermission.class,
+            Permission.class,
+            ApiKey.class,
+            SystemAuditLog.class,
+            WebsiteSetting.class,
+            SystemUpdate.class,
+            DatabaseBackup.class);
     private static final List<Class<?>> REPOSITORIES = List.of(
             AdminRepository.class,
             StaffRepository.class,
             ManagerRepository.class,
             FamilyMemberRepository.class,
             ElderRepository.class,
+            ElderMedicalRecordRepository.class,
+            ElderMedicalAttachmentRepository.class,
             MonitoringShiftRepository.class,
             MonitoringShiftElderRepository.class,
             ShiftHandoverRepository.class,
@@ -88,7 +98,13 @@ class JpaMappingsTest {
             AiCompanionSettingRepository.class,
             AiCompanionSessionRepository.class,
             AiConversationTurnRepository.class,
-            RolePermissionRepository.class);
+            RolePermissionRepository.class,
+            PermissionRepository.class,
+            ApiKeyRepository.class,
+            SystemAuditLogRepository.class,
+            WebsiteSettingRepository.class,
+            SystemUpdateRepository.class,
+            DatabaseBackupRepository.class);
 
     @Test
     void hibernateAndSpringDataBuildMappingsAndQueriesWithoutAConnection() throws Exception {
@@ -109,6 +125,9 @@ class JpaMappingsTest {
                 var metamodel = factory.unwrap(SessionFactoryImplementor.class)
                         .getRuntimeMetamodels().getMappingMetamodel();
                 for (Class<?> type : ENTITIES) {
+                    if (type == Permission.class) {
+                        continue;
+                    }
                     var generator = (BeforeExecutionGenerator) metamodel.getEntityDescriptor(type).getGenerator();
                     Object generated = generator.generate(entityManager.unwrap(SessionImplementor.class),
                             type.getDeclaredConstructor().newInstance(), null, EventType.INSERT);
@@ -125,6 +144,9 @@ class JpaMappingsTest {
     @Test
     void identifiersEnumsAndJsonUseExplicitJdbcTypes() throws Exception {
         for (Class<?> type : ENTITIES) {
+            if (type == Permission.class) {
+                continue;
+            }
             var id = type.getDeclaredField("id");
             assertThat(id.getType()).isEqualTo(String.class);
             assertThat(id.isAnnotationPresent(Id.class)).isTrue();
@@ -143,8 +165,6 @@ class JpaMappingsTest {
         assertJson(ShiftHandover.class, "checklistJson");
         assertJson(Caregiver.class, "skills");
         assertJson(Caregiver.class, "desiredJobs");
-        assertJson(Staff.class, "permissions");
-        assertJson(Manager.class, "permissions");
         assertJson(Elder.class, "emergencyContacts");
         assertJson(RolePermission.class, "allowedPermissions");
         assertJson(RolePermission.class, "restrictedPermissions");

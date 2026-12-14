@@ -12,7 +12,8 @@ public record RolePermissionMatrixResponse(
         List<String> allowedPermissions,
         List<String> restrictedPermissions,
         boolean editable,
-        LocalDateTime updatedAt) {
+        LocalDateTime updatedAt,
+        List<PagePermissionItemResponse> pageCatalog) {
 
     public RolePermissionMatrixResponse(
             UserRole role,
@@ -22,6 +23,6 @@ public record RolePermissionMatrixResponse(
             List<String> allowedPermissions,
             List<String> restrictedPermissions) {
         this(role, displayName, portal, summary, allowedPermissions, restrictedPermissions,
-                role != UserRole.ADMIN, null);
+                role == UserRole.MANAGER || role == UserRole.STAFF, null, List.of());
     }
 }

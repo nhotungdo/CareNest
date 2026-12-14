@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Avatar, Badge, Button, Icon, PageHead, Pagination, Table, Tabs } from '../components/ui.jsx';
+import { Avatar, Badge, Button, GoogleMapLink, Icon, PageHead, Pagination, Table, Tabs } from '../components/ui.jsx';
 import { SHIFT_TYPES, TODAY, addDays, formatDateVi } from '../data/constants.js';
 import { intervalsOverlap } from '../services/shiftService.js';
 import { useStore } from '../store.jsx';
@@ -848,7 +848,10 @@ export function ShiftPlanner() {
                     <Avatar src={elder.avatar} letter={elder.letter} tone={elder.tone} size={34} />
                     <div>
                       <b>{elder.name}</b>
-                      <small>{elder.address}</small>
+                      <div className="addr-inline">
+                        <small>{elder.address}</small>
+                        {elder.address && <GoogleMapLink address={elder.address} label="Map" />}
+                      </div>
                     </div>
                   </div>
                 </td>

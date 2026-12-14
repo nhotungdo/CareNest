@@ -4,7 +4,6 @@ import com.carenest.backend.enums.RecruitmentStatus;
 import com.carenest.backend.enums.UserRole;
 import com.carenest.backend.enums.WorkShift;
 import java.time.LocalDateTime;
-import java.util.List;
 
 public record AdminAccountResponse(
         String id,
@@ -22,8 +21,7 @@ public record AdminAccountResponse(
         String backupPhone,
         String monitoringZone,
         String emergencySkills,
-        Integer maxConcurrentElders,
-        List<String> permissions) {
+        Integer maxConcurrentElders) {
 
     public AdminAccountResponse(
             String id,
@@ -38,6 +36,6 @@ public record AdminAccountResponse(
             RecruitmentStatus recruitmentStatus,
             LocalDateTime createdAt) {
         this(id, role, accountType, identifier, phone, fullName, status, locked, workShift, recruitmentStatus,
-                createdAt, null, null, null, null, null, null);
+                createdAt, null, null, null, null, null);
     }
 }

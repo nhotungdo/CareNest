@@ -1,6 +1,7 @@
-import { Button, Icon } from './ui.jsx';
+import { Button, GoogleMapLink, Icon } from './ui.jsx';
 
 export function ElderSelectorBar({ elders, selectedElderId, onChangeElder, isLive, loading, onRefresh, subtitle }) {
+  const active = (elders || []).find((el) => el.id === selectedElderId);
   return (
     <section className="card elder-bar">
       <div className="row between wrap">
@@ -9,6 +10,12 @@ export function ElderSelectorBar({ elders, selectedElderId, onChangeElder, isLiv
           <div>
             <b>Hồ sơ Người cao tuổi</b>
             <small>{subtitle}</small>
+            {active?.homeAddress && (
+              <div className="addr-inline" style={{ marginTop: 3 }}>
+                <small className="dark">Địa chỉ: {active.homeAddress}</small>
+                <GoogleMapLink address={active.homeAddress} label="Map" />
+              </div>
+            )}
           </div>
         </div>
         <div className="row">

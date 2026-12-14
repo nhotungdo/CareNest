@@ -56,6 +56,12 @@ public class Feedback {
     @Column(name = "status", nullable = false, length = 20)
     private FeedbackStatus status = FeedbackStatus.NEW;
 
+    @Column(name = "resolution_note", columnDefinition = "TEXT")
+    private String resolutionNote;
+
+    @Column(name = "resolved_at")
+    private LocalDateTime resolvedAt;
+
     @Generated
     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
     private LocalDateTime createdAt;

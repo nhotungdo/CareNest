@@ -1,9 +1,6 @@
 package com.carenest.backend;
 
-import com.carenest.backend.ai.CompanionResponseGuardrail;
-import com.carenest.backend.ai.CompanionSafetyClassifier;
-import com.carenest.backend.ai.FewShotDatasetLoader;
-import com.carenest.backend.ai.VoiceCareRequestParser;
+import com.carenest.backend.ai.*;
 import com.carenest.backend.config.SecurityConfig;
 import com.carenest.backend.entity.*;
 import com.carenest.backend.enums.AccountStatus;
@@ -64,7 +61,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import({SecurityConfig.class, JwtTokenProvider.class, ApiAuthenticationEntryPoint.class, ApiAccessDeniedHandler.class,
         CustomUserDetailsService.class, UserDataAccess.class, AuthServiceImpl.class, AdminServiceImpl.class,
         StaffServiceImpl.class, MonitoringShiftServiceImpl.class, ManagerServiceImpl.class, FamilyMemberServiceImpl.class,
-        ElderServiceImpl.class, CameraServiceImpl.class, CameraStreamService.class, SmartwatchServiceImpl.class, DevicePackageServiceImpl.class, VitalRecordServiceImpl.class,
+        ElderServiceImpl.class, ElderMedicalDocumentStorage.class, MedicalRecordParserService.class,
+        MedicalSheetExportService.class, ElderMedicalRecordServiceImpl.class,
+        CameraServiceImpl.class, CameraStreamService.class, SmartwatchServiceImpl.class,
+        DevicePackageServiceImpl.class, VitalRecordServiceImpl.class,
         AlertStreamServiceImpl.class, EmergencyAlertServiceImpl.class, ProblemSolvingServiceImpl.class,
         VerificationTemplateServiceImpl.class, ShiftHandoverServiceImpl.class, VoiceSupportServiceImpl.class,
         ReminderServiceImpl.class, CaregiverServiceImpl.class, CaregiverProfileServiceImpl.class,
@@ -107,6 +107,8 @@ class ApiSecurityTest {
     @MockitoBean com.carenest.backend.service.AutomaticAssignmentService automaticAssignment;
     @MockitoBean ElderRepository elders;
     @MockitoBean DeviceInventoryRepository deviceInventory;
+    @MockitoBean ElderMedicalRecordRepository elderMedicalRecords;
+    @MockitoBean ElderMedicalAttachmentRepository elderMedicalAttachments;
     @MockitoBean CameraRepository cameras;
     @MockitoBean SmartwatchRepository smartwatches;
     @MockitoBean VitalRecordRepository vitalRecords;
@@ -126,6 +128,13 @@ class ApiSecurityTest {
     @MockitoBean AiCompanionSessionRepository companionSessions;
     @MockitoBean AiConversationTurnRepository conversationTurns;
     @MockitoBean RolePermissionRepository rolePermissions;
+    @MockitoBean PermissionRepository permissions;
+    @MockitoBean ApiKeyRepository apiKeys;
+    @MockitoBean SystemAuditLogRepository auditLogs;
+    @MockitoBean WebsiteSettingRepository websiteSettings;
+    @MockitoBean SystemUpdateRepository systemUpdates;
+    @MockitoBean DatabaseBackupRepository databaseBackups;
+    @MockitoBean ReminderRepository reminders;
     @MockitoBean GeminiClient geminiClient;
     @MockitoBean GoogleCloudSpeechClient speechClient;
 
@@ -141,10 +150,16 @@ class ApiSecurityTest {
                 "/auth/login", "/auth/auto-login", "/auth/watch-login",
                 "/auth/login/send-otp", "/auth/login/verify-otp",
                 "/auth/send-otp", "/auth/verify-otp",
-                "/auth/register", "/auth/me", "/auth/logout",
+                "/auth/register", "/auth/forgot-password/send-otp",
+                "/auth/forgot-password/verify-otp", "/auth/forgot-password/reset",
+                "/auth/me", "/auth/permissions", "/auth/logout",
                 "/admins/accounts", "/admins/accounts/{role}/{id}",
                 "/admins/accounts/{role}/{id}/status", "/admins/roles-permissions",
-                "/admins/roles-permissions/{role}", "/admins/{id}",
+                "/admins/roles-permissions/{role}", "/admins/api-keys",
+                "/admins/api-keys/{id}", "/admins/api-keys/{id}/revoke",
+                "/admins/audit-logs", "/admins/website-settings",
+                "/admins/system-updates", "/admins/system-updates/{id}/deploy",
+                "/admins/system-updates/{id}/rollback", "/admins/{id}",
                 "/staffs", "/staffs/me/elders", "/staffs/{id}", "/staffs/{id}/duty-status", "/staffs/{id}/account-status",
                 "/shifts", "/shifts/{id}",
                 "/shift-handovers", "/shift-handovers/briefing", "/shift-handovers/{id}/acknowledge",
@@ -152,6 +167,10 @@ class ApiSecurityTest {
                 "/verification-templates/{id}/reorder", "/verification-templates/{id}/toggle",
                 "/managers/{id}", "/family-members/{id}",
                 "/elders", "/elders/{id}", "/elders/{id}/management",
+                "/elders/{elderId}/medical-records", "/elders/{elderId}/medical-records/{recordId}",
+                "/elders/{elderId}/medical-records/{recordId}/file",
+                "/elders/{elderId}/medical-records/{recordId}/sheet",
+                "/elders/medical-records/{recordId}/file",
                 "/cameras", "/cameras/{id}", "/cameras/{id}/status",
                 "/camera-streams/{serialNumber}/snapshot", "/camera-streams/{serialNumber}/frame",
                 "/camera-streams/{serialNumber}/mjpeg",
@@ -189,7 +208,9 @@ class ApiSecurityTest {
                 "/service-requests/booking-catalog", "/service-requests/booking", "/service-requests/{id}/booking",
                 "/service-requests/{id}/booking/payment-attempts",
                 "/service-requests/{id}/booking/payment-attempts/{attemptId}/demo-result",
-                "/server-maintenances", "/server-maintenances/{id}",
+                "/server-maintenances", "/server-maintenances/health",
+                "/server-maintenances/backups", "/server-maintenances/backups/{id}/restore",
+                "/server-maintenances/{id}",
                 "/feedbacks", "/feedbacks/{id}/acknowledge", "/feedbacks/{id}",
                 "/companion/elders/{elderId}/options",
                 "/companion/elders/{elderId}/settings",
@@ -246,19 +267,13 @@ class ApiSecurityTest {
     }
 
     @Test
-    void loginOtpFlowPrintsUserLabelForEldersAndFamilyMembersAndSupportsRememberMe(CapturedOutput output) throws Exception {
-        // 1. Solo Elder login OTP prints "Vai tro : User"
-        Elder soloElder = new Elder();
-        soloElder.setId(ELDER_ID);
-        soloElder.setPhone("0918889999");
-        soloElder.setFullName("Bà Trần Thị Hoa");
-        soloElder.setGender(Gender.FEMALE);
-        soloElder.setAccountStatus(AccountStatus.ACTIVE);
-        soloElder.setProfileStatus(ElderProfileStatus.ACTIVE);
-        soloElder.setPasswordHash(encoder.encode("test-password"));
-        when(elders.findByPhone("0918889999")).thenReturn(Optional.of(soloElder));
-        when(elders.findByIdAndAccountStatus(ELDER_ID, AccountStatus.ACTIVE)).thenReturn(Optional.of(soloElder));
-        when(elders.findById(ELDER_ID)).thenReturn(Optional.of(soloElder));
+    void loginOtpFlowPrintsUserLabelForFamilyMembersAndSupportsRememberMe(CapturedOutput output) throws Exception {
+        // 1. Family Member login OTP prints "Vai tro : User"
+        FamilyMember family = activeFamily();
+        family.setPhone("0918889999");
+        family.setFullName("Nguyễn Minh Anh");
+        when(families.findByPhone("0918889999")).thenReturn(Optional.of(family));
+        when(families.findById(ACCOUNT_ID)).thenReturn(Optional.of(family));
 
         mvc.perform(post("/api/v1/auth/login/send-otp")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -267,22 +282,22 @@ class ApiSecurityTest {
                                 """))
                 .andExpect(status().isOk());
         assertThat(output.getOut()).contains("Vai tro                 : User");
-        String soloOtp = extractLatestTerminalOtp(output.getOut());
+        String familyOtp = extractLatestTerminalOtp(output.getOut());
 
-        String soloBody = mvc.perform(post("/api/v1/auth/login/verify-otp")
+        String familyBody = mvc.perform(post("/api/v1/auth/login/verify-otp")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"identifier":"0918889999","otpCode":"%s","channel":"MOBILE","loginMethod":"PHONE","rememberMe":true}
-                                """.formatted(soloOtp)))
+                                """.formatted(familyOtp)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.role").value("ELDER"))
-                .andExpect(jsonPath("$.data.fullName").value("Bà Trần Thị Hoa"))
+                .andExpect(jsonPath("$.data.role").value("FAMILY_MEMBER"))
+                .andExpect(jsonPath("$.data.fullName").value("Nguyễn Minh Anh"))
                 .andReturn().getResponse().getContentAsString();
-        String soloToken = com.jayway.jsonpath.JsonPath.read(soloBody, "$.data.accessToken");
+        String familyToken = com.jayway.jsonpath.JsonPath.read(familyBody, "$.data.accessToken");
 
-        mvc.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + soloToken))
+        mvc.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + familyToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.role").value("ELDER"))
+                .andExpect(jsonPath("$.data.role").value("FAMILY_MEMBER"))
                 .andExpect(jsonPath("$.data.phone").value("0918889999"));
 
         // 2. Web Manager Login OTP (Phone-Only)
@@ -396,7 +411,7 @@ class ApiSecurityTest {
     }
 
     @Test
-    void soloElderSavesDirectlyToEldersWithNullRelationshipAndHonorificWhileWithFamilySavesFamilyPhoneOnly(
+    void familyRegisterSavesFamilyAndOptionalLinkedElderWithHonorific(
             CapturedOutput output) throws Exception {
         for (String type : List.of("ADMIN", "STAFF", "MANAGER")) {
             mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON)
@@ -406,22 +421,24 @@ class ApiSecurityTest {
                     .andExpect(status().isForbidden());
         }
 
-        // 1. Solo Male Elder Registration (no family member):
+        // 1. Family Member Registration with linked Elder:
         //    - OTP log prints "Vai tro : User"
-        //    - Saves directly to `elders` with `phone`, `familyMember == null`, `relationshipWithFamily == null`
-        //    - Auto-prefixes "Ông " for MALE
-        //    - Does NOT create any `FamilyMember` record!
-        when(families.existsByPhone("0901112222")).thenReturn(false);
-        when(elders.existsByPhone("0901112222")).thenReturn(false);
+        //    - Saves Family Member's phone to `family_members`, linked `Elder` with auto-prefixed "Bà "
+        when(families.existsByPhone("0905556666")).thenReturn(false);
         mvc.perform(post("/api/v1/auth/send-otp")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"phone":"0901112222","accountType":"ELDER"}
+                                {"phone":"0905556666","accountType":"FAMILY_MEMBER"}
                                 """))
                 .andExpect(status().isOk());
         assertThat(output.getOut()).contains("Vai tro                 : User");
-        String soloOtp = extractLatestTerminalOtp(output.getOut());
+        String familyOtp = extractLatestTerminalOtp(output.getOut());
 
+        when(families.save(any(FamilyMember.class))).thenAnswer(inv -> {
+            FamilyMember saved = inv.getArgument(0);
+            saved.setId(ACCOUNT_ID);
+            return saved;
+        });
         when(elders.save(any(Elder.class))).thenAnswer(inv -> {
             Elder e = inv.getArgument(0);
             e.setId(ELDER_ID);
@@ -431,53 +448,7 @@ class ApiSecurityTest {
         mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
-                                  "fullName":"Nguyễn Văn Hùng",
-                                  "phone":"0901112222",
-                                  "password":"test-password",
-                                  "accountType":"ELDER",
-                                  "otpCode":"%s",
-                                  "elderAge":76,
-                                  "elderGender":"MALE",
-                                  "elderHomeAddress":"18 Cầu Giấy, Hà Nội",
-                                  "hasFamilyMember":false
-                                }
-                                """.formatted(soloOtp)))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.role").value("ELDER"))
-                .andExpect(jsonPath("$.data.fullName").value("Ông Nguyễn Văn Hùng"));
-
-        verify(families, never()).save(any(FamilyMember.class));
-        ArgumentCaptor<Elder> elderCaptor = ArgumentCaptor.forClass(Elder.class);
-        verify(elders).save(elderCaptor.capture());
-        Elder savedSolo = elderCaptor.getValue();
-        assertThat(savedSolo.getFullName()).isEqualTo("Ông Nguyễn Văn Hùng");
-        assertThat(savedSolo.getPhone()).isEqualTo("0901112222");
-        assertThat(savedSolo.getFamilyMember()).isNull();
-        assertThat(savedSolo.getRelationshipWithFamily()).isNull();
-
-        // 2. Female Elder WITH Family Member:
-        //    - Saves Family Member's phone to `family_members`, `elder.phone == null`
-        //    - Auto-prefixes "Bà " for FEMALE
-        when(families.existsByPhone("0905556666")).thenReturn(false);
-        when(elders.existsByPhone("0905556666")).thenReturn(false);
-        mvc.perform(post("/api/v1/auth/send-otp")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"phone":"0905556666","accountType":"FAMILY_MEMBER"}
-                                """))
-                .andExpect(status().isOk());
-        String familyOtp = extractLatestTerminalOtp(output.getOut());
-
-        when(families.save(any(FamilyMember.class))).thenAnswer(inv -> {
-            FamilyMember saved = inv.getArgument(0);
-            saved.setId(ACCOUNT_ID);
-            return saved;
-        });
-
-        mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "fullName":"Nguyễn Thị Lan",
+                                  "fullName":"Nguyễn Minh Anh",
                                   "phone":"0905556666",
                                   "password":"test-password",
                                   "accountType":"FAMILY_MEMBER",
@@ -486,7 +457,6 @@ class ApiSecurityTest {
                                   "elderAge":74,
                                   "elderGender":"FEMALE",
                                   "elderHomeAddress":"128 Võ Văn Tần, Quận 3",
-                                  "hasFamilyMember":true,
                                   "familyMemberName":"Nguyễn Minh Anh",
                                   "familyMemberPhone":"0905556666",
                                   "relationshipWithFamily":"Con gái"
@@ -496,7 +466,14 @@ class ApiSecurityTest {
                 .andExpect(jsonPath("$.data.role").value("FAMILY_MEMBER"))
                 .andExpect(jsonPath("$.data.fullName").value("Nguyễn Minh Anh"));
 
-        // 3. Caregiver ("Người chăm sóc") Step 1 Registration
+        ArgumentCaptor<Elder> elderCaptor = ArgumentCaptor.forClass(Elder.class);
+        verify(elders).save(elderCaptor.capture());
+        Elder savedElder = elderCaptor.getValue();
+        assertThat(savedElder.getFullName()).isEqualTo("Bà Nguyễn Thị Lan");
+        assertThat(savedElder.getFamilyMember().getId()).isEqualTo(ACCOUNT_ID);
+        assertThat(savedElder.getRelationshipWithFamily()).isEqualTo("Con gái");
+
+        // 2. Caregiver ("Người chăm sóc") Step 1 Registration
         when(caregivers.existsByPhone("0903334444")).thenReturn(false);
         mvc.perform(post("/api/v1/auth/send-otp")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -554,7 +531,7 @@ class ApiSecurityTest {
         assertThat(matrixBody.toLowerCase()).doesNotContain("hộ lý");
         assertThat(matrixBody).contains("Người chăm sóc");
 
-        // UC-43: Admin creates Staff with custom permissions, switches Staff -> Manager, and edits Role Permissions
+        // UC-43: Admin creates Staff, switches Staff -> Manager, and edits fixed page-bound Role Permissions
         when(staff.existsByPhone("0904445555")).thenReturn(false);
         when(staff.save(any(Staff.class))).thenAnswer(inv -> {
             Staff saved = inv.getArgument(0);
@@ -570,13 +547,11 @@ class ApiSecurityTest {
                                   "fullName":"Đỗ Hoàng Long",
                                   "phone":"0904445555",
                                   "password":"test-password",
-                                  "workShift":"AFTERNOON",
-                                  "permissions":["Giám sát Camera AI theo ca","Điều phối cấp cứu 115"]
+                                  "workShift":"AFTERNOON"
                                 }
                                 """))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.role").value("STAFF"))
-                .andExpect(jsonPath("$.data.permissions.length()").value(2));
+                .andExpect(jsonPath("$.data.role").value("STAFF"));
 
         Staff existingStaff = new Staff();
         existingStaff.setId(STAFF_ID);
@@ -599,13 +574,11 @@ class ApiSecurityTest {
                                 {
                                   "fullName":"Đỗ Hoàng Long",
                                   "phone":"0904445555",
-                                  "newRole":"MANAGER",
-                                  "permissions":["Quản lý Người cao tuổi & SĐT Khẩn cấp (UC-05)"]
+                                  "newRole":"MANAGER"
                                 }
                                 """))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.role").value("MANAGER"))
-                .andExpect(jsonPath("$.data.permissions[0]").value("Quản lý Người cao tuổi & SĐT Khẩn cấp (UC-05)"));
+                .andExpect(jsonPath("$.data.role").value("MANAGER"));
 
         when(rolePermissions.save(any(RolePermission.class))).thenAnswer(inv -> inv.getArgument(0));
         mvc.perform(put("/api/v1/admins/roles-permissions/MANAGER")
@@ -616,13 +589,38 @@ class ApiSecurityTest {
                                   "displayName":"Manager · Điều phối & Hồ sơ",
                                   "portal":"Web Portal",
                                   "summary":"Quản lý hồ sơ Người cao tuổi, Staff và thiết bị.",
-                                  "allowedPermissions":["Quản lý hồ sơ Người cao tuổi & SĐT khẩn (UC-05)","Lập lịch ca trực Staff (UC-37)"],
-                                  "restrictedPermissions":["Không khóa tài khoản Admin"]
+                                  "allowedPermissions":["MANAGER_ELDERS","MANAGER_SHIFTS"]
                                 }
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.displayName").value("Manager · Điều phối & Hồ sơ"))
                 .andExpect(jsonPath("$.data.allowedPermissions.length()").value(2));
+
+        // Adding a custom permission not tied to a fixed page MUST fail with 400
+        mvc.perform(put("/api/v1/admins/roles-permissions/MANAGER")
+                        .header("Authorization", bearerFor(ADMIN_ID, UserRole.ADMIN))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "displayName":"Manager",
+                                  "summary":"Invalid custom perm",
+                                  "allowedPermissions":["CUSTOM_NEW_PERMISSION"]
+                                }
+                                """))
+                .andExpect(status().isBadRequest());
+
+        // Editing User (FAMILY_MEMBER) or ADMIN permissions MUST fail with 400
+        mvc.perform(put("/api/v1/admins/roles-permissions/FAMILY_MEMBER")
+                        .header("Authorization", bearerFor(ADMIN_ID, UserRole.ADMIN))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "displayName":"User",
+                                  "summary":"Cannot edit user",
+                                  "allowedPermissions":[]
+                                }
+                                """))
+                .andExpect(status().isBadRequest());
 
         mvc.perform(put("/api/v1/admins/roles-permissions/ADMIN")
                         .header("Authorization", bearerFor(ADMIN_ID, UserRole.ADMIN))
@@ -636,6 +634,15 @@ class ApiSecurityTest {
                                 }
                                 """))
                 .andExpect(status().isBadRequest());
+
+        // Staff defaults to all 3 page permissions when not customized yet
+        activeStaff();
+        mvc.perform(get("/api/v1/auth/permissions")
+                        .header("Authorization", bearerFor(STAFF_ID, UserRole.STAFF)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.role").value("STAFF"))
+                .andExpect(jsonPath("$.data.allowedPermissions.length()").value(3))
+                .andExpect(jsonPath("$.data.pageCatalog.length()").value(3));
     }
 
     @Test
@@ -694,7 +701,7 @@ class ApiSecurityTest {
                 .andExpect(jsonPath("$.data.localEmergencyPhone").value("0988777666"))
                 .andExpect(jsonPath("$.data.assignedStaffId").value(STAFF_ID));
 
-        // UC-05: Manager edits full elder profile, account status, and multi-entry emergency contacts via PUT /elders/{id}
+        // UC-05: Manager edits full elder profile and multi-entry emergency contacts via PUT /elders/{id}
         mvc.perform(put("/api/v1/elders/{id}", ELDER_ID)
                         .header("Authorization", bearerFor(MANAGER_ID, UserRole.MANAGER))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -706,7 +713,6 @@ class ApiSecurityTest {
                                   "relationshipWithFamily":"Mẹ ruột",
                                   "homeAddress":"128 Võ Văn Tần, Quận 3",
                                   "medicalHistoryNotes":"Tăng huyết áp, cần theo dõi sáng",
-                                  "accountStatus":"LOCKED",
                                   "assignedStaffId":"%s",
                                   "emergencyContacts":[
                                     {"name":"Nguyễn Minh Anh","relationship":"Con gái","phone":"0919888777","isPrimary":true,"note":"Gọi đầu tiên"},
@@ -716,7 +722,6 @@ class ApiSecurityTest {
                                 """.formatted(STAFF_ID)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.fullName").value("Bà Nguyễn Thị Lan"))
-                .andExpect(jsonPath("$.data.accountStatus").value("LOCKED"))
                 .andExpect(jsonPath("$.data.localEmergencyPhone").value("0919888777"))
                 .andExpect(jsonPath("$.data.emergencyContacts.length()").value(2));
 
@@ -895,7 +900,15 @@ class ApiSecurityTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("REVIEWED"));
         mvc.perform(get("/api/v1/feedbacks/{id}", feedbackId).header("Authorization", adminBearer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content").value("Good voice"));
+        mvc.perform(get("/api/v1/feedbacks/{id}", feedbackId).header("Authorization", managerBearer))
                 .andExpect(status().isForbidden());
+        mvc.perform(delete("/api/v1/feedbacks/{id}", feedbackId).header("Authorization", managerBearer))
+                .andExpect(status().isForbidden());
+        mvc.perform(delete("/api/v1/feedbacks/{id}", feedbackId).header("Authorization", adminBearer))
+                .andExpect(status().isOk());
+        org.mockito.Mockito.verify(feedbacks).delete(aiFeedback);
 
         mvc.perform(patch("/api/v1/admins/accounts/ADMIN/{id}/status", adminId)
                         .header("Authorization", adminBearer)

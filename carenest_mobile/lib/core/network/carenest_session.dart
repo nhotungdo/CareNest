@@ -79,6 +79,7 @@ class CareNestSession extends ChangeNotifier {
   }) async {
     await apiClient.post(
       '/auth/login/send-otp',
+      includeAuth: false,
       body: <String, dynamic>{
         'identifier': phone.trim(),
         'password': password,
@@ -230,6 +231,54 @@ class CareNestSession extends ChangeNotifier {
     final Map<String, dynamic> res =
         await apiClient.put('/elders/$id', body: payload);
     return ElderProfileModel.fromJson(_unwrap(res));
+  }
+
+  Future<void> sendForgotPasswordOtp(String targetPhone) async {
+    await apiClient.post(
+      '/auth/forgot-password/send-otp',
+      body: <String, dynamic>{'phone': targetPhone},
+      includeAuth: false,
+    );
+  }
+
+  Future<void> verifyForgotPasswordOtp({
+    required String phone,
+    required String otpCode,
+  }) async {
+    await apiClient.post(
+      '/auth/forgot-password/verify-otp',
+      body: <String, dynamic>{'phone': phone, 'otpCode': otpCode},
+      includeAuth: false,
+    );
+  }
+
+  Future<void> resetPassword({
+    required String phone,
+    required String otpCode,
+    required String newPassword,
+  }) async {
+    await apiClient.post(
+      '/auth/forgot-password/reset',
+      body: <String, dynamic>{
+        'phone': phone,
+        'otpCode': otpCode,
+        'newPassword': newPassword,
+      },
+      includeAuth: false,
+    );
+  }
+
+  Future<void> submitFeedback(
+    String content, {
+    String category = 'SYSTEM',
+  }) async {
+    await apiClient.post(
+      '/feedbacks',
+      body: <String, dynamic>{
+        'content': content,
+        'category': category,
+      },
+    );
   }
 
   Future<void> _applyAuthData(Map<String, dynamic> data) async {
