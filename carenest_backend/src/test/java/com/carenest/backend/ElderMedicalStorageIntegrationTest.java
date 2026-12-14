@@ -49,9 +49,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         StaffServiceImpl.class, MonitoringShiftServiceImpl.class, ManagerServiceImpl.class, FamilyMemberServiceImpl.class,
         ElderServiceImpl.class, ElderMedicalDocumentStorage.class, MedicalRecordParserService.class,
         MedicalSheetExportService.class, ElderMedicalRecordServiceImpl.class,
-        CameraServiceImpl.class, SmartwatchServiceImpl.class, VitalRecordServiceImpl.class,
+        CameraServiceImpl.class, com.carenest.backend.service.CameraStreamService.class, SmartwatchServiceImpl.class,
+        DevicePackageServiceImpl.class, VitalRecordServiceImpl.class,
         AlertStreamServiceImpl.class, EmergencyAlertServiceImpl.class, ProblemSolvingServiceImpl.class,
-        VerificationTemplateServiceImpl.class, ShiftHandoverServiceImpl.class,
+        VerificationTemplateServiceImpl.class, ShiftHandoverServiceImpl.class, VoiceSupportServiceImpl.class,
         ReminderServiceImpl.class, CaregiverServiceImpl.class, CaregiverProfileServiceImpl.class,
         CaregiverDocServiceImpl.class, ServiceRequestServiceImpl.class, ServerMaintenanceServiceImpl.class,
         FeedbackServiceImpl.class, CompanionServiceImpl.class, AdminAiConfigServiceImpl.class,
@@ -166,11 +167,18 @@ class ElderMedicalStorageIntegrationTest {
     @MockitoBean StaffRepository staff;
     @MockitoBean MonitoringShiftRepository monitoringShifts;
     @MockitoBean ShiftHandoverRepository shiftHandovers;
+    @MockitoBean VoiceSupportSessionRepository voiceSupportSessions;
+    @MockitoBean VoiceSupportMessageRepository voiceSupportMessages;
     @MockitoBean ManagerRepository managers;
     @MockitoBean FamilyMemberRepository families;
     @MockitoBean CaregiverRepository caregivers;
     @MockitoBean CaregiverDocRepository caregiverDocs;
+    @MockitoBean com.carenest.backend.service.impl.CaregiverDocumentStorage caregiverDocumentStorage;
+    @MockitoBean com.carenest.backend.service.CaregiverWorkSettingsService caregiverWorkSettings;
+    @MockitoBean com.carenest.backend.service.ServiceCoordinationService serviceCoordination;
+    @MockitoBean com.carenest.backend.service.AutomaticAssignmentService automaticAssignment;
     @MockitoBean ElderRepository elders;
+    @MockitoBean DeviceInventoryRepository deviceInventory;
     @MockitoBean ElderMedicalRecordRepository elderMedicalRecords;
     @MockitoBean ElderMedicalAttachmentRepository elderMedicalAttachments;
     @MockitoBean CameraRepository cameras;
@@ -181,6 +189,8 @@ class ElderMedicalStorageIntegrationTest {
     @MockitoBean VerificationQuestionTemplateRepository verificationTemplates;
     @MockitoBean EmergencyDispatchLogRepository dispatchLogs;
     @MockitoBean ServiceRequestRepository serviceRequests;
+    @MockitoBean CatalogServiceRepository catalogServices;
+    @MockitoBean com.carenest.backend.service.CareBookingService careBookingService;
     @MockitoBean FeedbackRepository feedbacks;
     @MockitoBean ServerMaintenanceRepository serverMaintenances;
     @MockitoBean AiVoiceProfileRepository voiceProfiles;

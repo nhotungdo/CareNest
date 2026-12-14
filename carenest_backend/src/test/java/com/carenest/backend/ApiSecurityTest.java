@@ -134,7 +134,6 @@ class ApiSecurityTest {
     @MockitoBean WebsiteSettingRepository websiteSettings;
     @MockitoBean SystemUpdateRepository systemUpdates;
     @MockitoBean DatabaseBackupRepository databaseBackups;
-    @MockitoBean ReminderRepository reminders;
     @MockitoBean GeminiClient geminiClient;
     @MockitoBean GoogleCloudSpeechClient speechClient;
 
@@ -172,6 +171,7 @@ class ApiSecurityTest {
                 "/elders/{elderId}/medical-records/{recordId}/sheet",
                 "/elders/medical-records/{recordId}/file",
                 "/cameras", "/cameras/{id}", "/cameras/{id}/status",
+                "/cameras/{id}/monitor-info", "/cameras/serial/{serialNumber}/monitor-info",
                 "/camera-streams/{serialNumber}/snapshot", "/camera-streams/{serialNumber}/frame",
                 "/camera-streams/{serialNumber}/mjpeg",
                 "/smartwatches", "/smartwatches/{id}", "/smartwatches/{id}/status", "/smartwatches/{id}/thresholds",

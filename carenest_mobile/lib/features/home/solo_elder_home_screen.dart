@@ -76,7 +76,6 @@ class _SoloElderHomeScreenState extends State<SoloElderHomeScreen> {
       ),
       HealthScreen(
         elderName: elderName,
-        isSoloElder: true,
         onBackToHome: () => _switchTab(0),
       ),
       _SoloElderProfileTab(
@@ -170,7 +169,6 @@ class _SoloElderDashboardTab extends StatelessWidget {
                     MaterialPageRoute<void>(
                       builder: (_) => NotificationScreen(
                         elderName: elderName,
-                        isSoloElder: true,
                         onNavigateTab: onNavigateTab,
                       ),
                     ),
@@ -663,7 +661,6 @@ class _SoloElderProfileTab extends StatelessWidget {
       MaterialPageRoute<bool>(
         builder: (_) => ElderFormScreen(
           existing: profile,
-          isSoloElder: true,
         ),
       ),
     );

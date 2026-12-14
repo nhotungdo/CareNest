@@ -433,6 +433,13 @@ public class AuthServiceImpl implements AuthService {
                 yield new CurrentAccountResponse(c.getId(), UserRole.CAREGIVER,
                         c.getPhone(), c.getFullName(), c.getAccountStatus().name(), null, c.getRecruitmentStatus());
             }
+            case ELDER -> {
+                Elder e = elders.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
+                yield new CurrentAccountResponse(e.getId(), UserRole.ELDER,
+                        e.getPhone(), e.getFullName(),
+                        e.getAccountStatus() == null ? AccountStatus.ACTIVE.name() : e.getAccountStatus().name(),
+                        null, null);
+            }
         };
     }
 
@@ -565,6 +572,7 @@ public class AuthServiceImpl implements AuthService {
             case STAFF -> "STAFF (Nhan vien truc Camera)";
             case FAMILY_MEMBER -> "User";
             case CAREGIVER -> "CAREGIVER (Nguoi cham soc)";
+            case ELDER -> "ELDER (Nguoi cao tuoi)";
         };
     }
 

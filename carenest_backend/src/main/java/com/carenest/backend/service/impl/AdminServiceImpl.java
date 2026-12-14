@@ -295,6 +295,7 @@ public class AdminServiceImpl implements AdminService {
                 caregiver.setAccountStatus(AccountStatus.ACTIVE);
                 yield mapCaregiver(caregivers.save(caregiver));
             }
+            case ELDER -> throw new BadRequestException("Tài khoản Người cao tuổi được quản lý qua màn hình Quản lý Người cao tuổi.");
         };
     }
 
@@ -411,6 +412,7 @@ public class AdminServiceImpl implements AdminService {
                 }
                 yield mapCaregiver(caregivers.save(caregiver));
             }
+            case ELDER -> throw new BadRequestException("Tài khoản Người cao tuổi được quản lý qua màn hình Quản lý Người cao tuổi.");
         };
     }
 
@@ -568,6 +570,7 @@ public class AdminServiceImpl implements AdminService {
                 caregiver.setAccountStatus(lock ? AccountStatus.LOCKED : AccountStatus.ACTIVE);
                 yield mapCaregiver(caregivers.save(caregiver));
             }
+            case ELDER -> throw new BadRequestException("Tài khoản Người cao tuổi được quản lý qua màn hình Quản lý Người cao tuổi.");
         };
     }
 

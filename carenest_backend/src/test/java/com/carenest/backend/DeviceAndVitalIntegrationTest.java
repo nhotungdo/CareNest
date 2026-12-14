@@ -106,7 +106,6 @@ class DeviceAndVitalIntegrationTest {
     @MockitoBean WebsiteSettingRepository websiteSettings;
     @MockitoBean SystemUpdateRepository systemUpdates;
     @MockitoBean DatabaseBackupRepository databaseBackups;
-    @MockitoBean ReminderRepository reminders;
     @MockitoBean GeminiClient geminiClient;
     @MockitoBean GoogleCloudSpeechClient speechClient;
 
