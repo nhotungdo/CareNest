@@ -44,7 +44,7 @@ export function mapBackendShift(dto) {
   };
 }
 
-/** Ánh xạ ElderResponse thật từ MySQL (elders + family_members + cameras + smartwatches + vital_records). */
+/** Ánh xạ ElderResponse thật từ MySQL (elders + guardian + cameras + smartwatches + vital_records). */
 export function mapBackendElder(dto, index = 0) {
   const tones = ['teal', 'blue', 'green', 'purple'];
   const fullName = dto.fullName || 'Người cao tuổi';

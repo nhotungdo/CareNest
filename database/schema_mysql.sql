@@ -48,7 +48,7 @@ DROP TABLE IF EXISTS elder_medical_attachments;
 DROP TABLE IF EXISTS elder_medical_records;
 DROP TABLE IF EXISTS elder_guardians;
 DROP TABLE IF EXISTS elders;
-DROP TABLE IF EXISTS family_members;
+DROP TABLE IF EXISTS guardian;
 DROP TABLE IF EXISTS managers;
 DROP TABLE IF EXISTS staffs;
 DROP TABLE IF EXISTS admins;
@@ -121,9 +121,9 @@ CREATE TABLE managers (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =============================================================================
--- 4. BẢNG FAMILY_MEMBERS (Tài khoản Người giám hộ sử dụng Mobile App)
+-- 4. BẢNG GUARDIAN (Tài khoản Người giám hộ sử dụng Mobile App)
 -- =============================================================================
-CREATE TABLE family_members (
+CREATE TABLE guardian (
     id CHAR(36) NOT NULL DEFAULT (UUID()),
     managed_by_admin_id CHAR(36) NULL,
     phone VARCHAR(20) NOT NULL,
@@ -185,7 +185,7 @@ CREATE TABLE elder_guardians (
     CONSTRAINT fk_elder_guardians_elder
         FOREIGN KEY (elder_id) REFERENCES elders(id) ON DELETE CASCADE,
     CONSTRAINT fk_elder_guardians_family
-        FOREIGN KEY (family_member_id) REFERENCES family_members(id) ON DELETE CASCADE
+        FOREIGN KEY (family_member_id) REFERENCES guardian(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =============================================================================
@@ -209,7 +209,7 @@ CREATE TABLE elder_medical_records (
     CONSTRAINT fk_medical_records_elder
         FOREIGN KEY (elder_id) REFERENCES elders(id) ON DELETE CASCADE,
     CONSTRAINT fk_medical_records_family
-        FOREIGN KEY (uploaded_by_family_id) REFERENCES family_members(id) ON DELETE SET NULL
+        FOREIGN KEY (uploaded_by_family_id) REFERENCES guardian(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =============================================================================
@@ -431,7 +431,7 @@ CREATE TABLE reminders (
     CONSTRAINT fk_reminders_watch
         FOREIGN KEY (smartwatch_id) REFERENCES smartwatches(id) ON DELETE CASCADE,
     CONSTRAINT fk_reminders_family
-        FOREIGN KEY (family_member_id) REFERENCES family_members(id) ON DELETE SET NULL
+        FOREIGN KEY (family_member_id) REFERENCES guardian(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =============================================================================
@@ -574,7 +574,7 @@ CREATE TABLE service_requests (
     CONSTRAINT fk_service_requests_watch
         FOREIGN KEY (smartwatch_id) REFERENCES smartwatches(id) ON DELETE SET NULL,
     CONSTRAINT fk_service_requests_family
-        FOREIGN KEY (family_member_id) REFERENCES family_members(id) ON DELETE SET NULL,
+        FOREIGN KEY (family_member_id) REFERENCES guardian(id) ON DELETE SET NULL,
     CONSTRAINT fk_service_requests_manager
         FOREIGN KEY (manager_id) REFERENCES managers(id) ON DELETE SET NULL,
     CONSTRAINT fk_service_requests_caregiver
@@ -894,7 +894,7 @@ CREATE TABLE ai_companion_settings (
     CONSTRAINT fk_ai_settings_voice
         FOREIGN KEY (voice_profile_id) REFERENCES ai_voice_profiles(id),
     CONSTRAINT fk_ai_settings_family
-        FOREIGN KEY (updated_by_family_id) REFERENCES family_members(id) ON DELETE SET NULL
+        FOREIGN KEY (updated_by_family_id) REFERENCES guardian(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =============================================================================
@@ -992,7 +992,7 @@ VALUES ('b0000000-0000-0000-0000-000000000001', 'STF-B000', 'a0000000-0000-0000-
 INSERT INTO managers (id, created_by_admin_id, password_hash, full_name, phone)
 VALUES ('c0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', '$2a$10$NOBESZtdrN4VCRYvIHAqBevLyarqVOeNw/ap2Y2M.vKMQdRqH02Ke', 'Lê Thu Quản Lý', '0903000333');
 
-INSERT INTO family_members (id, managed_by_admin_id, phone, password_hash, full_name)
+INSERT INTO guardian (id, managed_by_admin_id, phone, password_hash, full_name)
 VALUES ('d0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', '0912345678', '$2a$10$NOBESZtdrN4VCRYvIHAqBevLyarqVOeNw/ap2Y2M.vKMQdRqH02Ke', 'Nguyễn Quốc Hùng');
 
 INSERT INTO elders (id, managed_by_manager_id, assigned_staff_id, full_name, date_of_birth, gender, relationship_with_family, home_address, medical_history_notes, local_emergency_phone)

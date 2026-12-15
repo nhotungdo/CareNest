@@ -914,9 +914,6 @@ function CameraTile({
                     background: '#fff',
                   }}
                 />
-                <Button variant="outline" icon="refresh" onClick={() => loadRecordings(selectedDate)} disabled={loadingRecordings}>
-                  {loadingRecordings ? 'Đang tải...' : 'Làm mới'}
-                </Button>
                 <Button variant="outline" icon="close" onClick={() => setPlaybackOpen(false)}>
                   Đóng
                 </Button>
@@ -1284,14 +1281,6 @@ export default function CameraWall() {
               ['all', `Toàn bộ (${families.length})`],
             ]}
           />
-          <Button
-            variant="outline"
-            icon="refresh"
-            onClick={async () => { await refreshFromApi(); await loadCameras(); scanVideoDevices(); }}
-            disabled={loading}
-          >
-            {loading ? 'Đang tải...' : 'Làm mới'}
-          </Button>
         </div>
       </PageHead>
 

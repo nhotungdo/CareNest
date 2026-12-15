@@ -1,6 +1,6 @@
-import { Button, GoogleMapLink, Icon } from './ui.jsx';
+import { GoogleMapLink, Icon } from './ui.jsx';
 
-export function ElderSelectorBar({ elders, selectedElderId, onChangeElder, isLive, loading, onRefresh, subtitle }) {
+export function ElderSelectorBar({ elders, selectedElderId, onChangeElder, subtitle }) {
   const active = (elders || []).find((el) => el.id === selectedElderId);
   return (
     <section className="card elder-bar">
@@ -29,9 +29,6 @@ export function ElderSelectorBar({ elders, selectedElderId, onChangeElder, isLiv
               <option key={el.id} value={el.id}>{el.fullName} ({el.profileStatus})</option>
             ))}
           </select>
-          {isLive && (
-            <Button variant="soft" icon="refresh" onClick={onRefresh} disabled={loading}>Làm mới</Button>
-          )}
         </div>
       </div>
     </section>

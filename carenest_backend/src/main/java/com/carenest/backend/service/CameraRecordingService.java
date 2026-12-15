@@ -101,9 +101,16 @@ public class CameraRecordingService {
         if (cloudEmulatorUrl == null || cloudEmulatorUrl.isBlank()) {
             return;
         }
+        String trimmedUrl = cloudEmulatorUrl.trim();
+        if (!isEndpointReachable(trimmedUrl, 1200)) {
+            this.cloudStorage = null;
+            log.warn("Docker Cloud Storage ({}) is not reachable (start Docker Desktop to enable); falling back to local disk.",
+                    trimmedUrl);
+            return;
+        }
         try {
             Storage client = StorageOptions.newBuilder()
-                    .setHost(cloudEmulatorUrl.trim())
+                    .setHost(trimmedUrl)
                     .setProjectId("carenest-local")
                     .setCredentials(NoCredentials.getInstance())
                     .build()
@@ -113,11 +120,31 @@ public class CameraRecordingService {
             }
             this.cloudStorage = client;
             log.info("CameraRecordingService connected to Docker Cloud Storage ({}) bucket '{}'",
-                    cloudEmulatorUrl, cloudBucket);
+                    trimmedUrl, cloudBucket);
         } catch (Exception ex) {
             this.cloudStorage = null;
             log.warn("Docker Cloud Storage ({}) unavailable, falling back to local disk: {}",
-                    cloudEmulatorUrl, ex.getMessage());
+                    trimmedUrl, ex.getMessage());
+        }
+    }
+
+    private static boolean isEndpointReachable(String rawUrl, int timeoutMs) {
+        try {
+            java.net.URI uri = java.net.URI.create(rawUrl);
+            String host = uri.getHost();
+            int port = uri.getPort();
+            if (host == null || host.isBlank()) {
+                return false;
+            }
+            if (port <= 0) {
+                port = "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
+            }
+            try (java.net.Socket socket = new java.net.Socket()) {
+                socket.connect(new java.net.InetSocketAddress(host, port), timeoutMs);
+                return true;
+            }
+        } catch (Exception ex) {
+            return false;
         }
     }
 

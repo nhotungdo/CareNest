@@ -433,7 +433,7 @@ class ApiSecurityTest {
 
         // 1. Family Member Registration with linked Elder:
         //    - OTP log prints "Vai tro : User"
-        //    - Saves Family Member's phone to `family_members`, linked `Elder` with auto-prefixed "Bà "
+        //    - Saves Guardian's phone to `guardian`, linked `Elder` with auto-prefixed "Bà "
         when(families.existsByPhone("0905556666")).thenReturn(false);
         mvc.perform(post("/api/v1/auth/send-otp")
                         .contentType(MediaType.APPLICATION_JSON)

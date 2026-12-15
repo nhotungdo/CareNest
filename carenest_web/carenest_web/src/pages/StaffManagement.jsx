@@ -40,7 +40,7 @@ function toggleSkillPreset(currentSkills, preset) {
 }
 
 export function StaffList() {
-  const { staffs, shifts, families, loading, match, createStaff, toggleStaffDuty, refreshFromApi, notify } = useStore();
+  const { staffs, shifts, families, loading, match, createStaff, toggleStaffDuty, notify } = useStore();
   const navigate = useNavigate();
   const [tab, setTab] = useState('all');
   const [shiftFilter, setShiftFilter] = useState('ALL');
@@ -95,14 +95,6 @@ export function StaffList() {
         sub="Quản lý hồ sơ Staff trực Camera AI, trạng thái trực ca (Online/Offline) và phạm vi theo dõi"
       >
         <div className="row">
-          <Button
-            variant="outline"
-            icon="refresh"
-            className="lg"
-            onClick={() => refreshFromApi()}
-          >
-            Làm mới từ DB
-          </Button>
           <Link to="/manager/shifts" className="btn outline lg">
             <Icon name="calendar_month" size={16} />
             Lịch ca trực

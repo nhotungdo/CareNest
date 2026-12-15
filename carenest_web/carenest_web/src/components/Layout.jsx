@@ -208,36 +208,12 @@ export default function Layout({ role }) {
           </label>
           <div className="top-right">
             {role === 'staff' && (
-              <>
-                <span className="live">
-                  <span className="pulse-dot" />
-                  <Icon name="sensors" size={15} />
-                  {store.liveConnected ? 'Live Stream đang trực' : 'Mất kết nối'}
-                </span>
-                {store.staffs.length > 0 && (
-                  <select
-                    className="staff-switcher"
-                    value={store.currentStaffId}
-                    onChange={(e) => {
-                      store.setCurrentStaffId(e.target.value);
-                      const next = store.staffs.find((s) => s.id === e.target.value);
-                      if (next) store.notify(`Đang xem dưới tư cách ${next.fullName} (${next.staffCode}).`);
-                    }}
-                    aria-label="Chuyển nhân viên đang đăng nhập để kiểm thử"
-                    title="Đổi nhân viên trực để kiểm thử phân quyền ca & khóa Acknowledge"
-                  >
-                    {store.staffs.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.staffCode} · {s.fullName}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </>
+              <span className="live">
+                <span className="pulse-dot" />
+                <Icon name="sensors" size={15} />
+                {store.liveConnected ? 'Live Stream đang trực' : 'Mất kết nối'}
+              </span>
             )}
-            <Button variant="outline" icon="refresh" onClick={() => store.refreshFromApi(role)} disabled={store.loading}>
-              {store.loading ? 'Đang tải...' : 'Làm mới'}
-            </Button>
             <div className="user">
               <span className={`avatar ${activeStaff?.tone || 'teal'}`}>{userLetter}</span>
               <div><b>{userName}</b><small>{userRoleLabel}</small></div>
