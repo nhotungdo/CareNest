@@ -32,11 +32,13 @@ class HealthScreen extends StatefulWidget {
     super.key,
     this.elderId,
     this.elderName = 'Bà Nguyễn Thị Lan',
+    this.isSoloElder = false,
     this.onBackToHome,
   });
 
   final String? elderId;
   final String elderName;
+  final bool isSoloElder;
   final VoidCallback? onBackToHome;
 
   @override

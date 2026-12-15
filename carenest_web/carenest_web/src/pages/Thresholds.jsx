@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ElderSelectorBar } from '../components/DeviceShared.jsx';
-import { Badge, Icon, PageHead } from '../components/ui.jsx';
+import { Badge, Button, Icon, PageHead } from '../components/ui.jsx';
 import { useDeviceScope } from '../data/useDeviceScope.js';
 import { getAuthToken } from '../services/apiClient.js';
 
@@ -41,7 +41,7 @@ function deriveThresholdsFromMedicalNotes(medicalHistoryNotes) {
 export default function Thresholds() {
   const {
     isLive, elders, selectedElderId, setSelectedElderId, activeElder, activeWatch,
-    mockWatches, latestSheetMetrics, loading, refreshLive, updateThresholds,
+    latestSheetMetrics, loading, refreshLive, updateThresholds,
   } = useDeviceScope();
 
   const [minHr, setMinHr] = useState(55);

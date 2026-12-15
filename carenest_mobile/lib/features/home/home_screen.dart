@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/constants/app_text_styles.dart';
+import 'package:carenest_mobile/core/network/api_client.dart';
 import 'package:carenest_mobile/core/network/carenest_session.dart';
 import 'package:carenest_mobile/features/booking/draft_requests_screen.dart';
 import 'package:carenest_mobile/features/camera/camera_screen.dart';

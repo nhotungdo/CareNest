@@ -111,6 +111,9 @@ class ApiSecurityTest {
     @MockitoBean ElderMedicalRecordRepository elderMedicalRecords;
     @MockitoBean ElderMedicalAttachmentRepository elderMedicalAttachments;
     @MockitoBean CameraRepository cameras;
+    @MockitoBean com.carenest.backend.service.CameraRecordingService cameraRecordingService;
+    @MockitoBean com.carenest.backend.service.CameraAiVisionService cameraAiVisionService;
+    @MockitoBean org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
     @MockitoBean SmartwatchRepository smartwatches;
     @MockitoBean VitalRecordRepository vitalRecords;
     @MockitoBean EmergencyAlertRepository alerts;
@@ -177,6 +180,9 @@ class ApiSecurityTest {
                 "/cameras/{id}/monitor-info", "/cameras/serial/{serialNumber}/monitor-info",
                 "/camera-streams/{serialNumber}/snapshot", "/camera-streams/{serialNumber}/frame",
                 "/camera-streams/{serialNumber}/mjpeg",
+                "/camera-streams/{serialNumber}/recordings",
+                "/camera-streams/{serialNumber}/recordings/{recordingId}/video",
+                "/camera-streams/{serialNumber}/ai-analyze",
                 "/smartwatches", "/smartwatches/{id}", "/smartwatches/{id}/status", "/smartwatches/{id}/thresholds",
                 "/device-inventory", "/device-packages/purchase", "/device-packages/{elderId}",
                 "/vital-records", "/vital-records/sync",
@@ -225,7 +231,8 @@ class ApiSecurityTest {
                 "/watch/companion/sessions/{sessionId}/end",
                 "/admin/ai/voices",
                 "/admin/ai/prompts",
-                "/admin/ai/prompts/{id}");
+                "/admin/ai/prompts/{id}",
+                "/reports/operational");
     }
 
     @Test

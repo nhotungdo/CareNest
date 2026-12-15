@@ -82,6 +82,9 @@ class DeviceAndVitalIntegrationTest {
     @MockitoBean ElderMedicalRecordRepository elderMedicalRecords;
     @MockitoBean ElderMedicalAttachmentRepository elderMedicalAttachments;
     @MockitoBean CameraRepository cameras;
+    @MockitoBean com.carenest.backend.service.CameraRecordingService cameraRecordingService;
+    @MockitoBean com.carenest.backend.service.CameraAiVisionService cameraAiVisionService;
+    @MockitoBean org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
     @MockitoBean SmartwatchRepository smartwatches;
     @MockitoBean DeviceInventoryRepository deviceInventory;
     @MockitoBean VitalRecordRepository vitalRecords;
