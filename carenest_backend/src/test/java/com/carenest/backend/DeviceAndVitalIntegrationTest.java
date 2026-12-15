@@ -87,6 +87,8 @@ class DeviceAndVitalIntegrationTest {
     @MockitoBean org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
     @MockitoBean SmartwatchRepository smartwatches;
     @MockitoBean DeviceInventoryRepository deviceInventory;
+    @MockitoBean com.carenest.backend.service.PackagePolicyAndRevenueService packagePolicyAndRevenueService;
+    @MockitoBean com.carenest.backend.integration.ManagedApiKeyResolver managedApiKeyResolver;
     @MockitoBean VitalRecordRepository vitalRecords;
     @MockitoBean EmergencyAlertRepository alerts;
     @MockitoBean ProblemSolvingRepository problemSolvings;

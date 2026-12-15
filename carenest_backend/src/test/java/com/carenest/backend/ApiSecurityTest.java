@@ -109,6 +109,7 @@ class ApiSecurityTest {
     @MockitoBean com.carenest.backend.service.CareJobService careJobService;
     @MockitoBean ElderRepository elders;
     @MockitoBean DeviceInventoryRepository deviceInventory;
+    @MockitoBean com.carenest.backend.service.PackagePolicyAndRevenueService packagePolicyAndRevenueService;
     @MockitoBean ElderGuardianRepository elderGuardians;
     @MockitoBean ElderMedicalRecordRepository elderMedicalRecords;
     @MockitoBean ElderMedicalAttachmentRepository elderMedicalAttachments;
@@ -191,7 +192,11 @@ class ApiSecurityTest {
                 "/camera-streams/{serialNumber}/recordings/{recordingId}/video",
                 "/camera-streams/{serialNumber}/ai-analyze",
                 "/smartwatches", "/smartwatches/{id}", "/smartwatches/{id}/status", "/smartwatches/{id}/thresholds",
-                "/device-inventory", "/device-packages/purchase", "/device-packages/{elderId}",
+                "/device-inventory", "/device-inventory/import", "/device-inventory/{id}",
+                "/device-packages/purchase", "/device-packages/{elderId}",
+                "/device-packages/depreciation-preview", "/device-packages/policy",
+                "/manager/revenue", "/manager/revenue/transactions", "/manager/revenue/transactions/{id}/status",
+                "/transactions/my",
                 "/vital-records", "/vital-records/sync",
                 "/emergency-alerts", "/emergency-alerts/stream",
                 "/emergency-alerts/watch/pending-verification", "/emergency-alerts/{id}",

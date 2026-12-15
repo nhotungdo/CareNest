@@ -185,6 +185,10 @@ class ElderMedicalStorageIntegrationTest {
     @MockitoBean com.carenest.backend.service.AutomaticAssignmentService automaticAssignment;
     @MockitoBean ElderRepository elders;
     @MockitoBean DeviceInventoryRepository deviceInventory;
+    @MockitoBean com.carenest.backend.service.PackagePolicyAndRevenueService packagePolicyAndRevenueService;
+    @MockitoBean com.carenest.backend.service.CareJobService careJobService;
+    @MockitoBean com.carenest.backend.service.JobHistoryService jobHistoryService;
+    @MockitoBean com.carenest.backend.integration.ManagedApiKeyResolver managedApiKeyResolver;
     @MockitoBean ElderGuardianRepository elderGuardians;
     @MockitoBean ElderMedicalRecordRepository elderMedicalRecords;
     @MockitoBean ElderMedicalAttachmentRepository elderMedicalAttachments;

@@ -12,10 +12,12 @@ class NotificationScreen extends StatefulWidget {
   const NotificationScreen({
     super.key,
     this.elderName = 'Bà Nguyễn Thị Lan',
+    this.isSoloElder = false,
     this.onNavigateTab,
   });
 
   final String elderName;
+  final bool isSoloElder;
   final ValueChanged<int>? onNavigateTab;
 
   @override
