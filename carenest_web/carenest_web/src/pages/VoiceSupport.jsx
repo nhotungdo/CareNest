@@ -437,9 +437,6 @@ export function VoiceSupport() {
           >
             Loa: {ttsEnabled ? 'Bật' : 'Tắt'}
           </Button>
-          <Button variant="outline" icon="refresh" onClick={loadSessions}>
-            Làm mới
-          </Button>
         </div>
       </PageHead>
 

@@ -106,7 +106,7 @@ export function StaffBriefing() {
   const [alertPageSize, setAlertPageSize] = useState(5);
   const [refNowMs, setRefNowMs] = useState(() => Date.now());
   const [briefing, setBriefing] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [, setLoading] = useState(true);
   const [errMsg, setErrMsg] = useState('');
 
   // Drawer lập biên bản bàn giao ca
@@ -437,9 +437,6 @@ export function StaffBriefing() {
     <>
       <PageHead title="Họp ca & Bàn giao">
         <div className="row wrap">
-          <Button variant="outline" icon="refresh" onClick={loadBriefing} disabled={loading}>
-            {loading ? 'Đang tải...' : 'Làm mới'}
-          </Button>
           <Button variant="primary" icon="assignment_turned_in" onClick={() => openCreateDrawer()}>
             + Lập biên bản ca
           </Button>

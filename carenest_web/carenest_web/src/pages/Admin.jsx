@@ -994,9 +994,6 @@ export function Maintenance() {
         sub="Theo dõi sức khỏe Server trực tiếp, thao tác bảo trì dịch vụ và sao lưu / khôi phục MySQL"
       >
         <div className="row wrap">
-          <Button variant="outline" icon="refresh" onClick={loadHealthAndBackups} disabled={healthLoading}>
-            Làm mới trạng thái
-          </Button>
           <Button
             variant="primary"
             icon="build"
@@ -1664,18 +1661,6 @@ export function ApiKeyManagement() {
   const [busy, setBusy] = useState(false);
   const [createdKey, setCreatedKey] = useState(null);
 
-  const loadKeys = async () => {
-    setLoading(true);
-    try {
-      const data = await apiRequest('/admins/api-keys');
-      setKeys(Array.isArray(data) ? data : []);
-    } catch (err) {
-      notify(err?.message || 'Không thể tải danh sách API Key.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
     let cancelled = false;
     apiRequest('/admins/api-keys')
@@ -1743,11 +1728,7 @@ export function ApiKeyManagement() {
       <PageHead
         title="Quản lý API Key"
         sub="Tạo, thu hồi và quản lý API Key tích hợp hệ thống"
-      >
-        <Button variant="outline" icon="refresh" onClick={loadKeys}>
-          Làm mới
-        </Button>
-      </PageHead>
+      />
 
       {createdKey?.plainKey && (
         <div className="alert-banner warn" style={{ marginBottom: 16 }}>
@@ -1834,25 +1815,6 @@ export function SystemAuditLogs() {
   const [size, setSize] = useState(20);
   const [totalItems, setTotalItems] = useState(0);
 
-  const loadLogs = async (nextPage = page, nextSize = size, nextRole = roleFilter, q = search) => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams({
-        page: String(nextPage),
-        size: String(nextSize),
-      });
-      if (nextRole && nextRole !== 'ALL') params.set('actorRole', nextRole);
-      if (q && q.trim()) params.set('search', q.trim());
-      const res = await apiRequest(`/admins/audit-logs?${params.toString()}`);
-      setLogs(Array.isArray(res?.items) ? res.items : []);
-      setTotalItems(Number(res?.totalItems || 0));
-    } catch (err) {
-      notify(err?.message || 'Không thể tải System Audit Log.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
     let cancelled = false;
     const params = new URLSearchParams({
@@ -1883,11 +1845,7 @@ export function SystemAuditLogs() {
       <PageHead
         title="System Audit Log"
         sub="Nhật ký đầy đủ tất cả thao tác trên toàn hệ thống"
-      >
-        <Button variant="outline" icon="refresh" onClick={() => loadLogs(page, size, roleFilter, search)}>
-          Làm mới
-        </Button>
-      </PageHead>
+      />
 
       <div className="card flush">
         <div className="card-head pad">

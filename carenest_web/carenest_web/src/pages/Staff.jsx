@@ -229,21 +229,6 @@ export function StaffAlerts() {
           <Badge tone={liveConnected ? 'green' : 'orange'}>
             {liveConnected ? 'Trực tuyến (SSE)' : 'Đang kết nối lại...'}
           </Badge>
-          <Button variant="outline" icon="refresh" className="lg" onClick={() => refreshFromApi()}>
-            Làm mới
-          </Button>
-          <select
-            className="compact-select"
-            value={statusFilter}
-            onChange={(e) => changeStatusFilter(e.target.value)}
-            aria-label="Lọc trạng thái cảnh báo"
-          >
-            <option value="OPEN">Đang mở ({openAlerts.length})</option>
-            <option value="NEW">Chờ tiếp nhận ({newAlerts.length})</option>
-            <option value="MINE">Của tôi đang xử lý ({myProcessingAlerts.length})</option>
-            <option value="CLOSED">Đã đóng ({closedCount})</option>
-            <option value="ALL">Tất cả ({alerts.length})</option>
-          </select>
         </div>
       </PageHead>
 

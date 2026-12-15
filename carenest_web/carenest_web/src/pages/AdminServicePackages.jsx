@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Badge, Button, Icon, PageHead, Table, Tabs } from '../components/ui.jsx';
 import { carenestApi } from '../data/api.js';
 import { useStore } from '../store.jsx';
@@ -385,19 +385,6 @@ export default function AdminServicePackages() {
     };
     reader.readAsDataURL(file);
   };
-
-  const loadInventory = useCallback(async () => {
-    setInvLoading(true);
-    setInvError('');
-    try {
-      const data = await carenestApi.getDeviceInventory();
-      setInventory(data || null);
-    } catch (err) {
-      setInvError(err?.message || 'Không thể tải kho thiết bị từ máy chủ.');
-    } finally {
-      setInvLoading(false);
-    }
-  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -1468,9 +1455,6 @@ export default function AdminServicePackages() {
                   <option value="IN_STOCK">Trong kho (IN_STOCK)</option>
                   <option value="ASSIGNED">Đã cấp phát (ASSIGNED)</option>
                 </select>
-                <Button variant="soft" icon="refresh" disabled={invLoading} onClick={loadInventory}>
-                  {invLoading ? 'Đang tải...' : 'Làm mới'}
-                </Button>
               </div>
             </div>
 

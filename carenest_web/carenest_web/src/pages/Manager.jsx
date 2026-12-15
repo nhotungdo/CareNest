@@ -415,9 +415,6 @@ export function Approvals() {
         <Badge tone={submittedProfiles.length > 0 ? 'orange' : 'green'}>
           {submittedProfiles.length} hồ sơ đã nộp chờ duyệt
         </Badge>
-        <Button variant="outline" onClick={retry} disabled={loadingPending}>
-          Làm mới danh sách
-        </Button>
       </PageHead>
       <div className="card flush">
         <div className="card-head pad">

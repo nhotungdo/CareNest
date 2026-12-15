@@ -236,9 +236,6 @@ export default function VitalsHistory() {
               {label}
             </button>
           ))}
-          <button type="button" className="btn soft" onClick={loadVitals} disabled={loading}>
-            <Icon name="refresh" /> {loading ? 'Đang tải...' : 'Làm mới'}
-          </button>
         </div>
       </PageHead>
 
