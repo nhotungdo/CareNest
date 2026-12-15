@@ -20,6 +20,7 @@ export function StoreProvider({ children }) {
   const [caregivers, setCaregivers] = useState([]);
   const [serviceRequests, setServiceRequests] = useState([]);
   const [feedbacks, setFeedbacks] = useState([]);
+  const [deviceRequests, setDeviceRequests] = useState([]);
   const [accounts, setAccounts] = useState([]);
   const [rolePermissions, setRolePermissions] = useState([]);
   const [myPermissions, setMyPermissions] = useState(null);
@@ -95,7 +96,8 @@ export function StoreProvider({ children }) {
         tasks.push(
           apiRequest('/admins/accounts?page=0&size=100').then((page) => ({ key: 'accounts', data: page?.items || [] })),
           apiRequest('/admins/roles-permissions').then((data) => ({ key: 'rolePermissions', data: Array.isArray(data) ? data : [] })),
-          apiRequest('/server-maintenances?page=0&size=50').then((page) => ({ key: 'maintenances', data: page?.items || [] }))
+          apiRequest('/server-maintenances?page=0&size=50').then((page) => ({ key: 'maintenances', data: page?.items || [] })),
+          apiRequest('/device-requests?page=0&size=50').then((page) => ({ key: 'deviceRequests', data: page?.items || [] }))
         );
       }
       if (activeRole === 'staff' || activeRole === 'manager') {
@@ -143,6 +145,8 @@ export function StoreProvider({ children }) {
             setServiceRequests(data);
           } else if (key === 'feedbacks') {
             setFeedbacks(data);
+          } else if (key === 'deviceRequests') {
+            setDeviceRequests(data);
           } else if (key === 'accounts') {
             setAccounts(data);
           } else if (key === 'rolePermissions') {
@@ -577,6 +581,15 @@ export function StoreProvider({ children }) {
     [notify]
   );
 
+  const resolveAndDeleteDeviceRequest = useCallback(
+    async (requestId) => {
+      await apiRequest(`/device-requests/${requestId}`, { method: 'DELETE' });
+      setDeviceRequests((prev) => prev.filter((item) => item.id !== requestId));
+      notify('Đã xử lý xong và xóa yêu cầu thiết bị khỏi hệ thống.');
+    },
+    [notify]
+  );
+
   const runMaintenance = useCallback(
     async ({ serverModule, actionTitle, status = 'COMPLETED', technicalLog }) => {
       const created = await apiRequest('/server-maintenances', {
@@ -621,6 +634,7 @@ export function StoreProvider({ children }) {
     caregivers,
     serviceRequests,
     feedbacks,
+    deviceRequests,
     accounts,
     setAccounts,
     rolePermissions,
@@ -666,6 +680,7 @@ export function StoreProvider({ children }) {
     removeElderGuardian,
     acknowledgeFb,
     resolveAndDeleteFb,
+    resolveAndDeleteDeviceRequest,
     runMaintenance,
     imported,
     importRows,

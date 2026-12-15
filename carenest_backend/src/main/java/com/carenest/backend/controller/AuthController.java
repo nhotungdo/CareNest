@@ -13,24 +13,32 @@ import com.carenest.backend.dto.request.WatchLoginRequest;
 import com.carenest.backend.dto.response.ApiResponse;
 import com.carenest.backend.dto.response.AuthResponse;
 import com.carenest.backend.dto.response.CurrentAccountResponse;
+import com.carenest.backend.dto.response.MedicalRecordPreviewResponse;
 import com.carenest.backend.dto.response.MyPermissionsResponse;
 import com.carenest.backend.dto.response.OtpSendResponse;
+import com.carenest.backend.exception.BadRequestException;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.AuthService;
+import com.carenest.backend.service.impl.MedicalRecordParserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.io.IOException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequiredArgsConstructor
@@ -38,6 +46,9 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "Authentication")
 public class AuthController {
     private final AuthService service;
+
+    @Autowired(required = false)
+    private MedicalRecordParserService parserService;
 
     @PostMapping("/login")
     @Operation(summary = "Sign in using the identifier and password for the selected account type")
@@ -94,6 +105,22 @@ public class AuthController {
     public ApiResponse<AuthResponse> register(
             @Valid @RequestBody RegisterRequest request) {
         return ApiResponse.ok(service.register(request));
+    }
+
+    @PostMapping(value = "/medical-record/preview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "Parse a medical record file during registration to autofill Elder name, DOB, gender and address")
+    public ApiResponse<MedicalRecordPreviewResponse> previewMedicalRecord(
+            @RequestParam("file") MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new BadRequestException("Tệp hồ sơ bệnh án không được để trống");
+        }
+        try {
+            MedicalRecordParserService activeParser =
+                    parserService != null ? parserService : new MedicalRecordParserService();
+            return ApiResponse.ok(activeParser.parsePreview(file.getBytes(), file.getContentType()));
+        } catch (IOException ex) {
+            throw new BadRequestException("Không thể đọc nội dung tệp hồ sơ bệnh án");
+        }
     }
 
     @PostMapping("/forgot-password/send-otp")

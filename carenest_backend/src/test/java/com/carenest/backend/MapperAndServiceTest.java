@@ -129,6 +129,21 @@ class MapperAndServiceTest {
         assertThat(alertCaptor.getValue().getAlertStatus()).isEqualTo(AlertStatus.NEW);
     }
 
+    @Test
+    void managerCanAccessMobileCreatedElderWithoutAssignedManager() {
+        var elders = mock(ElderRepository.class);
+        var access = new UserDataAccess(elders);
+        var manager = actor(UserRole.MANAGER);
+
+        when(elders.existsByIdAndManagedByManager_Id(ELDER, ACCOUNT)).thenReturn(false);
+        when(elders.existsById(ELDER)).thenReturn(true);
+        access.requireElderAccess(manager, ELDER);
+
+        when(elders.existsById(ELDER)).thenReturn(false);
+        assertThatThrownBy(() -> access.requireElderAccess(manager, ELDER))
+                .isInstanceOf(ForbiddenException.class);
+    }
+
     private CustomUserDetails actor(UserRole role) {
         return new CustomUserDetails(ACCOUNT, "test", role, true, false, null);
     }

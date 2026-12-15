@@ -156,6 +156,7 @@ class ApiClient {
     String? fileName,
     String? fileContentType,
     List<int>? fileBytes,
+    bool includeAuth = true,
   }) async {
     final Uri uri = Uri.parse('$baseUrl$path');
     final String boundary =
@@ -166,7 +167,9 @@ class ApiClient {
       'multipart/form-data; boundary=$boundary',
     );
     request.headers.set(HttpHeaders.acceptHeader, 'application/json');
-    _applyAuthHeader(request);
+    if (includeAuth) {
+      _applyAuthHeader(request);
+    }
 
     final BytesBuilder builder = BytesBuilder();
     for (final MapEntry<String, String> entry in fields.entries) {

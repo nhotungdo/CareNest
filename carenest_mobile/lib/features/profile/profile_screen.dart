@@ -8,12 +8,12 @@ import 'package:carenest_mobile/features/camera/camera_screen.dart';
 import 'package:carenest_mobile/features/elder/elder_list_screen.dart';
 import 'package:carenest_mobile/features/elder/elder_profile_model.dart';
 import 'package:carenest_mobile/features/feedback/feedback_screen.dart';
-import 'package:carenest_mobile/features/feedback/simple_feedback_screen.dart';
 import 'package:carenest_mobile/features/health/health_screen.dart';
 import 'package:carenest_mobile/features/medication/medication_screen.dart';
 import 'package:carenest_mobile/features/notifications/notification_screen.dart';
 import 'package:carenest_mobile/features/package/service_package_screen.dart';
 import 'package:carenest_mobile/features/package/transaction_history_screen.dart';
+import 'package:carenest_mobile/features/profile/device_request_screen.dart';
 
 /// Màn hình Hồ sơ & Thiết bị (Tab "Hồ sơ") chuẩn Figma gốc (78:1440),
 /// tích hợp quản lý Hồ sơ Người cao tuổi & SĐT khẩn cấp (UC-05) và Đăng xuất (UC-02).
@@ -33,7 +33,12 @@ class ProfileScreen extends StatelessWidget {
     if (dob == null || dob.isEmpty) return 76;
     final DateTime? parsed = DateTime.tryParse(dob);
     if (parsed == null) return 76;
-    final int diff = DateTime.now().year - parsed.year;
+    final DateTime now = DateTime.now();
+    int diff = now.year - parsed.year;
+    if (now.month < parsed.month ||
+        (now.month == parsed.month && now.day < parsed.day)) {
+      diff -= 1;
+    }
     return diff > 0 ? diff : 76;
   }
 
@@ -449,13 +454,15 @@ class ProfileScreen extends StatelessWidget {
                           ),
                           const Divider(height: 1, color: Color(0x4DBDC9C6)),
                           _SimpleMenuRow(
-                            icon: Icons.feedback_outlined,
+                            icon: Icons.build_circle_outlined,
                             iconColor: AppColors.primary,
-                            title: 'Gửi góp ý',
+                            title: 'Yêu cầu thiết bị',
                             onTap: () {
                               Navigator.of(context).push(
                                 MaterialPageRoute<void>(
-                                  builder: (_) => const SimpleFeedbackScreen(),
+                                  builder: (_) => DeviceRequestScreen(
+                                    activeElder: activeElder,
+                                  ),
                                 ),
                               );
                             },

@@ -50,7 +50,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         VerificationTemplateServiceImpl.class, ShiftHandoverServiceImpl.class, VoiceSupportServiceImpl.class,
         ReminderServiceImpl.class, CaregiverServiceImpl.class, CaregiverProfileServiceImpl.class,
         CaregiverDocServiceImpl.class,
-        ServiceRequestServiceImpl.class, ServerMaintenanceServiceImpl.class, FeedbackServiceImpl.class,
+        ServiceRequestServiceImpl.class, ServerMaintenanceServiceImpl.class, DeviceRequestServiceImpl.class, FeedbackServiceImpl.class,
         CompanionSafetyClassifier.class, FewShotDatasetLoader.class, CompanionResponseGuardrail.class,
         VoiceCareRequestParser.class, WatchReminderDeliveryService.class,
         CompanionServiceImpl.class, AdminAiConfigServiceImpl.class})
@@ -99,6 +99,7 @@ class DeviceAndVitalIntegrationTest {
     @MockitoBean com.carenest.backend.service.CareJobService careJobService;
     @MockitoBean com.carenest.backend.service.JobHistoryService jobHistoryService;
     @MockitoBean FeedbackRepository feedbacks;
+    @MockitoBean DeviceRequestRepository deviceRequests;
     @MockitoBean ServerMaintenanceRepository serverMaintenances;
     @MockitoBean AiVoiceProfileRepository voiceProfiles;
     @MockitoBean AiPromptTemplateRepository promptTemplates;

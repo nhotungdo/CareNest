@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Badge, Button, Icon, PageHead, Pagination, Table, Tabs } from '../components/ui.jsx';
+import { Badge, Button, GoogleMapLink, Icon, PageHead, Pagination, Table, Tabs } from '../components/ui.jsx';
 import { apiRequest } from '../services/apiClient.js';
 import { SHIFT_TYPES } from '../data/constants.js';
 import { useStore } from '../store.jsx';
@@ -395,10 +395,11 @@ function EditRolePermissionModal({ roleItem, onSave }) {
 }
 
 export function AdminHome() {
-  const { accounts, rolePermissions, feedbacks, maintenances } = useStore();
+  const { accounts, rolePermissions, feedbacks, deviceRequests, maintenances } = useStore();
   const countBy = (type) => accounts.filter((a) => (a.role || a.accountType) === type).length;
   const staffManagerTotal = countBy('MANAGER') + countBy('STAFF');
   const newFb = feedbacks.filter((f) => f.status === 'NEW').length;
+  const pendingDeviceReq = (deviceRequests || []).length;
   const latestMaint = maintenances[0];
 
   return (
@@ -406,13 +407,13 @@ export function AdminHome() {
       tag="Tổng quan quản trị Admin"
       tagTone="purple"
       title="Quản trị Tài khoản Staff/Manager, Phân quyền & Hạ tầng"
-      text="Admin quản lý thông tin tài khoản, khóa/mở khóa và chuyển đổi vai trò qua lại giữa Staff ↔ Manager, cấu hình phân quyền động theo trang cho Staff và Manager, quản lý API Key, theo dõi Audit Log, bảo trì Server/AI và tiếp nhận phản hồi hệ thống trực tiếp trên MySQL."
+      text="Admin quản lý thông tin tài khoản, khóa/mở khóa và chuyển đổi vai trò qua lại giữa Staff ↔ Manager, cấu hình phân quyền động theo trang cho Staff và Manager, quản lý API Key, theo dõi Audit Log, bảo trì Server/AI và tiếp nhận yêu cầu thiết bị trực tiếp trên MySQL."
       side={['Nhân sự Web vận hành', `${staffManagerTotal} tài khoản`, `${countBy('MANAGER')} Manager · ${countBy('STAFF')} Staff`, 'ok-text']}
       stats={[
         ['Staff & Manager', staffManagerTotal, `${countBy('MANAGER')} Manager · ${countBy('STAFF')} Staff`, 'manage_accounts', 'teal', '', 'ok-text'],
         ['Vai trò & Phân quyền', rolePermissions.filter((r) => r.editable).length || 2, 'Staff & Manager · Gắn theo trang', 'verified_user', 'purple', '', 'ok-text'],
-        ['Tác vụ bảo trì', maintenances.length, latestMaint ? formatDateTime(latestMaint.performedAt) : 'Hệ thống ổn định', 'dns', 'green', 'ok-text'],
-        ['Feedback AI & System', feedbacks.length, `${newFb} phản hồi chờ ghi nhận`, 'reviews', 'orange', newFb > 0 ? 'warn-text' : 'ok-text'],
+        ['Yêu cầu thiết bị', pendingDeviceReq, pendingDeviceReq > 0 ? `${pendingDeviceReq} yêu cầu cần xử lý` : 'Chưa có yêu cầu mới', 'build_circle', 'orange', pendingDeviceReq > 0 ? 'warn-text' : 'ok-text'],
+        ['Feedback AI & System', feedbacks.length, `${newFb} phản hồi chờ ghi nhận`, 'reviews', 'green', newFb > 0 ? 'warn-text' : 'ok-text'],
       ]}
       panels={[
         {
@@ -442,16 +443,16 @@ export function AdminHome() {
           ],
         },
         {
-          title: 'Server, API & Feedback AI',
-          icon: 'dns',
-          badge: `${maintenances.length} log`,
-          tone: 'green',
-          to: '/admin/maintenance',
-          link: 'Mở Bảo trì Server & API',
+          title: 'Yêu cầu thiết bị & Hỗ trợ',
+          icon: 'build_circle',
+          badge: `${pendingDeviceReq} chờ`,
+          tone: pendingDeviceReq > 0 ? 'orange' : 'green',
+          to: '/admin/device-requests',
+          link: 'Mở Yêu cầu thiết bị',
           rows: [
-            ['AI Engine & Stream Server', 'Online · Đồng bộ MySQL', 'ok-text'],
-            ['Nhật ký bảo trì', `${maintenances.length} bản ghi`],
-            ['Feedback chờ ghi nhận', `${newFb} phản hồi mới`, newFb > 0 ? 'warn-text' : 'ok-text'],
+            ['Yêu cầu từ Người giám hộ', `${pendingDeviceReq} yêu cầu chờ xử lý`, pendingDeviceReq > 0 ? 'warn-text' : 'ok-text'],
+            ['Hỗ trợ Google Map', 'Mở bản đồ trực tiếp địa chỉ lắp thiết bị'],
+            ['Server & AI Engine', `${maintenances.length} log bảo trì`, 'ok-text'],
           ],
         },
       ]}
@@ -1652,20 +1653,64 @@ export function Settings() {
   );
 }
 
+const providerMeta = {
+  GEMINI: { label: 'GEMINI_API_KEY', sub: 'Gemini AI Companion & Camera Vision', tone: 'teal' },
+  GOOGLE_CLOUD: { label: 'GOOGLE_CLOUD_API_KEY', sub: 'Google Cloud STT & TTS', tone: 'blue' },
+  CUSTOM: { label: 'Tích hợp khác', sub: 'Khóa tích hợp hệ thống / bên thứ 3', tone: 'purple' },
+};
+
+const runtimeSourceMeta = {
+  DB_ACTIVE: { label: 'Khóa cấu hình Admin (DB)', tone: 'green' },
+  ENV_FALLBACK: { label: 'Biến môi trường (.env)', tone: 'blue' },
+  REVOKED_ALL: { label: 'Đã thu hồi toàn bộ', tone: 'red' },
+  UNCONFIGURED: { label: 'Chưa cấu hình', tone: 'orange' },
+};
+
 export function ApiKeyManagement() {
   const { notify, match } = useStore();
   const [keys, setKeys] = useState([]);
+  const [runtimeStatuses, setRuntimeStatuses] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [provider, setProvider] = useState('GEMINI');
   const [name, setName] = useState('');
-  const [scope, setScope] = useState('ALL');
+  const [apiKeyValue, setApiKeyValue] = useState('');
+  const [showSecret, setShowSecret] = useState(false);
+  const [revokeExisting, setRevokeExisting] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [testingId, setTestingId] = useState('');
+  const [testingProvider, setTestingProvider] = useState('');
   const [createdKey, setCreatedKey] = useState(null);
+  const [rotateTarget, setRotateTarget] = useState(null);
+  const [rotateValue, setRotateValue] = useState('');
+  const [rotateName, setRotateName] = useState('');
+  const [rotateRevokeOld, setRotateRevokeOld] = useState(false);
+  const [rotating, setRotating] = useState(false);
 
+  const loadAll = async () => {
+    setLoading(true);
+    try {
+      const [keyList, statuses] = await Promise.all([
+        apiRequest('/admins/api-keys'),
+        apiRequest('/admins/api-keys/runtime-status').catch(() => []),
+      ]);
+      setKeys(Array.isArray(keyList) ? keyList : []);
+      setRuntimeStatuses(Array.isArray(statuses) ? statuses : []);
+    } catch (err) {
+      notify(err?.message || 'Không thể tải danh sách API Key.');
+    } finally {
+      setLoading(false);
+    }
+  };
   useEffect(() => {
     let cancelled = false;
-    apiRequest('/admins/api-keys')
-      .then((data) => {
-        if (!cancelled) setKeys(Array.isArray(data) ? data : []);
+    Promise.all([
+      apiRequest('/admins/api-keys'),
+      apiRequest('/admins/api-keys/runtime-status').catch(() => []),
+    ])
+      .then(([keyList, statuses]) => {
+        if (cancelled) return;
+        setKeys(Array.isArray(keyList) ? keyList : []);
+        setRuntimeStatuses(Array.isArray(statuses) ? statuses : []);
       })
       .catch((err) => {
         if (!cancelled) notify(err?.message || 'Không thể tải danh sách API Key.');
@@ -1681,31 +1726,104 @@ export function ApiKeyManagement() {
   const handleCreate = async (e) => {
     e.preventDefault();
     if (!name.trim()) {
-      notify('Vui lòng nhập tên API Key.');
+      notify('Vui lòng nhập tên gợi nhớ cho API Key.');
+      return;
+    }
+    if (provider !== 'CUSTOM' && !apiKeyValue.trim()) {
+      notify(`Vui lòng dán giá trị ${provider === 'GEMINI' ? 'GEMINI_API_KEY' : 'GOOGLE_CLOUD_API_KEY'}.`);
       return;
     }
     setBusy(true);
     try {
+      const scope = provider === 'GEMINI'
+        ? 'GEMINI_API_KEY'
+        : (provider === 'GOOGLE_CLOUD' ? 'GOOGLE_CLOUD_API_KEY' : 'ALL');
       const created = await apiRequest('/admins/api-keys', {
         method: 'POST',
-        body: { name: name.trim(), scope },
+        body: {
+          name: name.trim(),
+          provider,
+          scope,
+          apiKeyValue: apiKeyValue.trim(),
+          revokeExistingForProvider: revokeExisting,
+        },
       });
       setCreatedKey(created);
       setName('');
-      setKeys((prev) => [created, ...prev]);
-      notify('Đã tạo API Key mới.');
+      setApiKeyValue('');
+      setRevokeExisting(false);
+      await loadAll();
+      notify(`Đã lưu cấu hình ${scope}. Hãy bấm "Kiểm tra" để xác nhận kết nối trước khi thu hồi khóa cũ.`);
     } catch (err) {
-      notify(err?.message || 'Không thể tạo API Key.');
+      notify(err?.message || 'Không thể lưu API Key.');
     } finally {
       setBusy(false);
     }
   };
 
+  const handleRotateSubmit = async (e) => {
+    e.preventDefault();
+    if (!rotateTarget) return;
+    if (!rotateValue.trim()) {
+      notify('Vui lòng dán giá trị API Key mới.');
+      return;
+    }
+    setRotating(true);
+    try {
+      await apiRequest(`/admins/api-keys/${rotateTarget.id}/rotate`, {
+        method: 'POST',
+        body: {
+          newApiKeyValue: rotateValue.trim(),
+          name: rotateName.trim() || `${rotateTarget.name} (Thay khóa)`,
+          revokeOldKey: rotateRevokeOld,
+        },
+      });
+      setRotateTarget(null);
+      setRotateValue('');
+      setRotateName('');
+      setRotateRevokeOld(false);
+      await loadAll();
+      notify('Đã cập nhật khóa mới cho Backend. Hãy bấm "Kiểm tra" trên khóa mới trước khi thu hồi khóa cũ.');
+    } catch (err) {
+      notify(err?.message || 'Không thể thay khóa.');
+    } finally {
+      setRotating(false);
+    }
+  };
+
+  const handleTestKey = async (id) => {
+    setTestingId(id);
+    try {
+      const updated = await apiRequest(`/admins/api-keys/${id}/test`, { method: 'POST' });
+      await loadAll();
+      notify(updated?.lastTestMessage || (updated?.lastTestStatus === 'VERIFIED' ? 'Kiểm tra kết nối thành công.' : 'Kiểm tra kết nối thất bại.'));
+    } catch (err) {
+      notify(err?.message || 'Không thể kiểm tra API Key.');
+    } finally {
+      setTestingId('');
+    }
+  };
+
+  const handleTestRuntimeProvider = async (targetProvider) => {
+    setTestingProvider(targetProvider);
+    try {
+      const res = await apiRequest(`/admins/api-keys/runtime-test?provider=${encodeURIComponent(targetProvider)}`, {
+        method: 'POST',
+      });
+      await loadAll();
+      notify(res?.lastTestMessage || 'Đã kiểm tra kết nối runtime.');
+    } catch (err) {
+      notify(err?.message || 'Không thể kiểm tra khóa runtime.');
+    } finally {
+      setTestingProvider('');
+    }
+  };
+
   const handleRevoke = async (id) => {
     try {
-      const updated = await apiRequest(`/admins/api-keys/${id}/revoke`, { method: 'PATCH' });
-      setKeys((prev) => prev.map((k) => (k.id === id ? updated : k)));
-      notify('Đã thu hồi API Key.');
+      await apiRequest(`/admins/api-keys/${id}/revoke`, { method: 'PATCH' });
+      await loadAll();
+      notify('Đã thu hồi API Key cũ. Backend đã ngừng sử dụng khóa này.');
     } catch (err) {
       notify(err?.message || 'Không thể thu hồi API Key.');
     }
@@ -1714,94 +1832,372 @@ export function ApiKeyManagement() {
   const handleDelete = async (id) => {
     try {
       await apiRequest(`/admins/api-keys/${id}`, { method: 'DELETE' });
-      setKeys((prev) => prev.filter((k) => k.id !== id));
+      await loadAll();
       notify('Đã xóa API Key.');
     } catch (err) {
       notify(err?.message || 'Không thể xóa API Key.');
     }
   };
 
-  const filtered = keys.filter((k) => match(k.name, k.keyMask, k.scope, k.status));
+  const filtered = keys.filter((k) => match(k.name, k.provider, k.keyMask, k.scope, k.status, k.lastTestMessage));
 
   return (
     <>
       <PageHead
-        title="Quản lý API Key"
-        sub="Tạo, thu hồi và quản lý API Key tích hợp hệ thống"
+        title="Quản lý API Key (UC45)"
+        sub="Quản lý khóa gọi dịch vụ ngoài của CareNest (GEMINI_API_KEY, GOOGLE_CLOUD_API_KEY): thêm khóa, thay khóa, kiểm tra kết nối và thu hồi khóa bị lộ"
       />
+
+      <div className="grid-2" style={{ gap: 14, marginBottom: 16 }}>
+        {(runtimeStatuses.length > 0 ? runtimeStatuses : [
+          { provider: 'GEMINI', envVarName: 'GEMINI_API_KEY', source: 'UNCONFIGURED', maskedKey: 'Chưa cấu hình' },
+          { provider: 'GOOGLE_CLOUD', envVarName: 'GOOGLE_CLOUD_API_KEY', source: 'UNCONFIGURED', maskedKey: 'Chưa cấu hình' },
+        ]).map((rt) => {
+          const pMeta = providerMeta[rt.provider] || providerMeta.CUSTOM;
+          const sMeta = runtimeSourceMeta[rt.source] || runtimeSourceMeta.UNCONFIGURED;
+          return (
+            <section key={rt.provider} className="card" style={{ display: 'grid', gap: 8 }}>
+              <div className="row between wrap" style={{ gap: 8 }}>
+                <div>
+                  <Badge tone={pMeta.tone}>{rt.envVarName}</Badge>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>{pMeta.sub}</div>
+                </div>
+                <Badge tone={sMeta.tone}>{sMeta.label}</Badge>
+              </div>
+              <div style={{ fontSize: 13 }}>
+                <span style={{ color: 'var(--text-muted)' }}>Khóa đang áp dụng: </span>
+                <code>{rt.maskedKey || 'Chưa cấu hình'}</code>
+                {rt.activeKeyName ? <span> · <b>{rt.activeKeyName}</b></span> : null}
+              </div>
+              {rt.lastTestMessage && (
+                <div style={{ fontSize: 12, color: rt.lastTestStatus === 'VERIFIED' ? '#0f766e' : '#b91c1c' }}>
+                  {rt.lastTestMessage}
+                </div>
+              )}
+              <div className="row between wrap" style={{ gap: 8 }}>
+                <small style={{ color: 'var(--text-muted)' }}>
+                  {rt.lastTestedAt ? `Kiểm tra lúc: ${formatDateTime(rt.lastTestedAt)}` : 'Chưa chạy kiểm tra trực tiếp'}
+                </small>
+                <Button
+                  variant="outline"
+                  icon="verified"
+                  disabled={testingProvider === rt.provider}
+                  onClick={() => handleTestRuntimeProvider(rt.provider)}
+                >
+                  {testingProvider === rt.provider ? 'Đang kiểm tra...' : `Kiểm tra ${rt.envVarName}`}
+                </Button>
+              </div>
+            </section>
+          );
+        })}
+      </div>
+
+      <div
+        className="alert-banner"
+        style={{
+          marginBottom: 16,
+          background: '#f0fdfa',
+          color: '#115e59',
+          border: '1px solid #99f6e4',
+        }}
+      >
+        <Icon name="shield" size={20} />
+        <div style={{ fontSize: 13 }}>
+          <b>Quy trình thay khóa an toàn khi khóa bị lộ (UC45):</b>{' '}
+          (1) Tạo khóa mới trên Google AI Studio / Google Cloud Console rồi dán vào form bên dưới hoặc bấm <b>Thay khóa</b> {' '}
+          (2) Bấm <b>Kiểm tra</b> để xác nhận Backend CareNest vẫn gọi được Gemini / Speech API {' '}
+          (3) Bấm <b>Thu hồi</b> khóa cũ để vô hiệu hóa hoàn toàn khóa cũ.
+        </div>
+      </div>
 
       {createdKey?.plainKey && (
         <div className="alert-banner warn" style={{ marginBottom: 16 }}>
           <Icon name="key" size={20} />
           <div style={{ flex: 1 }}>
-            <b>API Key mới ({createdKey.name}):</b>{' '}
+            <b>Khóa tích hợp nội bộ mới ({createdKey.name}):</b>{' '}
             <code style={{ userSelect: 'all', fontWeight: 700 }}>{createdKey.plainKey}</code>
-            <div><small>Vui lòng sao chép ngay, khóa này chỉ hiển thị một lần.</small></div>
+            <div><small>Vui lòng sao chép ngay, khóa tự sinh chỉ hiển thị một lần.</small></div>
           </div>
           <Button variant="ghost" onClick={() => setCreatedKey(null)}>Đóng</Button>
         </div>
       )}
 
+      {rotateTarget && (
+        <section className="card" style={{ marginBottom: 16, border: '1px solid #0d9488', background: '#f0fdfa' }}>
+          <div className="row between wrap" style={{ marginBottom: 10 }}>
+            <div>
+              <b>Thay khóa mới cho: {rotateTarget.name}</b>{' '}
+              <Badge tone={(providerMeta[rotateTarget.provider] || providerMeta.CUSTOM).tone}>
+                {(providerMeta[rotateTarget.provider] || providerMeta.CUSTOM).label}
+              </Badge>
+            </div>
+            <Button variant="ghost" onClick={() => setRotateTarget(null)}>Hủy</Button>
+          </div>
+          <form className="form" onSubmit={handleRotateSubmit}>
+            <div className="grid-2" style={{ gap: 12 }}>
+              <label>
+                Tên gợi nhớ khóa mới
+                <input
+                  value={rotateName}
+                  onChange={(e) => setRotateName(e.target.value)}
+                  placeholder={`${rotateTarget.name} (Thay khóa)`}
+                />
+              </label>
+              <label>
+                API Key mới *
+                <input
+                  type="password"
+                  value={rotateValue}
+                  onChange={(e) => setRotateValue(e.target.value)}
+                  placeholder="Dán khóa mới từ Google AI Studio / Cloud Console (AIza...)"
+                />
+              </label>
+            </div>
+            <label className="row" style={{ gap: 8, alignItems: 'center', fontSize: 13 }}>
+              <input
+                type="checkbox"
+                checked={rotateRevokeOld}
+                onChange={(e) => setRotateRevokeOld(e.target.checked)}
+              />
+              Thu hồi khóa cũ ngay lập tức (nên bỏ chọn để kiểm tra khóa mới chạy ổn rồi mới thu hồi khóa cũ)
+            </label>
+            <div className="row end" style={{ gap: 8 }}>
+              <Button variant="primary" icon="sync" type="submit" disabled={rotating}>
+                {rotating ? 'Đang thay khóa...' : 'Cập nhật khóa mới vào Backend'}
+              </Button>
+            </div>
+          </form>
+        </section>
+      )}
+
       <section className="card" style={{ marginBottom: 16 }}>
-        <form className="row wrap" style={{ gap: 12, alignItems: 'flex-end' }} onSubmit={handleCreate}>
-          <label style={{ flex: 2, minWidth: 220 }}>
-            Tên API Key *
-            <input
-              placeholder="VD: Mobile Gateway / AI Stream Service"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </label>
-          <label style={{ flex: 1, minWidth: 160 }}>
-            Phạm vi
-            <select value={scope} onChange={(e) => setScope(e.target.value)}>
-              <option value="ALL">ALL (Toàn hệ thống)</option>
-              <option value="READ_ONLY">READ_ONLY</option>
-              <option value="AI_STREAM">AI_STREAM</option>
-              <option value="WATCH_SYNC">WATCH_SYNC</option>
-            </select>
-          </label>
-          <Button variant="primary" icon="add" type="submit" disabled={busy}>
-            {busy ? 'Đang tạo...' : 'Tạo API Key'}
-          </Button>
+        <form className="form" onSubmit={handleCreate}>
+          <div className="grid-3" style={{ gap: 12 }}>
+            <label>
+              Dịch vụ / Biến môi trường *
+              <select value={provider} onChange={(e) => setProvider(e.target.value)}>
+                <option value="GEMINI">GEMINI_API_KEY (Gemini AI & Camera)</option>
+                <option value="GOOGLE_CLOUD">GOOGLE_CLOUD_API_KEY (Google STT / TTS)</option>
+                <option value="CUSTOM">Khóa tích hợp khác (CUSTOM)</option>
+              </select>
+            </label>
+            <label>
+              Tên gợi nhớ *
+              <input
+                placeholder="VD: Gemini AI Studio Prod Key"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </label>
+            <label>
+              {provider === 'CUSTOM' ? 'Giá trị khóa (để trống để tự sinh)' : 'Giá trị API Key *'}
+              <div className="row" style={{ gap: 6 }}>
+                <input
+                  type={showSecret ? 'text' : 'password'}
+                  placeholder={provider === 'CUSTOM' ? 'Tự sinh cn_live_... nếu bỏ trống' : 'Dán khóa AIza... từ Google Console'}
+                  value={apiKeyValue}
+                  onChange={(e) => setApiKeyValue(e.target.value)}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  icon={showSecret ? 'visibility_off' : 'visibility'}
+                  onClick={() => setShowSecret((v) => !v)}
+                />
+              </div>
+            </label>
+          </div>
+          <div className="row between wrap" style={{ gap: 10 }}>
+            {provider !== 'CUSTOM' ? (
+              <label className="row" style={{ gap: 8, alignItems: 'center', fontSize: 13 }}>
+                <input
+                  type="checkbox"
+                  checked={revokeExisting}
+                  onChange={(e) => setRevokeExisting(e.target.checked)}
+                />
+                Thu hồi ngay các khóa cũ cùng dịch vụ (bỏ chọn nếu muốn kiểm tra khóa mới trước khi thu hồi khóa cũ)
+              </label>
+            ) : <span />}
+            <Button variant="primary" icon="add" type="submit" disabled={busy}>
+              {busy ? 'Đang lưu...' : 'Thêm cấu hình API Key'}
+            </Button>
+          </div>
         </form>
       </section>
 
       <div className="card flush">
         <Table
-          head={['Tên API Key', 'Mã hiển thị', 'Phạm vi', 'Trạng thái', 'Người tạo & Ngày tạo', 'Thao tác']}
-          empty={loading ? 'Đang tải API Key...' : 'Chưa có API Key nào.'}
+          head={['Dịch vụ', 'Tên khóa', 'Mã che (Mask)', 'Trạng thái & Kiểm tra', 'Người tạo & Hoạt động', 'Thao tác']}
+          empty={loading ? 'Đang tải API Key...' : 'Chưa có API Key nào được quản lý trong hệ thống.'}
         >
-          {filtered.map((k) => (
-            <tr key={k.id}>
-              <td><b>{k.name}</b></td>
-              <td><code>{k.keyMask}</code></td>
-              <td><Badge tone="blue">{k.scope}</Badge></td>
-              <td>
-                <Badge tone={k.status === 'ACTIVE' ? 'green' : 'red'}>
-                  {k.status === 'ACTIVE' ? 'Hoạt động' : 'Đã thu hồi'}
-                </Badge>
-              </td>
-              <td>
-                <b>{k.createdByAdminName || 'Admin'}</b>
-                <small>{formatDateTime(k.createdAt)}</small>
-              </td>
-              <td>
-                <div className="row tight right">
-                  {k.status === 'ACTIVE' && (
-                    <Button variant="danger-soft" onClick={() => handleRevoke(k.id)}>
-                      Thu hồi
-                    </Button>
+          {filtered.map((k) => {
+            const pMeta = providerMeta[k.provider] || providerMeta.CUSTOM;
+            return (
+              <tr key={k.id}>
+                <td>
+                  <Badge tone={pMeta.tone}>{pMeta.label}</Badge>
+                  <small style={{ display: 'block', marginTop: 4 }}>{k.scope}</small>
+                </td>
+                <td>
+                  <b>{k.name}</b>
+                  {k.inUse && (
+                    <div><Badge tone="green">Đang dùng ở Backend</Badge></div>
                   )}
-                  <Button variant="outline" icon="delete" onClick={() => handleDelete(k.id)}>
-                    Xóa
-                  </Button>
-                </div>
-              </td>
-            </tr>
-          ))}
+                </td>
+                <td><code>{k.keyMask}</code></td>
+                <td>
+                  <Badge tone={k.status === 'ACTIVE' ? 'green' : 'red'}>
+                    {k.status === 'ACTIVE' ? 'ACTIVE' : 'REVOKED (Đã thu hồi)'}
+                  </Badge>
+                  {k.lastTestStatus && k.lastTestStatus !== 'UNTESTED' && (
+                    <div style={{ marginTop: 4, fontSize: 12, color: k.lastTestStatus === 'VERIFIED' ? '#0f766e' : '#b91c1c' }}>
+                      <b>{k.lastTestStatus === 'VERIFIED' ? 'Kết nối OK' : 'Kiểm tra lỗi'}:</b> {k.lastTestMessage}
+                    </div>
+                  )}
+                </td>
+                <td>
+                  <b>{k.createdByAdminName || 'Admin'}</b>
+                  <small>Tạo: {formatDateTime(k.createdAt)}</small>
+                  {k.lastUsedAt && <small style={{ display: 'block' }}>Dùng lần cuối: {formatDateTime(k.lastUsedAt)}</small>}
+                </td>
+                <td>
+                  <div className="row tight right wrap">
+                    {k.status === 'ACTIVE' && (
+                      <>
+                        <Button
+                          variant="outline"
+                          icon="verified"
+                          disabled={testingId === k.id}
+                          onClick={() => handleTestKey(k.id)}
+                        >
+                          {testingId === k.id ? 'Đang thử...' : 'Kiểm tra'}
+                        </Button>
+                        <Button
+                          variant="outline"
+                          icon="sync"
+                          onClick={() => {
+                            setRotateTarget(k);
+                            setRotateName(`${k.name} (Thay khóa)`);
+                            setRotateValue('');
+                            setRotateRevokeOld(false);
+                          }}
+                        >
+                          Thay khóa
+                        </Button>
+                        <Button variant="danger-soft" onClick={() => handleRevoke(k.id)}>
+                          Thu hồi
+                        </Button>
+                      </>
+                    )}
+                    <Button variant="outline" icon="delete" onClick={() => handleDelete(k.id)}>
+                      Xóa
+                    </Button>
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
         </Table>
       </div>
+    </>
+  );
+}
+
+const deviceTypeMeta = {
+  CAMERA: { label: 'Camera AI', tone: 'blue' },
+  SMARTWATCH: { label: 'Đồng hồ AI', tone: 'teal' },
+  BOTH: { label: 'Camera & Đồng hồ', tone: 'purple' },
+  OTHER: { label: 'Thiết bị khác', tone: 'orange' },
+};
+
+export function AdminDeviceRequests() {
+  const { deviceRequests, resolveAndDeleteDeviceRequest, match, notify } = useStore();
+  const [typeTab, setTypeTab] = useState('all');
+  const [busyId, setBusyId] = useState('');
+
+  const items = deviceRequests || [];
+  const filtered = items.filter((r) => {
+    const typeOk = typeTab === 'all' || r.deviceType === typeTab;
+    return typeOk && match(r.elderName, r.elderAddress, r.familyMemberName, r.contactPhone, r.issueSummary, r.description, r.deviceType);
+  });
+
+  const handleResolved = async (id) => {
+    setBusyId(id);
+    try {
+      await resolveAndDeleteDeviceRequest(id);
+    } catch (err) {
+      notify(err?.message || 'Không thể đánh dấu đã xử lý yêu cầu thiết bị.');
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  return (
+    <>
+      <PageHead
+        title="Tiếp nhận & Xử lý Yêu cầu Thiết bị"
+        sub="Yêu cầu báo hỏng / lỗi Camera AI hoặc Đồng hồ AI do Người giám hộ gửi từ Mobile App; hỗ trợ mở Google Map tới địa chỉ Người cao tuổi"
+      >
+        <Tabs
+          value={typeTab}
+          onChange={setTypeTab}
+          items={[
+            ['all', `Tất cả (${items.length})`],
+            ['CAMERA', `Camera AI (${items.filter((r) => r.deviceType === 'CAMERA').length})`],
+            ['SMARTWATCH', `Đồng hồ AI (${items.filter((r) => r.deviceType === 'SMARTWATCH').length})`],
+            ['BOTH', `Cả 2 (${items.filter((r) => r.deviceType === 'BOTH').length})`],
+          ]}
+        />
+      </PageHead>
+
+      {!filtered.length ? (
+        <div className="card empty">Hiện chưa có yêu cầu hỗ trợ thiết bị nào cần xử lý.</div>
+      ) : (
+        <div className="grid-2 start">
+          {filtered.map((r) => {
+            const meta = deviceTypeMeta[r.deviceType] || deviceTypeMeta.OTHER;
+            return (
+              <article className="card feedback" key={r.id}>
+                <div className="row between">
+                  <b>{r.elderName || 'Người cao tuổi'}</b>
+                  <Badge tone={meta.tone}>{meta.label}</Badge>
+                </div>
+                {r.issueSummary && (
+                  <p style={{ fontWeight: 700, marginBottom: 4 }}>{r.issueSummary}</p>
+                )}
+                <p>{r.description}</p>
+                <div className="info-box" style={{ marginTop: 8, marginBottom: 10 }}>
+                  <div className="row between">
+                    <span>Người giám hộ</span>
+                    <b>{r.familyMemberName || '—'} · {r.contactPhone || r.familyMemberPhone || '—'}</b>
+                  </div>
+                  <div className="row between" style={{ gap: 8, alignItems: 'center' }}>
+                    <span>Địa chỉ thiết bị</span>
+                    <span className="addr-inline" style={{ justifyContent: 'flex-end' }}>
+                      <b>{r.elderAddress || 'Chưa cập nhật'}</b>
+                      {r.elderAddress && <GoogleMapLink address={r.elderAddress} label="Mở Map" />}
+                    </span>
+                  </div>
+                  <div className="row between">
+                    <span>Thời gian gửi</span>
+                    <small>{formatDateTime(r.createdAt)}</small>
+                  </div>
+                </div>
+                <div className="card-actions row wrap" style={{ gap: 8 }}>
+                  <Button
+                    variant="primary"
+                    icon="check_circle"
+                    disabled={busyId === r.id}
+                    onClick={() => handleResolved(r.id)}
+                  >
+                    {busyId === r.id ? 'Đang xử lý...' : 'Đã xử lý'}
+                  </Button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
     </>
   );
 }

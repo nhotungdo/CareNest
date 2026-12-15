@@ -17,7 +17,7 @@ import ManagerRevenue from './pages/ManagerRevenue.jsx';
 import { StaffList, StaffProfile } from './pages/StaffManagement.jsx';
 import { ShiftPlanner } from './pages/ShiftPlanner.jsx';
 import { VerificationTemplates } from './pages/VerificationTemplates.jsx';
-import { AdminHome, Accounts, RolesPermissions, ApiKeyManagement, SystemAuditLogs, Maintenance, AiFeedback, Settings } from './pages/Admin.jsx';
+import { AdminHome, Accounts, RolesPermissions, ApiKeyManagement, SystemAuditLogs, Maintenance, AdminDeviceRequests, AiFeedback, Settings } from './pages/Admin.jsx';
 import AdminServicePackages from './pages/AdminServicePackages.jsx';
 import AdminDeviceManagement from './pages/AdminDeviceManagement.jsx';
 
@@ -61,6 +61,7 @@ export default function App() {
         <Route path="api-keys" element={<ApiKeyManagement />} />
         <Route path="audit-logs" element={<SystemAuditLogs />} />
         <Route path="maintenance" element={<Maintenance />} />
+        <Route path="device-requests" element={<AdminDeviceRequests />} />
         <Route path="feedback" element={<AiFeedback />} />
         <Route path="settings" element={<Settings />} />
         <Route path="import" element={<ImportData key="admin" role="admin" />} />

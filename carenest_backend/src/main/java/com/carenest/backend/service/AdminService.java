@@ -4,12 +4,14 @@ import com.carenest.backend.dto.request.AdminAccountStatusRequest;
 import com.carenest.backend.dto.request.AdminCreateAccountRequest;
 import com.carenest.backend.dto.request.AdminUpdateAccountRequest;
 import com.carenest.backend.dto.request.ApiKeyCreateRequest;
+import com.carenest.backend.dto.request.ApiKeyRotateRequest;
 import com.carenest.backend.dto.request.SystemUpdateCreateRequest;
 import com.carenest.backend.dto.request.UpdateRolePermissionRequest;
 import com.carenest.backend.dto.request.WebsiteSettingRequest;
 import com.carenest.backend.dto.response.AdminAccountResponse;
 import com.carenest.backend.dto.response.AdminResponse;
 import com.carenest.backend.dto.response.ApiKeyResponse;
+import com.carenest.backend.dto.response.ApiKeyRuntimeStatusResponse;
 import com.carenest.backend.dto.response.PageResponse;
 import com.carenest.backend.dto.response.RolePermissionMatrixResponse;
 import com.carenest.backend.dto.response.SystemAuditLogResponse;
@@ -40,7 +42,15 @@ public interface AdminService {
 
     List<ApiKeyResponse> listApiKeys(CustomUserDetails actor);
 
+    List<ApiKeyRuntimeStatusResponse> getApiKeyRuntimeStatuses(CustomUserDetails actor);
+
     ApiKeyResponse createApiKey(CustomUserDetails actor, ApiKeyCreateRequest request);
+
+    ApiKeyResponse rotateApiKey(CustomUserDetails actor, String id, ApiKeyRotateRequest request);
+
+    ApiKeyResponse testApiKey(CustomUserDetails actor, String id);
+
+    ApiKeyRuntimeStatusResponse testRuntimeProviderKey(CustomUserDetails actor, String provider);
 
     ApiKeyResponse revokeApiKey(CustomUserDetails actor, String id);
 

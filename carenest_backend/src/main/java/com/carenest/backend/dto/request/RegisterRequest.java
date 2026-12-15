@@ -32,6 +32,7 @@ public record RegisterRequest(
         String familyMemberPhone,
         @Size(max = 50) String relationshipWithFamily,
         @Size(max = 1000) String elderHomeAddress,
+        @Size(max = 2000) String elderMedicalHistoryNotes,
         @Size(max = 20) String localEmergencyPhone,
         @Size(max = 1000) String personalBio,
         List<@Size(max = 100) String> skills,
@@ -44,7 +45,7 @@ public record RegisterRequest(
 
     public RegisterRequest(String fullName, String phone, String password, UserRole accountType, String otpCode) {
         this(fullName, phone, password, accountType, otpCode,
-                null, null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null,
                 null, null, null, null);
     }
 

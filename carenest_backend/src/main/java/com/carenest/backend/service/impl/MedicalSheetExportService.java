@@ -9,7 +9,10 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
@@ -19,20 +22,29 @@ import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 
 /**
- * Tạo file bảng tính Excel (.xlsx) chứa thông tin bệnh án đã phân tách
- * cùng 3 chỉ số chính (SpO2, Nhịp tim, Mạch) để lưu trữ lên fake-gcs-server.
+ * Tạo và đọc file bảng tính Excel (.xlsx) chứa thông tin bệnh án đã phân tách
+ * (SpO2, Nhịp tim/Mạch thống nhất theo bpm, tiền sử tim mạch và ngưỡng cảnh báo tính sẵn)
+ * để lưu trữ lên fake-gcs-server.
  */
 @Service
 public class MedicalSheetExportService {
     public static final String XLSX_CONTENT_TYPE =
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    public static final int DEFAULT_MIN_HEART_RATE = 50;
+    public static final int DEFAULT_MAX_HEART_RATE = 100;
+    public static final int DEFAULT_MIN_SPO2 = 94;
     private static final DateTimeFormatter TS_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final Pattern CELL_REF_PATTERN = Pattern.compile("^([A-Z]+)(\\d+)$");
 
     public record SheetMetrics(
             String patientName,
             Double spo2,
-            Integer heartRate,
-            Integer pulse,
+            Integer averageHeartRate,
+            Integer minHeartRate,
+            Integer maxHeartRate,
+            Integer minSpo2,
+            Boolean cardiovascularHistory,
+            String cardiovascularNote,
             String diagnosis) {
     }
 
@@ -44,7 +56,7 @@ public class MedicalSheetExportService {
 
     public SheetMetrics readMetricsFromXlsx(byte[] xlsxBytes) {
         if (xlsxBytes == null || xlsxBytes.length == 0) {
-            return new SheetMetrics(null, null, null, null, null);
+            return emptySheetMetrics();
         }
         try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(xlsxBytes))) {
             ZipEntry entry;
@@ -55,19 +67,38 @@ public class MedicalSheetExportService {
                 }
             }
         } catch (Exception ignored) {
-            return new SheetMetrics(null, null, null, null, null);
+            return emptySheetMetrics();
         }
-        return new SheetMetrics(null, null, null, null, null);
+        return emptySheetMetrics();
     }
 
-    public SuggestedThresholds computeSuggestedThresholds(Double spo2, Integer heartRate, Integer pulse) {
-        Integer hrBase = heartRate != null ? heartRate : pulse;
-        int minHr = hrBase != null ? Math.max(45, Math.min(180, hrBase - 15)) : 50;
-        int upperBase = hrBase != null
-                ? Math.max(heartRate != null ? heartRate : hrBase, pulse != null ? pulse : hrBase)
-                : 75;
-        int maxHr = hrBase != null ? Math.max(minHr + 20, Math.min(200, upperBase + 35)) : 110;
-        int minSpo2 = spo2 != null ? Math.max(70, Math.min(100, (int) Math.round(spo2) - 4)) : 94;
+    private static SheetMetrics emptySheetMetrics() {
+        return new SheetMetrics(
+                null,
+                null,
+                null,
+                DEFAULT_MIN_HEART_RATE,
+                DEFAULT_MAX_HEART_RATE,
+                DEFAULT_MIN_SPO2,
+                false,
+                "Không ghi nhận tiền sử bệnh tim mạch",
+                null);
+    }
+
+    public SuggestedThresholds computeSuggestedThresholds(
+            Double spo2,
+            Integer averageHeartRate,
+            boolean hasCardiovascularHistory) {
+        int minSpo2 = spo2 != null
+                ? Math.max(70, Math.min(100, (int) Math.round(spo2) - 4))
+                : DEFAULT_MIN_SPO2;
+        if (averageHeartRate == null) {
+            return new SuggestedThresholds(DEFAULT_MIN_HEART_RATE, DEFAULT_MAX_HEART_RATE, minSpo2);
+        }
+        double lowFactor = hasCardiovascularHistory ? 0.85 : 0.8;
+        double highFactor = hasCardiovascularHistory ? 1.2 : 1.3;
+        int minHr = Math.max(30, Math.min(200, (int) Math.round(averageHeartRate * lowFactor)));
+        int maxHr = Math.max(Math.max(40, minHr + 10), Math.min(250, (int) Math.round(averageHeartRate * highFactor)));
         return new SuggestedThresholds(minHr, maxHr, minSpo2);
     }
 
@@ -77,23 +108,79 @@ public class MedicalSheetExportService {
         dbf.setNamespaceAware(false);
         var doc = dbf.newDocumentBuilder().parse(new ByteArrayInputStream(xmlBytes));
         NodeList cells = doc.getElementsByTagName("c");
+        Map<String, String> row1 = new HashMap<>();
         Map<String, String> row2 = new HashMap<>();
         for (int i = 0; i < cells.getLength(); i++) {
             Element cell = (Element) cells.item(i);
             String ref = cell.getAttribute("r");
-            if (ref != null && ref.endsWith("2") && ref.length() >= 2 && Character.isLetter(ref.charAt(0))) {
-                String text = cell.getTextContent();
-                if (text != null) {
-                    row2.put(ref, text.trim());
-                }
+            if (ref == null) {
+                continue;
+            }
+            Matcher m = CELL_REF_PATTERN.matcher(ref);
+            if (!m.matches()) {
+                continue;
+            }
+            String col = m.group(1);
+            String rowNum = m.group(2);
+            String text = cell.getTextContent();
+            if (text == null) {
+                continue;
+            }
+            if ("1".equals(rowNum)) {
+                row1.put(col, text.trim());
+            } else if ("2".equals(rowNum)) {
+                row2.put(col, text.trim());
             }
         }
-        String patientName = normalizeCellText(row2.get("D2"));
-        Double spo2 = parseNullableDouble(row2.get("G2"));
-        Integer heartRate = parseNullableInt(row2.get("H2"));
-        Integer pulse = parseNullableInt(row2.get("I2"));
-        String diagnosis = normalizeCellText(row2.get("M2"));
-        return new SheetMetrics(patientName, spo2, heartRate, pulse, diagnosis);
+
+        String colIHeader = row1.getOrDefault("I", "").toLowerCase(Locale.ROOT);
+        boolean isLegacyLayout = colIHeader.contains("mạch") && !colIHeader.contains("thấp");
+
+        String patientName = normalizeCellText(row2.get("D"));
+        Double spo2 = parseNullableDouble(row2.get("G"));
+        if (isLegacyLayout) {
+            Integer hr = parseNullableInt(row2.get("H"));
+            Integer pulse = parseNullableInt(row2.get("I"));
+            Integer avgHr = MedicalRecordParserService.resolveAverageHeartRate(hr, pulse);
+            String diagnosis = normalizeCellText(row2.get("M"));
+            var cardio = MedicalRecordParserService.detectCardiovascularHistory(diagnosis);
+            SuggestedThresholds s = computeSuggestedThresholds(spo2, avgHr, cardio.hasHistory());
+            return new SheetMetrics(
+                    patientName,
+                    spo2,
+                    avgHr,
+                    s.minHeartRateSetup(),
+                    s.maxHeartRateSetup(),
+                    s.minSpo2Setup(),
+                    cardio.hasHistory(),
+                    cardio.note(),
+                    diagnosis);
+        }
+
+        Integer avgHr = parseNullableInt(row2.get("H"));
+        Integer minHr = parseNullableInt(row2.get("I"));
+        Integer maxHr = parseNullableInt(row2.get("J"));
+        Integer minSpo2 = parseNullableInt(row2.get("K"));
+        String diagnosis = normalizeCellText(row2.get("O"));
+        String cardioNote = normalizeCellText(row2.get("P"));
+        boolean hasCardio = cardioNote != null
+                && cardioNote.toLowerCase(Locale.ROOT).startsWith("có tiền sử");
+        if (minHr == null || maxHr == null || minSpo2 == null) {
+            SuggestedThresholds fallback = computeSuggestedThresholds(spo2, avgHr, hasCardio);
+            if (minHr == null) minHr = fallback.minHeartRateSetup();
+            if (maxHr == null) maxHr = fallback.maxHeartRateSetup();
+            if (minSpo2 == null) minSpo2 = fallback.minSpo2Setup();
+        }
+        return new SheetMetrics(
+                patientName,
+                spo2,
+                avgHr,
+                minHr,
+                maxHr,
+                minSpo2,
+                hasCardio,
+                cardioNote != null ? cardioNote : "Không ghi nhận tiền sử bệnh tim mạch",
+                diagnosis);
     }
 
     private static String normalizeCellText(String val) {
@@ -131,9 +218,17 @@ public class MedicalSheetExportService {
             ParsedMedicalData data) {
         String uploadedStr = uploadedAt != null ? uploadedAt.format(TS_FMT) : LocalDateTime.now().format(TS_FMT);
 
+        Integer avgHr = data.averageHeartRate();
+        SuggestedThresholds suggested = computeSuggestedThresholds(
+                data.spo2(), avgHr, data.cardiovascularHistory());
+        String cardioNote = (data.cardiovascularNote() != null && !data.cardiovascularNote().isBlank())
+                ? data.cardiovascularNote()
+                : (data.cardiovascularHistory()
+                        ? "Có tiền sử bệnh tim mạch"
+                        : "Không ghi nhận tiền sử bệnh tim mạch");
+
         String spo2Cell = data.spo2() != null ? formatNum(data.spo2()) : "Chưa ghi nhận";
-        String hrCell = data.heartRate() != null ? String.valueOf(data.heartRate()) : "Chưa ghi nhận";
-        String pulseCell = data.pulse() != null ? String.valueOf(data.pulse()) : "Chưa ghi nhận";
+        String avgHrCell = avgHr != null ? String.valueOf(avgHr) : "Chưa ghi nhận";
 
         List<List<Cell>> sheet1Rows = List.of(
                 List.of(
@@ -144,12 +239,15 @@ public class MedicalSheetExportService {
                         str("Giới tính", true),
                         str("Năm sinh / Tuổi", true),
                         str("SpO2 (%)", true),
-                        str("Nhịp tim (lần/phút)", true),
-                        str("Mạch (lần/phút)", true),
+                        str("Nhịp tim trung bình (bpm)", true),
+                        str("Nhịp tim thấp (bpm)", true),
+                        str("Nhịp tim cao (bpm)", true),
+                        str("Ngưỡng SpO2 (%)", true),
                         str("Huyết áp", true),
                         str("Nhịp thở", true),
                         str("Nhiệt độ", true),
                         str("Chẩn đoán", true),
+                        str("Tiền sử tim mạch", true),
                         str("Thời điểm tải lên", true)
                 ),
                 List.of(
@@ -160,21 +258,27 @@ public class MedicalSheetExportService {
                         str(orNotRecorded(data.gender()), false),
                         str(orNotRecorded(data.ageInfo()), false),
                         data.spo2() != null ? num(formatNum(data.spo2())) : str("Chưa ghi nhận", false),
-                        data.heartRate() != null ? num(String.valueOf(data.heartRate())) : str("Chưa ghi nhận", false),
-                        data.pulse() != null ? num(String.valueOf(data.pulse())) : str("Chưa ghi nhận", false),
+                        avgHr != null ? num(String.valueOf(avgHr)) : str("Chưa ghi nhận", false),
+                        num(String.valueOf(suggested.minHeartRateSetup())),
+                        num(String.valueOf(suggested.maxHeartRateSetup())),
+                        num(String.valueOf(suggested.minSpo2Setup())),
                         str(orNotRecorded(data.bloodPressure()), false),
                         str(orNotRecorded(data.respiratoryRate()), false),
                         str(orNotRecorded(data.temperature()), false),
                         str(orNotRecorded(data.diagnosis()), false),
+                        str(cardioNote, false),
                         str(uploadedStr, false)
                 )
         );
 
         List<List<Cell>> sheet2Rows = List.of(
-                List.of(str("Hạng mục chỉ số chính", true), str("Giá trị trích xuất", true), str("Đơn vị", true)),
+                List.of(str("Hạng mục chỉ số chính", true), str("Giá trị", true), str("Đơn vị", true)),
                 List.of(str("SpO2", false), data.spo2() != null ? num(spo2Cell) : str(spo2Cell, false), str("%", false)),
-                List.of(str("Nhịp tim", false), data.heartRate() != null ? num(hrCell) : str(hrCell, false), str("lần/phút", false)),
-                List.of(str("Mạch", false), data.pulse() != null ? num(pulseCell) : str(pulseCell, false), str("lần/phút", false)),
+                List.of(str("Nhịp tim trung bình (Mạch)", false), avgHr != null ? num(avgHrCell) : str(avgHrCell, false), str("bpm", false)),
+                List.of(str("Nhịp tim thấp (Ngưỡng cảnh báo)", false), num(String.valueOf(suggested.minHeartRateSetup())), str("bpm", false)),
+                List.of(str("Nhịp tim cao (Ngưỡng cảnh báo)", false), num(String.valueOf(suggested.maxHeartRateSetup())), str("bpm", false)),
+                List.of(str("Ngưỡng SpO2 cảnh báo", false), num(String.valueOf(suggested.minSpo2Setup())), str("%", false)),
+                List.of(str("Tiền sử tim mạch", false), str(cardioNote, false), str("", false)),
                 List.of(str("Huyết áp", false), str(orNotRecorded(data.bloodPressure()), false), str("mmHg", false)),
                 List.of(str("Nhịp thở", false), str(orNotRecorded(data.respiratoryRate()), false), str("lần/phút", false)),
                 List.of(str("Nhiệt độ", false), str(orNotRecorded(data.temperature()), false), str("°C", false)),

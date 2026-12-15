@@ -60,7 +60,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         AlertStreamServiceImpl.class, EmergencyAlertServiceImpl.class, ProblemSolvingServiceImpl.class,
         VerificationTemplateServiceImpl.class, ShiftHandoverServiceImpl.class, VoiceSupportServiceImpl.class,
         ReminderServiceImpl.class, CaregiverServiceImpl.class, CaregiverProfileServiceImpl.class,
-        CaregiverDocServiceImpl.class, ServiceRequestServiceImpl.class, ServerMaintenanceServiceImpl.class,
+        CaregiverDocServiceImpl.class, ServiceRequestServiceImpl.class, ServerMaintenanceServiceImpl.class, DeviceRequestServiceImpl.class,
         FeedbackServiceImpl.class, CompanionServiceImpl.class, AdminAiConfigServiceImpl.class,
         com.carenest.backend.ai.CompanionResponseGuardrail.class,
         com.carenest.backend.ai.CompanionSafetyClassifier.class,
@@ -202,6 +202,7 @@ class ElderMedicalStorageIntegrationTest {
     @MockitoBean CatalogServiceRepository catalogServices;
     @MockitoBean com.carenest.backend.service.CareBookingService careBookingService;
     @MockitoBean FeedbackRepository feedbacks;
+    @MockitoBean DeviceRequestRepository deviceRequests;
     @MockitoBean ServerMaintenanceRepository serverMaintenances;
     @MockitoBean AiVoiceProfileRepository voiceProfiles;
     @MockitoBean AiPromptTemplateRepository promptTemplates;
@@ -255,7 +256,7 @@ class ElderMedicalStorageIntegrationTest {
         watchA.setElder(elderA);
         watchA.setSerialNumber("CW-A-01");
         watchA.setMinHeartRateSetup(50);
-        watchA.setMaxHeartRateSetup(110);
+        watchA.setMaxHeartRateSetup(100);
         watchA.setMinSpo2Setup(94);
         when(smartwatches.findByElder_Id(ELDER_A_ID)).thenReturn(Optional.of(watchA));
         when(smartwatches.save(any(Smartwatch.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -331,20 +332,22 @@ class ElderMedicalStorageIntegrationTest {
         assertThat(OBJECTS).containsKey("carenest-elder-medical-local/" + storedMeta.getStorageObjectKey());
         assertThat(OBJECTS).containsKey("carenest-elder-medical-local/" + storedMeta.getSheetObjectKey());
         if (Files.exists(samplePdf)) {
-            assertThat(storedMeta.getExtractedPulse()).isEqualTo(70);
-            assertThat(storedMeta.getExtractedHeartRate()).isEqualTo(66);
-            // Docker sheet auto-pushes derived safe thresholds onto the Elder's Smartwatch
-            assertThat(watchA.getMinHeartRateSetup()).isEqualTo(51);
-            assertThat(watchA.getMaxHeartRateSetup()).isEqualTo(105);
+            assertThat(storedMeta.getExtractedHeartRate()).isEqualTo(68);
+            assertThat(storedMeta.getExtractedPulse()).isEqualTo(68);
+            // Docker sheet auto-pushes derived safe thresholds onto the Elder's Smartwatch (68 bpm * 0.85 / 1.2)
+            assertThat(watchA.getMinHeartRateSetup()).isEqualTo(58);
+            assertThat(watchA.getMaxHeartRateSetup()).isEqualTo(82);
             assertThat(watchA.getMinSpo2Setup()).isEqualTo(94);
 
             mvc.perform(get("/api/v1/elders/{elderId}/medical-records/latest-sheet-metrics", ELDER_A_ID)
                             .header("Authorization", bearerA))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.heartRate").value(66))
-                    .andExpect(jsonPath("$.data.pulse").value(70))
-                    .andExpect(jsonPath("$.data.suggestedMinHeartRate").value(51))
-                    .andExpect(jsonPath("$.data.suggestedMaxHeartRate").value(105))
+                    .andExpect(jsonPath("$.data.heartRate").value(68))
+                    .andExpect(jsonPath("$.data.averageHeartRate").value(68))
+                    .andExpect(jsonPath("$.data.cardiovascularHistory").value(true))
+                    .andExpect(jsonPath("$.data.suggestedMinHeartRate").value(58))
+                    .andExpect(jsonPath("$.data.suggestedMaxHeartRate").value(82))
+                    .andExpect(jsonPath("$.data.suggestedMinSpo2").value(94))
                     .andExpect(jsonPath("$.data.smartwatchSynced").value(true));
         }
 

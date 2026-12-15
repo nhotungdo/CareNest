@@ -93,8 +93,9 @@ public class ElderMedicalRecordServiceImpl implements ElderMedicalRecordService 
         String contentType = resolveContentType(file.getContentType(), originalFileName, bytes);
         Elder elder = elders.findById(elderId).orElseThrow(ResourceNotFoundException::new);
 
-        // Đọc & phân tách thông tin từ file TRƯỚC khi lưu vào Docker fake-gcs-server
-        MedicalRecordParserService.ParsedMedicalData parsed = parserService.parse(bytes, contentType);
+        // Đọc & phân tách thông tin từ file + tiền sử bệnh của Elder TRƯỚC khi lưu vào Docker fake-gcs-server
+        MedicalRecordParserService.ParsedMedicalData parsed =
+                parserService.parse(bytes, contentType, elder.getMedicalHistoryNotes());
         List<ElderProfileMismatchException.MismatchItem> mismatches = detectElderMismatches(elder, parsed);
         if (!mismatches.isEmpty()) {
             if ("SYNC_ELDER_AND_UPLOAD".equalsIgnoreCase(conflictAction)) {
@@ -122,9 +123,10 @@ public class ElderMedicalRecordServiceImpl implements ElderMedicalRecordService 
         attachment.setContentType(contentType);
         attachment.setFileSize(bytes.length);
         attachment.setSheetObjectKey(sheetObjectKey);
+        Integer avgHr = parsed.averageHeartRate();
         attachment.setExtractedSpo2(parsed.spo2());
-        attachment.setExtractedHeartRate(parsed.heartRate());
-        attachment.setExtractedPulse(parsed.pulse());
+        attachment.setExtractedHeartRate(avgHr);
+        attachment.setExtractedPulse(avgHr);
         attachment.setExtractedInfoSummary(parsed.extractedSummary());
         attachment.setUploadedById(actor.id());
         attachment.setUploadedByRole(actor.role() != null ? actor.role().name() : null);
@@ -144,15 +146,19 @@ public class ElderMedicalRecordServiceImpl implements ElderMedicalRecordService 
             LocalDateTime syncTime) {
         byte[] dockerSheetBytes = storage.download(sheetObjectKey);
         MedicalSheetExportService.SheetMetrics metrics = sheetExportService.readMetricsFromXlsx(dockerSheetBytes);
-        if (metrics.spo2() == null && metrics.heartRate() == null && metrics.pulse() == null) {
-            return;
-        }
+        int minHr = metrics.minHeartRate() != null
+                ? metrics.minHeartRate()
+                : MedicalSheetExportService.DEFAULT_MIN_HEART_RATE;
+        int maxHr = metrics.maxHeartRate() != null
+                ? metrics.maxHeartRate()
+                : MedicalSheetExportService.DEFAULT_MAX_HEART_RATE;
+        int minSpo2 = metrics.minSpo2() != null
+                ? metrics.minSpo2()
+                : MedicalSheetExportService.DEFAULT_MIN_SPO2;
         smartwatches.findByElder_Id(elderId).ifPresent(watch -> {
-            MedicalSheetExportService.SuggestedThresholds suggested = sheetExportService.computeSuggestedThresholds(
-                    metrics.spo2(), metrics.heartRate(), metrics.pulse());
-            watch.setMinHeartRateSetup(suggested.minHeartRateSetup());
-            watch.setMaxHeartRateSetup(suggested.maxHeartRateSetup());
-            watch.setMinSpo2Setup(suggested.minSpo2Setup());
+            watch.setMinHeartRateSetup(minHr);
+            watch.setMaxHeartRateSetup(maxHr);
+            watch.setMinSpo2Setup(minSpo2);
             watch.setLastSyncAt(syncTime);
             smartwatches.save(watch);
         });
@@ -209,23 +215,47 @@ public class ElderMedicalRecordServiceImpl implements ElderMedicalRecordService 
             byte[] sheetBytes = storage.download(latest.getSheetObjectKey());
             metrics = sheetExportService.readMetricsFromXlsx(sheetBytes);
         } catch (RuntimeException ex) {
+            Integer fallbackAvgHr = MedicalRecordParserService.resolveAverageHeartRate(
+                    latest.getExtractedHeartRate(), latest.getExtractedPulse());
+            String elderNotes = latest.getElder() != null ? latest.getElder().getMedicalHistoryNotes() : null;
+            var cardio = MedicalRecordParserService.detectCardiovascularHistory(
+                    latest.getExtractedInfoSummary(), elderNotes);
+            var fallbackSuggested = sheetExportService.computeSuggestedThresholds(
+                    latest.getExtractedSpo2(), fallbackAvgHr, cardio.hasHistory());
             metrics = new MedicalSheetExportService.SheetMetrics(
                     null,
                     latest.getExtractedSpo2(),
-                    latest.getExtractedHeartRate(),
-                    latest.getExtractedPulse(),
+                    fallbackAvgHr,
+                    fallbackSuggested.minHeartRateSetup(),
+                    fallbackSuggested.maxHeartRateSetup(),
+                    fallbackSuggested.minSpo2Setup(),
+                    cardio.hasHistory(),
+                    cardio.note(),
                     latest.getExtractedInfoSummary());
         }
+
         Double spo2 = metrics.spo2() != null ? metrics.spo2() : latest.getExtractedSpo2();
-        Integer heartRate = metrics.heartRate() != null ? metrics.heartRate() : latest.getExtractedHeartRate();
-        Integer pulse = metrics.pulse() != null ? metrics.pulse() : latest.getExtractedPulse();
-        MedicalSheetExportService.SuggestedThresholds suggested =
-                sheetExportService.computeSuggestedThresholds(spo2, heartRate, pulse);
+        Integer avgHr = metrics.averageHeartRate() != null
+                ? metrics.averageHeartRate()
+                : MedicalRecordParserService.resolveAverageHeartRate(
+                        latest.getExtractedHeartRate(), latest.getExtractedPulse());
+        boolean hasCardio = Boolean.TRUE.equals(metrics.cardiovascularHistory());
+        MedicalSheetExportService.SuggestedThresholds computedFallback =
+                sheetExportService.computeSuggestedThresholds(spo2, avgHr, hasCardio);
+        int suggestedMinHr = metrics.minHeartRate() != null
+                ? metrics.minHeartRate()
+                : computedFallback.minHeartRateSetup();
+        int suggestedMaxHr = metrics.maxHeartRate() != null
+                ? metrics.maxHeartRate()
+                : computedFallback.maxHeartRateSetup();
+        int suggestedMinSpo2 = metrics.minSpo2() != null
+                ? metrics.minSpo2()
+                : computedFallback.minSpo2Setup();
 
         boolean synced = smartwatches.findByElder_Id(elderId)
-                .map(w -> w.getMinHeartRateSetup() == suggested.minHeartRateSetup()
-                        && w.getMaxHeartRateSetup() == suggested.maxHeartRateSetup()
-                        && w.getMinSpo2Setup() == suggested.minSpo2Setup())
+                .map(w -> w.getMinHeartRateSetup() == suggestedMinHr
+                        && w.getMaxHeartRateSetup() == suggestedMaxHr
+                        && w.getMinSpo2Setup() == suggestedMinSpo2)
                 .orElse(false);
 
         return new LatestMedicalSheetMetricsResponse(
@@ -235,13 +265,15 @@ public class ElderMedicalRecordServiceImpl implements ElderMedicalRecordService 
                 latest.getSheetObjectKey(),
                 latest.getUploadedAt(),
                 spo2,
-                heartRate,
-                pulse,
+                avgHr,
+                avgHr,
                 metrics.patientName(),
                 metrics.diagnosis(),
-                suggested.minHeartRateSetup(),
-                suggested.maxHeartRateSetup(),
-                suggested.minSpo2Setup(),
+                hasCardio,
+                metrics.cardiovascularNote(),
+                suggestedMinHr,
+                suggestedMaxHr,
+                suggestedMinSpo2,
                 synced);
     }
 
@@ -371,6 +403,7 @@ public class ElderMedicalRecordServiceImpl implements ElderMedicalRecordService 
 
     private static String normalizeNameCore(String raw) {
         String s = Normalizer.normalize(raw, Normalizer.Form.NFC)
+                .replaceAll("[.]+", " ")
                 .trim()
                 .replaceAll("\\s+", " ")
                 .toLowerCase(Locale.ROOT);

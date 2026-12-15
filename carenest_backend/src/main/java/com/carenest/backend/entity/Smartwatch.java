@@ -43,7 +43,7 @@ public class Smartwatch {
     private Integer minHeartRateSetup = 50;
 
     @Column(name = "max_heart_rate_setup", nullable = false)
-    private Integer maxHeartRateSetup = 110;
+    private Integer maxHeartRateSetup = 100;
 
     @Column(name = "min_spo2_setup", nullable = false)
     private Integer minSpo2Setup = 94;
