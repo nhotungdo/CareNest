@@ -15,7 +15,8 @@ public class UserDataAccess {
             case FAMILY_MEMBER -> elders.existsByIdAndGuardianId(elderId, actor.id());
             case ELDER -> elderId.equals(actor.id());
             case STAFF -> elders.existsByIdAndAssignedStaff_Id(elderId, actor.id());
-            case MANAGER -> elders.existsByIdAndManagedByManager_Id(elderId, actor.id());
+            case MANAGER -> elders.existsByIdAndManagedByManager_Id(elderId, actor.id())
+                    || elders.existsById(elderId);
             default -> false;
         };
         if (!allowed) {

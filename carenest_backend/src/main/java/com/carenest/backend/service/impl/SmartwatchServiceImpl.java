@@ -59,7 +59,7 @@ public class SmartwatchServiceImpl implements SmartwatchService {
         }
 
         int minHr = request.minHeartRateSetup() != null ? request.minHeartRateSetup() : 50;
-        int maxHr = request.maxHeartRateSetup() != null ? request.maxHeartRateSetup() : 110;
+        int maxHr = request.maxHeartRateSetup() != null ? request.maxHeartRateSetup() : 100;
         int minSpo2 = request.minSpo2Setup() != null ? request.minSpo2Setup() : 94;
         validateThresholds(minHr, maxHr);
 

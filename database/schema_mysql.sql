@@ -26,6 +26,7 @@ DROP TABLE IF EXISTS ai_voice_profiles;
 DROP TABLE IF EXISTS role_permissions;
 DROP TABLE IF EXISTS permissions;
 DROP TABLE IF EXISTS feedbacks;
+DROP TABLE IF EXISTS device_requests;
 DROP TABLE IF EXISTS server_maintenances;
 DROP TABLE IF EXISTS assignment_offers;
 DROP TABLE IF EXISTS matching_locations;
@@ -147,6 +148,9 @@ CREATE TABLE elders (
     id CHAR(36) NOT NULL DEFAULT (UUID()),
     managed_by_manager_id CHAR(36) NULL,
     assigned_staff_id CHAR(36) NULL,
+    phone VARCHAR(20) NULL,
+    password_hash TEXT NULL,
+    account_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
     full_name VARCHAR(120) NOT NULL,
     date_of_birth DATE NOT NULL,
     gender VARCHAR(10) NOT NULL,
@@ -158,6 +162,7 @@ CREATE TABLE elders (
     profile_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
+    UNIQUE KEY uk_elders_phone (phone),
     KEY idx_elders_manager (managed_by_manager_id),
     KEY idx_elders_staff (assigned_staff_id),
     CONSTRAINT fk_elders_manager
@@ -165,6 +170,7 @@ CREATE TABLE elders (
     CONSTRAINT fk_elders_staff
         FOREIGN KEY (assigned_staff_id) REFERENCES staffs(id) ON DELETE SET NULL,
     CONSTRAINT chk_elders_gender CHECK (gender IN ('MALE', 'FEMALE', 'OTHER')),
+    CONSTRAINT chk_elders_account_status CHECK (account_status IN ('ACTIVE', 'LOCKED')),
     CONSTRAINT chk_elders_status CHECK (profile_status IN ('ACTIVE', 'INACTIVE', 'PENDING_VERIFY'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -647,6 +653,36 @@ CREATE TABLE server_maintenances (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =============================================================================
+-- 14B. BẢNG DEVICE_REQUESTS (Yêu cầu hỗ trợ thiết bị hỏng/lỗi từ Người giám hộ tới Admin)
+-- =============================================================================
+CREATE TABLE device_requests (
+    id CHAR(36) NOT NULL DEFAULT (UUID()),
+    elder_id CHAR(36) NOT NULL,
+    family_member_id CHAR(36) NOT NULL,
+    device_type VARCHAR(30) NOT NULL DEFAULT 'CAMERA',
+    issue_summary VARCHAR(255) NULL,
+    description TEXT NOT NULL,
+    contact_phone VARCHAR(20) NULL,
+    elder_address TEXT NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+    handled_by_admin_id CHAR(36) NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    resolved_at DATETIME NULL,
+    PRIMARY KEY (id),
+    KEY idx_device_requests_status_created (status, created_at DESC),
+    KEY idx_device_requests_elder (elder_id),
+    KEY idx_device_requests_family (family_member_id),
+    CONSTRAINT fk_device_requests_elder
+        FOREIGN KEY (elder_id) REFERENCES elders(id) ON DELETE CASCADE,
+    CONSTRAINT fk_device_requests_family
+        FOREIGN KEY (family_member_id) REFERENCES family_members(id) ON DELETE CASCADE,
+    CONSTRAINT fk_device_requests_admin
+        FOREIGN KEY (handled_by_admin_id) REFERENCES admins(id) ON DELETE SET NULL,
+    CONSTRAINT chk_device_requests_type CHECK (device_type IN ('CAMERA', 'SMARTWATCH', 'BOTH', 'OTHER')),
+    CONSTRAINT chk_device_requests_status CHECK (status IN ('PENDING', 'RESOLVED'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- =============================================================================
 -- 14C. BẢNG WEBSITE_SETTINGS (Cấu hình nền tảng Website do Admin quản lý)
 -- =============================================================================
 CREATE TABLE website_settings (
@@ -720,17 +756,23 @@ CREATE TABLE database_backups (
 CREATE TABLE api_keys (
     id CHAR(36) NOT NULL DEFAULT (UUID()),
     name VARCHAR(120) NOT NULL,
+    provider VARCHAR(40) NOT NULL DEFAULT 'CUSTOM',
     key_prefix VARCHAR(24) NOT NULL,
     key_mask VARCHAR(40) NOT NULL,
     key_hash VARCHAR(128) NOT NULL,
+    secret_ciphertext TEXT NULL,
     scope VARCHAR(60) NOT NULL DEFAULT 'ALL',
     status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    last_test_status VARCHAR(30) NULL,
+    last_test_message VARCHAR(255) NULL,
+    last_tested_at DATETIME NULL,
     created_by_admin_id CHAR(36) NULL,
     last_used_at DATETIME NULL,
     revoked_at DATETIME NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     KEY idx_api_keys_status (status),
+    KEY idx_api_keys_provider_status (provider, status),
     CONSTRAINT fk_api_keys_admin
         FOREIGN KEY (created_by_admin_id) REFERENCES admins(id) ON DELETE SET NULL,
     CONSTRAINT chk_api_keys_status CHECK (status IN ('ACTIVE', 'REVOKED'))

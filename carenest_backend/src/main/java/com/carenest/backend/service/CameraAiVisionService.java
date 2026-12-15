@@ -1,5 +1,6 @@
 package com.carenest.backend.service;
 
+import com.carenest.backend.integration.ManagedApiKeyResolver;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
@@ -11,6 +12,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -31,6 +33,9 @@ public class CameraAiVisionService {
 
     private final ObjectMapper objectMapper;
 
+    @Autowired(required = false)
+    private ManagedApiKeyResolver keyResolver;
+
     @Value("${carenest.ai.gemini.api-key:}")
     private String apiKey;
 
@@ -47,7 +52,10 @@ public class CameraAiVisionService {
         if (jpegBytes == null || jpegBytes.length == 0 || jpegBytes.length > MAX_FRAME_BYTES) {
             return new CameraAiAnalysisResult(false, false, 0, "Khung hình không hợp lệ", "SKIPPED");
         }
-        if (apiKey == null || apiKey.isBlank()) {
+        String effectiveKey = keyResolver != null
+                ? keyResolver.resolveActiveKey(ManagedApiKeyResolver.PROVIDER_GEMINI, apiKey)
+                : (apiKey != null ? apiKey.trim() : "");
+        if (effectiveKey == null || effectiveKey.isBlank()) {
             return new CameraAiAnalysisResult(
                     false,
                     false,
@@ -93,7 +101,7 @@ public class CameraAiVisionService {
                     .uri(URI.create(endpoint))
                     .timeout(Duration.ofSeconds(Math.max(5, timeoutSeconds)))
                     .header("Content-Type", "application/json")
-                    .header("X-goog-api-key", apiKey.trim())
+                    .header("X-goog-api-key", effectiveKey)
                     .POST(HttpRequest.BodyPublishers.ofString(body))
                     .build();
 

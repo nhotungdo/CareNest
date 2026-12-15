@@ -4,12 +4,14 @@ import com.carenest.backend.dto.request.AdminAccountStatusRequest;
 import com.carenest.backend.dto.request.AdminCreateAccountRequest;
 import com.carenest.backend.dto.request.AdminUpdateAccountRequest;
 import com.carenest.backend.dto.request.ApiKeyCreateRequest;
+import com.carenest.backend.dto.request.ApiKeyRotateRequest;
 import com.carenest.backend.dto.request.SystemUpdateCreateRequest;
 import com.carenest.backend.dto.request.UpdateRolePermissionRequest;
 import com.carenest.backend.dto.request.WebsiteSettingRequest;
 import com.carenest.backend.dto.response.AdminAccountResponse;
 import com.carenest.backend.dto.response.AdminResponse;
 import com.carenest.backend.dto.response.ApiKeyResponse;
+import com.carenest.backend.dto.response.ApiKeyRuntimeStatusResponse;
 import com.carenest.backend.dto.response.PagePermissionItemResponse;
 import com.carenest.backend.dto.response.PageResponse;
 import com.carenest.backend.dto.response.RolePermissionMatrixResponse;
@@ -37,6 +39,9 @@ import com.carenest.backend.exception.BadRequestException;
 import com.carenest.backend.exception.ConflictException;
 import com.carenest.backend.exception.ForbiddenException;
 import com.carenest.backend.exception.ResourceNotFoundException;
+import com.carenest.backend.integration.ManagedApiKeyResolver;
+import com.carenest.backend.integration.gemini.GeminiClient;
+import com.carenest.backend.integration.googlecloud.GoogleCloudSpeechClient;
 import com.carenest.backend.repository.AdminRepository;
 import com.carenest.backend.repository.ApiKeyRepository;
 import com.carenest.backend.repository.CaregiverRepository;
@@ -69,10 +74,12 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -151,6 +158,9 @@ public class AdminServiceImpl implements AdminService {
     private final SystemUpdateRepository systemUpdates;
     private final PasswordEncoder passwordEncoder;
     private final ObjectMapper objectMapper;
+    private final org.springframework.beans.factory.ObjectProvider<ManagedApiKeyResolver> apiKeyResolverProvider;
+    private final org.springframework.beans.factory.ObjectProvider<GeminiClient> geminiClientProvider;
+    private final org.springframework.beans.factory.ObjectProvider<GoogleCloudSpeechClient> speechClientProvider;
 
     @Override
     public AdminResponse get(CustomUserDetails actor, String id) {
@@ -939,34 +949,261 @@ public class AdminServiceImpl implements AdminService {
         return result;
     }
 
+    private ManagedApiKeyResolver resolver() {
+        ManagedApiKeyResolver bean = apiKeyResolverProvider.getIfAvailable();
+        return bean != null ? bean : new ManagedApiKeyResolver(apiKeys, "", "", "");
+    }
+
     @Override
     public List<ApiKeyResponse> listApiKeys(CustomUserDetails actor) {
         requireAdmin(actor);
-        return safeList(apiKeys.findAllByOrderByCreatedAtDesc()).stream()
-                .map(k -> toApiKeyResponse(k, null))
+        List<ApiKey> all = safeList(apiKeys.findAllByOrderByCreatedAtDesc());
+        Map<String, String> activeIdByProvider = new HashMap<>();
+        for (ApiKey k : all) {
+            if ("ACTIVE".equalsIgnoreCase(k.getStatus())
+                    && !ManagedApiKeyResolver.PROVIDER_CUSTOM.equalsIgnoreCase(k.getProvider())) {
+                activeIdByProvider.putIfAbsent(k.getProvider(), k.getId());
+            }
+        }
+        return all.stream()
+                .map(k -> toApiKeyResponse(k, null, k.getId().equals(activeIdByProvider.get(k.getProvider()))))
                 .toList();
+    }
+
+    @Override
+    public List<ApiKeyRuntimeStatusResponse> getApiKeyRuntimeStatuses(CustomUserDetails actor) {
+        requireAdmin(actor);
+        return resolver().getRuntimeStatuses();
     }
 
     @Override
     @Transactional
     public ApiKeyResponse createApiKey(CustomUserDetails actor, ApiKeyCreateRequest request) {
         requireAdmin(actor);
+        ManagedApiKeyResolver keyResolver = resolver();
         Admin actingAdmin = repository.findById(actor.id()).orElse(null);
-        String rawSecret = generateApiKeySecret();
-        String prefix = rawSecret.substring(0, 12);
-        String mask = prefix + "••••••••" + rawSecret.substring(rawSecret.length() - 4);
+
+        String provider = keyResolver.normalizeProvider(request.provider(), request.scope());
+        String scope = keyResolver.defaultScopeForProvider(provider, request.scope());
+        String suppliedSecret = request.apiKeyValue() != null ? request.apiKeyValue().trim() : "";
+
+        String rawSecret;
+        if (!suppliedSecret.isBlank()) {
+            rawSecret = suppliedSecret;
+        } else if (ManagedApiKeyResolver.PROVIDER_CUSTOM.equals(provider)) {
+            rawSecret = generateApiKeySecret();
+        } else {
+            throw new BadRequestException(
+                    "Vui lòng nhập giá trị " + keyResolver.envVarName(provider) + " lấy từ Google Console.");
+        }
+
+        if (Boolean.TRUE.equals(request.revokeExistingForProvider())
+                && !ManagedApiKeyResolver.PROVIDER_CUSTOM.equals(provider)) {
+            LocalDateTime now = LocalDateTime.now();
+            for (ApiKey existing : safeList(apiKeys.findByProviderAndStatusOrderByCreatedAtDesc(provider, "ACTIVE"))) {
+                existing.setStatus("REVOKED");
+                existing.setRevokedAt(now);
+                apiKeys.save(existing);
+            }
+        }
 
         ApiKey entity = new ApiKey();
         entity.setName(request.name().trim());
-        entity.setKeyPrefix(prefix);
-        entity.setKeyMask(mask);
-        entity.setKeyHash(sha256Hex(rawSecret));
-        entity.setScope(request.scope() != null && !request.scope().isBlank()
-                ? request.scope().trim().toUpperCase(Locale.ROOT)
-                : "ALL");
+        entity.setProvider(provider);
+        entity.setKeyPrefix(keyResolver.prefixOf(rawSecret));
+        entity.setKeyMask(keyResolver.maskSecret(rawSecret));
+        entity.setKeyHash(keyResolver.sha256Hex(rawSecret));
+        entity.setSecretCiphertext(keyResolver.encrypt(rawSecret));
+        entity.setScope(scope);
         entity.setStatus("ACTIVE");
+        entity.setLastTestStatus("UNTESTED");
+        entity.setLastTestMessage("Chưa kiểm tra kết nối");
         entity.setCreatedByAdmin(actingAdmin);
-        return toApiKeyResponse(apiKeys.save(entity), rawSecret);
+
+        ApiKey saved = apiKeys.save(entity);
+        boolean inUse = !ManagedApiKeyResolver.PROVIDER_CUSTOM.equals(provider);
+        return toApiKeyResponse(saved, suppliedSecret.isBlank() ? rawSecret : null, inUse);
+    }
+
+    @Override
+    @Transactional
+    public ApiKeyResponse rotateApiKey(CustomUserDetails actor, String id, ApiKeyRotateRequest request) {
+        requireAdmin(actor);
+        ManagedApiKeyResolver keyResolver = resolver();
+        Admin actingAdmin = repository.findById(actor.id()).orElse(null);
+        ApiKey oldKey = apiKeys.findById(id).orElseThrow(ResourceNotFoundException::new);
+
+        String rawSecret = request.newApiKeyValue().trim();
+        if (rawSecret.isBlank()) {
+            throw new BadRequestException("Giá trị API Key mới không được để trống.");
+        }
+
+        if (Boolean.TRUE.equals(request.revokeOldKey())) {
+            oldKey.setStatus("REVOKED");
+            oldKey.setRevokedAt(LocalDateTime.now());
+            apiKeys.save(oldKey);
+        }
+
+        String nextName = (request.name() != null && !request.name().isBlank())
+                ? request.name().trim()
+                : (oldKey.getName() + " (Thay khóa)");
+        if (nextName.length() > 120) {
+            nextName = nextName.substring(0, 120);
+        }
+
+        ApiKey rotated = new ApiKey();
+        rotated.setName(nextName);
+        rotated.setProvider(oldKey.getProvider());
+        rotated.setScope(oldKey.getScope());
+        rotated.setKeyPrefix(keyResolver.prefixOf(rawSecret));
+        rotated.setKeyMask(keyResolver.maskSecret(rawSecret));
+        rotated.setKeyHash(keyResolver.sha256Hex(rawSecret));
+        rotated.setSecretCiphertext(keyResolver.encrypt(rawSecret));
+        rotated.setStatus("ACTIVE");
+        rotated.setLastTestStatus("UNTESTED");
+        rotated.setLastTestMessage("Khóa mới đã nạp — bấm Kiểm tra để xác nhận kết nối.");
+        rotated.setCreatedByAdmin(actingAdmin);
+
+        ApiKey saved = apiKeys.save(rotated);
+        boolean inUse = !ManagedApiKeyResolver.PROVIDER_CUSTOM.equals(saved.getProvider());
+        return toApiKeyResponse(saved, null, inUse);
+    }
+
+    @Override
+    @Transactional
+    public ApiKeyResponse testApiKey(CustomUserDetails actor, String id) {
+        requireAdmin(actor);
+        ManagedApiKeyResolver keyResolver = resolver();
+        ApiKey entity = apiKeys.findById(id).orElseThrow(ResourceNotFoundException::new);
+        if ("REVOKED".equalsIgnoreCase(entity.getStatus())) {
+            throw new BadRequestException("API Key này đã bị thu hồi, không thể sử dụng hoặc kiểm tra.");
+        }
+
+        String rawSecret = keyResolver.decrypt(entity.getSecretCiphertext());
+        LocalDateTime now = LocalDateTime.now();
+        boolean ok;
+        String msg;
+
+        if (ManagedApiKeyResolver.PROVIDER_GEMINI.equalsIgnoreCase(entity.getProvider())) {
+            if (rawSecret == null || rawSecret.isBlank()) {
+                ok = false;
+                msg = "Không có giá trị GEMINI_API_KEY để kiểm tra.";
+            } else {
+                GeminiClient client = geminiClientProvider.getIfAvailable();
+                if (client == null) {
+                    ok = false;
+                    msg = "GeminiClient chưa sẵn sàng trong backend.";
+                } else {
+                    GeminiClient.ProbeResult probe = client.testConnection(rawSecret);
+                    ok = probe.success();
+                    msg = probe.message();
+                }
+            }
+        } else if (ManagedApiKeyResolver.PROVIDER_GOOGLE_CLOUD.equalsIgnoreCase(entity.getProvider())) {
+            if (rawSecret == null || rawSecret.isBlank()) {
+                ok = false;
+                msg = "Không có giá trị GOOGLE_CLOUD_API_KEY để kiểm tra.";
+            } else {
+                GoogleCloudSpeechClient client = speechClientProvider.getIfAvailable();
+                if (client == null) {
+                    ok = false;
+                    msg = "GoogleCloudSpeechClient chưa sẵn sàng trong backend.";
+                } else {
+                    GoogleCloudSpeechClient.ProbeResult probe = client.testConnection(rawSecret);
+                    ok = probe.success();
+                    msg = probe.message();
+                }
+            }
+        } else {
+            ok = entity.getKeyHash() != null && !entity.getKeyHash().isBlank();
+            msg = ok
+                    ? "Khóa tích hợp nội bộ đang ACTIVE (mã hóa SHA-256 hợp lệ)."
+                    : "Khóa không hợp lệ.";
+        }
+
+        entity.setLastTestedAt(now);
+        entity.setLastTestStatus(ok ? "VERIFIED" : "FAILED");
+        entity.setLastTestMessage(msg != null && msg.length() > 255 ? msg.substring(0, 255) : msg);
+        if (ok) {
+            entity.setLastUsedAt(now);
+        }
+        ApiKey saved = apiKeys.save(entity);
+        boolean inUse = isNewestActiveForProvider(saved);
+        return toApiKeyResponse(saved, null, inUse);
+    }
+
+    @Override
+    @Transactional
+    public ApiKeyRuntimeStatusResponse testRuntimeProviderKey(CustomUserDetails actor, String provider) {
+        requireAdmin(actor);
+        ManagedApiKeyResolver keyResolver = resolver();
+        String normProvider = keyResolver.normalizeProvider(provider, provider);
+        Optional<ApiKey> dbActive = keyResolver.findEffectiveDbKey(normProvider);
+        if (dbActive.isPresent()) {
+            ApiKeyResponse tested = testApiKey(actor, dbActive.get().getId());
+            return new ApiKeyRuntimeStatusResponse(
+                    normProvider,
+                    keyResolver.envVarName(normProvider),
+                    "DB_ACTIVE",
+                    tested.keyMask(),
+                    tested.id(),
+                    tested.name(),
+                    tested.lastTestStatus(),
+                    tested.lastTestMessage(),
+                    tested.lastTestedAt());
+        }
+        String effectiveKey = keyResolver.resolveActiveKey(normProvider, null);
+        LocalDateTime now = LocalDateTime.now();
+        if (effectiveKey == null || effectiveKey.isBlank()) {
+            boolean allRevoked = apiKeys.existsByProvider(normProvider);
+            return new ApiKeyRuntimeStatusResponse(
+                    normProvider,
+                    keyResolver.envVarName(normProvider),
+                    allRevoked ? "REVOKED_ALL" : "UNCONFIGURED",
+                    allRevoked ? "Đã thu hồi toàn bộ" : "Chưa cấu hình",
+                    null,
+                    null,
+                    "FAILED",
+                    allRevoked
+                            ? "Mọi khóa của " + keyResolver.envVarName(normProvider) + " đã bị thu hồi."
+                            : "Chưa cấu hình " + keyResolver.envVarName(normProvider) + ".",
+                    now);
+        }
+        boolean ok;
+        String msg;
+        if (ManagedApiKeyResolver.PROVIDER_GEMINI.equals(normProvider)) {
+            GeminiClient client = geminiClientProvider.getIfAvailable();
+            var probe = client != null ? client.testConnection(effectiveKey)
+                    : new GeminiClient.ProbeResult(false, 0, 0, "GeminiClient chưa sẵn sàng");
+            ok = probe.success();
+            msg = probe.message();
+        } else {
+            GoogleCloudSpeechClient client = speechClientProvider.getIfAvailable();
+            var probe = client != null ? client.testConnection(effectiveKey)
+                    : new GoogleCloudSpeechClient.ProbeResult(false, 0, 0, "GoogleCloudSpeechClient chưa sẵn sàng");
+            ok = probe.success();
+            msg = probe.message();
+        }
+        return new ApiKeyRuntimeStatusResponse(
+                normProvider,
+                keyResolver.envVarName(normProvider),
+                "ENV_FALLBACK",
+                keyResolver.maskSecret(effectiveKey),
+                null,
+                "Biến môi trường (.env)",
+                ok ? "VERIFIED" : "FAILED",
+                msg,
+                now);
+    }
+
+    private boolean isNewestActiveForProvider(ApiKey target) {
+        if (!"ACTIVE".equalsIgnoreCase(target.getStatus())
+                || ManagedApiKeyResolver.PROVIDER_CUSTOM.equalsIgnoreCase(target.getProvider())) {
+            return false;
+        }
+        return apiKeys.findFirstByProviderAndStatusOrderByCreatedAtDesc(target.getProvider(), "ACTIVE")
+                .map(newest -> newest.getId().equals(target.getId()))
+                .orElse(false);
     }
 
     @Override
@@ -976,7 +1213,7 @@ public class AdminServiceImpl implements AdminService {
         ApiKey entity = apiKeys.findById(id).orElseThrow(ResourceNotFoundException::new);
         entity.setStatus("REVOKED");
         entity.setRevokedAt(LocalDateTime.now());
-        return toApiKeyResponse(apiKeys.save(entity), null);
+        return toApiKeyResponse(apiKeys.save(entity), null, false);
     }
 
     @Override
@@ -1012,15 +1249,20 @@ public class AdminServiceImpl implements AdminService {
         return new PageResponse<>(filtered, page, size, filtered.size(), filtered.isEmpty() ? 0 : 1);
     }
 
-    private ApiKeyResponse toApiKeyResponse(ApiKey k, String plainKey) {
+    private ApiKeyResponse toApiKeyResponse(ApiKey k, String plainKey, boolean inUse) {
         return new ApiKeyResponse(
                 k.getId(),
                 k.getName(),
+                k.getProvider() != null ? k.getProvider() : ManagedApiKeyResolver.PROVIDER_CUSTOM,
                 k.getKeyPrefix(),
                 k.getKeyMask(),
                 plainKey,
                 k.getScope(),
                 k.getStatus(),
+                inUse,
+                k.getLastTestStatus(),
+                k.getLastTestMessage(),
+                k.getLastTestedAt(),
                 k.getCreatedByAdmin() != null ? k.getCreatedByAdmin().getFullName() : "Admin",
                 k.getLastUsedAt(),
                 k.getRevokedAt(),
@@ -1052,20 +1294,6 @@ public class AdminServiceImpl implements AdminService {
             sb.append(String.format("%02x", b));
         }
         return sb.toString();
-    }
-
-    private String sha256Hex(String input) {
-        try {
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] digest = md.digest(input.getBytes(StandardCharsets.UTF_8));
-            StringBuilder sb = new StringBuilder();
-            for (byte b : digest) {
-                sb.append(String.format("%02x", b));
-            }
-            return sb.toString();
-        } catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException(ex);
-        }
     }
 
     @Override

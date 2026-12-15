@@ -60,6 +60,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @Import({SecurityConfig.class, JwtTokenProvider.class, ApiAuthenticationEntryPoint.class, ApiAccessDeniedHandler.class,
         CustomUserDetailsService.class, UserDataAccess.class, AuthServiceImpl.class, AdminServiceImpl.class,
+        com.carenest.backend.integration.ManagedApiKeyResolver.class,
         StaffServiceImpl.class, MonitoringShiftServiceImpl.class, ManagerServiceImpl.class, FamilyMemberServiceImpl.class,
         ElderServiceImpl.class, ElderMedicalDocumentStorage.class, MedicalRecordParserService.class,
         MedicalSheetExportService.class, ElderMedicalRecordServiceImpl.class,
@@ -69,7 +70,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         VerificationTemplateServiceImpl.class, ShiftHandoverServiceImpl.class, VoiceSupportServiceImpl.class,
         ReminderServiceImpl.class, CaregiverServiceImpl.class, CaregiverProfileServiceImpl.class,
         CaregiverDocServiceImpl.class,
-        ServiceRequestServiceImpl.class, ServerMaintenanceServiceImpl.class, FeedbackServiceImpl.class,
+        ServiceRequestServiceImpl.class, ServerMaintenanceServiceImpl.class, DeviceRequestServiceImpl.class, FeedbackServiceImpl.class,
         CompanionSafetyClassifier.class, FewShotDatasetLoader.class, CompanionResponseGuardrail.class,
         VoiceCareRequestParser.class, WatchReminderDeliveryService.class,
         CompanionServiceImpl.class, AdminAiConfigServiceImpl.class})
@@ -125,6 +126,7 @@ class ApiSecurityTest {
     @MockitoBean CatalogServiceRepository catalogServices;
     @MockitoBean com.carenest.backend.service.CareBookingService careBookingService;
     @MockitoBean FeedbackRepository feedbacks;
+    @MockitoBean DeviceRequestRepository deviceRequests;
     @MockitoBean ServerMaintenanceRepository serverMaintenances;
     @MockitoBean AiVoiceProfileRepository voiceProfiles;
     @MockitoBean AiPromptTemplateRepository promptTemplates;
@@ -153,13 +155,16 @@ class ApiSecurityTest {
                 "/auth/login", "/auth/auto-login", "/auth/watch-login",
                 "/auth/login/send-otp", "/auth/login/verify-otp",
                 "/auth/send-otp", "/auth/verify-otp",
-                "/auth/register", "/auth/forgot-password/send-otp",
+                "/auth/register", "/auth/medical-record/preview",
+                "/auth/forgot-password/send-otp",
                 "/auth/forgot-password/verify-otp", "/auth/forgot-password/reset",
                 "/auth/me", "/auth/permissions", "/auth/logout",
                 "/admins/accounts", "/admins/accounts/{role}/{id}",
                 "/admins/accounts/{role}/{id}/status", "/admins/roles-permissions",
                 "/admins/roles-permissions/{role}", "/admins/api-keys",
+                "/admins/api-keys/runtime-status", "/admins/api-keys/runtime-test",
                 "/admins/api-keys/{id}", "/admins/api-keys/{id}/revoke",
+                "/admins/api-keys/{id}/rotate", "/admins/api-keys/{id}/test",
                 "/admins/audit-logs", "/admins/website-settings",
                 "/admins/system-updates", "/admins/system-updates/{id}/deploy",
                 "/admins/system-updates/{id}/rollback", "/admins/{id}",
@@ -221,6 +226,7 @@ class ApiSecurityTest {
                 "/server-maintenances/backups", "/server-maintenances/backups/{id}/restore",
                 "/server-maintenances/{id}",
                 "/feedbacks", "/feedbacks/{id}/acknowledge", "/feedbacks/{id}",
+                "/device-requests", "/device-requests/{id}",
                 "/companion/elders/{elderId}/options",
                 "/companion/elders/{elderId}/settings",
                 "/companion/elders/{elderId}/settings/preview",
@@ -1127,6 +1133,188 @@ class ApiSecurityTest {
         s.setPasswordHash(encoder.encode("test-password"));
         when(staff.findByIdAndAccountStatus(STAFF_ID, AccountStatus.ACTIVE)).thenReturn(Optional.of(s));
         return s;
+    }
+
+    @Test
+    void guardianSubmitsDeviceRequestAndAdminResolvesWithAddressForMap() throws Exception {
+        FamilyMember guardian = activeFamily();
+        Elder elder = new Elder();
+        elder.setId(ELDER_ID);
+        elder.setFullName("Ông Nguyễn Tuấn Hiệp");
+        elder.setHomeAddress("Số 420 đường Trường Chinh, Hà Nội");
+        elder.linkGuardian(guardian, "Con trai", true);
+
+        String reqId = "88000000-0000-4000-8000-000000000001";
+        DeviceRequest saved = new DeviceRequest();
+        saved.setId(reqId);
+        saved.setElder(elder);
+        saved.setFamilyMember(guardian);
+        saved.setDeviceType(com.carenest.backend.enums.DeviceRequestType.CAMERA);
+        saved.setIssueSummary("Camera mất kết nối");
+        saved.setDescription("Camera phòng khách nhấp nháy đỏ từ sáng");
+        saved.setContactPhone(PHONE);
+        saved.setElderAddress(elder.getHomeAddress());
+        saved.setStatus(com.carenest.backend.enums.DeviceRequestStatus.PENDING);
+
+        when(families.findById(ACCOUNT_ID)).thenReturn(Optional.of(guardian));
+        when(elders.existsByIdAndGuardianId(ELDER_ID, ACCOUNT_ID)).thenReturn(true);
+        when(elders.findById(ELDER_ID)).thenReturn(Optional.of(elder));
+        when(deviceRequests.save(any(DeviceRequest.class))).thenReturn(saved);
+
+        mvc.perform(post("/api/v1/device-requests")
+                        .header("Authorization", bearer())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "elderId":"%s",
+                                  "deviceType":"CAMERA",
+                                  "issueSummary":"Camera mất kết nối",
+                                  "description":"Camera phòng khách nhấp nháy đỏ từ sáng"
+                                }
+                                """.formatted(ELDER_ID)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.elderAddress").value("Số 420 đường Trường Chinh, Hà Nội"))
+                .andExpect(jsonPath("$.data.deviceType").value("CAMERA"));
+
+        activeAdmin();
+        when(deviceRequests.findAllByOrderByCreatedAtDesc(any()))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(saved)));
+        mvc.perform(get("/api/v1/device-requests")
+                        .header("Authorization", bearerFor(ADMIN_ID, UserRole.ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].elderAddress").value("Số 420 đường Trường Chinh, Hà Nội"));
+
+        when(deviceRequests.findById(reqId)).thenReturn(Optional.of(saved));
+        mvc.perform(delete("/api/v1/device-requests/{id}", reqId)
+                        .header("Authorization", bearerFor(ADMIN_ID, UserRole.ADMIN)))
+                .andExpect(status().isOk());
+        verify(deviceRequests).delete(saved);
+    }
+
+    @Test
+    void adminManagesRotatesTestsAndRevokesOutboundApiKeys() throws Exception {
+        activeManager();
+        mvc.perform(get("/api/v1/admins/api-keys/runtime-status")
+                        .header("Authorization", bearerFor(MANAGER_ID, UserRole.MANAGER)))
+                .andExpect(status().isForbidden());
+
+        activeAdmin();
+        String oldId = "aaaaaaaa-1111-4111-8111-111111111111";
+        String newId = "bbbbbbbb-2222-4222-8222-222222222222";
+        java.util.Map<String, ApiKey> store = new java.util.LinkedHashMap<>();
+        when(apiKeys.save(any(ApiKey.class))).thenAnswer(inv -> {
+            ApiKey k = inv.getArgument(0);
+            if (k.getId() == null) {
+                k.setId(store.isEmpty() ? oldId : newId);
+            }
+            store.put(k.getId(), k);
+            return k;
+        });
+        when(apiKeys.findById(oldId)).thenAnswer(inv -> Optional.ofNullable(store.get(oldId)));
+        when(apiKeys.findById(newId)).thenAnswer(inv -> Optional.ofNullable(store.get(newId)));
+        when(apiKeys.findAllByOrderByCreatedAtDesc()).thenAnswer(inv -> {
+            var list = new java.util.ArrayList<>(store.values());
+            java.util.Collections.reverse(list);
+            return list;
+        });
+        when(apiKeys.findFirstByProviderAndStatusOrderByCreatedAtDesc("GEMINI", "ACTIVE"))
+                .thenAnswer(inv -> {
+                    var list = new java.util.ArrayList<>(store.values());
+                    java.util.Collections.reverse(list);
+                    return list.stream()
+                            .filter(k -> "GEMINI".equals(k.getProvider()) && "ACTIVE".equals(k.getStatus()))
+                            .findFirst();
+                });
+        when(apiKeys.existsByProvider("GEMINI"))
+                .thenAnswer(inv -> store.values().stream().anyMatch(k -> "GEMINI".equals(k.getProvider())));
+
+        // 1. Add GEMINI_API_KEY configuration (must reject blank secret for GEMINI)
+        mvc.perform(post("/api/v1/admins/api-keys")
+                        .header("Authorization", bearerFor(ADMIN_ID, UserRole.ADMIN))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Gemini Primary","provider":"GEMINI","apiKeyValue":""}
+                                """))
+                .andExpect(status().isBadRequest());
+
+        mvc.perform(post("/api/v1/admins/api-keys")
+                        .header("Authorization", bearerFor(ADMIN_ID, UserRole.ADMIN))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Gemini Key Cu","provider":"GEMINI","apiKeyValue":"AIzaSyOldSecretKey1234"}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.id").value(oldId))
+                .andExpect(jsonPath("$.data.provider").value("GEMINI"))
+                .andExpect(jsonPath("$.data.scope").value("GEMINI_API_KEY"))
+                .andExpect(jsonPath("$.data.inUse").value(true))
+                .andExpect(jsonPath("$.data.keyMask").value("AIzaSyOldS••••••••1234"));
+
+        // 2. Rotate key without revoking old key yet -> CareNest switches runtime to new key
+        mvc.perform(post("/api/v1/admins/api-keys/{id}/rotate", oldId)
+                        .header("Authorization", bearerFor(ADMIN_ID, UserRole.ADMIN))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"newApiKeyValue":"AIzaSyNewRotatedKey5678","name":"Gemini Key Moi","revokeOldKey":false}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(newId))
+                .andExpect(jsonPath("$.data.provider").value("GEMINI"))
+                .andExpect(jsonPath("$.data.inUse").value(true))
+                .andExpect(jsonPath("$.data.keyMask").value("AIzaSyNewR••••••••5678"));
+
+        // 3. Test connection on new key -> verifies decrypted secret sent to GeminiClient
+        when(geminiClient.testConnection("AIzaSyNewRotatedKey5678"))
+                .thenReturn(new GeminiClient.ProbeResult(true, 200, 95L, "Kết nối Gemini API thành công (HTTP 200 · 95ms)"));
+        mvc.perform(post("/api/v1/admins/api-keys/{id}/test", newId)
+                        .header("Authorization", bearerFor(ADMIN_ID, UserRole.ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.lastTestStatus").value("VERIFIED"))
+                .andExpect(jsonPath("$.data.lastTestMessage").value("Kết nối Gemini API thành công (HTTP 200 · 95ms)"));
+
+        // 4. Revoke old leaked key while keeping new verified key active
+        mvc.perform(patch("/api/v1/admins/api-keys/{id}/revoke", oldId)
+                        .header("Authorization", bearerFor(ADMIN_ID, UserRole.ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("REVOKED"));
+
+        mvc.perform(get("/api/v1/admins/api-keys/runtime-status")
+                        .header("Authorization", bearerFor(ADMIN_ID, UserRole.ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].provider").value("GEMINI"))
+                .andExpect(jsonPath("$.data[0].source").value("DB_ACTIVE"))
+                .andExpect(jsonPath("$.data[0].activeKeyId").value(newId))
+                .andExpect(jsonPath("$.data[0].lastTestStatus").value("VERIFIED"));
+
+        // 5. Revoke new key too -> runtime blocks fallback so leaked env key cannot be used
+        mvc.perform(patch("/api/v1/admins/api-keys/{id}/revoke", newId)
+                        .header("Authorization", bearerFor(ADMIN_ID, UserRole.ADMIN)))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/admins/api-keys/runtime-status")
+                        .header("Authorization", bearerFor(ADMIN_ID, UserRole.ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].source").value("REVOKED_ALL"));
+    }
+
+    @Test
+    void publicMedicalRecordPreviewExtractsNameDobGenderAndAddressDuringRegistration() throws Exception {
+        java.nio.file.Path sample = java.nio.file.Path.of("..", "samples", "benh_an_lao_khoa", "BA01_Nguyen_Van_An_TimMach.pdf");
+        if (java.nio.file.Files.exists(sample)) {
+            org.springframework.mock.web.MockMultipartFile pdfFile = new org.springframework.mock.web.MockMultipartFile(
+                    "file",
+                    "BA01_Nguyen_Van_An_TimMach.pdf",
+                    MediaType.APPLICATION_PDF_VALUE,
+                    java.nio.file.Files.readAllBytes(sample));
+            mvc.perform(multipart("/api/v1/auth/medical-record/preview").file(pdfFile))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.cleanPatientName").value("NGUYỄN VĂN AN"))
+                    .andExpect(jsonPath("$.data.gender").value("MALE"))
+                    .andExpect(jsonPath("$.data.dateOfBirth").value("1950-01-01"))
+                    .andExpect(jsonPath("$.data.address").value("Số 18 Cầu Giấy, Phường Quan Hoa, Quận Cầu Giấy, Hà Nội"))
+                    .andExpect(jsonPath("$.data.spo2").value(96.0))
+                    .andExpect(jsonPath("$.data.averageHeartRate").value(76))
+                    .andExpect(jsonPath("$.data.cardiovascularHistory").value(true));
+        }
     }
 
     private String bearer() {

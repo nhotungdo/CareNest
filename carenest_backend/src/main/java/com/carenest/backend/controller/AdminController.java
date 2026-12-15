@@ -4,12 +4,14 @@ import com.carenest.backend.dto.request.AdminAccountStatusRequest;
 import com.carenest.backend.dto.request.AdminCreateAccountRequest;
 import com.carenest.backend.dto.request.AdminUpdateAccountRequest;
 import com.carenest.backend.dto.request.ApiKeyCreateRequest;
+import com.carenest.backend.dto.request.ApiKeyRotateRequest;
 import com.carenest.backend.dto.request.SystemUpdateCreateRequest;
 import com.carenest.backend.dto.request.UpdateRolePermissionRequest;
 import com.carenest.backend.dto.request.WebsiteSettingRequest;
 import com.carenest.backend.dto.response.AdminAccountResponse;
 import com.carenest.backend.dto.response.AdminResponse;
 import com.carenest.backend.dto.response.ApiKeyResponse;
+import com.carenest.backend.dto.response.ApiKeyRuntimeStatusResponse;
 import com.carenest.backend.dto.response.ApiResponse;
 import com.carenest.backend.dto.response.PageResponse;
 import com.carenest.backend.dto.response.RolePermissionMatrixResponse;
@@ -112,19 +114,51 @@ public class AdminController {
     }
 
     @GetMapping("/api-keys")
-    @Operation(summary = "List API keys managed by Admin")
+    @Operation(summary = "List outbound API keys managed by Admin")
     public ApiResponse<List<ApiKeyResponse>> listApiKeys(
             @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor) {
         return ApiResponse.ok(service.listApiKeys(actor));
     }
 
+    @GetMapping("/api-keys/runtime-status")
+    @Operation(summary = "Inspect effective runtime status of GEMINI_API_KEY and GOOGLE_CLOUD_API_KEY")
+    public ApiResponse<List<ApiKeyRuntimeStatusResponse>> getApiKeyRuntimeStatuses(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor) {
+        return ApiResponse.ok(service.getApiKeyRuntimeStatuses(actor));
+    }
+
     @PostMapping("/api-keys")
     @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary = "Create a new API key")
+    @Operation(summary = "Create or configure an API key (UC45)")
     public ApiResponse<ApiKeyResponse> createApiKey(
             @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
             @Valid @RequestBody ApiKeyCreateRequest request) {
         return ApiResponse.ok(service.createApiKey(actor, request));
+    }
+
+    @PostMapping("/api-keys/{id}/rotate")
+    @Operation(summary = "Rotate / replace an existing API key without downtime")
+    public ApiResponse<ApiKeyResponse> rotateApiKey(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable @Pattern(regexp = UUID_REGEX) String id,
+            @Valid @RequestBody ApiKeyRotateRequest request) {
+        return ApiResponse.ok(service.rotateApiKey(actor, id, request));
+    }
+
+    @PostMapping("/api-keys/{id}/test")
+    @Operation(summary = "Test connectivity to Gemini / Google Cloud with a managed API key")
+    public ApiResponse<ApiKeyResponse> testApiKey(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable @Pattern(regexp = UUID_REGEX) String id) {
+        return ApiResponse.ok(service.testApiKey(actor, id));
+    }
+
+    @PostMapping("/api-keys/runtime-test")
+    @Operation(summary = "Test connectivity using currently active key (DB or .env fallback) for a provider")
+    public ApiResponse<ApiKeyRuntimeStatusResponse> testRuntimeProviderKey(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
+            @RequestParam String provider) {
+        return ApiResponse.ok(service.testRuntimeProviderKey(actor, provider));
     }
 
     @PatchMapping("/api-keys/{id}/revoke")

@@ -34,8 +34,8 @@ export function useDeviceScope() {
   const [latestSheetMetrics, setLatestSheetMetrics] = useState(null);
   const [loading, setLoading] = useState(false);
 
-  const activeWatch = watches[0] || null;
   const activeElder = elders.find((e) => e.id === selectedElderId) || elders[0];
+  const activeWatch = watches.find((w) => !activeElder || w.elderId === activeElder.id) || null;
 
   const loadLocal = useCallback((elderId = selectedElderId) => {
     setCameras(mockCameras.filter((c) => c.elderId === elderId));
@@ -69,6 +69,11 @@ export function useDeviceScope() {
       if (invRes) setInventory(invRes);
       setLatestSheetMetrics(sheetRes || null);
     } catch (err) {
+      setCameras([]);
+      setWatches([]);
+      setVitals([]);
+      setVitalAlerts([]);
+      setLatestSheetMetrics(null);
       notify(`Lỗi tải dữ liệu API: ${err.message}`);
     } finally {
       setLoading(false);
@@ -119,7 +124,7 @@ export function useDeviceScope() {
         id: crypto.randomUUID(),
         ...payload,
         minHeartRateSetup: 50,
-        maxHeartRateSetup: 110,
+        maxHeartRateSetup: 100,
         minSpo2Setup: 94,
         lastSyncAt: new Date().toISOString(),
       }, ...prev]);

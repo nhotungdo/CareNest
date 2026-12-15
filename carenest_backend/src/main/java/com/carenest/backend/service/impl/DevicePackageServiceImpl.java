@@ -160,7 +160,7 @@ public class DevicePackageServiceImpl implements DevicePackageService {
             watch.setBatteryPercent(100);
             watch.setIsConnected(true);
             watch.setMinHeartRateSetup(50);
-            watch.setMaxHeartRateSetup(110);
+            watch.setMaxHeartRateSetup(100);
             watch.setMinSpo2Setup(94);
             watch.setLastSyncAt(now);
             provisionedWatch = toSmartwatchResponse(smartwatches.save(watch));

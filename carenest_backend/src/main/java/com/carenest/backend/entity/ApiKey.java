@@ -11,7 +11,8 @@ import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "api_keys", indexes = {
-        @Index(name = "idx_api_keys_status", columnList = "status")
+        @Index(name = "idx_api_keys_status", columnList = "status"),
+        @Index(name = "idx_api_keys_provider_status", columnList = "provider, status")
 })
 @Getter
 @Setter
@@ -26,6 +27,9 @@ public class ApiKey {
     @Column(name = "name", nullable = false, length = 120)
     private String name;
 
+    @Column(name = "provider", nullable = false, length = 40)
+    private String provider = "CUSTOM";
+
     @Column(name = "key_prefix", nullable = false, length = 24)
     private String keyPrefix;
 
@@ -35,11 +39,23 @@ public class ApiKey {
     @Column(name = "key_hash", nullable = false, length = 128)
     private String keyHash;
 
+    @Column(name = "secret_ciphertext", columnDefinition = "TEXT")
+    private String secretCiphertext;
+
     @Column(name = "scope", nullable = false, length = 60)
     private String scope = "ALL";
 
     @Column(name = "status", nullable = false, length = 20)
     private String status = "ACTIVE";
+
+    @Column(name = "last_test_status", length = 30)
+    private String lastTestStatus;
+
+    @Column(name = "last_test_message", length = 255)
+    private String lastTestMessage;
+
+    @Column(name = "last_tested_at")
+    private LocalDateTime lastTestedAt;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by_admin_id", columnDefinition = "CHAR(36)",

@@ -405,6 +405,9 @@ public class AuthServiceImpl implements AuthService {
                 elder.setGender(elderGender);
                 elder.setRelationshipWithFamily(primaryRel);
                 elder.setHomeAddress(nonBlankOrDefault(request.elderHomeAddress(), "Chưa cập nhật địa chỉ"));
+                if (hasText(request.elderMedicalHistoryNotes())) {
+                    elder.setMedicalHistoryNotes(request.elderMedicalHistoryNotes().trim());
+                }
                 String emergencyPhone = request.localEmergencyPhone() != null && !request.localEmergencyPhone().isBlank()
                         ? request.localEmergencyPhone().trim()
                         : phone;

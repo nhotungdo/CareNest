@@ -4,48 +4,14 @@ import { Badge, Button, Icon, PageHead } from '../components/ui.jsx';
 import { useDeviceScope } from '../data/useDeviceScope.js';
 import { getAuthToken } from '../services/apiClient.js';
 
-function deriveThresholdsFromMedicalNotes(medicalHistoryNotes) {
-  const notes = (medicalHistoryNotes || '').toLowerCase();
-  if (/tim|mạch|loạn nhịp|suy tim|đột quỵ/.test(notes)) {
-    return {
-      minH: 55,
-      maxH: 100,
-      spo2: 95,
-      reason: 'tim mạch / nguy cơ đột quỵ',
-    };
-  }
-  if (/phổi|hen|hô hấp|copd|khó thở/.test(notes)) {
-    return {
-      minH: 55,
-      maxH: 110,
-      spo2: 92,
-      reason: 'hô hấp / phổi',
-    };
-  }
-  if (/huyết áp|tiểu đường/.test(notes)) {
-    return {
-      minH: 52,
-      maxH: 105,
-      spo2: 94,
-      reason: 'huyết áp / tiểu đường',
-    };
-  }
-  return {
-    minH: 50,
-    maxH: 110,
-    spo2: 94,
-    reason: 'tiêu chuẩn hồ sơ',
-  };
-}
-
 export default function Thresholds() {
   const {
     isLive, elders, selectedElderId, setSelectedElderId, activeElder, activeWatch,
     latestSheetMetrics, loading, refreshLive, updateThresholds,
   } = useDeviceScope();
 
-  const [minHr, setMinHr] = useState(55);
-  const [maxHr, setMaxHr] = useState(110);
+  const [minHr, setMinHr] = useState(50);
+  const [maxHr, setMaxHr] = useState(100);
   const [minSpo2, setMinSpo2] = useState(94);
   const [error, setError] = useState('');
   const [downloadingSheet, setDownloadingSheet] = useState(false);
@@ -54,34 +20,30 @@ export default function Thresholds() {
 
   useEffect(() => {
     if (!activeElder) return undefined;
-    const scopeKey = `${activeElder.id}:${activeWatch?.id || 'none'}`;
+    const scopeKey = `${activeElder.id}:${latestSheetMetrics?.recordId || 'none'}`;
     const timer = setTimeout(() => {
       if (initializedWatchRef.current !== scopeKey) {
         initializedWatchRef.current = scopeKey;
         setError('');
         setSavedBanner('');
       }
-      if (activeWatch) {
-        setMinHr(activeWatch.minHeartRateSetup);
-        setMaxHr(activeWatch.maxHeartRateSetup);
-        setMinSpo2(activeWatch.minSpo2Setup);
-      } else if (latestSheetMetrics) {
-        setMinHr(latestSheetMetrics.suggestedMinHeartRate ?? 55);
-        setMaxHr(latestSheetMetrics.suggestedMaxHeartRate ?? 110);
+      if (latestSheetMetrics) {
+        setMinHr(latestSheetMetrics.suggestedMinHeartRate ?? 50);
+        setMaxHr(latestSheetMetrics.suggestedMaxHeartRate ?? 100);
         setMinSpo2(latestSheetMetrics.suggestedMinSpo2 ?? 94);
       } else {
-        setMinHr(55);
-        setMaxHr(110);
+        setMinHr(50);
+        setMaxHr(100);
         setMinSpo2(94);
       }
     }, 0);
     return () => clearTimeout(timer);
-  }, [activeElder, activeWatch, latestSheetMetrics]);
+  }, [activeElder, latestSheetMetrics]);
 
   const applyDockerMetrics = async () => {
     if (!latestSheetMetrics) return;
-    const minH = Number(latestSheetMetrics.suggestedMinHeartRate ?? 55);
-    const maxH = Number(latestSheetMetrics.suggestedMaxHeartRate ?? 110);
+    const minH = Number(latestSheetMetrics.suggestedMinHeartRate ?? 50);
+    const maxH = Number(latestSheetMetrics.suggestedMaxHeartRate ?? 100);
     const spo2 = Number(latestSheetMetrics.suggestedMinSpo2 ?? 94);
     setMinHr(minH);
     setMaxHr(maxH);
@@ -120,14 +82,6 @@ export default function Thresholds() {
     } finally {
       setDownloadingSheet(false);
     }
-  };
-
-  const suggestByMedicalNotes = () => {
-    const derived = deriveThresholdsFromMedicalNotes(activeElder?.medicalHistoryNotes);
-    setMinHr(derived.minH);
-    setMaxHr(derived.maxH);
-    setMinSpo2(derived.spo2);
-    setSavedBanner(`Đã lấy cấu hình từ bệnh lý (${derived.reason}: ${derived.minH}–${derived.maxH} bpm, SpO2 >= ${derived.spo2}%). Bấm Lưu & đồng bộ đồng hồ để áp dụng.`);
   };
 
   const submit = async (e) => {
@@ -190,14 +144,24 @@ export default function Thresholds() {
               SpO2: {latestSheetMetrics.spo2 != null ? `${latestSheetMetrics.spo2}%` : 'Chưa ghi nhận'}
             </Badge>
             <Badge tone="teal">
-              Nhịp tim: {latestSheetMetrics.heartRate != null ? `${latestSheetMetrics.heartRate} lần/phút` : 'Chưa ghi nhận'}
-            </Badge>
-            <Badge tone="teal">
-              Mạch: {latestSheetMetrics.pulse != null ? `${latestSheetMetrics.pulse} lần/phút` : 'Chưa ghi nhận'}
+              Nhịp tim (Mạch): {(latestSheetMetrics.averageHeartRate ?? latestSheetMetrics.heartRate) != null
+                ? `${latestSheetMetrics.averageHeartRate ?? latestSheetMetrics.heartRate} bpm`
+                : 'Chưa ghi nhận'}
             </Badge>
             <Badge tone="purple">
-              Ngưỡng đề xuất: {latestSheetMetrics.suggestedMinHeartRate}–{latestSheetMetrics.suggestedMaxHeartRate} bpm · SpO2 &gt;= {latestSheetMetrics.suggestedMinSpo2}%
+              Nhịp tim thấp: {latestSheetMetrics.suggestedMinHeartRate ?? 50} bpm
             </Badge>
+            <Badge tone="purple">
+              Nhịp tim cao: {latestSheetMetrics.suggestedMaxHeartRate ?? 100} bpm
+            </Badge>
+            <Badge tone="purple">
+              Ngưỡng SpO2: &gt;= {latestSheetMetrics.suggestedMinSpo2 ?? 94}%
+            </Badge>
+            {latestSheetMetrics.cardiovascularNote && (
+              <Badge tone={latestSheetMetrics.cardiovascularHistory ? 'orange' : 'teal'}>
+                {latestSheetMetrics.cardiovascularNote}
+              </Badge>
+            )}
           </div>
           <small style={{ display: 'block', marginBottom: 10 }}>
             Tệp gốc: <b>{latestSheetMetrics.originalFileName}</b> · Sheet Docker: <code>{latestSheetMetrics.sheetObjectKey}</code>
@@ -254,15 +218,7 @@ export default function Thresholds() {
               </div>
             )}
 
-            <div className="row between wrap" style={{ gap: 8 }}>
-              <button
-                type="button"
-                className="btn outline"
-                onClick={suggestByMedicalNotes}
-                disabled={!activeElder}
-              >
-                Lấy thông tin từ bệnh lý
-              </button>
+            <div className="row end wrap" style={{ gap: 8 }}>
               <button type="submit" className="btn primary lg" disabled={!activeWatch}>Lưu & đồng bộ đồng hồ</button>
             </div>
           </form>
@@ -279,7 +235,9 @@ export default function Thresholds() {
           {!activeElder ? (
             <div className="empty">Chưa có hồ sơ người cao tuổi nào.</div>
           ) : (() => {
-            const profileThresholds = deriveThresholdsFromMedicalNotes(activeElder.medicalHistoryNotes);
+            const autoMinHr = latestSheetMetrics?.suggestedMinHeartRate ?? 50;
+            const autoMaxHr = latestSheetMetrics?.suggestedMaxHeartRate ?? 100;
+            const autoMinSpo2 = latestSheetMetrics?.suggestedMinSpo2 ?? 94;
             return (
               <div style={{ display: 'grid', gap: 10 }}>
                 <div
@@ -303,10 +261,12 @@ export default function Thresholds() {
                     <div><b>{activeWatch?.serialNumber || activeElder.smartwatchSerial || 'Chưa gắn'}</b></div>
                   </div>
                   <div>
-                    <small style={{ color: 'var(--text-muted)' }}>Mức cấu hình theo hồ sơ</small>
+                    <small style={{ color: 'var(--text-muted)' }}>
+                      {latestSheetMetrics ? 'Mức ngưỡng từ Sheet Docker' : 'Mức ngưỡng mặc định'}
+                    </small>
                     <div>
                       <b>
-                        {profileThresholds.minH}–{profileThresholds.maxH} bpm · SpO2 &gt;= {profileThresholds.spo2}%
+                        {autoMinHr}–{autoMaxHr} bpm · SpO2 &gt;= {autoMinSpo2}%
                       </b>
                     </div>
                   </div>
@@ -336,10 +296,15 @@ export default function Thresholds() {
                     fontSize: 13,
                   }}
                 >
-                  <small style={{ color: '#92400e', fontWeight: 700 }}>Bệnh lý trong hồ sơ</small>
+                  <small style={{ color: '#92400e', fontWeight: 700 }}>Bệnh lý & tiền sử tim mạch trong hồ sơ</small>
                   <div style={{ marginTop: 4, color: '#78350f', fontWeight: 600 }}>
                     {activeElder.medicalHistoryNotes?.trim() || 'Chưa ghi nhận bệnh lý nền trong hồ sơ'}
                   </div>
+                  {latestSheetMetrics?.cardiovascularNote && (
+                    <div style={{ marginTop: 6, color: '#b45309', fontSize: 12, fontWeight: 600 }}>
+                      Ghi nhận từ Sheet Docker: {latestSheetMetrics.cardiovascularNote}
+                    </div>
+                  )}
                 </div>
               </div>
             );

@@ -21,6 +21,7 @@ import 'package:carenest_mobile/features/emergency/incident_report_screen.dart';
 import 'package:carenest_mobile/features/home/caregiver_home_screen.dart';
 import 'package:carenest_mobile/features/home/home_screen.dart';
 import 'package:carenest_mobile/features/home/solo_elder_home_screen.dart';
+import 'package:carenest_mobile/features/profile/device_request_screen.dart';
 import 'package:carenest_mobile/features/watch/watch_sos_screen.dart';
 
 class _FakeVerificationEmergencyService extends EmergencyService {
@@ -444,7 +445,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Hồ sơ & Thiết bị'), findsOneWidget);
     expect(find.text('Nộp hồ sơ bệnh án'), findsOneWidget);
-    expect(find.text('Gửi góp ý'), findsOneWidget);
+    expect(find.text('Yêu cầu thiết bị'), findsOneWidget);
     expect(find.text('Đánh giá Sản phẩm AI & Người chăm sóc'), findsOneWidget);
   });
 
@@ -552,6 +553,11 @@ void main() {
       find.byKey(const ValueKey<String>('family-phone-field')),
       findsOneWidget,
     );
+    expect(
+      find.byKey(const ValueKey<String>('pick-medical-record-register-btn')),
+      findsOneWidget,
+    );
+    expect(find.text('Nộp hồ sơ bệnh án'), findsOneWidget);
 
     final Finder familyNameField =
         find.byKey(const ValueKey<String>('family-name-field'));
@@ -571,12 +577,25 @@ void main() {
     final Finder elderNameField =
         find.byKey(const ValueKey<String>('elder-name-field'));
     await tester.ensureVisible(elderNameField);
-    await tester.enterText(elderNameField, 'Bác Nguyễn Thị Lan');
+    await tester.enterText(elderNameField, 'Nguyễn Tuấn Hiệp');
 
-    final Finder elderAgeField =
-        find.byKey(const ValueKey<String>('elder-age-field'));
-    await tester.ensureVisible(elderAgeField);
-    await tester.enterText(elderAgeField, '74');
+    final Finder elderDobField =
+        find.byKey(const ValueKey<String>('elder-dob-field'));
+    await tester.ensureVisible(elderDobField);
+    await tester.enterText(elderDobField, '1957-05-15');
+
+    final Finder genderDropdown =
+        find.byKey(const ValueKey<String>('elder-gender-field'));
+    await tester.ensureVisible(genderDropdown);
+    await tester.tap(genderDropdown);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Nam (Ông)').last);
+    await tester.pumpAndSettle();
+
+    final Finder relationshipField =
+        find.byKey(const ValueKey<String>('elder-relationship-field'));
+    await tester.ensureVisible(relationshipField);
+    await tester.enterText(relationshipField, 'Con trai');
 
     final Finder addressField =
         find.byKey(const ValueKey<String>('elder-address-field'));
@@ -596,8 +615,10 @@ void main() {
 
     expect(capturedPayload, isNotNull);
     expect(capturedPayload!['accountType'], 'FAMILY_MEMBER');
-    expect(capturedPayload!['elderFullName'], 'Bà Nguyễn Thị Lan');
-    expect(capturedPayload!['elderAge'], 74);
+    expect(capturedPayload!['elderFullName'], 'Ông Nguyễn Tuấn Hiệp');
+    expect(capturedPayload!['elderGender'], 'MALE');
+    expect(capturedPayload!['elderDateOfBirth'], '1957-05-15');
+    expect(capturedPayload!['relationshipWithFamily'], 'Con trai');
     expect(capturedPayload!['familyMemberName'], 'Nguyễn Minh Anh');
     expect(capturedPayload!['phone'], '0905556666');
     expect(capturedPayload!['familyMemberPhone'], '0905556666');
@@ -632,11 +653,15 @@ void main() {
     );
     await tester.enterText(
       find.byKey(const ValueKey<String>('elder-name-field')),
-      'Bác Nguyễn Thị Lan',
+      'Nguyễn Thị Lan',
     );
     await tester.enterText(
-      find.byKey(const ValueKey<String>('elder-age-field')),
-      '74',
+      find.byKey(const ValueKey<String>('elder-dob-field')),
+      '1952-05-10',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('elder-relationship-field')),
+      'Con gái',
     );
     await tester.enterText(
       find.byKey(const ValueKey<String>('elder-address-field')),
@@ -1008,5 +1033,46 @@ void main() {
     expect(capturedPayload, isNotNull);
     expect(capturedPayload!['fullName'], 'Bà Trần Văn Nam');
     expect(capturedPayload!['coGuardianPhones'], <String>['0909888777']);
+  });
+
+  testWidgets('Guardian submits DeviceRequestScreen payload for Admin', (
+    WidgetTester tester,
+  ) async {
+    Map<String, dynamic>? capturedPayload;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: DeviceRequestScreen(
+          onSubmitOverride: (Map<String, dynamic> payload) async {
+            capturedPayload = payload;
+          },
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey<String>('device-type-SMARTWATCH')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('device-request-summary-field')),
+      'Đồng hồ không sạc được',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('device-request-description-field')),
+      'Đặt lên đế sạc nhưng màn hình không hiển thị pin.',
+    );
+
+    final Finder submitBtn = find.text('Gửi yêu cầu thiết bị');
+    await tester.ensureVisible(submitBtn);
+    await tester.tap(submitBtn);
+    await tester.pumpAndSettle();
+
+    expect(capturedPayload, isNotNull);
+    expect(capturedPayload!['deviceType'], 'SMARTWATCH');
+    expect(capturedPayload!['issueSummary'], 'Đồng hồ không sạc được');
+    expect(
+      capturedPayload!['description'],
+      'Đặt lên đế sạc nhưng màn hình không hiển thị pin.',
+    );
   });
 }

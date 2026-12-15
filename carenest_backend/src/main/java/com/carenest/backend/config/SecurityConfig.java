@@ -60,6 +60,7 @@ public class SecurityConfig {
                                     "/api/v1/auth/send-otp",
                                     "/api/v1/auth/verify-otp",
                                     "/api/v1/auth/register",
+                                    "/api/v1/auth/medical-record/preview",
                                     "/api/v1/auth/forgot-password/send-otp",
                                     "/api/v1/auth/forgot-password/verify-otp",
                                     "/api/v1/auth/forgot-password/reset")
@@ -74,6 +75,7 @@ public class SecurityConfig {
                                     "/api/v1/admins/accounts",
                                     "/api/v1/admins/roles-permissions",
                                     "/api/v1/admins/api-keys",
+                                    "/api/v1/admins/api-keys/runtime-status",
                                     "/api/v1/admins/audit-logs",
                                     "/api/v1/admins/website-settings",
                                     "/api/v1/admins/system-updates",
@@ -82,6 +84,9 @@ public class SecurityConfig {
                             .requestMatchers(HttpMethod.POST,
                                     "/api/v1/admins/accounts",
                                     "/api/v1/admins/api-keys",
+                                    "/api/v1/admins/api-keys/{id}/rotate",
+                                    "/api/v1/admins/api-keys/{id}/test",
+                                    "/api/v1/admins/api-keys/runtime-test",
                                     "/api/v1/admins/system-updates",
                                     "/api/v1/admins/system-updates/{id}/deploy",
                                     "/api/v1/admins/system-updates/{id}/rollback").hasRole("ADMIN")
@@ -219,6 +224,12 @@ public class SecurityConfig {
                             .hasAnyRole("ADMIN", "MANAGER")
                             .requestMatchers(HttpMethod.DELETE, "/api/v1/feedbacks/{id}")
                             .hasAnyRole("ADMIN", "MANAGER")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/device-requests")
+                            .hasAnyRole("ADMIN", "FAMILY_MEMBER")
+                            .requestMatchers(HttpMethod.POST, "/api/v1/device-requests")
+                            .hasRole("FAMILY_MEMBER")
+                            .requestMatchers(HttpMethod.DELETE, "/api/v1/device-requests/{id}")
+                            .hasRole("ADMIN")
                             .requestMatchers(HttpMethod.GET,
                                     "/api/v1/server-maintenances",
                                     "/api/v1/server-maintenances/health",

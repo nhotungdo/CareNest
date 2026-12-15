@@ -316,6 +316,36 @@ class CareNestSession extends ChangeNotifier {
     );
   }
 
+  Future<Map<String, dynamic>> submitDeviceRequest({
+    String? elderId,
+    required String deviceType,
+    String? issueSummary,
+    required String description,
+    String? contactPhone,
+  }) async {
+    final Map<String, dynamic> res = await apiClient.post(
+      '/device-requests',
+      body: <String, dynamic>{
+        if (elderId != null && elderId.isNotEmpty) 'elderId': elderId,
+        'deviceType': deviceType,
+        if (issueSummary != null && issueSummary.trim().isNotEmpty)
+          'issueSummary': issueSummary.trim(),
+        'description': description.trim(),
+        if (contactPhone != null && contactPhone.trim().isNotEmpty)
+          'contactPhone': contactPhone.trim(),
+      },
+    );
+    return _unwrap(res);
+  }
+
+  Future<List<Map<String, dynamic>>> listDeviceRequests() async {
+    final Map<String, dynamic> res =
+        await apiClient.get('/device-requests?page=0&size=50');
+    final Map<String, dynamic> page = _unwrap(res);
+    final List<dynamic> items = (page['items'] as List<dynamic>?) ?? <dynamic>[];
+    return items.whereType<Map<String, dynamic>>().toList();
+  }
+
   Future<void> _applyAuthData(Map<String, dynamic> data) async {
     final String? token = data['accessToken'] as String?;
     apiClient.setAuthToken(token);
@@ -323,6 +353,7 @@ class CareNestSession extends ChangeNotifier {
     role = data['role'] as String?;
     fullName = data['fullName'] as String?;
     phone = data['identifier'] as String?;
+    currentElderId = null;
     await _persistToCache();
     notifyListeners();
   }
