@@ -11,4 +11,15 @@ public record PackagePurchaseRequest(
         String packageName,
         @Min(0) @Max(8) Integer cameraCount,
         Boolean includeSmartwatch,
-        List<String> roomNames) {}
+        List<String> roomNames,
+        String packageCode,
+        Long amountPaidVnd) {
+    public PackagePurchaseRequest(
+            String elderId,
+            String packageName,
+            Integer cameraCount,
+            Boolean includeSmartwatch,
+            List<String> roomNames) {
+        this(elderId, packageName, cameraCount, includeSmartwatch, roomNames, null, null);
+    }
+}

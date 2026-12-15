@@ -13,6 +13,7 @@ import Devices from './pages/Devices.jsx';
 import Thresholds from './pages/Thresholds.jsx';
 import VitalsHistory from './pages/VitalsHistory.jsx';
 import OperationalReports from './pages/OperationalReports.jsx';
+import ManagerRevenue from './pages/ManagerRevenue.jsx';
 import { StaffList, StaffProfile } from './pages/StaffManagement.jsx';
 import { ShiftPlanner } from './pages/ShiftPlanner.jsx';
 import { VerificationTemplates } from './pages/VerificationTemplates.jsx';
@@ -46,6 +47,7 @@ export default function App() {
         <Route path="thresholds" element={<Thresholds />} />
         <Route path="vitals" element={<VitalsHistory />} />
         <Route path="reports" element={<OperationalReports />} />
+        <Route path="revenue" element={<ManagerRevenue />} />
         <Route path="profiles" element={<Profiles />} />
         <Route path="feedback" element={<CaregiverFeedback />} />
         <Route path="import" element={<ImportData key="manager" role="manager" />} />

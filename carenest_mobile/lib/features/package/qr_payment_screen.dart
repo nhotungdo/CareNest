@@ -7,6 +7,7 @@ import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/network/api_client.dart';
 import 'package:carenest_mobile/features/package/service_package_model.dart';
 import 'package:carenest_mobile/features/package/service_package_service.dart';
+import 'package:carenest_mobile/features/package/transaction_history_screen.dart';
 
 enum _PaymentStage { created, submitted, confirmed, failed }
 
@@ -51,12 +52,14 @@ class _QrPaymentScreenState extends State<QrPaymentScreen> {
     }
     _orderTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
-      if (_stage != _PaymentStage.created) return;
+      if (_stage != _PaymentStage.created && _stage != _PaymentStage.submitted) return;
       setState(() {
         final Duration next = _remainingOrderTime - const Duration(seconds: 1);
         _remainingOrderTime = next.isNegative ? Duration.zero : next;
       });
     });
+    // Tự động đếm ngược ngay khi mở trang thanh toán QR (sau 10s tự động thành công & lưu lịch sử)
+    _startAutoConfirmCountdown();
   }
 
   @override
@@ -74,15 +77,13 @@ class _QrPaymentScreenState extends State<QrPaymentScreen> {
     );
   }
 
-  void _handleUserTransferred() {
-    if (_stage != _PaymentStage.created && _stage != _PaymentStage.failed) {
+  void _startAutoConfirmCountdown() {
+    if (_stage == _PaymentStage.confirmed || _submittingBackend) {
       return;
     }
-    setState(() {
-      _stage = _PaymentStage.submitted;
-      _errorMessage = null;
-      _confirmCountdown = widget.autoConfirmSeconds;
-    });
+    _stage = _PaymentStage.submitted;
+    _errorMessage = null;
+    _confirmCountdown = widget.autoConfirmSeconds;
 
     _autoConfirmTimer?.cancel();
     _autoConfirmTimer = Timer.periodic(const Duration(seconds: 1), (Timer t) {
@@ -96,6 +97,15 @@ class _QrPaymentScreenState extends State<QrPaymentScreen> {
       } else {
         setState(() => _confirmCountdown -= 1);
       }
+    });
+  }
+
+  void _handleUserTransferred() {
+    if (_stage != _PaymentStage.created && _stage != _PaymentStage.failed) {
+      return;
+    }
+    setState(() {
+      _startAutoConfirmCountdown();
     });
   }
 
@@ -354,7 +364,7 @@ class _QrPaymentScreenState extends State<QrPaymentScreen> {
               ),
               const SizedBox(height: 8),
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
                     'Thiết bị cấp kèm',
@@ -363,12 +373,16 @@ class _QrPaymentScreenState extends State<QrPaymentScreen> {
                       color: AppColors.textSecondary,
                     ),
                   ),
-                  Text(
-                    '1 Camera AI (${draft.roomName}) + 1 Smartwatch',
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textPrimary,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      '1 Camera AI (${draft.roomName}) + 1 Smartwatch',
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textPrimary,
+                      ),
                     ),
                   ),
                 ],
@@ -399,8 +413,8 @@ class _QrPaymentScreenState extends State<QrPaymentScreen> {
                 const SizedBox(height: 10),
                 Text(
                   _submittingBackend
-                      ? 'Đang cấp phát mã Serial thiết bị & gắn vào hồ sơ...'
-                      : 'Đang xác nhận giao dịch (chế độ demo AUTO: ${_confirmCountdown}s)...',
+                      ? 'Đang cấp mã Serial & lưu lịch sử giao dịch...'
+                      : 'Đang chờ xác nhận giao dịch (${_confirmCountdown}s)...',
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                     fontSize: 14,
@@ -410,9 +424,22 @@ class _QrPaymentScreenState extends State<QrPaymentScreen> {
                 ),
                 if (!_submittingBackend) ...[
                   const SizedBox(height: 8),
-                  TextButton(
-                    onPressed: _finalizePayment,
-                    child: const Text('Xác nhận ngay (Demo)'),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      TextButton(
+                        onPressed: _finalizePayment,
+                        child: const Text('Xác nhận ngay (Demo)'),
+                      ),
+                      const SizedBox(width: 8),
+                      TextButton(
+                        onPressed: () {
+                          _autoConfirmTimer?.cancel();
+                          Navigator.of(context).pop(false);
+                        },
+                        child: const Text('Hủy'),
+                      ),
+                    ],
                   ),
                 ],
               ],
@@ -564,8 +591,29 @@ class _QrPaymentScreenState extends State<QrPaymentScreen> {
           ),
           onPressed: () => Navigator.of(context).pop(true),
           child: const Text(
-            'Hoàn tất & Xem gói dịch vụ',
+            'Hoàn tất & Xem đăng ký',
             style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          ),
+        ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+          ),
+          onPressed: () {
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const TransactionHistoryScreen(),
+              ),
+            );
+          },
+          icon: const Icon(Icons.receipt_long_rounded),
+          label: const Text(
+            'Xem lịch sử giao dịch',
+            style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
           ),
         ),
       ],

@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Badge, Button, Icon, PageHead, Table, Tabs } from '../components/ui.jsx';
+import { carenestApi } from '../data/api.js';
 import { useStore } from '../store.jsx';
 
 const STORAGE_KEY = 'carenest.admin.packageConfig.v1';
@@ -333,6 +334,41 @@ export default function AdminServicePackages() {
     [accounts]
   );
 
+  useEffect(() => {
+    let cancelled = false;
+    carenestApi.getPackagePolicy()
+      .then((res) => {
+        const p = res?.policy;
+        if (cancelled || !p) return;
+        setCfg((prev) => ({
+          ...prev,
+          basic: { ...prev.basic, monthlyFee: p.monthlyFeeVnd ?? prev.basic.monthlyFee },
+          trial: {
+            ...prev.trial,
+            devicePrice: p.devicePriceVnd ?? prev.trial.devicePrice,
+            trialMonths: p.trialMonths ?? prev.trial.trialMonths,
+            refundRatePercent: p.refundRatePercent ?? prev.trial.refundRatePercent,
+          },
+          policy: {
+            ...prev.policy,
+            upgradeFundRatePercent: p.upgradeFundRatePercent ?? prev.policy.upgradeFundRatePercent,
+            trialReturnFundShare: p.trialReturnFundShareVnd ?? prev.policy.trialReturnFundShare,
+            gradeADeductionPercent: p.gradeADeductionPercent ?? prev.policy.gradeADeductionPercent,
+            gradeBDeductionPercent: p.gradeBDeductionPercent ?? prev.policy.gradeBDeductionPercent,
+            gradeCDeductionPercent: p.gradeCDeductionPercent ?? prev.policy.gradeCDeductionPercent,
+            missingAccessoryFee: p.missingAccessoryFeeVnd ?? prev.policy.missingAccessoryFee,
+            lostDeviceDeductionPercent: p.lostDeviceDeductionPercent ?? prev.policy.lostDeviceDeductionPercent,
+          },
+        }));
+      })
+      .catch(() => {
+        // Fallback to localStorage config if offline
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const updateSection = (section, field, value) => {
     setCfg((prev) => ({
       ...prev,
@@ -340,13 +376,31 @@ export default function AdminServicePackages() {
     }));
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg));
-      setSavedAt(new Date());
-      notify('Đã lưu cấu hình gói dịch vụ & thanh toán QR.');
     } catch {
-      notify('Không thể lưu cấu hình vào trình duyệt (vượt quá bộ nhớ lưu trữ).');
+      // Ignore storage errors
+    }
+    try {
+      await carenestApi.updatePackagePolicy({
+        devicePriceVnd: Number(cfg.trial.devicePrice) || 6000000,
+        monthlyFeeVnd: Number(cfg.basic.monthlyFee) || 500000,
+        trialMonths: Number(cfg.trial.trialMonths) || 3,
+        refundRatePercent: Number(cfg.trial.refundRatePercent) || 70,
+        upgradeFundRatePercent: Number(cfg.policy.upgradeFundRatePercent) || 20,
+        trialReturnFundShareVnd: Number(cfg.policy.trialReturnFundShare) || 400000,
+        gradeADeductionPercent: Number(cfg.policy.gradeADeductionPercent) || 0,
+        gradeBDeductionPercent: Number(cfg.policy.gradeBDeductionPercent) || 5,
+        gradeCDeductionPercent: Number(cfg.policy.gradeCDeductionPercent) || 50,
+        missingAccessoryFeeVnd: Number(cfg.policy.missingAccessoryFee) || 150000,
+        lostDeviceDeductionPercent: Number(cfg.policy.lostDeviceDeductionPercent) || 100,
+      });
+      setSavedAt(new Date());
+      notify('Đã lưu cấu hình gói dịch vụ & công thức khấu hao lên Backend.');
+    } catch (err) {
+      setSavedAt(new Date());
+      notify(err?.message || 'Đã lưu cục bộ (chưa đồng bộ được lên Backend).');
     }
   };
 

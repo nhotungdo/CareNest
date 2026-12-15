@@ -145,6 +145,24 @@ export const carenestApi = {
   importDeviceInventory: (payload) =>
     request('/device-inventory/import', { method: 'POST', body: payload }),
 
+  getPackagePolicy: () =>
+    request('/device-packages/policy'),
+
+  updatePackagePolicy: (payload) =>
+    request('/device-packages/policy', { method: 'PUT', body: payload }),
+
+  previewPackageDepreciation: (payload) =>
+    request('/device-packages/depreciation-preview', { method: 'POST', body: payload }),
+
+  getManagerRevenue: () =>
+    request('/manager/revenue'),
+
+  createManagerTransaction: (payload) =>
+    request('/manager/revenue/transactions', { method: 'POST', body: payload }),
+
+  updateTransactionStatus: (id, payload) =>
+    request(`/manager/revenue/transactions/${encodeURIComponent(id)}/status`, { method: 'PATCH', body: payload }),
+
   purchaseDevicePackage: (payload) =>
     request('/device-packages/purchase', { method: 'POST', body: payload }),
 

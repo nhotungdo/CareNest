@@ -123,6 +123,8 @@ class ServicePackageService {
       body: <String, dynamic>{
         'elderId': draft.elderId,
         'packageName': '${draft.plan.name} (${draft.orderNo})',
+        'packageCode': draft.plan.codeName,
+        'amountPaidVnd': draft.amountDue,
         'cameraCount': 1,
         'includeSmartwatch': true,
         'roomNames': <String>[

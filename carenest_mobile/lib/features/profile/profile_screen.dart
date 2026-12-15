@@ -13,6 +13,7 @@ import 'package:carenest_mobile/features/health/health_screen.dart';
 import 'package:carenest_mobile/features/medication/medication_screen.dart';
 import 'package:carenest_mobile/features/notifications/notification_screen.dart';
 import 'package:carenest_mobile/features/package/service_package_screen.dart';
+import 'package:carenest_mobile/features/package/transaction_history_screen.dart';
 
 /// Màn hình Hồ sơ & Thiết bị (Tab "Hồ sơ") chuẩn Figma gốc (78:1440),
 /// tích hợp quản lý Hồ sơ Người cao tuổi & SĐT khẩn cấp (UC-05) và Đăng xuất (UC-02).
@@ -276,7 +277,7 @@ class ProfileScreen extends StatelessWidget {
                           iconBg: const Color(0xFFFEF3C7),
                           iconColor: const Color(0xFFB45309),
                           icon: Icons.workspace_premium_rounded,
-                          title: 'Gói dịch vụ & Thanh toán QR',
+                          title: 'Đăng ký & Thanh toán',
                           subtitle:
                               'Gói Cơ bản / Dùng thử 3 tháng · Cấp mã Serial thiết bị',
                           onTap: () async {
@@ -288,6 +289,30 @@ class ProfileScreen extends StatelessWidget {
                               ),
                             );
                             onReloadElders?.call();
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Material(
+                        color: AppColors.card,
+                        clipBehavior: Clip.antiAlias,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(20),
+                          side: const BorderSide(color: AppColors.cardBorder),
+                        ),
+                        child: _DeviceLinkRow(
+                          iconBg: const Color(0xFFE0F2FE),
+                          iconColor: const Color(0xFF0369A1),
+                          icon: Icons.receipt_long_rounded,
+                          title: 'Lịch sử giao dịch',
+                          subtitle:
+                              'Xem các khoản thanh toán gói, đặt lịch & hoàn trả',
+                          onTap: () async {
+                            await Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const TransactionHistoryScreen(),
+                              ),
+                            );
                           },
                         ),
                       ),

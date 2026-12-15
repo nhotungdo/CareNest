@@ -23,6 +23,7 @@ import 'package:carenest_mobile/features/home/solo_elder_home_screen.dart';
 import 'package:carenest_mobile/features/medication/medication_screen.dart';
 import 'package:carenest_mobile/features/notifications/notification_screen.dart';
 import 'package:carenest_mobile/features/package/service_package_screen.dart';
+import 'package:carenest_mobile/features/package/transaction_history_screen.dart';
 import 'package:carenest_mobile/features/profile/profile_screen.dart';
 import 'package:carenest_mobile/features/watch/companion_settings_screen.dart';
 import 'package:carenest_mobile/features/watch/watch_sos_screen.dart';
@@ -52,6 +53,7 @@ abstract final class AppRoutes {
   static const String watchSos = '/watch-sos';
   static const String notifications = '/notifications';
   static const String servicePackage = '/service-package';
+  static const String transactionHistory = '/transaction-history';
   static const String profile = '/profile';
   static const String companionSettings = '/companion-settings';
   static const String caregiverProfile = '/caregiver/profile';
@@ -189,6 +191,11 @@ abstract final class AppRoutes {
                       settings.name == caregiverRegistrationDocuments,
                 )
               : const LoginScreen(),
+          settings: settings,
+        );
+      case transactionHistory:
+        return MaterialPageRoute<void>(
+          builder: (_) => const TransactionHistoryScreen(),
           settings: settings,
         );
       case profile:

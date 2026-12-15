@@ -314,12 +314,12 @@ class _ServicePackageScreenState extends State<ServicePackageScreen> {
     if (CareNestSession.instance.isSoloElder) {
       return Scaffold(
         backgroundColor: AppColors.background,
-        appBar: AppBar(title: const Text('Gói dịch vụ')),
+        appBar: AppBar(title: const Text('Đăng ký & Thanh toán')),
         body: const Center(
           child: Padding(
             padding: EdgeInsets.all(24),
             child: Text(
-              'Mục Gói dịch vụ & Thanh toán chỉ dành cho tài khoản Gia đình (Người thanh toán chính).',
+              'Mục Đăng ký & Thanh toán chỉ dành cho tài khoản Gia đình (Người thanh toán chính).',
               textAlign: TextAlign.center,
             ),
           ),
@@ -334,7 +334,7 @@ class _ServicePackageScreenState extends State<ServicePackageScreen> {
         foregroundColor: AppColors.textPrimary,
         elevation: 0,
         title: const Text(
-          'Gói dịch vụ & Thanh toán',
+          'Đăng ký & Thanh toán',
           style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
         ),
         actions: [

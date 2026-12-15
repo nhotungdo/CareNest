@@ -28,6 +28,7 @@ import com.carenest.backend.repository.SmartwatchRepository;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.security.UserDataAccess;
 import com.carenest.backend.service.DevicePackageService;
+import com.carenest.backend.service.PackagePolicyAndRevenueService;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -51,6 +52,7 @@ public class DevicePackageServiceImpl implements DevicePackageService {
     private final CameraRepository cameras;
     private final SmartwatchRepository smartwatches;
     private final UserDataAccess access;
+    private final PackagePolicyAndRevenueService policyAndRevenueService;
 
     @Override
     public DeviceInventorySummaryResponse getInventorySummary(CustomUserDetails actor) {
@@ -311,6 +313,18 @@ public class DevicePackageServiceImpl implements DevicePackageService {
                 ? request.packageName().trim()
                 : String.format("Gói %d Camera%s", camCount, withWatch ? " + 1 Smartwatch" : "");
 
+        String familyId = elder.getFamilyMember() != null ? elder.getFamilyMember().getId()
+                : (actor.role() == UserRole.FAMILY_MEMBER ? actor.id() : null);
+        policyAndRevenueService.recordPackagePurchase(
+                familyId,
+                elder.getId(),
+                elder.getFullName(),
+                packageTitle,
+                request.packageCode(),
+                request.amountPaidVnd(),
+                camCount,
+                withWatch);
+
         return new PackagePurchaseResponse(
                 elder.getId(),
                 elder.getFullName(),
@@ -323,7 +337,7 @@ public class DevicePackageServiceImpl implements DevicePackageService {
     @Transactional
     public void cancelPackage(CustomUserDetails actor, String elderId) {
         access.requireElderAccess(actor, elderId);
-        elders.findById(elderId).orElseThrow(() -> new ResourceNotFoundException("Elder not found"));
+        Elder elder = elders.findById(elderId).orElseThrow(() -> new ResourceNotFoundException("Elder not found"));
 
         List<Camera> linkedCameras = cameras.findByElder_Id(elderId, Pageable.unpaged()).getContent();
         for (Camera cam : linkedCameras) {
@@ -335,6 +349,11 @@ public class DevicePackageServiceImpl implements DevicePackageService {
             releaseInventorySerial(watch.getSerialNumber());
             smartwatches.delete(watch);
         });
+
+        String familyId = elder.getFamilyMember() != null ? elder.getFamilyMember().getId()
+                : (actor.role() == UserRole.FAMILY_MEMBER ? actor.id() : null);
+        policyAndRevenueService.recordPackageCancellation(
+                familyId, elder.getId(), elder.getFullName(), 3, "A", 0);
     }
 
     private void releaseInventorySerial(String serialNumber) {
