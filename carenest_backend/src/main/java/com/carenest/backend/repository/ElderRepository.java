@@ -4,6 +4,7 @@ import com.carenest.backend.entity.Elder;
 import com.carenest.backend.enums.AccountStatus;
 import jakarta.persistence.LockModeType;
 import java.util.List;
+import java.time.LocalDate;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -14,6 +15,7 @@ import org.springframework.data.repository.query.Param;
 
 public interface ElderRepository extends JpaRepository<Elder, String> {
     Optional<Elder> findByPhone(String phone);
+    List<Elder> findByDateOfBirth(LocalDate dateOfBirth);
     Optional<Elder> findByIdAndAccountStatus(String id, AccountStatus status);
     boolean existsByPhone(String phone);
 

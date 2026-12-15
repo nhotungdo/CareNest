@@ -32,8 +32,15 @@ DROP TABLE IF EXISTS assignment_offers;
 DROP TABLE IF EXISTS matching_locations;
 DROP TABLE IF EXISTS booking_payment_attempts;
 DROP TABLE IF EXISTS caregiver_job_reviews;
+DROP TABLE IF EXISTS financial_transactions;
+DROP TABLE IF EXISTS package_policy_configs;
 DROP TABLE IF EXISTS service_requests;
 DROP TABLE IF EXISTS service_catalog;
+DROP TABLE IF EXISTS voice_support_messages;
+DROP TABLE IF EXISTS voice_support_sessions;
+DROP TABLE IF EXISTS emergency_dispatch_logs;
+DROP TABLE IF EXISTS verification_question_templates;
+DROP TABLE IF EXISTS camera_recordings;
 DROP TABLE IF EXISTS caregiver_docs;
 DROP TABLE IF EXISTS device_inventory;
 DROP TABLE IF EXISTS caregiver_availability;
@@ -51,6 +58,7 @@ DROP TABLE IF EXISTS elder_medical_records;
 DROP TABLE IF EXISTS elder_guardians;
 DROP TABLE IF EXISTS elders;
 DROP TABLE IF EXISTS guardian;
+DROP TABLE IF EXISTS family_members;
 DROP TABLE IF EXISTS managers;
 DROP TABLE IF EXISTS staffs;
 DROP TABLE IF EXISTS admins;
@@ -694,7 +702,7 @@ CREATE TABLE device_requests (
     CONSTRAINT fk_device_requests_elder
         FOREIGN KEY (elder_id) REFERENCES elders(id) ON DELETE CASCADE,
     CONSTRAINT fk_device_requests_family
-        FOREIGN KEY (family_member_id) REFERENCES family_members(id) ON DELETE CASCADE,
+        FOREIGN KEY (family_member_id) REFERENCES guardian(id) ON DELETE CASCADE,
     CONSTRAINT fk_device_requests_admin
         FOREIGN KEY (handled_by_admin_id) REFERENCES admins(id) ON DELETE SET NULL,
     CONSTRAINT chk_device_requests_type CHECK (device_type IN ('CAMERA', 'SMARTWATCH', 'BOTH', 'OTHER')),
@@ -1067,7 +1075,7 @@ INSERT INTO cameras (id, elder_id, serial_number, room_name, stream_rtsp_or_webr
 VALUES ('f0000000-0000-0000-0000-000000000001', 'e0000000-0000-0000-0000-000000000001', 'CAM-AI-HN-001', 'Phòng khách', 'webrtc://stream.eldercare.vn/live/cam-001');
 
 INSERT INTO smartwatches (id, elder_id, serial_number, battery_percent, min_heart_rate_setup, max_heart_rate_setup, min_spo2_setup, companion_role_title, companion_questions)
-VALUES ('10000000-0000-0000-0000-000000000001', 'e0000000-0000-0000-0000-000000000001', 'WATCH-AI-HN-001', 88, 55, 110, 94, 'Con trai Quốc Hùng',
+VALUES ('10000000-0000-0000-0000-000000000001', 'e0000000-0000-0000-0000-000000000001', 'WATCH-AI-HN-001', 88, 50, 100, 94, 'Con trai Quốc Hùng',
         JSON_ARRAY('Hôm nay bố ăn cơm trưa có ngon miệng không?', 'Chiều nay bố có thấy mỏi vai hay chóng mặt không?', 'Cây trà hoa vàng ngoài sân nay nở hoa chưa bố?'));
 
 INSERT INTO reminders (id, elder_id, smartwatch_id, family_member_id, reminder_title, voice_prompt_text, remind_time)
@@ -1211,3 +1219,176 @@ VALUES
     (UUID(), 'SMARTWATCH', 'WATCH-AI-018', 'CareNest Watch S2', 'IN_STOCK'),
     (UUID(), 'SMARTWATCH', 'WATCH-AI-019', 'CareNest Watch S2', 'IN_STOCK'),
     (UUID(), 'SMARTWATCH', 'WATCH-AI-020', 'CareNest Watch S2', 'IN_STOCK');
+
+-- =============================================================================
+-- 23. CÁC BẢNG HỖ TRỢ BỔ SUNG (Verification Templates, Dispatch Logs, Voice Support, Camera Recordings, Revenue)
+-- =============================================================================
+CREATE TABLE verification_question_templates (
+    id CHAR(36) NOT NULL DEFAULT (UUID()),
+    trigger_source VARCHAR(120) NOT NULL,
+    title VARCHAR(150) NOT NULL,
+    questions_json JSON NOT NULL,
+    sort_order INT NOT NULL DEFAULT 1,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_by_manager_id CHAR(36) NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_vqt_source_order (trigger_source, sort_order),
+    CONSTRAINT fk_vqt_manager
+        FOREIGN KEY (created_by_manager_id) REFERENCES managers(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE emergency_dispatch_logs (
+    id CHAR(36) NOT NULL DEFAULT (UUID()),
+    alert_id CHAR(36) NOT NULL,
+    problem_solving_id CHAR(36) NULL,
+    staff_id CHAR(36) NOT NULL,
+    dispatch_hotline VARCHAR(30) NOT NULL DEFAULT '115',
+    dispatch_unit VARCHAR(120) NULL,
+    elder_address_snapshot TEXT NULL,
+    symptoms_note TEXT NULL,
+    guardian_name VARCHAR(120) NULL,
+    guardian_phone VARCHAR(20) NULL,
+    guardian_notified BOOLEAN NOT NULL DEFAULT FALSE,
+    dispatch_status VARCHAR(30) NOT NULL DEFAULT 'DISPATCHED',
+    dispatched_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_dispatch_alert_time (alert_id, dispatched_at DESC),
+    KEY idx_dispatch_staff (staff_id),
+    CONSTRAINT fk_dispatch_alert
+        FOREIGN KEY (alert_id) REFERENCES emergency_alerts(id) ON DELETE CASCADE,
+    CONSTRAINT fk_dispatch_ps
+        FOREIGN KEY (problem_solving_id) REFERENCES problem_solvings(id) ON DELETE SET NULL,
+    CONSTRAINT fk_dispatch_staff
+        FOREIGN KEY (staff_id) REFERENCES staffs(id) ON DELETE CASCADE,
+    CONSTRAINT chk_dispatch_status
+        CHECK (dispatch_status IN ('DISPATCHED', 'ARRIVED', 'CANCELLED'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE voice_support_sessions (
+    id CHAR(36) NOT NULL DEFAULT (UUID()),
+    elder_id CHAR(36) NOT NULL,
+    assigned_staff_id CHAR(36) NULL,
+    handled_by_staff_id CHAR(36) NULL,
+    session_status VARCHAR(20) NOT NULL DEFAULT 'REQUESTED',
+    request_reason VARCHAR(500) NULL,
+    summary_note TEXT NULL,
+    escalated_alert_id CHAR(36) NULL,
+    requested_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    accepted_at DATETIME NULL,
+    ended_at DATETIME NULL,
+    PRIMARY KEY (id),
+    KEY idx_voice_support_elder (elder_id),
+    KEY idx_voice_support_status (session_status),
+    KEY idx_voice_support_staff (handled_by_staff_id),
+    KEY idx_voice_support_requested_at (requested_at),
+    CONSTRAINT fk_voice_support_elder
+        FOREIGN KEY (elder_id) REFERENCES elders(id) ON DELETE CASCADE,
+    CONSTRAINT fk_voice_support_assigned_staff
+        FOREIGN KEY (assigned_staff_id) REFERENCES staffs(id) ON DELETE SET NULL,
+    CONSTRAINT fk_voice_support_handled_staff
+        FOREIGN KEY (handled_by_staff_id) REFERENCES staffs(id) ON DELETE SET NULL,
+    CONSTRAINT fk_voice_support_escalated_alert
+        FOREIGN KEY (escalated_alert_id) REFERENCES emergency_alerts(id) ON DELETE SET NULL,
+    CONSTRAINT chk_voice_support_status
+        CHECK (session_status IN ('REQUESTED', 'CONNECTED', 'COMPLETED', 'CANCELLED', 'ESCALATED'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE voice_support_messages (
+    id CHAR(36) NOT NULL DEFAULT (UUID()),
+    session_id CHAR(36) NOT NULL,
+    sender_role VARCHAR(20) NOT NULL,
+    sender_name VARCHAR(150) NULL,
+    message_text TEXT NOT NULL,
+    audio_duration_sec INT NULL,
+    audio_storage_path VARCHAR(500) NULL,
+    audio_mime_type VARCHAR(64) NULL,
+    audio_size_bytes INT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_voice_msg_session_created (session_id, created_at),
+    CONSTRAINT fk_voice_msg_session
+        FOREIGN KEY (session_id) REFERENCES voice_support_sessions(id) ON DELETE CASCADE,
+    CONSTRAINT chk_voice_msg_sender_role
+        CHECK (sender_role IN ('ELDER', 'STAFF', 'SYSTEM'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE camera_recordings (
+    id CHAR(36) NOT NULL PRIMARY KEY,
+    camera_id CHAR(36) NULL,
+    elder_id CHAR(36) NULL,
+    serial_number VARCHAR(80) NOT NULL,
+    file_path VARCHAR(500) NOT NULL,
+    mime_type VARCHAR(80) NOT NULL DEFAULT 'video/webm',
+    duration_seconds INT NOT NULL DEFAULT 15,
+    size_bytes BIGINT NOT NULL DEFAULT 0,
+    trigger_type VARCHAR(20) NOT NULL DEFAULT 'AUTO',
+    recorded_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_cam_rec_serial_time (serial_number, recorded_at DESC),
+    INDEX idx_cam_rec_elder_time (elder_id, recorded_at DESC)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE package_policy_configs (
+    id VARCHAR(36) NOT NULL PRIMARY KEY,
+    device_price_vnd BIGINT NOT NULL DEFAULT 6000000,
+    monthly_fee_vnd BIGINT NOT NULL DEFAULT 500000,
+    trial_months INT NOT NULL DEFAULT 3,
+    refund_rate_percent INT NOT NULL DEFAULT 70,
+    upgrade_fund_rate_percent INT NOT NULL DEFAULT 20,
+    trial_return_fund_share_vnd BIGINT NOT NULL DEFAULT 400000,
+    grade_a_deduction_percent INT NOT NULL DEFAULT 0,
+    grade_b_deduction_percent INT NOT NULL DEFAULT 5,
+    grade_c_deduction_percent INT NOT NULL DEFAULT 50,
+    missing_accessory_fee_vnd BIGINT NOT NULL DEFAULT 150000,
+    lost_device_deduction_percent INT NOT NULL DEFAULT 100,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO package_policy_configs (id)
+VALUES ('DEFAULT')
+ON DUPLICATE KEY UPDATE id = id;
+
+CREATE TABLE financial_transactions (
+    id CHAR(36) NOT NULL PRIMARY KEY,
+    transaction_code VARCHAR(40) NOT NULL UNIQUE,
+    family_member_id CHAR(36) NULL,
+    elder_id CHAR(36) NULL,
+    elder_name VARCHAR(120) NULL,
+    category VARCHAR(32) NOT NULL,
+    direction VARCHAR(16) NOT NULL,
+    package_code VARCHAR(40) NULL,
+    title VARCHAR(200) NOT NULL,
+    gross_amount_vnd BIGINT NOT NULL,
+    depreciation_amount_vnd BIGINT NOT NULL DEFAULT 0,
+    damage_deduction_vnd BIGINT NOT NULL DEFAULT 0,
+    accessory_deduction_vnd BIGINT NOT NULL DEFAULT 0,
+    upgrade_fund_vnd BIGINT NOT NULL DEFAULT 0,
+    net_amount_vnd BIGINT NOT NULL,
+    months_used INT NULL,
+    condition_grade VARCHAR(10) NULL,
+    missing_accessories INT NOT NULL DEFAULT 0,
+    status VARCHAR(20) NOT NULL DEFAULT 'COMPLETED',
+    payment_method VARCHAR(32) NOT NULL DEFAULT 'QR_TRANSFER',
+    note VARCHAR(500) NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    KEY ix_fin_tx_family (family_member_id, created_at),
+    KEY ix_fin_tx_elder (elder_id, created_at),
+    KEY ix_fin_tx_status (status, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO verification_question_templates (id, trigger_source, title, questions_json, sort_order, is_active, created_by_manager_id)
+VALUES
+    ('f1000000-0000-0000-0000-000000000001', 'WATCH_SOS', 'Xác minh nhanh nút SOS khẩn cấp',
+     JSON_ARRAY('Bác ơi, trạm trực CareNest nhận được tín hiệu SOS. Bác có đang tỉnh táo không?', 'Bác có bị ngã, đau ngực hay cần gọi cấp cứu 115 ngay không?'),
+     1, TRUE, 'c0000000-0000-0000-0000-000000000001'),
+    ('f1000000-0000-0000-0000-000000000002', 'CAMERA_STROKE', 'Xác minh dấu hiệu đột quỵ / té ngã từ Camera AI',
+     JSON_ARRAY('Bác ơi, Camera phát hiện bác vừa ngã hoặc bất động. Bác có nghe rõ cháu nói không?', 'Bác có cử động được tay chân và thở bình thường không?'),
+     2, TRUE, 'c0000000-0000-0000-0000-000000000001'),
+    ('f1000000-0000-0000-0000-000000000003', 'WATCH_VITAL_VIOLATION', 'Xác minh chỉ số nhịp tim / SpO2 vượt ngưỡng',
+     JSON_ARRAY('Bác ơi, đồng hồ báo nhịp tim hoặc SpO2 đang bất thường. Bác có thấy chóng mặt hay khó thở không?', 'Đồng hồ có đang đeo lỏng cổ tay không, bác thử ngồi nghỉ và đo lại nhé?'),
+     3, TRUE, 'c0000000-0000-0000-0000-000000000001'),
+    ('f1000000-0000-0000-0000-000000000004', 'NO_RESPONSE', 'Xác minh lại 1 lần khi không phản hồi Camera Check',
+     JSON_ARRAY('Bác ơi, cháu gọi từ trung tâm CareNest, bác có nghe thấy tiếng từ đồng hồ không?', 'Nếu bác vẫn ổn, bác bấm nút TÔI ỔN màu xanh trên mặt đồng hồ giúp cháu nhé.'),
+     4, TRUE, 'c0000000-0000-0000-0000-000000000001');

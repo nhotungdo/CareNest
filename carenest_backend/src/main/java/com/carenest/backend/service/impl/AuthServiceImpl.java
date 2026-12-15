@@ -399,27 +399,44 @@ public class AuthServiceImpl implements AuthService {
                 }
 
                 String primaryRel = nonBlankOrDefault(request.relationshipWithFamily(), "Người giám hộ");
-                Elder elder = new Elder();
-                elder.setFullName(formattedElderName);
-                elder.setDateOfBirth(dob);
-                elder.setGender(elderGender);
-                elder.setRelationshipWithFamily(primaryRel);
-                elder.setHomeAddress(nonBlankOrDefault(request.elderHomeAddress(), "Chưa cập nhật địa chỉ"));
-                if (hasText(request.elderMedicalHistoryNotes())) {
-                    elder.setMedicalHistoryNotes(request.elderMedicalHistoryNotes().trim());
-                }
                 String emergencyPhone = request.localEmergencyPhone() != null && !request.localEmergencyPhone().isBlank()
                         ? request.localEmergencyPhone().trim()
                         : phone;
-                elder.setLocalEmergencyPhone(emergencyPhone);
-                elder.setProfileStatus(ElderProfileStatus.ACTIVE);
-                elder.linkGuardian(savedFamily, primaryRel, true);
+                Elder existingElder = hasText(request.elderFullName())
+                        ? ElderServiceImpl.findExistingMatch(elders, rawElderName, dob).orElse(null)
+                        : null;
+                Elder targetElder;
+                boolean primaryMissing;
+                if (existingElder != null) {
+                    targetElder = existingElder;
+                    ElderServiceImpl.mergeRegistrationDetailsIntoExistingElder(
+                            targetElder,
+                            request.elderHomeAddress(),
+                            request.elderMedicalHistoryNotes(),
+                            emergencyPhone);
+                    primaryMissing = targetElder.getGuardians() == null
+                            || targetElder.getGuardians().stream().noneMatch(link -> link.isPrimary());
+                } else {
+                    targetElder = new Elder();
+                    targetElder.setFullName(formattedElderName);
+                    targetElder.setDateOfBirth(dob);
+                    targetElder.setGender(elderGender);
+                    targetElder.setRelationshipWithFamily(primaryRel);
+                    targetElder.setHomeAddress(nonBlankOrDefault(request.elderHomeAddress(), "Chưa cập nhật địa chỉ"));
+                    if (hasText(request.elderMedicalHistoryNotes())) {
+                        targetElder.setMedicalHistoryNotes(request.elderMedicalHistoryNotes().trim());
+                    }
+                    targetElder.setLocalEmergencyPhone(emergencyPhone);
+                    targetElder.setProfileStatus(ElderProfileStatus.ACTIVE);
+                    primaryMissing = true;
+                }
+                targetElder.linkGuardian(savedFamily, primaryRel, primaryMissing);
                 if (savedSecondary != null) {
                     String secondaryRel = nonBlankOrDefault(
                             request.secondaryGuardianRelationship(), "Người giám hộ");
-                    elder.linkGuardian(savedSecondary, secondaryRel, false);
+                    targetElder.linkGuardian(savedSecondary, secondaryRel, false);
                 }
-                elders.save(elder);
+                elders.save(targetElder);
             }
 
             CustomUserDetails principal = new CustomUserDetails(
