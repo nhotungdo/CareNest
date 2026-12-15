@@ -13,7 +13,7 @@ import org.hibernate.annotations.UuidGenerator;
 import org.hibernate.type.SqlTypes;
 
 @Entity
-@Table(name = "family_members", uniqueConstraints = {
+@Table(name = "guardian", uniqueConstraints = {
         @UniqueConstraint(name = "uk_family_members_phone", columnNames = {"phone"})
 })
 @Getter
