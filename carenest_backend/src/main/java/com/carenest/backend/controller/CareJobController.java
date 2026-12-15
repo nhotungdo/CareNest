@@ -1,0 +1,40 @@
+package com.carenest.backend.controller;
+
+import com.carenest.backend.dto.response.ApiResponse;
+import com.carenest.backend.security.CustomUserDetails;
+import com.carenest.backend.service.CareJobService;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/v1/caregiver-work-settings/me/jobs/{id}/care")
+@RequiredArgsConstructor
+public class CareJobController {
+    private final CareJobService jobs;
+
+    @GetMapping
+    public ApiResponse<CareJobService.Job> read(@AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable String id) {
+        return ApiResponse.ok(jobs.read(actor, id));
+    }
+
+    @PutMapping("/check-in")
+    public ApiResponse<CareJobService.Job> checkIn(@AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable String id, @Valid @RequestBody CareJobService.CheckIn input) {
+        return ApiResponse.ok(jobs.checkIn(actor, id, input));
+    }
+
+    @PutMapping("/progress")
+    public ApiResponse<CareJobService.Job> progress(@AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable String id, @Valid @RequestBody CareJobService.Progress input) {
+        return ApiResponse.ok(jobs.progress(actor, id, input));
+    }
+
+    @PutMapping("/check-out")
+    public ApiResponse<CareJobService.Job> checkOut(@AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable String id, @Valid @RequestBody CareJobService.Checkout input) {
+        return ApiResponse.ok(jobs.checkout(actor, id, input));
+    }
+}

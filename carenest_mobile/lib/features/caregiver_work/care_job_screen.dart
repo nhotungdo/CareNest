@@ -1,0 +1,401 @@
+import 'package:flutter/material.dart';
+
+import '../../core/constants/app_colors.dart';
+import '../../core/constants/app_text_styles.dart';
+import '../../core/network/api_client.dart';
+import '../../shared/widgets/auth_ui.dart';
+
+const carePhysical = {
+  'STABLE': 'Ổn định',
+  'TIRED': 'Mệt mỏi',
+  'ABNORMAL': 'Bất thường',
+  'NOT_ASSESSED': 'Không đánh giá được',
+};
+const careMental = {
+  'HAPPY': 'Vui vẻ',
+  'NORMAL': 'Bình thường',
+  'ANXIOUS': 'Lo lắng',
+  'SAD': 'Buồn bã',
+  'NOT_ASSESSED': 'Không đánh giá được',
+};
+
+class CareJobScreen extends StatefulWidget {
+  const CareJobScreen({super.key, required this.client, required this.id});
+
+  final ApiClient client;
+  final String id;
+
+  @override
+  State<CareJobScreen> createState() => _CareJobScreenState();
+}
+
+class _CareJobScreenState extends State<CareJobScreen> {
+  final _progress = TextEditingController();
+  final _reason = TextEditingController();
+  final _summary = TextEditingController();
+  final _incidentDescription = TextEditingController();
+  final _familyNotes = TextEditingController();
+  final _form = GlobalKey<FormState>();
+  Map<String, dynamic>? _job;
+  Stopwatch? _elapsed;
+  String? _physical;
+  String? _mental;
+  bool? _incident;
+  bool _busy = false;
+  bool _report = false;
+  String? _error;
+
+  String get _path =>
+      '/caregiver-work-settings/me/jobs/${Uri.encodeComponent(widget.id)}/care';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    for (final controller in [
+      _progress,
+      _reason,
+      _summary,
+      _incidentDescription,
+      _familyNotes,
+    ]) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  DateTime? _localTime(Object? raw) {
+    if (raw is! String) return null;
+    return DateTime.tryParse('${raw}Z');
+  }
+
+  DateTime? get _serverTime =>
+      _localTime(_job?['serverTime'])?.add(_elapsed?.elapsed ?? Duration.zero);
+
+  bool get _early {
+    final end = _localTime(_job?['endsAt']);
+    return end != null &&
+        (_serverTime?.isBefore(end.subtract(const Duration(minutes: 15))) ??
+            false);
+  }
+
+  bool get _late {
+    final start = _localTime(_job?['startsAt']);
+    return start != null &&
+        (_serverTime?.isAfter(start.add(const Duration(minutes: 15))) ?? false);
+  }
+
+  Future<void> _load() => _run(() => widget.client.get(_path));
+
+  Future<void> _run(Future<Map<String, dynamic>> Function() request) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final result = await request();
+      if (!mounted) return;
+      setState(() {
+        _job = result;
+        _elapsed = Stopwatch()..start();
+        _progress.text = result['progress'] as String? ?? '';
+        if (result['status'] == 'COMPLETED') _report = false;
+      });
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _error = 'Không tải được thông tin ca. Vui lòng thử lại.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _checkIn() async {
+    await _load();
+    if (!mounted || _error != null || _job?['status'] != 'ASSIGNED') return;
+    final late = _late;
+    if (late) {
+      _reason.clear();
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Lý do check-in muộn'),
+          content: TextField(controller: _reason, maxLength: 500),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Hủy'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Check-in'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || accepted != true) return;
+      if (_reason.text.trim().isEmpty) {
+        setState(() => _error = 'Nhập lý do check-in muộn.');
+        return;
+      }
+    }
+    await _run(
+      () => widget.client.put(
+        '$_path/check-in',
+        body: {if (late) 'reason': _reason.text.trim()},
+      ),
+    );
+  }
+
+  void _checkout() {
+    if (!(_form.currentState?.validate() ?? false)) return;
+    _run(
+      () => widget.client.put(
+        '$_path/check-out',
+        body: {
+          'physical': _physical,
+          'mental': _mental,
+          'summary': _summary.text.trim(),
+          'incident': _incident,
+          if (_incident == true)
+            'incidentDescription': _incidentDescription.text.trim(),
+          'familyNotes': _familyNotes.text.trim(),
+          if (_reason.text.trim().isNotEmpty)
+            'earlyReason': _reason.text.trim(),
+        },
+      ),
+    );
+  }
+
+  String _date(Object? value) =>
+      value?.toString().replaceFirst('T', ' ').split('.').first ?? '—';
+
+  @override
+  Widget build(BuildContext context) {
+    final job = _job;
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        backgroundColor: AppColors.card,
+        titleTextStyle: AppTextStyles.heading2,
+        title: Text(_report ? 'Báo cáo chăm sóc' : 'Thực hiện ca chăm sóc'),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (_busy) const LinearProgressIndicator(),
+          if (_error != null)
+            Text(
+              _error!,
+              style: AppTextStyles.body.copyWith(color: AppColors.danger),
+            ),
+          if (job == null && !_busy)
+            TextButton(onPressed: _load, child: const Text('Tải lại')),
+          if (job != null) ...[
+            AuthCard(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 10,
+                children: [
+                  const Text(
+                    'Thông tin ca chăm sóc',
+                    style: AppTextStyles.heading2,
+                  ),
+                  _detail('Mã booking', job['id']),
+                  _detail('Người cao tuổi', job['elderName']),
+                  _detail('Caregiver', job['caregiverName']),
+                  _detail(
+                    'Ngày chăm sóc',
+                    _localTime(job['startsAt']) == null
+                        ? null
+                        : _date(job['startsAt']).split(' ').first,
+                  ),
+                  _detail(
+                    'Giờ đặt lịch',
+                    '${_date(job['startsAt'])} – ${_date(job['endsAt'])}',
+                  ),
+                  if (job['checkedInAt'] != null)
+                    _detail('Check-in thực tế', _date(job['checkedInAt'])),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            if (job['status'] == 'ASSIGNED')
+              FilledButton(
+                onPressed: _busy ? null : _checkIn,
+                child: const Text('Check-in'),
+              ),
+            if (job['status'] == 'IN_PROGRESS' && !_report) ...[
+              AuthCard(
+                padding: const EdgeInsets.all(16),
+                child: _field('Tiến độ chăm sóc', _progress, max: 1000),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                onPressed: _busy
+                    ? null
+                    : () {
+                        if (_progress.text.trim().isEmpty) {
+                          setState(() => _error = 'Nhập tiến độ chăm sóc.');
+                          return;
+                        }
+                        _run(
+                          () => widget.client.put(
+                            '$_path/progress',
+                            body: {'notes': _progress.text.trim()},
+                          ),
+                        );
+                      },
+                child: const Text('Lưu tiến độ'),
+              ),
+              FilledButton(
+                onPressed: _busy
+                    ? null
+                    : () {
+                        if ((job['progress'] as String? ?? '').trim().isEmpty ||
+                            _progress.text.trim() != job['progress']) {
+                          setState(
+                            () => _error =
+                                'Lưu tiến độ chăm sóc trước khi tiếp tục.',
+                          );
+                          return;
+                        }
+                        _reason.clear();
+                        setState(() {
+                          _report = true;
+                          _error = null;
+                        });
+                      },
+                child: const Text('Kết thúc chăm sóc'),
+              ),
+            ],
+            if (_report)
+              AuthCard(padding: const EdgeInsets.all(16), child: _reportForm()),
+            if (job['status'] == 'COMPLETED')
+              Text('Đã gửi báo cáo · Check-out ${_date(job['checkedOutAt'])}'),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _detail(String label, Object? value) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(label, style: AppTextStyles.caption),
+      Text(value?.toString() ?? '—', style: AppTextStyles.body),
+    ],
+  );
+
+  InputDecoration _decoration(String label) => InputDecoration(
+    labelText: label,
+    labelStyle: AppTextStyles.fieldLabel,
+    filled: true,
+    fillColor: AppColors.background,
+    border: const OutlineInputBorder(
+      borderRadius: BorderRadius.all(Radius.circular(10)),
+    ),
+    enabledBorder: const OutlineInputBorder(
+      borderRadius: BorderRadius.all(Radius.circular(10)),
+      borderSide: BorderSide(color: AppColors.inputBorder),
+    ),
+  );
+
+  Widget _reportForm() => Form(
+    key: _form,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 14,
+      children: [
+        _select(
+          'Tình trạng thể chất *',
+          carePhysical,
+          (value) => _physical = value,
+        ),
+        _select(
+          'Tình trạng tinh thần *',
+          careMental,
+          (value) => _mental = value,
+        ),
+        _field(
+          'Tổng kết buổi chăm sóc *',
+          _summary,
+          max: 1000,
+          requiredField: true,
+        ),
+        DropdownButtonFormField<bool>(
+          decoration: _decoration('Sự cố bất thường *'),
+          style: AppTextStyles.inputText,
+          isExpanded: true,
+          items: const [
+            DropdownMenuItem(value: false, child: Text('Không')),
+            DropdownMenuItem(value: true, child: Text('Có')),
+          ],
+          validator: (value) => value == null ? 'Chọn một mục.' : null,
+          onChanged: _busy
+              ? null
+              : (value) => setState(() => _incident = value),
+        ),
+        if (_incident == true)
+          _field(
+            'Mô tả sự cố *',
+            _incidentDescription,
+            max: 1000,
+            requiredField: true,
+          ),
+        _field('Lưu ý cho gia đình', _familyNotes, max: 500),
+        if (_early)
+          _field('Lý do check-out sớm *', _reason, requiredField: true),
+        FilledButton(
+          onPressed: _busy ? null : _checkout,
+          child: const Text('Gửi báo cáo và Check-out'),
+        ),
+      ],
+    ),
+  );
+
+  Widget _select(
+    String label,
+    Map<String, String> options,
+    ValueChanged<String?> onChanged,
+  ) => DropdownButtonFormField<String>(
+    decoration: _decoration(label),
+    style: AppTextStyles.inputText,
+    isExpanded: true,
+    items: options.entries
+        .map(
+          (entry) =>
+              DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+        )
+        .toList(),
+    validator: (value) => value == null ? 'Chọn một mục.' : null,
+    onChanged: _busy ? null : onChanged,
+  );
+
+  Widget _field(
+    String label,
+    TextEditingController controller, {
+    int? max,
+    bool requiredField = false,
+  }) => TextFormField(
+    controller: controller,
+    enabled: !_busy,
+    maxLines: 3,
+    maxLength: max,
+    decoration: _decoration(label),
+    style: AppTextStyles.inputText,
+    validator: (value) => requiredField && (value?.trim().isEmpty ?? true)
+        ? 'Nhập nội dung.'
+        : null,
+  );
+}

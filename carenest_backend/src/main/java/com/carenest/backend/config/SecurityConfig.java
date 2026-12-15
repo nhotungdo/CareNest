@@ -131,6 +131,8 @@ public class SecurityConfig {
                             .requestMatchers("/api/v1/caregiver-work-settings/me/**").hasRole("CAREGIVER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/elders", "/api/v1/elders/{id}")
                             .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER", "ADMIN")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/job-history", "/api/v1/caregiver-reviews/{id}")
+                            .hasAnyRole("FAMILY_MEMBER", "CAREGIVER")
                             .requestMatchers(HttpMethod.GET,
                                     "/api/v1/vital-records",
                                     "/api/v1/cameras", "/api/v1/cameras/{id}",
@@ -226,6 +228,7 @@ public class SecurityConfig {
                             .requestMatchers(HttpMethod.GET, "/api/v1/service-requests/watch/rejections").hasRole("ELDER")
                             .requestMatchers(HttpMethod.PUT, "/api/v1/service-requests/watch/rejections/{id}/ack").hasRole("ELDER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/service-requests/booking-catalog",
+                                    "/api/v1/service-requests/care-notices",
                                     "/api/v1/service-requests/{id}/booking").hasRole("FAMILY_MEMBER")
                             .requestMatchers(HttpMethod.POST, "/api/v1/service-requests/booking").hasRole("FAMILY_MEMBER")
                             .requestMatchers("/api/v1/service-requests/{id}/booking/**").hasRole("FAMILY_MEMBER")

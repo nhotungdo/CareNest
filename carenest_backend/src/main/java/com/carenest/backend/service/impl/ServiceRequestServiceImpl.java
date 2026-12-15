@@ -40,7 +40,7 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
             case MANAGER -> repository.findByManager_IdAndElder_ManagedByManager_Id(
                     actor.id(), actor.id(), pageRequest);
             case CAREGIVER -> repository.findByCaregiver_IdAndStatusIn(actor.id(),
-                    EnumSet.of(ServiceRequestStatus.ASSIGNED, ServiceRequestStatus.COMPLETED), pageRequest);
+                    EnumSet.of(ServiceRequestStatus.ASSIGNED, ServiceRequestStatus.IN_PROGRESS, ServiceRequestStatus.COMPLETED), pageRequest);
             default -> throw new ForbiddenException();
         };
         return PageResponse.from(requests.map(this::toResponse));
@@ -126,7 +126,7 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
         var service = requestService(r);
         return new Draft(r.getId(), r.getElder().getFullName(), r.getServiceName(), r.getRequestedTime(),
                 r.getStatus(), r.getDraftVersion(), r.getFamilyRejectionReason(), r.getFamilyDecidedAt(),
-                price(r, service), duration(r, service));
+                price(r, service), duration(r, service), r.isReviewable());
     }
 
     private LocalDateTime now() {

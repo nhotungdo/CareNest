@@ -191,7 +191,7 @@ public class CareBookingServiceImpl implements CareBookingService {
     private void requireApproved(ServiceRequest request) {
         var status = request.getStatus();
         if (status != ServiceRequestStatus.FAMILY_APPROVED && status != ServiceRequestStatus.ASSIGNED
-                && status != ServiceRequestStatus.COMPLETED) {
+                && status != ServiceRequestStatus.IN_PROGRESS && status != ServiceRequestStatus.COMPLETED) {
             throw new ConflictException("Yêu cầu chưa được gia đình duyệt.");
         }
     }
@@ -255,6 +255,26 @@ public class CareBookingServiceImpl implements CareBookingService {
                 ? Status.EXPIRED : attempt.getStatus();
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<CareNotice> careNotices(CustomUserDetails actor) {
+        requireFamily(actor);
+        return requests.recentCareActivity(actor.id(), org.springframework.data.domain.PageRequest.of(0, 30))
+                .stream().flatMap(request -> {
+                    var checkIn = careNotice(request, "CHECKED_IN", request.getCheckedInAt());
+                    return request.getCheckedOutAt() == null ? java.util.stream.Stream.of(checkIn)
+                            : java.util.stream.Stream.of(checkIn,
+                                    careNotice(request, "COMPLETED", request.getCheckedOutAt()));
+                })
+                .sorted(java.util.Comparator.comparing(CareNotice::time).reversed())
+                .limit(30).toList();
+    }
+
+    private CareNotice careNotice(ServiceRequest request, String type, LocalDateTime time) {
+        return new CareNotice(request.getId(), request.getServiceName(), request.getElder().getFullName(),
+                type, time);
+    }
+
     private Booking view(ServiceRequest request, BookingPaymentAttempt attempt, LocalDateTime time) {
         String address = request.getServiceAddress() == null ? request.getElder().getHomeAddress() : request.getServiceAddress();
         var service = requestService(request);
@@ -265,7 +285,11 @@ public class CareBookingServiceImpl implements CareBookingService {
                 request.getElder().getFullName(), service == null ? null : service.getId(),
                 request.getRequestedTime(), request.getScheduledEnd(), address, request.getBookedPriceVnd(),
                 request.getPaidAt(), confirmed(request), demoEnabled(),
-                attempt == null ? null : new Payment(attempt.getId(), status(attempt, time), attempt.getAmountVnd(), attempt.getExpiresAt()), option);
+                attempt == null ? null : new Payment(attempt.getId(), status(attempt, time), attempt.getAmountVnd(), attempt.getExpiresAt()), option,
+                request.getCheckedInAt(), request.getCheckedOutAt(), request.getCareReport(),
+                request.careStatusAt(time), request.getCareProgress(),
+                request.getCaregiver() == null ? null : request.getCaregiver().getId(),
+                request.getCaregiver() == null ? null : request.getCaregiver().getFullName());
     }
 
     private LocalDateTime now() {

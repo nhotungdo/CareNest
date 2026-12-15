@@ -31,6 +31,22 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, 
             String id, ServiceRequestStatus status, LocalDateTime time);
 
     @Query("""
+            select r from ServiceRequest r
+            where r.familyMember.id = :familyId
+              and exists (
+                select g from ElderGuardian g
+                where g.elder = r.elder and g.familyMember.id = :familyId
+              )
+              and r.checkedInAt is not null
+            order by coalesce(r.checkedOutAt, r.checkedInAt) desc, r.id
+            """)
+    List<ServiceRequest> recentCareActivity(@Param("familyId") String familyId, Pageable limit);
+
+    boolean existsByCaregiver_IdAndStatus(String caregiverId, ServiceRequestStatus status);
+
+    Optional<ServiceRequest> findByIdAndCaregiver_Id(String id, String caregiverId);
+
+    @Query("""
             select r from ServiceRequest r left join r.caregiver c left join r.familyMember f
             where r.manager.id = :id and r.elder.managedByManager.id = :id
             and (:search = '' or locate(lower(:search), lower(r.serviceName)) > 0
@@ -84,6 +100,26 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, 
             @Param("familyMemberId") String familyMemberId,
             @Param("ownerId") String ownerId,
             Pageable page);
+
+    @Query("""
+            select r from ServiceRequest r
+            where ((:family = true and r.familyMember.id = :actor
+                    and exists (
+                      select g from ElderGuardian g
+                      where g.elder = r.elder and g.familyMember.id = :actor
+                    ))
+                or (:family = false and r.caregiver.id = :actor
+                    and (r.matchingState = CONFIRMED or r.assignedAt is not null or r.status = COMPLETED)))
+              and (r.status in :terminal
+                   or (r.status = ASSIGNED
+                       and r.checkedInAt is null and r.scheduledEnd <= :now)
+                   or (:family = true and r.status = FAMILY_APPROVED
+                       and r.paidAt is not null and r.caregiver is null and r.requestedTime <= :now))
+            order by r.requestedTime desc, r.id desc
+            """)
+    Page<ServiceRequest> jobHistory(@Param("actor") String actor, @Param("family") boolean family,
+            @Param("terminal") Collection<ServiceRequestStatus> terminal,
+            @Param("now") LocalDateTime now, Pageable page);
     Page<ServiceRequest> findByElder_Id(String elderId, Pageable page);
     Page<ServiceRequest> findByManager_IdAndElder_ManagedByManager_Id(String id, String managerId, Pageable page);
     Page<ServiceRequest> findByCaregiver_IdAndStatusIn(String id, Collection<ServiceRequestStatus> statuses, Pageable page);

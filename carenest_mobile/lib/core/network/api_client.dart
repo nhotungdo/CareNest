@@ -31,11 +31,9 @@ class ApiHttpResult {
 
 /// Client HTTP dùng chung (Singleton) kết nối trực tiếp Spring Boot (:8080/api/v1).
 class ApiClient {
-  ApiClient({
-    String? baseUrl,
-    HttpClient? httpClient,
-  })  : baseUrl = baseUrl ?? _resolveDefaultBaseUrl(),
-        _httpClient = httpClient ?? HttpClient() {
+  ApiClient({String? baseUrl, HttpClient? httpClient})
+    : baseUrl = baseUrl ?? _resolveDefaultBaseUrl(),
+      _httpClient = httpClient ?? HttpClient() {
     _httpClient.connectionTimeout = const Duration(seconds: 8);
   }
 
@@ -45,9 +43,13 @@ class ApiClient {
   /// Alias trỏ về cùng singleton [instance] để dùng thống nhất giữa Watch, Companion & Session.
   static ApiClient get shared => instance;
 
-  static const String _envBaseUrl =
-      String.fromEnvironment('API_BASE_URL', defaultValue: '');
-  static const String _careNestApiUrl = String.fromEnvironment('CARENEST_API_URL');
+  static const String _envBaseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: '',
+  );
+  static const String _careNestApiUrl = String.fromEnvironment(
+    'CARENEST_API_URL',
+  );
 
   static String _resolveDefaultBaseUrl() {
     if (_envBaseUrl.isNotEmpty) return _envBaseUrl;
@@ -138,12 +140,14 @@ class ApiClient {
 
   Future<ApiHttpResult> getResult(String path) => _sendResult('GET', path);
 
+  Future<Uint8List> getBytes(String path) async =>
+      (await _sendResult('GET', path, binary: true)).data as Uint8List;
+
   Future<ApiHttpResult> postResult(
     String path, {
     Map<String, dynamic>? body,
     bool includeAuth = true,
-  }) =>
-      _sendResult('POST', path, body: body, includeAuth: includeAuth);
+  }) => _sendResult('POST', path, body: body, includeAuth: includeAuth);
 
   Future<Map<String, dynamic>> postMultipart(
     String path, {
@@ -210,6 +214,7 @@ class ApiClient {
     Map<String, dynamic>? body,
     bool includeAuth = true,
     List<int>? file,
+    bool binary = false,
   }) async {
     try {
       return await _executeRequest(
@@ -219,6 +224,7 @@ class ApiClient {
         body: body,
         includeAuth: includeAuth,
         file: file,
+        binary: binary,
       );
     } on SocketException catch (e) {
       // Dự phòng cho máy thật Android cắm cáp chạy `adb reverse tcp:8080 tcp:8080`
@@ -231,6 +237,7 @@ class ApiClient {
             body: body,
             includeAuth: includeAuth,
             file: file,
+            binary: binary,
           );
         } catch (_) {
           // Fall through to report standard connection message
@@ -258,11 +265,17 @@ class ApiClient {
     Map<String, dynamic>? body,
     bool includeAuth = true,
     List<int>? file,
+    bool binary = false,
   }) async {
     final Uri uri = Uri.parse('$targetBaseUrl$path');
     final HttpClientRequest request = await _httpClient.openUrl(method, uri);
     request.headers.contentType = ContentType.json;
-    request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+    request.headers.set(
+      HttpHeaders.acceptHeader,
+      binary
+          ? 'application/octet-stream, application/json'
+          : 'application/json',
+    );
 
     if (includeAuth) {
       _applyAuthHeader(request);
@@ -289,12 +302,21 @@ class ApiClient {
       request.add(ascii.encode('\r\n--$boundary--\r\n'));
     }
 
-    return _decodeResponse(await request.close());
+    final response = await request.close();
+    if (binary && response.statusCode >= 200 && response.statusCode < 300) {
+      final bytes = BytesBuilder(copy: false);
+      await for (final chunk in response) {
+        bytes.add(chunk);
+      }
+      return ApiHttpResult(
+        statusCode: response.statusCode,
+        data: bytes.takeBytes(),
+      );
+    }
+    return _decodeResponse(response);
   }
 
-  Future<ApiHttpResult> _decodeResponse(
-    HttpClientResponse response,
-  ) async {
+  Future<ApiHttpResult> _decodeResponse(HttpClientResponse response) async {
     final String rawBody = await response.transform(utf8.decoder).join();
     Map<String, dynamic>? decodedMap;
     dynamic decoded;
@@ -328,10 +350,7 @@ class ApiClient {
       );
     }
 
-    return ApiHttpResult(
-      statusCode: response.statusCode,
-      data: decoded,
-    );
+    return ApiHttpResult(statusCode: response.statusCode, data: decoded);
   }
 
   String _friendlyMessage(int status, Map<String, dynamic>? decoded) {

@@ -14,8 +14,13 @@ public interface CareBookingService {
     record Payment(String id, Status status, long amountVnd, LocalDateTime expiresAt) {}
     record Booking(String id, long version, String serviceName, String elderName, String catalogServiceId,
             LocalDateTime startsAt, LocalDateTime endsAt, String address, Long priceVnd, LocalDateTime paidAt,
-            boolean confirmed, boolean demoEnabled, Payment payment, ServiceOption service) {}
+            boolean confirmed, boolean demoEnabled, Payment payment, ServiceOption service, LocalDateTime checkedInAt,
+            LocalDateTime checkedOutAt, com.fasterxml.jackson.databind.JsonNode careReport,
+            String status, String careProgress, String caregiverId, String caregiverName) {}
 
+    record CareNotice(String bookingId, String serviceName, String elderName, String type, LocalDateTime time) {}
+
+    List<CareNotice> careNotices(CustomUserDetails actor);
     List<ServiceOption> catalog(CustomUserDetails actor);
     Booking read(CustomUserDetails actor, String id);
     Booking confirm(CustomUserDetails actor, String id, Confirmation input);

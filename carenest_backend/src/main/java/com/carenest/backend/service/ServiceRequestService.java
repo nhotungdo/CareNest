@@ -9,7 +9,7 @@ public interface ServiceRequestService {
 
     record Draft(String id, String elderName, String serviceName, java.time.LocalDateTime requestedTime,
             com.carenest.backend.enums.ServiceRequestStatus status, long version, String rejectionReason,
-            java.time.LocalDateTime decidedAt, Long priceVnd, Integer durationMinutes) {}
+            java.time.LocalDateTime decidedAt, Long priceVnd, Integer durationMinutes, boolean reviewable) {}
 
     record RejectionNotice(String id, String serviceName, String reason) {}
 

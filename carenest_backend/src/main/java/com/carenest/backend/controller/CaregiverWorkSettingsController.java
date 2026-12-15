@@ -25,6 +25,25 @@ public class CaregiverWorkSettingsController {
 
     public record OfferResponse(@NotNull Boolean accept) {}
 
+    @GetMapping("/jobs")
+    public ApiResponse<AutomaticAssignmentService.CaregiverJobs> assignedJobs(
+            @AuthenticationPrincipal CustomUserDetails actor) {
+        return ApiResponse.ok(assignment.jobs(actor));
+    }
+
+    @GetMapping("/jobs/offers/{id}")
+    public ApiResponse<AutomaticAssignmentService.CaregiverJob> jobOffer(
+            @AuthenticationPrincipal CustomUserDetails actor, @PathVariable String id) {
+        return ApiResponse.ok(assignment.jobOffer(actor, id));
+    }
+
+    @PutMapping("/jobs/offers/{id}/response")
+    public ApiResponse<AutomaticAssignmentService.CaregiverJob> respondToJob(
+            @AuthenticationPrincipal CustomUserDetails actor, @PathVariable String id,
+            @Valid @RequestBody OfferResponse input) {
+        return ApiResponse.ok(assignment.respondToJob(actor, id, input.accept()));
+    }
+
     @GetMapping("/assignment-offers")
     public ApiResponse<List<AutomaticAssignmentService.Offer>> offers(@AuthenticationPrincipal CustomUserDetails actor) {
         return ApiResponse.ok(assignment.inbox(actor));
