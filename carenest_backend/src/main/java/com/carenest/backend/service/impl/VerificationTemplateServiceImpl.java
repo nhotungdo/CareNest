@@ -29,6 +29,7 @@ public class VerificationTemplateServiceImpl implements VerificationTemplateServ
     private final ObjectMapper mapper;
 
     /** Lấy danh sách mẫu câu hỏi xác minh theo tình huống cảnh báo và trạng thái kích hoạt, sắp theo sortOrder tăng dần. */
+    /** Lấy danh sách mẫu câu hỏi xác minh sắp xếp theo thứ tự ưu tiên (displayOrder tăng dần). */
     @Override
     public List<VerificationTemplateResponse> list(String triggerSource, Boolean activeOnly) {
         String source = triggerSource == null || triggerSource.isBlank() ? null : triggerSource.trim();
@@ -47,6 +48,7 @@ public class VerificationTemplateServiceImpl implements VerificationTemplateServ
     }
 
     /** Tạo mới một bộ mẫu câu hỏi xác minh (hỗ trợ Manager nhập tự do tình huống cảnh báo, tự tăng sortOrder toàn cục). */
+    /** Tạo mẫu câu hỏi xác minh mới (UC-38) và tự cấp thứ tự ưu tiên cuối danh sách. */
     @Override
     @Transactional
     public VerificationTemplateResponse create(CustomUserDetails actor, VerificationTemplateRequest request) {
@@ -89,6 +91,7 @@ public class VerificationTemplateServiceImpl implements VerificationTemplateServ
     }
 
     /** Sắp xếp lại thứ tự hiển thị (kéo-thả tới vị trí sortOrder cụ thể), tự chuẩn hóa 1..N. */
+    /** Cập nhật thứ tự ưu tiên khi Manager kéo-thả (reorder) mẫu câu hỏi trong 1 transaction. */
     @Override
     @Transactional
     public VerificationTemplateResponse reorder(String id, ReorderTemplateRequest request) {
@@ -137,6 +140,7 @@ public class VerificationTemplateServiceImpl implements VerificationTemplateServ
     }
 
     /** Bật/tắt trạng thái kích hoạt của mẫu câu hỏi xác minh. */
+    /** Bật/tắt trạng thái kích hoạt mẫu câu hỏi xác minh. */
     @Override
     @Transactional
     public VerificationTemplateResponse toggleActive(String id) {

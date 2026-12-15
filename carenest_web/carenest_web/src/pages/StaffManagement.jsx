@@ -27,6 +27,7 @@ const EMPTY_FORM = {
   dutyStatus: 'OFFLINE',
 };
 
+// Bật/tắt một kỹ năng gợi ý trong chuỗi kỹ năng phân tách bởi dấu phẩy của Staff
 function toggleSkillPreset(currentSkills, preset) {
   const parts = String(currentSkills || '')
     .split(',')
@@ -39,6 +40,7 @@ function toggleSkillPreset(currentSkills, preset) {
   return next.join(', ');
 }
 
+// Trang danh sách & tạo mới Nhân viên Trực ca (UC-37)
 export function StaffList() {
   const { staffs, shifts, families, loading, match, createStaff, toggleStaffDuty, notify } = useStore();
   const navigate = useNavigate();
@@ -396,6 +398,7 @@ export function StaffList() {
   );
 }
 
+// Trang chi tiết hồ sơ nhân viên trực ca (/manager/staffs/:id)
 export function StaffProfile() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -430,6 +433,7 @@ export function StaffProfile() {
   );
 }
 
+// Form chỉnh sửa hồ sơ, trạng thái trực và khóa/mở tài khoản nhân viên
 function StaffProfileEditor({ staff, shifts, families, navigate, updateStaff, toggleStaffDuty, toggleStaffAccount, notify }) {
   const [form, setForm] = useState(() => ({
     staffCode: staff.staffCode || '',
@@ -449,6 +453,7 @@ function StaffProfileEditor({ staff, shifts, families, navigate, updateStaff, to
   const isOnline = staff.dutyStatus === 'ONLINE' && staff.accountStatus === 'ACTIVE';
 
   // Lưu các thay đổi thông tin hồ sơ nhân viên sau khi chỉnh sửa
+  // Lưu thay đổi thông tin nhân viên trực ca (PUT /api/v1/staffs/{id})
   const handleSave = async (e) => {
     e.preventDefault();
     setError('');

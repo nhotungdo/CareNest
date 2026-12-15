@@ -13,8 +13,10 @@ import { getAssignedElderlyForStaff } from '../services/shiftService.js';
 import { useStore } from '../store.jsx';
 import camera from '../assets/camera.jpg';
 
+// Hook cung cấp các thao tác nhanh trên từng hộ người cao tuổi (xem hồ sơ, gọi người thân, mở Camera)
 function useFamilyActions() {
   const { families, setModal, notify } = useStore();
+  // Mở modal xem chi tiết hồ sơ y tế, thiết bị và SĐT khẩn cấp của người cao tuổi
   const detail = (id) => {
     const f = families.find((x) => x.id === id);
     if (!f) return;
@@ -32,11 +34,13 @@ function useFamilyActions() {
     });
   };
 
+  // Mở modal gọi nhanh SĐT Người giám hộ của người cao tuổi
   const call = (id) => {
     const f = families.find((x) => x.id === id);
     if (f) notify(`Đang gọi ${f.relative} · ${f.phone}`);
   };
 
+  // Chuyển hướng nhanh sang Camera Wall để xem trực tiếp hộ người cao tuổi
   const watch = (id) => {
     const f = families.find((x) => x.id === id);
     if (!f) return;
@@ -54,6 +58,7 @@ function useFamilyActions() {
   return { detail, call, watch };
 }
 
+// Trang Cảnh báo & SOS Thời gian thực dành cho Nhân viên trực ca (UC-16)
 export function StaffAlerts() {
   const {
     alerts,
@@ -195,16 +200,19 @@ export function StaffAlerts() {
   const topUrgentElder = topUrgent ? families.find((x) => x.id === topUrgent.elderlyId) : null;
   const topUrgentSrc = topUrgent ? ALERT_SOURCES[topUrgent.sourceType] || ALERT_SOURCES.WATCH_SOS : null;
 
+  // Đổi bộ lọc trạng thái (NEW / MINE / OPEN / CLOSED) từ 4 thẻ KPI và đưa về trang 1
   const changeStatusFilter = (next) => {
     setStatusFilter(next);
     setPage(1);
   };
 
+  // Đổi tab lọc theo nguồn cảnh báo (SOS Đồng hồ / Sinh tồn / Camera / Không phản hồi)
   const changeSourceTab = (next) => {
     setSourceTab(next);
     setPage(1);
   };
 
+  // Tiếp nhận xử lý cảnh báo (PATCH /api/v1/emergency-alerts/{id}/acknowledge) để khóa ca về Staff hiện tại và mở màn chi tiết
   const handleAck = async (alertId) => {
     if (ackingId) return;
     setAckingId(alertId);
@@ -696,6 +704,7 @@ export function StaffAlerts() {
   );
 }
 
+// Trang danh sách Người cao tuổi được phân công trong ca trực của Staff
 export function StaffFamilies() {
   const { families, shifts, currentStaff, match } = useStore();
   const { detail, call, watch } = useFamilyActions();

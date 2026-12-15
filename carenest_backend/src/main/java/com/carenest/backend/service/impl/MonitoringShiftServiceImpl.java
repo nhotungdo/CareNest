@@ -67,6 +67,7 @@ public class MonitoringShiftServiceImpl implements MonitoringShiftService {
      * Tạo ca trực mới sau khi kiểm tra nhân viên còn hoạt động, hạn mức hộ tối đa và không trùng khung giờ của chính nhân viên đó
      * (cho phép nhiều nhân viên cùng giám sát 1 người cao tuổi); nếu ca ACTIVE sẽ đồng bộ người trực vào bảng elders.
      */
+    /** Tạo ca trực mới (Sáng/Chiều/Đêm), kiểm tra chồng lấn giờ của Staff và gán danh sách Người cao tuổi. */
     @Override
     @Transactional
     public ShiftResponse create(ShiftRequest request) {
@@ -88,6 +89,7 @@ public class MonitoringShiftServiceImpl implements MonitoringShiftService {
     /**
      * Cập nhật ca trực hiện có (giờ trực, nhân viên, danh sách người cao tuổi) kèm kiểm tra chống trùng lịch.
      */
+    /** Cập nhật ca trực và đồng bộ lại danh sách hộ gia đình được phân công. */
     @Override
     @Transactional
     public ShiftResponse update(String id, ShiftRequest request) {
@@ -114,6 +116,7 @@ public class MonitoringShiftServiceImpl implements MonitoringShiftService {
     /**
      * Xóa ca trực theo mã UUID (tự động xóa các bản ghi liên kết người cao tuổi trong monitoring_shift_elders).
      */
+    /** Xóa ca trực theo ID (tự động xóa liên kết hộ trong monitoring_shift_elders). */
     @Override
     @Transactional
     public void delete(String id) {
@@ -124,6 +127,7 @@ public class MonitoringShiftServiceImpl implements MonitoringShiftService {
     /**
      * Lấy danh sách người cao tuổi được phân công cho nhân viên đang đăng nhập từ các ca ACTIVE và SCHEDULED.
      */
+    /** Lấy danh sách hộ người cao tuổi thuộc ca trực hiện tại của Staff đang đăng nhập. */
     @Override
     public List<AssignedElderResponse> listMyAssignedElders(CustomUserDetails actor) {
         List<MonitoringShift> myShifts = shifts.findByStaff_IdAndShiftStatusIn(actor.id(), OPEN_SHIFT_STATUSES);

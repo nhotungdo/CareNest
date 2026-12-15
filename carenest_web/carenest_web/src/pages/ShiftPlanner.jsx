@@ -22,6 +22,7 @@ const SHIFT_STATUS_META = {
 const MAX_INLINE_CHIPS = 2;
 
 // Kiểm tra một ca trực có khớp với tab bộ lọc đang chọn hay không (Ca sáng / Ca chiều / Ca đêm / Tất cả)
+// Kiểm tra một ca trực có khớp bộ lọc ca đang chọn (Sáng/Chiều/Đêm/Tất cả) hay không
 function matchesShiftFilter(shift, activeFilter) {
   switch (activeFilter) {
     case SHIFT_TYPES.MORNING.code:
@@ -36,6 +37,7 @@ function matchesShiftFilter(shift, activeFilter) {
   }
 }
 
+// Tạo dữ liệu mặc định cho form tạo ca trực mới theo ngày và loại ca
 function defaultForm(staffs, date, presetType = SHIFT_TYPES.AFTERNOON.code, initialElderlyIds = []) {
   const preset = SHIFT_TYPES[presetType] || SHIFT_TYPES.AFTERNOON;
   return {
@@ -50,6 +52,7 @@ function defaultForm(staffs, date, presetType = SHIFT_TYPES.AFTERNOON.code, init
   };
 }
 
+// Trang lập lịch ca trực và kiểm tra độ phủ 24/7 theo hộ người cao tuổi (UC-37)
 export function ShiftPlanner() {
   const {
     staffs,
@@ -135,6 +138,7 @@ export function ShiftPlanner() {
     };
   }, [drawerOpen, form.shiftDate, selectedDate, loadShiftsForDate]);
 
+  // Đổi ngày trực đang xem và đưa trang danh sách ca về trang 1
   const selectDate = (nextDate) => {
     if (!nextDate) return;
     setSelectedDate(nextDate);
@@ -173,6 +177,7 @@ export function ShiftPlanner() {
   );
 
   // Xử lý chuyển tab lọc ca (Tất cả / Ca sáng / Ca chiều / Ca đêm) và đồng bộ khung giờ mặc định trên form
+  // Lọc danh sách ca trực và ma trận độ phủ theo nút bấm chọn ca (Tất cả / Sáng / Chiều / Đêm)
   const handleShiftFilterChange = (nextFilter) => {
     setShiftTab(nextFilter);
     setShiftPage(1);
@@ -348,6 +353,7 @@ export function ShiftPlanner() {
   );
 
   // Mở Drawer tạo ca trực mới (nếu đang xem ngày quá khứ sẽ tự gợi ý đặt lịch cho hôm nay / ngày mai)
+  // Mở Drawer tạo ca trực mới (có thể chọn sẵn một hộ người cao tuổi cần gán)
   const openCreateDrawer = (preselectedElderId = null, targetDateOverride = null) => {
     const presetType = shiftTab !== SHIFT_FILTER.ALL ? shiftTab : SHIFT_TYPES.AFTERNOON.code;
     const defaultScheduleDate =
@@ -361,6 +367,7 @@ export function ShiftPlanner() {
   };
 
   // Mở Drawer chỉnh sửa một ca trực có sẵn
+  // Mở Drawer ở chế độ chỉnh sửa một ca trực hiện có
   const startEdit = (shift) => {
     setEditingId(shift.id);
     setConflictError('');
@@ -379,6 +386,7 @@ export function ShiftPlanner() {
     setDrawerOpen(true);
   };
 
+  // Đóng Drawer tạo/sửa ca và reset lỗi form
   const closeDrawer = () => {
     setDrawerOpen(false);
     setEditingId(null);
@@ -386,6 +394,7 @@ export function ShiftPlanner() {
   };
 
   // Tự động điền khung giờ bắt đầu/kết thúc mặc định khi Manager chọn loại ca (Sáng/Chiều/Đêm)
+  // Chọn loại ca trong form tạo/sửa ca và tự động điền khung giờ tương ứng (07:00-15:00 / 15:00-23:00 / 23:00-07:00)
   const handleShiftTypeChange = (type) => {
     const preset = SHIFT_TYPES[type];
     setForm((prev) => ({
@@ -397,6 +406,7 @@ export function ShiftPlanner() {
   };
 
   // Chọn hoặc bỏ chọn một người cao tuổi trong danh sách gán cho ca trực
+  // Tích chọn hoặc bỏ chọn một hộ người cao tuổi trong ca trực
   const toggleElderly = (eid) => {
     setForm((prev) => {
       const exists = prev.elderlyIds.includes(eid);
@@ -408,6 +418,7 @@ export function ShiftPlanner() {
   };
 
   // Chọn nhanh các hộ chưa có ca trong khung giờ này cho đến tối đa hạn mức của Staff
+  // Tự động chọn nhanh tất cả các hộ chưa có Staff trực trong khung giờ đang tạo
   const autoPickAvailableElders = () => {
     const freeIds = families
       .filter((f) => !sharedElderMap.has(f.id))
@@ -417,6 +428,7 @@ export function ShiftPlanner() {
   };
 
   // Mở Modal xem đầy đủ danh sách Người cao tuổi được gán cho 1 ca trực (bảng rộng, có cuộn, dễ quan sát)
+  // Mở modal xem đầy đủ danh sách hộ người cao tuổi thuộc một ca trực
   const openShiftEldersModal = (shift, staffObj) => {
     const shMeta = SHIFT_TYPES[shift.shiftType] || SHIFT_TYPES.AFTERNOON;
     const maxCap = staffObj?.maxConcurrentElders || 10;
@@ -492,6 +504,7 @@ export function ShiftPlanner() {
   };
 
   // Lưu ca trực mới hoặc cập nhật ca trực; nếu đặt cho ngày tương lai khác thì tự động chuyển tới ngày đó để quan sát ngay
+  // Tạo mới hoặc cập nhật ca trực sau khi validate trùng giờ qua shiftService (POST / PUT /api/v1/shifts)
   const handleSubmit = async (e) => {
     e.preventDefault();
     setConflictError('');
@@ -515,6 +528,7 @@ export function ShiftPlanner() {
   };
 
   // Xác nhận và xóa một ca trực khỏi lịch phân công
+  // Xóa ca trực khỏi lịch và cập nhật lại trạng thái độ phủ hộ gia đình (DELETE /api/v1/shifts/{id})
   const handleDelete = async (shift) => {
     const st = staffs.find((x) => x.id === shift.staffId);
     if (!window.confirm(`Xóa ca trực ${shift.shiftStart}–${shift.shiftEnd} của ${st?.fullName || 'nhân viên'}?`)) return;

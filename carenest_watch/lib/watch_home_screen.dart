@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:carenest_watch/watch_api_client.dart';
 import 'package:carenest_watch/watch_audio_bridge.dart';
 import 'package:carenest_watch/watch_emergency_voice_intent.dart';
+import 'package:carenest_watch/watch_login_screen.dart';
 
 /// Màn hình chính của thiết bị Smartwatch độc lập (Wear OS Round / UC-22).
 class WatchHomeScreen extends StatefulWidget {
@@ -53,7 +54,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
   bool _verifyAnsweredByTap = false;
 
   String _pronoun = 'Con';
-  String _honorific = 'Bố';
+  String _honorific = 'Bác';
   double _speechRate = 0.90;
   int _volumeLevel = 90;
 
@@ -64,11 +65,24 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
   String _heartRate = '--';
   String _spo2 = '--';
 
+  /// Suy luận danh xưng dự phòng khi chưa tải được bootstrap từ backend.
+  String _fallbackHonorificFromName(String fullName) {
+    final String lower = fullName.trim().toLowerCase();
+    if (lower.startsWith('bà ') || lower.contains(' thị ')) {
+      return 'Mẹ';
+    }
+    if (lower.startsWith('ông ') || lower.contains(' văn ')) {
+      return 'Bố';
+    }
+    return 'Bác';
+  }
+
   @override
   void initState() {
     super.initState();
     _api = widget.apiClient ?? WatchApiClient();
     _audio = widget.audioBridge ?? const WatchAudioBridge();
+    _honorific = _fallbackHonorificFromName(_api.elderName);
     _bootstrapWatch();
     _reminderTimer = Timer.periodic(
       const Duration(seconds: 15),
@@ -354,7 +368,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
         await _api.replyVoiceVerification(
           alertId: alertId,
           outcome: outcome,
-          replyText: 'Bác trả lời bằng giọng nói: "$reply"',
+          replyText: reply,
         );
         await _audio.speak(
           outcome == 'SAFE'
@@ -438,17 +452,19 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
     try {
       final Map<String, dynamic> settings = await _api.getCompanionSettings();
       if (!mounted) return;
+      final String fallbackHonorific =
+          _fallbackHonorificFromName(_api.elderName);
       final String pronoun =
           ((settings['aiSelfPronoun'] as String?) ?? 'Con').trim();
       final String honorific =
-          ((settings['elderHonorific'] as String?) ?? 'Bố').trim();
+          ((settings['elderHonorific'] as String?) ?? fallbackHonorific).trim();
       final double rate =
           ((settings['speechRate'] as num?) ?? 0.90).toDouble();
       final int volume = ((settings['volumeLevel'] as num?) ?? 90).round();
       setState(() {
         _connected = true;
         _pronoun = pronoun.isNotEmpty ? pronoun : 'Con';
-        _honorific = honorific.isNotEmpty ? honorific : 'Bố';
+        _honorific = honorific.isNotEmpty ? honorific : fallbackHonorific;
         _speechRate = rate.clamp(0.75, 1.2);
         _volumeLevel = volume.clamp(30, 100);
       });
@@ -1090,6 +1106,58 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
     );
   }
 
+  /// Hiển thị hộp thoại xác nhận và đăng xuất khỏi đồng hồ, quay về màn hình đăng nhập.
+  Future<void> _confirmAndLogout() async {
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF13201E),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        contentPadding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
+        actionsPadding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+        content: const Text(
+          'Đăng xuất khỏi đồng hồ?',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Hủy', style: TextStyle(fontSize: 11)),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              minimumSize: const Size(0, 28),
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Đăng xuất', style: TextStyle(fontSize: 11)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    _reminderTimer?.cancel();
+    _emergencyVoiceTimer?.cancel();
+    await _audio.stopListening();
+    await _audio.stopAudio();
+    await _api.logout();
+    if (!mounted) return;
+    await Navigator.of(context).pushReplacement(
+      MaterialPageRoute<void>(
+        builder: (_) => const WatchLoginScreen(),
+      ),
+    );
+  }
+
   Widget _buildHeartFace(bool compact) {
     final double heartSize = compact
         ? (_isHoldingHeart || _isListening ? 66 : 58)
@@ -1385,14 +1453,54 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
               ),
             ],
           ),
-          _MiniWatchAction(
-            label: _isMeasuringVitals ? 'Đang đo...' : 'Đo lại',
-            compact: compact,
-            onTap: () => _loadVitals(manualRemeasure: true),
-            onLongPress: () => _loadVitals(
-              manualRemeasure: true,
-              simulateAbnormal: true,
-            ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              _MiniWatchAction(
+                label: _isMeasuringVitals ? 'Đang đo...' : 'Đo lại',
+                compact: compact,
+                onTap: () => _loadVitals(manualRemeasure: true),
+                onLongPress: () => _loadVitals(
+                  manualRemeasure: true,
+                  simulateAbnormal: true,
+                ),
+              ),
+              const SizedBox(width: 6),
+              GestureDetector(
+                key: const ValueKey<String>('watch-logout-button'),
+                onTap: _confirmAndLogout,
+                child: Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: compact ? 8 : 10,
+                    vertical: compact ? 4 : 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF2B171C),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFF7F1D1D)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.logout_rounded,
+                        size: compact ? 10 : 12,
+                        color: const Color(0xFFFCA5A5),
+                      ),
+                      const SizedBox(width: 3),
+                      Text(
+                        'Đăng xuất',
+                        style: TextStyle(
+                          color: const Color(0xFFFCA5A5),
+                          fontSize: compact ? 9 : 10.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),

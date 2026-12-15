@@ -28,6 +28,7 @@ import com.carenest.backend.entity.VitalRecord;
 import com.carenest.backend.enums.AlertSeverity;
 import com.carenest.backend.enums.AlertStatus;
 import com.carenest.backend.enums.AlertTriggerSource;
+import com.carenest.backend.enums.Gender;
 import com.carenest.backend.enums.ServiceRequestStatus;
 import com.carenest.backend.enums.UserRole;
 import com.carenest.backend.exception.BadRequestException;
@@ -51,6 +52,8 @@ import com.carenest.backend.security.UserDataAccess;
 import com.carenest.backend.service.CompanionService;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -60,6 +63,11 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class CompanionServiceImpl implements CompanionService {
+    private static final Set<String> MALE_HONORIFICS = Set.of(
+            "bố", "ba", "cha", "ông", "chú", "cậu", "bác trai");
+    private static final Set<String> FEMALE_HONORIFICS = Set.of(
+            "mẹ", "má", "u", "bà", "cô", "dì", "bác gái");
+
     private final AiCompanionSettingRepository settings;
     private final AiPromptTemplateRepository templates;
     private final AiVoiceProfileRepository voices;
@@ -110,12 +118,15 @@ public class CompanionServiceImpl implements CompanionService {
                 .orElseThrow(ResourceNotFoundException::new);
         AiVoiceProfile voice = voices.findById(request.voiceProfileId())
                 .orElseThrow(ResourceNotFoundException::new);
+        Elder elder = elders.findById(elderId).orElseThrow(ResourceNotFoundException::new);
+        String trimmedHonorific = request.elderHonorific().trim();
+        validateHonorificMatchesGender(elder, trimmedHonorific);
 
         AiCompanionSetting existing = getOrCreateDefaultSetting(elderId, actor);
         existing.setPromptTemplateId(template.getId());
         existing.setVoiceProfileId(voice.getId());
         existing.setCompanionName(request.companionName().trim());
-        existing.setElderHonorific(request.elderHonorific().trim());
+        existing.setElderHonorific(trimmedHonorific);
         existing.setAiSelfPronoun(request.aiSelfPronoun().trim());
         existing.setSpeechRate(request.speechRate());
         existing.setVolumeLevel(request.volumeLevel());
@@ -318,7 +329,14 @@ public class CompanionServiceImpl implements CompanionService {
     }
 
     private AiCompanionSetting getOrCreateDefaultSetting(String elderId, CustomUserDetails actor) {
-        return settings.findByElderId(elderId).orElseGet(() -> {
+        Elder elder = elders.findById(elderId).orElse(null);
+        return settings.findByElderId(elderId).map(existing -> {
+            if (elder != null && isHonorificMismatched(elder, existing.getElderHonorific())) {
+                existing.setElderHonorific(defaultHonorificFor(elder));
+                return settings.save(existing);
+            }
+            return existing;
+        }).orElseGet(() -> {
             AiPromptTemplate defaultTpl = templates.findFirstByIsDefaultTrueAndStatus("PUBLISHED")
                     .orElseThrow(ResourceNotFoundException::new);
             AiVoiceProfile defaultVoice = voices.findByIsActiveTrue().stream().findFirst()
@@ -327,11 +345,51 @@ public class CompanionServiceImpl implements CompanionService {
             created.setElderId(elderId);
             created.setPromptTemplateId(defaultTpl.getId());
             created.setVoiceProfileId(defaultVoice.getId());
+            created.setElderHonorific(defaultHonorificFor(elder));
             if (actor.role() == UserRole.FAMILY_MEMBER) {
                 created.setUpdatedByFamilyId(actor.id());
             }
             return settings.save(created);
         });
+    }
+
+    /** Trả về danh xưng mặc định theo giới tính người cao tuổi (Nữ -> Mẹ, Nam -> Bố, khác -> Bác). */
+    private static String defaultHonorificFor(Elder elder) {
+        if (elder == null || elder.getGender() == null) {
+            return "Bác";
+        }
+        return switch (elder.getGender()) {
+            case FEMALE -> "Mẹ";
+            case MALE -> "Bố";
+            case OTHER -> "Bác";
+        };
+    }
+
+    /** Kiểm tra danh xưng có bị ngược giới tính của người cao tuổi hay không. */
+    private static boolean isHonorificMismatched(Elder elder, String honorific) {
+        if (elder == null || elder.getGender() == null || honorific == null || honorific.isBlank()) {
+            return false;
+        }
+        String normalized = honorific.trim().toLowerCase(Locale.ROOT);
+        if (elder.getGender() == Gender.FEMALE && MALE_HONORIFICS.contains(normalized)) {
+            return true;
+        }
+        return elder.getGender() == Gender.MALE && FEMALE_HONORIFICS.contains(normalized);
+    }
+
+    /** Validate danh xưng phải phù hợp với giới tính của người cao tuổi trước khi lưu cấu hình AI. */
+    private static void validateHonorificMatchesGender(Elder elder, String honorific) {
+        if (elder == null || elder.getGender() == null) {
+            return;
+        }
+        if (isHonorificMismatched(elder, honorific)) {
+            if (elder.getGender() == Gender.FEMALE) {
+                throw new BadRequestException(
+                        "Danh xưng không phù hợp với giới tính Nữ (gợi ý: Mẹ, Bà, Cô, Bác)");
+            }
+            throw new BadRequestException(
+                    "Danh xưng không phù hợp với giới tính Nam (gợi ý: Bố, Ông, Chú, Bác)");
+        }
     }
 
     private String resolveOwnedSmartwatchId(String elderId, String smartwatchId) {

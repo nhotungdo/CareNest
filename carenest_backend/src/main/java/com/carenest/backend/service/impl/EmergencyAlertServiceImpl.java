@@ -129,6 +129,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
      * Xem chi tiết một cảnh báo: tổng hợp thông tin người cao tuổi, SĐT người thân, thiết bị Camera (ẩn RTSP bí mật),
      * chỉ số sinh tồn Đồng hồ AI mới nhất và lịch sử xử lý ProblemSolving.
      */
+    /** Lấy chi tiết đầy đủ một sự cố (hồ sơ người cao tuổi, sinh tồn, xác minh 1 lần, log điều phối 115) cho Staff & Guardian. */
     @Override
     public EmergencyAlertDetailResponse getDetail(CustomUserDetails actor, String id) {
         EmergencyAlert alert = repository.findById(id).orElseThrow(ResourceNotFoundException::new);
@@ -240,7 +241,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
     @Override
     @Transactional
     public EmergencyAlertResponse triggerSos(CustomUserDetails actor, SosTriggerRequest request) {
-        if (actor.role() == UserRole.FAMILY_MEMBER) {
+        if (actor.role() == UserRole.FAMILY_MEMBER || actor.role() == UserRole.ELDER) {
             access.requireElderAccess(actor, request.elderId());
         } else if (actor.role() != UserRole.STAFF && actor.role() != UserRole.MANAGER) {
             throw new ForbiddenException();
@@ -295,6 +296,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
      * Nhân viên trực tiếp nhận xử lý cảnh báo (Acknowledge): chuyển trạng thái NEW → PROCESSING và tạo bản ghi
      * khóa trong bảng problem_solvings; từ chối (409) nếu đã có nhân viên khác tiếp nhận trước đó.
      */
+    /** Staff tiếp nhận xử lý cảnh báo (khóa quyền sở hữu chống 2 Staff tranh nhau) và bắn SSE cập nhật thời gian thực. */
     @Override
     @Transactional
     public EmergencyAlertResponse acknowledge(CustomUserDetails actor, String id) {
@@ -354,6 +356,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
      * Tự động tiếp nhận khóa nếu chưa khóa, chặn trùng lặp (409) nếu đã gửi xác minh trước đó,
      * lưu bộ câu hỏi vào problem_solvings và phát sự kiện SSE alert.verification_sent.
      */
+    /** Gửi mẫu câu hỏi xác minh 1 lần (UC-17) xuống đồng hồ Wear OS để phát TTS tiếng Việt. */
     @Override
     @Transactional
     public PendingVerificationResponse sendVoiceVerification(
@@ -396,7 +399,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
         if (elderId == null || elderId.isBlank()) {
             throw new BadRequestException("elderId is required");
         }
-        if (actor.role() == UserRole.FAMILY_MEMBER) {
+        if (actor.role() == UserRole.FAMILY_MEMBER || actor.role() == UserRole.ELDER) {
             access.requireElderAccess(actor, elderId);
         } else if (actor.role() != UserRole.STAFF && actor.role() != UserRole.MANAGER) {
             throw new ForbiddenException();
@@ -415,12 +418,13 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
      * Ghi nhận phản hồi xác minh từ đồng hồ (SAFE / NEED_HELP / NO_REPLY),
      * cập nhật trạng thái xác minh và phát sự kiện SSE alert.verified tức thời về màn hình Staff.
      */
+    /** Ghi nhận phản hồi giọng nói từ đồng hồ người cao tuổi (hoặc trạng thái NO_REPLY) và bắn SSE về Web Staff. */
     @Override
     @Transactional
     public PendingVerificationResponse replyVoiceVerification(
             CustomUserDetails actor, String alertId, VoiceVerificationReplyRequest request) {
         EmergencyAlert alert = repository.findById(alertId).orElseThrow(ResourceNotFoundException::new);
-        if (actor.role() == UserRole.FAMILY_MEMBER) {
+        if (actor.role() == UserRole.FAMILY_MEMBER || actor.role() == UserRole.ELDER) {
             access.requireElderAccess(actor, alert.getElder().getId());
         } else if (actor.role() != UserRole.STAFF && actor.role() != UserRole.MANAGER) {
             throw new ForbiddenException();
@@ -466,6 +470,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
      * Điều phối cấp cứu 115 & thông báo người giám hộ: ghi nhật ký vào emergency_dispatch_logs,
      * đánh dấu đã điều phối/liên hệ người giám hộ trong problem_solvings và phát SSE alert.dispatched.
      */
+    /** Ghi nhận điều phối cấp cứu 115 (UC-18), lưu log vào emergency_dispatch_logs & kích hoạt cảnh báo tới Mobile Guardian. */
     @Override
     @Transactional
     public EmergencyDispatchLogResponse dispatchEmergency(
@@ -528,6 +533,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
      * Đóng sự cố (RESOLVED hoặc đánh dấu FALSE_ALARM): kiểm tra quyền khóa của Staff đang xử lý,
      * bắt buộc lý do/ghi chú khi đánh dấu báo động giả, lưu vào problem_solvings và phát SSE.
      */
+    /** Chốt kết luận và đóng cảnh báo (RESOLVED hoặc FALSE_ALARM — UC-19), bắn SSE rời khỏi hàng đợi đang mở. */
     @Override
     @Transactional
     public EmergencyAlertResponse resolve(CustomUserDetails actor, String id, ResolveAlertRequest request) {

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'package:carenest_watch/watch_home_screen.dart';
+import 'package:carenest_watch/watch_login_screen.dart';
 
 void main() {
   runApp(const CareNestWatchApp());
@@ -15,7 +15,7 @@ class CareNestWatchApp extends StatelessWidget {
       title: 'CareNest',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark(useMaterial3: true),
-      home: const WatchHomeScreen(),
+      home: const WatchLoginScreen(),
     );
   }
 }

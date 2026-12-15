@@ -264,6 +264,7 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
     );
   }
 
+  /// Mở Bottom Sheet xem báo cáo chi tiết 6 phần của một sự cố (UC-20).
   Future<void> _openDetail(EmergencyAlertResult alert) async {
     await showIncidentDetailSheet(
       context,

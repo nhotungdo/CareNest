@@ -7,6 +7,7 @@ import 'package:carenest_mobile/features/camera/camera_screen.dart';
 import 'package:carenest_mobile/features/emergency/emergency_service.dart';
 
 /// Mở BottomSheet xem chi tiết báo cáo & timeline xử lý của 1 sự cố (dùng chung cho EmergencyScreen & IncidentReportScreen).
+/// Mở Bottom Sheet hiển thị đầy đủ báo cáo sự cố 6 phần cho Người giám hộ (UC-20).
 Future<void> showIncidentDetailSheet(
   BuildContext context, {
   required EmergencyAlertResult alert,

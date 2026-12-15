@@ -33,6 +33,7 @@ public class StaffServiceImpl implements StaffService {
     private final AdminRepository admins;
     private final PasswordEncoder passwordEncoder;
 
+    /** Lấy danh sách Staff trực ca có lọc theo ca làm việc và trạng thái Online/Offline. */
     @Override
     public PageResponse<StaffResponse> list(WorkShift workShift, Boolean onlineOnly, int page, int size) {
         var pageRequest = ApiPage.of(page, size);
@@ -59,6 +60,7 @@ public class StaffServiceImpl implements StaffService {
         return repository.findById(id).map(this::toResponse).orElseThrow(ResourceNotFoundException::new);
     }
 
+    /** Tạo mới tài khoản Staff trực ca: kiểm tra trùng SĐT/mã STF và mã hóa mật khẩu BCrypt. */
     @Override
     @Transactional
     public StaffResponse create(CustomUserDetails actor, CreateStaffRequest request) {
@@ -132,6 +134,7 @@ public class StaffServiceImpl implements StaffService {
         return toResponse(repository.save(staff));
     }
 
+    /** Bật/tắt trạng thái đang trực (ONLINE / OFFLINE) của nhân viên trực ca. */
     @Override
     @Transactional
     public StaffResponse updateDutyStatus(String id, DutyStatusRequest request) {
@@ -143,6 +146,7 @@ public class StaffServiceImpl implements StaffService {
         return toResponse(repository.save(staff));
     }
 
+    /** Khóa hoặc mở khóa tài khoản nhân viên trực ca (ACTIVE <-> LOCKED). */
     @Override
     @Transactional
     public StaffResponse toggleAccountStatus(String id) {

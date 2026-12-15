@@ -22,6 +22,7 @@ import {
 import { useStore } from '../store.jsx';
 import cameraImg from '../assets/camera.jpg';
 
+// Trang Chi tiết Cảnh báo: Điều phối 115, Xác minh 1 lần qua Đồng hồ & Kết luận đóng sự cố (UC-16..19)
 export function AlertDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -71,6 +72,7 @@ export function AlertDetail() {
   const [note, setNote] = useState('');
   const [resolving, setResolving] = useState(false);
 
+  // Tải chi tiết cảnh báo đầy đủ từ Backend (GET /api/v1/emergency-alerts/{id})
   const loadDetail = useCallback(async () => {
     setDetailLoading(true);
     try {
@@ -218,6 +220,7 @@ export function AlertDetail() {
     : null;
   const dispatchLogs = Array.isArray(alert.dispatchLogs) ? alert.dispatchLogs : [];
 
+  // Tiếp nhận & khóa quyền xử lý cảnh báo về Staff đang đăng nhập (PATCH /{id}/acknowledge)
   const handleAck = async () => {
     if (acking) return;
     setErrMsg('');
@@ -234,6 +237,7 @@ export function AlertDetail() {
     }
   };
 
+  // Gửi mẫu câu hỏi xác minh 1 lần xuống đồng hồ Wear OS để phát TTS (POST /{id}/verify-voice)
   const handleSendVerification = async () => {
     setErrMsg('');
     setSendingVerify(true);
@@ -252,6 +256,7 @@ export function AlertDetail() {
     }
   };
 
+  // Đánh dấu người cao tuổi không phản hồi sau khi hết thời gian chờ đồng hồ (POST /{id}/verify-reply)
   const handleMarkNoReply = async () => {
     setErrMsg('');
     setSendingVerify(true);
@@ -269,6 +274,7 @@ export function AlertDetail() {
     }
   };
 
+  // Mục 1 ưu tiên: Ghi nhận điều phối cấp cứu 115 và gửi thông báo khẩn cấp sang Mobile Người giám hộ (POST /{id}/dispatch)
   const handleDispatch115 = async (e) => {
     e.preventDefault();
     setErrMsg('');
@@ -298,6 +304,7 @@ export function AlertDetail() {
     }
   };
 
+  // Mục 3: Chốt kết luận và đóng sự cố (RESOLVED hoặc FALSE_ALARM — PATCH /{id}/resolve)
   const handleResolve = async (nextStatus) => {
     setErrMsg('');
     if (nextStatus === 'FALSE_ALARM') {
@@ -335,6 +342,7 @@ export function AlertDetail() {
     }
   };
 
+  // Ghi thêm một dòng nhật ký xử lý vào timeline cục bộ của cảnh báo
   const addLocalTimelineEntry = async (text) => {
     const actorLabel = currentStaff
       ? `${currentStaff.fullName} (${currentStaff.staffCode})`
@@ -342,6 +350,7 @@ export function AlertDetail() {
     setLocalNotes((prev) => [...prev, { at: new Date().toISOString(), actor: actorLabel, text }]);
   };
 
+  // Ghi nhận thao tác Staff gọi điện liên hệ trực tiếp cho Người giám hộ
   const handleCallRelative = async () => {
     if (!elder) return;
     await addLocalTimelineEntry(
@@ -350,6 +359,7 @@ export function AlertDetail() {
     notify(`Đang kết nối gọi ${elder.relative} · ${elder.phone}`);
   };
 
+  // Dừng Web Speech Recognition và trả về chuỗi transcript cuối cùng đã thu được
   const stopVoiceSpeechAndFlush = () =>
     new Promise((resolve) => {
       const speech = voiceSpeechRef.current;
@@ -377,6 +387,7 @@ export function AlertDetail() {
       }
     });
 
+  // Gửi nội dung text thoại trực tiếp xuống phiên Voice Support để đồng hồ phát TTS
   const sendDirectVoiceText = async (rawText, durationSec = null) => {
     const transcript = String(rawText || '').trim();
     if (!transcript || !alert?.elderlyId) return;
@@ -407,6 +418,7 @@ export function AlertDetail() {
     }
   };
 
+  // Bật/tắt chế độ nói trực tiếp 2 chiều (Web Speech STT) ngay trong màn chi tiết cảnh báo
   const handleToggleDirectVoice = async () => {
     if (!alert?.elderlyId || voiceSending) return;
     setErrMsg('');
@@ -477,6 +489,7 @@ export function AlertDetail() {
     }
   };
 
+  // Kết thúc phiên nói trực tiếp 2 chiều gắn với cảnh báo hiện tại
   const handleEndDirectVoice = async () => {
     if (!voiceSession?.id || voiceSending) return;
     setVoiceSending(true);
