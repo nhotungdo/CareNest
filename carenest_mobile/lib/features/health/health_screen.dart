@@ -26,6 +26,93 @@ class _VitalPoint {
   final bool isAbnormal;
 }
 
+class _VitalBucket30m {
+  const _VitalBucket30m({
+    required this.slotStart,
+    required this.slotEnd,
+    required this.avgHr,
+    required this.minHr,
+    required this.maxHr,
+    required this.avgSpo2,
+    required this.minSpo2,
+    required this.maxSpo2,
+    required this.count,
+    required this.warn,
+  });
+
+  final DateTime slotStart;
+  final DateTime slotEnd;
+  final int? avgHr;
+  final int? minHr;
+  final int? maxHr;
+  final int? avgSpo2;
+  final int? minSpo2;
+  final int? maxSpo2;
+  final int count;
+  final bool warn;
+}
+
+List<_VitalBucket30m> _build30mBuckets(
+  List<_VitalPoint> records, {
+  required int hrLow,
+  required int hrHigh,
+  required int spo2Min,
+}) {
+  final Map<DateTime, List<_VitalPoint>> groups = <DateTime, List<_VitalPoint>>{};
+  for (final _VitalPoint r in records) {
+    final DateTime dt = r.measuredAt.toLocal();
+    final int slotMin = dt.minute < 30 ? 0 : 30;
+    final DateTime slotStart =
+        DateTime(dt.year, dt.month, dt.day, dt.hour, slotMin);
+    groups.putIfAbsent(slotStart, () => <_VitalPoint>[]).add(r);
+  }
+
+  final List<DateTime> keys = groups.keys.toList()
+    ..sort((DateTime a, DateTime b) => b.compareTo(a));
+
+  return keys.map((DateTime slotStart) {
+    final List<_VitalPoint> items = groups[slotStart]!;
+    final List<int> hrs =
+        items.map((e) => e.heartRate).whereType<int>().where((v) => v > 0).toList();
+    final List<int> spo2s =
+        items.map((e) => e.spo2).whereType<int>().where((v) => v > 0).toList();
+
+    final int? avgHr = hrs.isNotEmpty
+        ? (hrs.reduce((a, b) => a + b) / hrs.length).round()
+        : null;
+    final int? minHr = hrs.isNotEmpty ? hrs.reduce(math.min) : null;
+    final int? maxHr = hrs.isNotEmpty ? hrs.reduce(math.max) : null;
+
+    final int? avgSpo2 = spo2s.isNotEmpty
+        ? (spo2s.reduce((a, b) => a + b) / spo2s.length).round()
+        : null;
+    final int? minSpo2 = spo2s.isNotEmpty ? spo2s.reduce(math.min) : null;
+    final int? maxSpo2 = spo2s.isNotEmpty ? spo2s.reduce(math.max) : null;
+
+    final bool anyWarn = items.any((e) {
+      final bool hOut =
+          e.heartRate != null && (e.heartRate! < hrLow || e.heartRate! > hrHigh);
+      final bool sOut = e.spo2 != null && e.spo2! < spo2Min;
+      return e.isAbnormal || hOut || sOut;
+    });
+    final bool avgWarn = (avgHr != null && (avgHr < hrLow || avgHr > hrHigh)) ||
+        (avgSpo2 != null && avgSpo2 < spo2Min);
+
+    return _VitalBucket30m(
+      slotStart: slotStart,
+      slotEnd: slotStart.add(const Duration(minutes: 30)),
+      avgHr: avgHr,
+      minHr: minHr,
+      maxHr: maxHr,
+      avgSpo2: avgSpo2,
+      minSpo2: minSpo2,
+      maxSpo2: maxSpo2,
+      count: items.length,
+      warn: anyWarn || avgWarn,
+    );
+  }).toList();
+}
+
 /// Màn hình Chi tiết Đồng hồ AI (Tab "Chỉ số" & màn hình chi tiết) + UC-14 Lịch sử & Biểu đồ.
 class HealthScreen extends StatefulWidget {
   const HealthScreen({
@@ -109,22 +196,34 @@ class _HealthScreenState extends State<HealthScreen> {
       _resolvedElderId = elderId;
 
       final DateTime now = DateTime.now();
+      final DateTime todayStart = DateTime(now.year, now.month, now.day);
       final DateTime from = switch (_range) {
-        '7d' => now.subtract(const Duration(days: 7)),
-        '30d' => now.subtract(const Duration(days: 30)),
-        _ => DateTime(now.year, now.month, now.day),
+        '7d' => todayStart.subtract(const Duration(days: 6)),
+        '30d' => todayStart.subtract(const Duration(days: 29)),
+        _ => todayStart,
       };
 
-      final Map<String, dynamic> vitalRes = await CareNestSession
-          .instance.apiClient
-          .get(
-        '/vital-records?elderId=$elderId&from=${_isoLocal(from)}&to=${_isoLocal(now)}&page=0&size=100',
-      );
-      final dynamic pageObj = vitalRes['data'] ?? vitalRes;
-      final List<dynamic> items = (pageObj is Map<String, dynamic>
-              ? pageObj['items'] as List<dynamic>?
-              : null) ??
-          <dynamic>[];
+      final List<dynamic> items = <dynamic>[];
+      int page = 0;
+      int totalPages = 1;
+      while (page < totalPages && page < 10) {
+        final Map<String, dynamic> vitalRes = await CareNestSession
+            .instance.apiClient
+            .get(
+          '/vital-records?elderId=$elderId&from=${_isoLocal(from)}&to=${_isoLocal(now)}&page=$page&size=100',
+        );
+        final dynamic pageObj = vitalRes['data'] ?? vitalRes;
+        final List<dynamic> pageItems = (pageObj is Map<String, dynamic>
+                ? pageObj['items'] as List<dynamic>?
+                : null) ??
+            <dynamic>[];
+        items.addAll(pageItems);
+        totalPages = (pageObj is Map<String, dynamic>
+                ? (pageObj['totalPages'] as num?)?.toInt()
+                : null) ??
+            1;
+        page++;
+      }
 
       final List<_VitalPoint> parsed = <_VitalPoint>[];
       for (final dynamic raw in items) {
@@ -279,7 +378,7 @@ class _HealthScreenState extends State<HealthScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      isSoloElder ? 'Đồng hồ của tôi' : 'Chi tiết Đồng hồ AI',
+                      isSoloElder ? 'Đồng hồ của tôi' : 'Chỉ Số Sức Khỏe',
                       style: const TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.w700,
@@ -823,24 +922,43 @@ class _VitalHistorySection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final List<int> hrs = records
-        .map((r) => r.heartRate)
+    final List<_VitalBucket30m> buckets = _build30mBuckets(
+      records,
+      hrLow: _hrLowSafe(hrLow),
+      hrHigh: hrHigh,
+      spo2Min: spo2Min,
+    );
+    final List<int> hrs = buckets
+        .map((b) => b.avgHr)
         .whereType<int>()
         .toList();
-    final List<int> spo2s = records
-        .map((r) => r.spo2)
+    final List<int> spo2s = buckets
+        .map((b) => b.avgSpo2)
         .whereType<int>()
         .toList();
 
     final String hrAvg = hrs.isNotEmpty
         ? (hrs.reduce((a, b) => a + b) / hrs.length).round().toString()
         : '--';
-    final String hrMinMax = hrs.isNotEmpty
-        ? '${hrs.reduce(math.min)}–${hrs.reduce(math.max)}'
+    final List<int> allMinHrs =
+        buckets.map((b) => b.minHr).whereType<int>().toList();
+    final List<int> allMaxHrs =
+        buckets.map((b) => b.maxHr).whereType<int>().toList();
+    final String hrMinMax = allMinHrs.isNotEmpty && allMaxHrs.isNotEmpty
+        ? '${allMinHrs.reduce(math.min)}–${allMaxHrs.reduce(math.max)}'
         : '--';
     final String spo2Avg = spo2s.isNotEmpty
         ? '${(spo2s.reduce((a, b) => a + b) / spo2s.length).round()}%'
         : '--';
+
+    final DateTime now = DateTime.now();
+    final DateTime todayStart = DateTime(now.year, now.month, now.day);
+    final DateTime axisStart = switch (range) {
+      '7d' => todayStart.subtract(const Duration(days: 6)),
+      '30d' => todayStart.subtract(const Duration(days: 29)),
+      _ => todayStart,
+    };
+    final DateTime axisEnd = todayStart.add(const Duration(days: 1));
 
     return Container(
       padding: const EdgeInsets.all(17),
@@ -852,27 +970,13 @@ class _VitalHistorySection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Lịch sử chỉ số & Biểu đồ',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-              ),
-              Text(
-                '${records.length} lần đo',
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textSecondary,
-                ),
-              ),
-            ],
+          const Text(
+            'Lịch sử chỉ số & Biểu đồ',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary,
+            ),
           ),
           const SizedBox(height: 10),
           Row(
@@ -944,88 +1048,39 @@ class _VitalHistorySection extends StatelessWidget {
             const SizedBox(height: 12),
             const _LegendDot(
               color: Color(0xFFDC2626),
-              label: 'Nhịp tim (bpm)',
+              label: 'Nhịp tim TB mỗi 30 phút (bpm)',
             ),
             const SizedBox(height: 6),
-            SizedBox(
-              height: 135,
-              child: CustomPaint(
-                painter: _VitalChartPainter(
-                  values: records.reversed
-                      .map((p) => p.heartRate?.toDouble())
-                      .toList(),
-                  minVal: 0,
-                  maxVal: 150,
-                  ticks: const <int>[0, 30, 60, 90, 120, 150],
-                  color: const Color(0xFFDC2626),
-                ),
-                child: Container(),
-              ),
+            _InteractiveVitalChart(
+              height: 165,
+              buckets: buckets,
+              useHeartRate: true,
+              axisStart: axisStart,
+              axisEnd: axisEnd,
+              range: range,
+              minVal: 0,
+              maxVal: 150,
+              ticks: const <int>[0, 30, 60, 90, 120, 150],
+              color: const Color(0xFFDC2626),
             ),
             const SizedBox(height: 14),
             const _LegendDot(
               color: AppColors.primary,
-              label: 'Oxy máu · SpO2 (%)',
+              label: 'Oxy máu TB mỗi 30 phút · SpO2 (%)',
             ),
             const SizedBox(height: 6),
-            SizedBox(
-              height: 115,
-              child: CustomPaint(
-                painter: _VitalChartPainter(
-                  values: records.reversed
-                      .map((p) => p.spo2?.toDouble())
-                      .toList(),
-                  minVal: 70,
-                  maxVal: 100,
-                  ticks: const <int>[70, 80, 90, 100],
-                  color: AppColors.primary,
-                ),
-                child: Container(),
-              ),
+            _InteractiveVitalChart(
+              height: 140,
+              buckets: buckets,
+              useHeartRate: false,
+              axisStart: axisStart,
+              axisEnd: axisEnd,
+              range: range,
+              minVal: 70,
+              maxVal: 100,
+              ticks: const <int>[70, 80, 90, 100],
+              color: AppColors.primary,
             ),
-            const SizedBox(height: 12),
-            const Divider(height: 1),
-            const SizedBox(height: 8),
-            ...records.take(6).map((r) {
-              final bool hrWarn = r.heartRate != null &&
-                  (r.heartRate! < hrLow || r.heartRate! > hrHigh);
-              final bool spo2Warn = r.spo2 != null && r.spo2! < spo2Min;
-              final bool warn = r.isAbnormal || hrWarn || spo2Warn;
-              return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 5),
-                child: Row(
-                  children: [
-                    Icon(
-                      warn ? Icons.warning_amber_rounded : Icons.check_circle_outline,
-                      size: 16,
-                      color: warn
-                          ? const Color(0xFFDC2626)
-                          : const Color(0xFF15803D),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        formatTime(r.measuredAt),
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ),
-                    Text(
-                      '${r.heartRate ?? "--"} bpm · ${r.spo2 ?? "--"}%',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: warn
-                            ? const Color(0xFFDC2626)
-                            : AppColors.textPrimary,
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }),
           ],
         ],
       ),
@@ -1146,50 +1201,307 @@ class _LegendDot extends StatelessWidget {
   }
 }
 
-class _VitalChartPainter extends CustomPainter {
-  _VitalChartPainter({
-    required this.values,
+int _hrLowSafe(int hrLow) => hrLow > 0 ? hrLow : 50;
+
+class _InteractiveVitalChart extends StatefulWidget {
+  const _InteractiveVitalChart({
+    required this.height,
+    required this.buckets,
+    required this.useHeartRate,
+    required this.axisStart,
+    required this.axisEnd,
+    required this.range,
     required this.minVal,
     required this.maxVal,
     required this.ticks,
     required this.color,
   });
 
-  final List<double?> values;
+  final double height;
+  final List<_VitalBucket30m> buckets;
+  final bool useHeartRate;
+  final DateTime axisStart;
+  final DateTime axisEnd;
+  final String range;
   final double minVal;
   final double maxVal;
   final List<int> ticks;
   final Color color;
 
   @override
+  State<_InteractiveVitalChart> createState() => _InteractiveVitalChartState();
+}
+
+class _InteractiveVitalChartState extends State<_InteractiveVitalChart> {
+  DateTime? _selectedSlot;
+
+  void _selectAt(double localX, double width) {
+    const double leftPad = 6;
+    const double rightGutter = 32;
+    final double plotW = width - leftPad - rightGutter;
+    final int totalMs = widget.axisEnd.millisecondsSinceEpoch -
+        widget.axisStart.millisecondsSinceEpoch;
+    if (plotW <= 0 || totalMs <= 0 || widget.buckets.isEmpty) return;
+
+    _VitalBucket30m? nearest;
+    double bestDist = double.infinity;
+    for (final _VitalBucket30m b in widget.buckets) {
+      final int? v = widget.useHeartRate ? b.avgHr : b.avgSpo2;
+      if (v == null) continue;
+      final DateTime center = b.slotStart.add(const Duration(minutes: 15));
+      final double t = (center.millisecondsSinceEpoch -
+              widget.axisStart.millisecondsSinceEpoch) /
+          totalMs;
+      if (t < 0.0 || t > 1.0) continue;
+      final double bx = leftPad + t * plotW;
+      final double dist = (localX - bx).abs();
+      if (dist < bestDist) {
+        bestDist = dist;
+        nearest = b;
+      }
+    }
+    if (nearest != null) {
+      setState(() => _selectedSlot = nearest!.slotStart);
+    }
+  }
+
+  String _formatSlotWindow(_VitalBucket30m b) {
+    final String sH = b.slotStart.hour.toString().padLeft(2, '0');
+    final String sM = b.slotStart.minute.toString().padLeft(2, '0');
+    final String eH = (b.slotEnd.hour == 0 && b.slotEnd.minute == 0)
+        ? '24'
+        : b.slotEnd.hour.toString().padLeft(2, '0');
+    final String eM = b.slotEnd.minute.toString().padLeft(2, '0');
+    if (widget.range == 'today') {
+      return '$sH:$sM–$eH:$eM';
+    }
+    final String dd = b.slotStart.day.toString().padLeft(2, '0');
+    final String mo = b.slotStart.month.toString().padLeft(2, '0');
+    return '$sH:$sM–$eH:$eM · $dd/$mo';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _VitalBucket30m? selected;
+    if (_selectedSlot != null) {
+      for (final _VitalBucket30m b in widget.buckets) {
+        if (b.slotStart == _selectedSlot) {
+          final int? v = widget.useHeartRate ? b.avgHr : b.avgSpo2;
+          if (v != null) selected = b;
+          break;
+        }
+      }
+    }
+
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final double width = constraints.maxWidth;
+        const double leftPad = 6;
+        const double rightGutter = 32;
+        final double plotW = width - leftPad - rightGutter;
+        final int totalMs = widget.axisEnd.millisecondsSinceEpoch -
+            widget.axisStart.millisecondsSinceEpoch;
+
+        double? selectedX;
+        if (selected != null && totalMs > 0 && plotW > 0) {
+          final DateTime center =
+              selected.slotStart.add(const Duration(minutes: 15));
+          final double t = (center.millisecondsSinceEpoch -
+                  widget.axisStart.millisecondsSinceEpoch) /
+              totalMs;
+          if (t >= 0.0 && t <= 1.0) {
+            selectedX = leftPad + t * plotW;
+          }
+        }
+
+        const double tooltipW = 142;
+        final double tooltipLeft = selectedX != null
+            ? (selectedX - tooltipW / 2)
+                .clamp(leftPad, math.max(leftPad, width - rightGutter - tooltipW))
+            : leftPad;
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: 52,
+              child: selected == null
+                  ? Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'Chạm hoặc kéo trên biểu đồ để xem mức trung bình & giờ đo',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.textSecondary.withValues(alpha: 0.85),
+                          fontStyle: FontStyle.italic,
+                        ),
+                      ),
+                    )
+                  : Stack(
+                      children: [
+                        Positioned(
+                          left: tooltipLeft,
+                          top: 0,
+                          width: tooltipW,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF1E293B),
+                              borderRadius: BorderRadius.circular(12),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x1F0F172A),
+                                  blurRadius: 8,
+                                  offset: Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                RichText(
+                                  text: TextSpan(
+                                    children: [
+                                      TextSpan(
+                                        text: widget.useHeartRate
+                                            ? 'TB ${selected.avgHr ?? "--"} '
+                                            : 'TB ${selected.avgSpo2 ?? "--"}',
+                                        style: const TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w800,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                      TextSpan(
+                                        text: widget.useHeartRate ? 'BPM' : '%',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: Color(0xFFCBD5E1),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 1),
+                                Text(
+                                  _formatSlotWindow(selected),
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w500,
+                                    color: Color(0xFFCBD5E1),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapDown: (TapDownDetails d) =>
+                  _selectAt(d.localPosition.dx, width),
+              onHorizontalDragStart: (DragStartDetails d) =>
+                  _selectAt(d.localPosition.dx, width),
+              onHorizontalDragUpdate: (DragUpdateDetails d) =>
+                  _selectAt(d.localPosition.dx, width),
+              child: SizedBox(
+                height: widget.height,
+                width: double.infinity,
+                child: CustomPaint(
+                  painter: _VitalChartPainter(
+                    buckets: widget.buckets,
+                    useHeartRate: widget.useHeartRate,
+                    axisStart: widget.axisStart,
+                    axisEnd: widget.axisEnd,
+                    range: widget.range,
+                    minVal: widget.minVal,
+                    maxVal: widget.maxVal,
+                    ticks: widget.ticks,
+                    color: widget.color,
+                    selectedSlot: selected?.slotStart,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _VitalChartPainter extends CustomPainter {
+  _VitalChartPainter({
+    required this.buckets,
+    required this.useHeartRate,
+    required this.axisStart,
+    required this.axisEnd,
+    required this.range,
+    required this.minVal,
+    required this.maxVal,
+    required this.ticks,
+    required this.color,
+    this.selectedSlot,
+  });
+
+  final List<_VitalBucket30m> buckets;
+  final bool useHeartRate;
+  final DateTime axisStart;
+  final DateTime axisEnd;
+  final String range;
+  final double minVal;
+  final double maxVal;
+  final List<int> ticks;
+  final Color color;
+  final DateTime? selectedSlot;
+
+  @override
   void paint(Canvas canvas, Size size) {
-    const double leftGutter = 32;
+    const double leftPad = 6;
+    const double rightGutter = 32;
     const double topPad = 8;
-    const double bottomPad = 8;
-    final double plotW = size.width - leftGutter - 6;
+    const double bottomPad = 22;
+    final double plotW = size.width - leftPad - rightGutter;
     final double plotH = size.height - topPad - bottomPad;
 
     final Paint gridPaint = Paint()
       ..color = const Color(0xFFE2E8F0)
       ..strokeWidth = 1;
 
+    final Paint borderPaint = Paint()
+      ..color = const Color(0xFFCBD5E1)
+      ..strokeWidth = 1
+      ..style = PaintingStyle.stroke;
+
     double yFor(double v) {
       final double norm = ((v - minVal) / (maxVal - minVal)).clamp(0.0, 1.0);
       return topPad + plotH - norm * plotH;
     }
 
+    canvas.drawRect(
+      Rect.fromLTWH(leftPad, topPad, plotW, plotH),
+      borderPaint,
+    );
+
     for (final int tick in ticks) {
       final double y = yFor(tick.toDouble());
       canvas.drawLine(
-        Offset(leftGutter, y),
-        Offset(leftGutter + plotW, y),
+        Offset(leftPad, y),
+        Offset(leftPad + plotW, y),
         gridPaint,
       );
       final TextPainter tp = TextPainter(
         text: TextSpan(
           text: '$tick',
           style: const TextStyle(
-            fontSize: 10,
+            fontSize: 10.5,
             color: AppColors.textSecondary,
             fontWeight: FontWeight.w500,
           ),
@@ -1198,43 +1510,130 @@ class _VitalChartPainter extends CustomPainter {
       )..layout();
       tp.paint(
         canvas,
-        Offset(leftGutter - tp.width - 6, y - tp.height / 2),
+        Offset(leftPad + plotW + 6, y - tp.height / 2),
       );
     }
 
-    if (values.isEmpty) return;
-
-    final Paint linePaint = Paint()
-      ..color = color
-      ..strokeWidth = 2.2
-      ..style = PaintingStyle.stroke;
-    final Paint dotPaint = Paint()
-      ..color = color
-      ..style = PaintingStyle.fill;
-
-    final Path path = Path();
-    bool started = false;
-    final int n = values.length;
-    for (int i = 0; i < n; i++) {
-      final double? v = values[i];
-      if (v == null) continue;
-      final double x =
-          leftGutter + (n == 1 ? plotW / 2 : (i / (n - 1)) * plotW);
-      final double y = yFor(v);
-      if (!started) {
-        path.moveTo(x, y);
-        started = true;
-      } else {
-        path.lineTo(x, y);
-      }
-      canvas.drawCircle(Offset(x, y), 3.0, dotPaint);
+    // Trục thời gian ở đáy biểu đồ
+    final List<(double, String)> xLabels = <(double, String)>[];
+    if (range == 'today') {
+      const List<(double, String)> dayMarks = <(double, String)>[
+        (0.0, '00:00'),
+        (0.25, '06:00'),
+        (0.5, '12:00'),
+        (0.75, '18:00'),
+        (1.0, '24:00'),
+      ];
+      xLabels.addAll(dayMarks);
+    } else {
+      final DateTime mid = axisStart.add(
+        Duration(
+          milliseconds:
+              ((axisEnd.millisecondsSinceEpoch - axisStart.millisecondsSinceEpoch) / 2)
+                  .round(),
+        ),
+      );
+      final DateTime endLabelDt = axisEnd.subtract(const Duration(days: 1));
+      String fmtDay(DateTime d) =>
+          '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}';
+      xLabels.addAll(<(double, String)>[
+        (0.0, fmtDay(axisStart)),
+        (0.5, fmtDay(mid)),
+        (1.0, fmtDay(endLabelDt)),
+      ]);
     }
-    if (started) {
-      canvas.drawPath(path, linePaint);
+
+    for (final (double frac, String label) in xLabels) {
+      final double x = leftPad + frac * plotW;
+      if (frac > 0 && frac < 1) {
+        canvas.drawLine(
+          Offset(x, topPad),
+          Offset(x, topPad + plotH),
+          gridPaint,
+        );
+      }
+      final TextPainter tp = TextPainter(
+        text: TextSpan(
+          text: label,
+          style: const TextStyle(
+            fontSize: 10,
+            color: AppColors.textSecondary,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      double dx = x - tp.width / 2;
+      if (frac == 0.0) dx = leftPad;
+      if (frac == 1.0) dx = leftPad + plotW - tp.width;
+      tp.paint(canvas, Offset(dx, topPad + plotH + 5));
+    }
+
+    final int totalMs =
+        axisEnd.millisecondsSinceEpoch - axisStart.millisecondsSinceEpoch;
+    if (totalMs <= 0 || buckets.isEmpty) return;
+
+    final double barWidth = switch (range) {
+      'today' => math.max(3.4, (plotW / 48) * 0.56),
+      '7d' => 2.8,
+      _ => 2.2,
+    };
+
+    final Paint capsulePaint = Paint()
+      ..color = color
+      ..strokeWidth = barWidth
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+
+    final Paint selectedLinePaint = Paint()
+      ..color = const Color(0xFF64748B)
+      ..strokeWidth = 1.1;
+
+    final Paint selectedCapsulePaint = Paint()
+      ..color = color
+      ..strokeWidth = barWidth + 2.0
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+
+    for (final _VitalBucket30m b in buckets) {
+      final int? vAvg = useHeartRate ? b.avgHr : b.avgSpo2;
+      if (vAvg == null) continue;
+      final DateTime center = b.slotStart.add(const Duration(minutes: 15));
+      final double t =
+          (center.millisecondsSinceEpoch - axisStart.millisecondsSinceEpoch) /
+              totalMs;
+      if (t < 0.0 || t > 1.0) continue;
+
+      final double x = leftPad + t * plotW;
+      final bool isSelected =
+          selectedSlot != null && b.slotStart == selectedSlot;
+      if (isSelected) {
+        canvas.drawLine(
+          Offset(x, 0),
+          Offset(x, topPad + plotH),
+          selectedLinePaint,
+        );
+      }
+
+      final double yAvg = yFor(vAvg.toDouble());
+      final Paint paint = isSelected ? selectedCapsulePaint : capsulePaint;
+      final int vLow = (useHeartRate ? b.minHr : b.minSpo2) ?? vAvg;
+      final int vHigh = (useHeartRate ? b.maxHr : b.maxSpo2) ?? vAvg;
+      final double yBottom = yFor(vLow.toDouble());
+      final double yTop = yFor(vHigh.toDouble());
+      if ((yBottom - yTop).abs() < 1.0) {
+        canvas.drawLine(Offset(x, yAvg), Offset(x, yAvg), paint);
+      } else {
+        canvas.drawLine(Offset(x, yBottom), Offset(x, yTop), paint);
+      }
     }
   }
 
   @override
   bool shouldRepaint(covariant _VitalChartPainter oldDelegate) =>
-      oldDelegate.values != values || oldDelegate.color != color;
+      oldDelegate.buckets != buckets ||
+      oldDelegate.color != color ||
+      oldDelegate.range != range ||
+      oldDelegate.useHeartRate != useHeartRate ||
+      oldDelegate.selectedSlot != selectedSlot;
 }

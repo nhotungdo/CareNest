@@ -12,4 +12,5 @@ public record DeviceInventoryResponse(
         DeviceInventoryStatus inventoryStatus,
         String assignedElderId,
         String assignedElderName,
-        LocalDateTime assignedAt) {}
+        LocalDateTime assignedAt,
+        LocalDateTime createdAt) {}

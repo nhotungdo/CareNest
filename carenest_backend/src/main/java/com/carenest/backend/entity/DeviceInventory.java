@@ -22,7 +22,7 @@ import org.hibernate.type.SqlTypes;
 public class DeviceInventory {
     @Id
     @GeneratedValue
-    @UuidGenerator
+    @UuidGenerator(algorithm = SequentialDeviceUuidGenerator.class)
     @JdbcTypeCode(SqlTypes.CHAR)
     @Column(name = "id", nullable = false, length = 36)
     private String id;

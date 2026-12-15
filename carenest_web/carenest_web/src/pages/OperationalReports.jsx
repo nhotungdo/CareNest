@@ -19,7 +19,6 @@ function BarRow({ label, value, max, color }) {
 }
 
 export default function OperationalReports() {
-  const [days, setDays] = useState(30);
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -33,14 +32,14 @@ export default function OperationalReports() {
     setLoading(true);
     setError('');
     try {
-      const data = await carenestApi.getOperationalReport(days);
+      const data = await carenestApi.getOperationalReport(30);
       setReport(data);
     } catch (err) {
       setError(err?.message || 'Không tải được báo cáo vận hành');
     } finally {
       setLoading(false);
     }
-  }, [days, isLive]);
+  }, [isLive]);
 
   useEffect(() => {
     loadReport();
@@ -55,22 +54,9 @@ export default function OperationalReports() {
   return (
     <>
       <PageHead
-        title="Báo cáo Vận hành & Chất lượng Dịch vụ (UC-39)"
+        title="Báo cáo Vận hành & Chất lượng Dịch vụ"
         sub="Tổng hợp KPI sự cố, chất lượng Caregiver, thiết bị và hiệu suất theo người cao tuổi"
-      >
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {[7, 30, 90].map((d) => (
-            <button
-              key={d}
-              type="button"
-              className={days === d ? 'btn primary' : 'btn soft'}
-              onClick={() => setDays(d)}
-            >
-              {d} ngày
-            </button>
-          ))}
-        </div>
-      </PageHead>
+      />
 
       {!isLive && (
         <div className="card" style={{ padding: 14, marginBottom: 14, borderColor: '#fde68a', background: '#fffbeb', color: '#92400e' }}>
@@ -95,7 +81,7 @@ export default function OperationalReports() {
         </div>
         <div className="card stat">
           <div>
-            <small>Sự cố ({days} ngày)</small>
+            <small>Sự cố</small>
             <strong>{incidents.total ?? 0}</strong>
             <small>Đã xử lý: {incidents.resolved ?? 0} · Đang mở: {incidents.open ?? 0}</small>
           </div>
@@ -144,7 +130,7 @@ export default function OperationalReports() {
             <thead>
               <tr>
                 <th>Họ tên Người cao tuổi</th>
-                <th>Số cảnh báo ({days} ngày)</th>
+                <th>Số cảnh báo</th>
                 <th>Lần đo sinh hiệu</th>
                 <th>Dịch vụ đã đặt</th>
               </tr>

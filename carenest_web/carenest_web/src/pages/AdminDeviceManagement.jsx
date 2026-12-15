@@ -6,6 +6,17 @@ import { useStore } from '../store.jsx';
 
 const MAX_EXCEL_SIZE = 5 * 1024 * 1024;
 
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 function formatDateTime(iso) {
   if (!iso) return '—';
   const d = new Date(iso);
@@ -49,6 +60,36 @@ const NAME_ALIASES = ['ten', 'ten thiet bi', 'model', 'model name', 'name', 'dev
 const SERIAL_ALIASES = ['seri', 'serial', 'ma serial', 'ma seri', 'serial number', 'serial_number', 'so seri'];
 const ID_ALIASES = ['id', 'id ho so', 'ma ho so', 'elder id', 'elder_id', 'ho so', 'ho so nguoi dung', 'user id', 'id nguoi dung'];
 const TYPE_ALIASES = ['loai', 'loai thiet bi', 'type', 'device type', 'device_type'];
+
+function parseCsvRows(text) {
+  const clean = String(text || '').replace(/^\uFEFF/, '');
+  const lines = clean.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  if (!lines.length) return [];
+  const delimiter = lines[0].includes(';') && !lines[0].includes(',') ? ';' : ',';
+  return lines.map((line) => {
+    const cells = [];
+    let current = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i += 1) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQuotes && line[i + 1] === '"') {
+          current += '"';
+          i += 1;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (ch === delimiter && !inQuotes) {
+        cells.push(current.trim());
+        current = '';
+      } else {
+        current += ch;
+      }
+    }
+    cells.push(current.trim());
+    return cells;
+  });
+}
 
 function DeviceEditModal({ item, elders, onSave, onClose }) {
   const isNew = !item;
@@ -192,7 +233,7 @@ function DeviceEditModal({ item, elders, onSave, onClose }) {
   );
 }
 
-function DeviceExcelImportModal({ elders, onImported, onClose }) {
+function DeviceExcelImportModal({ elders, existingItems = [], onImported }) {
   const inputRef = useRef(null);
   const [fileName, setFileName] = useState('');
   const [rows, setRows] = useState([]);
@@ -205,13 +246,34 @@ function DeviceExcelImportModal({ elders, onImported, onClose }) {
     return map;
   }, [elders]);
 
+  const existingSerialMap = useMemo(() => {
+    const map = new Map();
+    existingItems.forEach((item) => {
+      if (item?.serialNumber) {
+        map.set(String(item.serialNumber).trim().toUpperCase(), item);
+      }
+    });
+    return map;
+  }, [existingItems]);
+
+  const handleDownloadSampleCsv = () => {
+    const sample = [
+      'Tên thiết bị,Seri,ID,Loại',
+      'CareNest Cam Pro 2K,CAM-AI-101,,Camera AI',
+      'CareNest Watch S3,WATCH-AI-101,,Smartwatch AI',
+    ].join('\r\n');
+    const blob = new Blob([`\uFEFF${sample}`], { type: 'text/csv;charset=utf-8;' });
+    downloadBlob(blob, 'Mau_NhapKho_ThietBi.csv');
+  };
+
   const handleFile = async (file) => {
     setParseError('');
     setRows([]);
     setFileName('');
     if (!file) return;
-    if (!file.name.toLowerCase().endsWith('.xlsx')) {
-      setParseError('Chỉ hỗ trợ file Excel định dạng .xlsx.');
+    const lowerName = file.name.toLowerCase();
+    if (!lowerName.endsWith('.xlsx') && !lowerName.endsWith('.csv')) {
+      setParseError('Chỉ hỗ trợ file Excel (.xlsx) hoặc CSV (.csv).');
       return;
     }
     if (file.size > MAX_EXCEL_SIZE) {
@@ -219,13 +281,20 @@ function DeviceExcelImportModal({ elders, onImported, onClose }) {
       return;
     }
     try {
-      const sheets = await readXlsxFile(file);
-      const firstSheet = sheets[0];
-      if (!firstSheet || !firstSheet.data?.length) {
-        setParseError('File Excel trống, không có dữ liệu.');
+      let tableRows = [];
+      if (lowerName.endsWith('.csv')) {
+        const text = await file.text();
+        tableRows = parseCsvRows(text);
+      } else {
+        const sheets = await readXlsxFile(file);
+        const firstSheet = sheets[0];
+        tableRows = firstSheet?.data || [];
+      }
+      if (!tableRows.length) {
+        setParseError('File trống, không có dữ liệu.');
         return;
       }
-      const [headerRow = [], ...bodyRows] = firstSheet.data;
+      const [headerRow = [], ...bodyRows] = tableRows;
       const headers = headerRow.map(normalizeHeader);
 
       const nameIdx = findColumnIndex(headers, NAME_ALIASES);
@@ -259,6 +328,10 @@ function DeviceExcelImportModal({ elders, onImported, onClose }) {
         if (serialNumber) {
           const key = serialNumber.toUpperCase();
           if (seenSerials.has(key)) errors.push(`Trùng Serial trong file (${serialNumber})`);
+          if (existingSerialMap.has(key)) {
+            const dup = existingSerialMap.get(key);
+            errors.push(`Trùng Serial đã có trong kho (${dup.serialNumber})`);
+          }
           seenSerials.add(key);
         }
 
@@ -319,13 +392,18 @@ function DeviceExcelImportModal({ elders, onImported, onClose }) {
 
   return (
     <div className="stack">
-      <div className="info-box">
-        <b>Định dạng file Excel từ nhà cung cấp (.xlsx):</b>
-        <div style={{ marginTop: 6, fontSize: 13 }}>
-          Cột bắt buộc: <b>Tên</b> (hoặc <b>Tên thiết bị / Model</b>), <b>Seri</b> (hoặc <b>Serial / Mã Serial</b>).
-          <br />
-          Cột tùy chọn: <b>ID</b> (ID hồ sơ người dùng — nếu có sẽ tự động gắn thiết bị vào hồ sơ người dùng tương ứng), <b>Loại</b> (Camera AI / Smartwatch AI — tự nhận diện nếu để trống).
+      <div className="info-box row between wrap" style={{ gap: 10 }}>
+        <div style={{ flex: 1, minWidth: 260 }}>
+          <b>Định dạng file từ nhà cung cấp (.xlsx hoặc .csv):</b>
+          <div style={{ marginTop: 6, fontSize: 13 }}>
+            Cột bắt buộc: <b>Tên</b> (hoặc <b>Tên thiết bị / Model</b>), <b>Seri</b> (hoặc <b>Serial / Mã Serial</b>).
+            <br />
+            Cột tùy chọn: <b>ID</b> (ID hồ sơ người dùng — nếu có sẽ tự động gắn ngay), <b>Loại</b> (Camera AI / Smartwatch AI). Hệ thống tự tạo UUID thiết bị và chặn các mã Serial bị trùng.
+          </div>
         </div>
+        <Button variant="outline" icon="download" onClick={handleDownloadSampleCsv}>
+          Tải file mẫu CSV
+        </Button>
       </div>
 
       <section
@@ -339,18 +417,18 @@ function DeviceExcelImportModal({ elders, onImported, onClose }) {
       >
         <div className="row between wrap" style={{ gap: 12 }}>
           <div>
-            <b>{fileName ? `Đang xem: ${fileName}` : 'Kéo file .xlsx vào đây hoặc chọn từ máy (tối đa 5 MB)'}</b>
+            <b>{fileName ? `Đang xem: ${fileName}` : 'Kéo file .xlsx / .csv vào đây hoặc chọn từ máy (tối đa 5 MB)'}</b>
             <small style={{ display: 'block', opacity: 0.75 }}>
-              Hệ thống sẽ đối chiếu cột Seri và ID với hồ sơ người dùng trước khi lưu.
+              Hệ thống kiểm tra trùng Serial trong file + trong kho và đối chiếu cột ID trước khi lưu.
             </small>
           </div>
           <Button variant="tint" icon="folder_open" onClick={() => inputRef.current?.click()}>
-            Chọn file Excel (.xlsx)
+            Chọn file Excel / CSV
           </Button>
           <input
             ref={inputRef}
             type="file"
-            accept=".xlsx"
+            accept=".xlsx,.csv"
             hidden
             onChange={(e) => {
               handleFile(e.target.files?.[0]);
@@ -421,9 +499,6 @@ function DeviceExcelImportModal({ elders, onImported, onClose }) {
       )}
 
       <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
-        <Button variant="outline" onClick={onClose} disabled={importing}>
-          Đóng
-        </Button>
         <Button
           variant="primary"
           icon="cloud_upload"
@@ -445,6 +520,7 @@ export default function AdminDeviceManagement() {
   const [invError, setInvError] = useState('');
   const [typeFilter, setTypeFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [exporting, setExporting] = useState(false);
 
   const loadData = useCallback(async () => {
     setInvLoading(true);
@@ -477,6 +553,7 @@ export default function AdminDeviceManagement() {
       if (typeFilter !== 'ALL' && item.deviceType !== typeFilter) return false;
       if (statusFilter !== 'ALL' && item.inventoryStatus !== statusFilter) return false;
       return match(
+        item.id || '',
         item.serialNumber,
         item.modelName,
         item.deviceType,
@@ -514,22 +591,36 @@ export default function AdminDeviceManagement() {
 
   const openImportModal = () => {
     setModal({
-      title: 'Import danh sách thiết bị từ Excel nhà cung cấp',
+      title: 'Import danh sách thiết bị từ Excel / CSV nhà cung cấp',
       className: 'modal-wide',
       content: (
         <DeviceExcelImportModal
           elders={elders}
-          onClose={() => setModal(null)}
+          existingItems={inventory?.items || []}
           onImported={(res) => {
             if (res?.summary) setInventory(res.summary);
             setModal(null);
-            notify(
-              `Import thành công: thêm mới ${res?.createdCount ?? 0} thiết bị, cập nhật ${res?.updatedCount ?? 0} thiết bị.`
-            );
+            notify(`Import thành công ${res?.createdCount ?? 0} thiết bị mới vào kho.`);
           }}
         />
       ),
     });
+  };
+
+  const handleExportExcel = async () => {
+    setExporting(true);
+    try {
+      const blob = await carenestApi.exportDeviceInventoryExcel({
+        deviceType: typeFilter,
+        status: statusFilter,
+      });
+      downloadBlob(blob, 'danh-sach-thiet-bi-kho.xlsx');
+      notify('Đã xuất file Excel danh sách thiết bị.');
+    } catch (err) {
+      notify(err?.message || 'Không thể xuất file Excel.');
+    } finally {
+      setExporting(false);
+    }
   };
 
   const handleDelete = async (item) => {
@@ -549,9 +640,18 @@ export default function AdminDeviceManagement() {
         title="Quản lý thiết bị & Kho Serial"
         sub="Quản lý kho Camera AI, Smartwatch AI, import danh sách Excel từ nhà cung cấp và gắn Serial với ID hồ sơ người dùng"
       >
-        <div className="row" style={{ gap: 8 }}>
+        <div className="row wrap" style={{ gap: 8 }}>
           <Button variant="outline" icon="add" onClick={() => openEditModal(null)}>
             Thêm thiết bị
+          </Button>
+          <Button
+            variant="primary"
+            icon="download"
+            className="lg"
+            onClick={handleExportExcel}
+            disabled={exporting}
+          >
+            {exporting ? 'Đang xuất...' : 'Export Excel thiết bị'}
           </Button>
           <Button variant="primary" icon="upload_file" className="lg" onClick={openImportModal}>
             Import Excel thiết bị
@@ -625,12 +725,13 @@ export default function AdminDeviceManagement() {
           ) : (
             <Table
               head={[
-                'Mã Serial',
+                'Mã Serial / ID',
                 'Tên thiết bị / Model',
                 'Loại thiết bị',
                 'Trạng thái kho',
+                'Ngày giờ nhập kho',
                 'ID & Hồ sơ người dùng',
-                'Thời điểm gán',
+                'Thời điểm match',
                 'Thao tác',
               ]}
               empty={invLoading ? 'Đang tải dữ liệu kho từ Backend...' : 'Không có thiết bị phù hợp bộ lọc.'}
@@ -639,6 +740,7 @@ export default function AdminDeviceManagement() {
                 <tr key={item.id}>
                   <td>
                     <b>{item.serialNumber}</b>
+                    <small style={{ display: 'block', opacity: 0.65 }}>{item.id}</small>
                   </td>
                   <td>{item.modelName || '—'}</td>
                   <td>
@@ -663,6 +765,7 @@ export default function AdminDeviceManagement() {
                           : 'Sẵn sàng trong kho'}
                     </Badge>
                   </td>
+                  <td>{formatDateTime(item.createdAt)}</td>
                   <td>
                     {item.assignedElderName ? (
                       <div>
