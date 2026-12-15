@@ -146,12 +146,16 @@ public class CameraStreamController {
                 serialNumber, videoBytes, contentType, durationSeconds, triggerType));
     }
 
-    /** Danh sách các đoạn video đã tự động ghi hình (cho cả Staff và Family Member xem lại). */
+    /** Danh sách các đoạn video đã tự động ghi hình (hỗ trợ lọc theo ngày YYYY-MM-DD cho thanh tua 0h–24h). */
     @GetMapping("/{serialNumber}/recordings")
     public ApiResponse<List<CameraRecordingView>> listRecordings(
             @AuthenticationPrincipal CustomUserDetails actor,
             @PathVariable String serialNumber,
+            @RequestParam(required = false) String date,
             @RequestParam(defaultValue = "20") int limit) {
+        if (date != null && !date.isBlank()) {
+            return ApiResponse.ok(recordingService.listRecordingsByDate(serialNumber, date, limit));
+        }
         return ApiResponse.ok(recordingService.listRecordings(serialNumber, limit));
     }
 

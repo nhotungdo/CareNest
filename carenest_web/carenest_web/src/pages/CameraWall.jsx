@@ -73,9 +73,16 @@ function CameraTile({
   const [playbackOpen, setPlaybackOpen] = useState(false);
   const [loadingRecordings, setLoadingRecordings] = useState(false);
   const [selectedRecording, setSelectedRecording] = useState(null);
+  const [selectedDate, setSelectedDate] = useState(() => {
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  });
   const [playbackUrl, setPlaybackUrl] = useState('');
   const [playbackError, setPlaybackError] = useState('');
   const [globalTime, setGlobalTime] = useState(0);
+  const [currentDaySec, setCurrentDaySec] = useState(0);
+  const [noDataGap, setNoDataGap] = useState(false);
   const [isPlayingRec, setIsPlayingRec] = useState(true);
   const aiStorageKey = `carenest.camWall.aiEnabled.${tile.serialNumber || tile.key}`;
   const [aiEnabled, setAiEnabled] = useState(() => {
@@ -149,16 +156,41 @@ function CameraTile({
     }
   };
 
+  const dateBounds = useMemo(() => {
+    const pad = (n) => String(n).padStart(2, '0');
+    const fmt = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const maxD = new Date();
+    const minD = new Date();
+    minD.setDate(maxD.getDate() - 30);
+    return { min: fmt(minD), max: fmt(maxD) };
+  }, []);
+
   const timeline = useMemo(() => {
-    const ordered = [...recordings].sort(
+    const [yy, mm, dd] = selectedDate.split('-').map(Number);
+    const sameDay = recordings.filter((rec) => {
+      const d = new Date(rec.recordedAt);
+      return d.getFullYear() === yy && d.getMonth() + 1 === mm && d.getDate() === dd;
+    });
+    const ordered = [...sameDay].sort(
       (a, b) => new Date(a.recordedAt).getTime() - new Date(b.recordedAt).getTime()
     );
+    const dayStartMs = new Date(`${selectedDate}T00:00:00`).getTime();
     let cursor = 0;
     const clips = ordered.map((rec) => {
       const dur = Math.max(1, Number(rec.durationSeconds) || 15);
       const endMs = new Date(rec.recordedAt).getTime();
       const startMs = endMs - dur * 1000;
-      const item = { ...rec, startOffset: cursor, duration: dur, startMs, endMs };
+      const dayStartSec = Math.max(0, Math.min(86400, (startMs - dayStartMs) / 1000));
+      const dayEndSec = Math.max(dayStartSec + 1, Math.min(86400, (endMs - dayStartMs) / 1000));
+      const item = {
+        ...rec,
+        startOffset: cursor,
+        duration: dur,
+        startMs,
+        endMs,
+        dayStartSec,
+        dayEndSec,
+      };
       cursor += dur;
       return item;
     });
@@ -168,18 +200,16 @@ function CameraTile({
       firstStartMs: clips[0]?.startMs || null,
       lastEndMs: clips[clips.length - 1]?.endMs || null,
     };
-  }, [recordings]);
+  }, [recordings, selectedDate]);
 
   const currentClockText = useMemo(() => {
-    if (!timeline.clips.length) return '';
-    const matchClip =
-      timeline.clips.find(
-        (c) => globalTime >= c.startOffset && globalTime < c.startOffset + c.duration
-      ) || timeline.clips[timeline.clips.length - 1];
-    const offsetInClip = Math.max(0, globalTime - matchClip.startOffset);
-    const ms = matchClip.startMs + Math.min(offsetInClip, matchClip.duration) * 1000;
-    return formatRecordingTime(new Date(ms).toISOString());
-  }, [timeline.clips, globalTime]);
+    const total = Math.max(0, Math.min(86399, Math.round(currentDaySec)));
+    const hh = String(Math.floor(total / 3600)).padStart(2, '0');
+    const mm = String(Math.floor((total % 3600) / 60)).padStart(2, '0');
+    const ss = String(total % 60).padStart(2, '0');
+    const [, m, d] = selectedDate.split('-');
+    return `${hh}:${mm}:${ss} · ${d}-${m}`;
+  }, [currentDaySec, selectedDate]);
 
   useEffect(() => {
     selectedRecordingRef.current = selectedRecording;
@@ -198,23 +228,43 @@ function CameraTile({
     return timeline.clips[timeline.clips.length - 1];
   }, [timeline.clips, selectedRecording]);
 
-  const loadRecordings = useCallback(async () => {
+  const loadRecordings = useCallback(async (targetDate = selectedDate) => {
     if (!tile.serialNumber) return;
     const token = getStoredSession()?.token || getAuthToken();
     if (!token) return;
     setLoadingRecordings(true);
     try {
       const res = await fetch(
-        `/api/v1/camera-streams/${encodeURIComponent(tile.serialNumber)}/recordings?limit=50`,
+        `/api/v1/camera-streams/${encodeURIComponent(tile.serialNumber)}/recordings?date=${encodeURIComponent(targetDate)}&limit=500`,
         { headers: { Authorization: `Bearer ${token}` } }
       );
       if (res.ok) {
         const json = await res.json();
-        const items = Array.isArray(json?.data) ? json.data : [];
+        const rawItems = Array.isArray(json?.data) ? json.data : [];
+        const [yy, mm, dd] = targetDate.split('-').map(Number);
+        const items = rawItems.filter((rec) => {
+          const d = new Date(rec.recordedAt);
+          return d.getFullYear() === yy && d.getMonth() + 1 === mm && d.getDate() === dd;
+        });
         setRecordings(items);
-        if (items.length > 0 && !selectedRecordingRef.current) {
-          selectedRecordingRef.current = items[0];
-          setSelectedRecording(items[0]);
+        if (items.length > 0) {
+          const stillExists = selectedRecordingRef.current && items.some((it) => it.id === selectedRecordingRef.current.id);
+          if (!stillExists) {
+            const firstClip = items[0];
+            selectedRecordingRef.current = firstClip;
+            setSelectedRecording(firstClip);
+            const dayStartMs = new Date(`${targetDate}T00:00:00`).getTime();
+            const dur = Math.max(1, Number(firstClip.durationSeconds) || 15);
+            const startMs = new Date(firstClip.recordedAt).getTime() - dur * 1000;
+            setCurrentDaySec(Math.max(0, Math.min(86400, (startMs - dayStartMs) / 1000)));
+            setNoDataGap(false);
+          }
+        } else {
+          selectedRecordingRef.current = null;
+          setSelectedRecording(null);
+          setPlaybackUrl('');
+          setCurrentDaySec(0);
+          setNoDataGap(true);
         }
       }
     } catch {
@@ -222,11 +272,11 @@ function CameraTile({
     } finally {
       setLoadingRecordings(false);
     }
-  }, [tile.serialNumber]);
+  }, [tile.serialNumber, selectedDate]);
 
   useEffect(() => {
-    loadRecordings();
-  }, [tile.serialNumber]);
+    loadRecordings(selectedDate);
+  }, [tile.serialNumber, selectedDate, loadRecordings]);
 
   useEffect(() => {
     if (!playbackOpen) {
@@ -826,8 +876,30 @@ function CameraTile({
                 <b>Xem lại video tự động · {tile.elderName}</b>
                 <div><small>{tile.serialNumber} · {tile.roomName} · Lưu trữ cuốn chiếu 30 ngày</small></div>
               </div>
-              <div className="row tight">
-                <Button variant="outline" icon="refresh" onClick={loadRecordings} disabled={loadingRecordings}>
+              <div className="row tight" style={{ flexWrap: 'wrap' }}>
+                <input
+                  type="date"
+                  aria-label="Chọn ngày xem lại"
+                  value={selectedDate}
+                  min={dateBounds.min}
+                  max={dateBounds.max}
+                  onChange={(e) => {
+                    if (!e.target.value) return;
+                    selectedRecordingRef.current = null;
+                    setSelectedDate(e.target.value);
+                  }}
+                  style={{
+                    height: 36,
+                    padding: '0 10px',
+                    borderRadius: 10,
+                    border: '1px solid #cbd5e1',
+                    fontSize: 13,
+                    fontWeight: 600,
+                    color: '#0f172a',
+                    background: '#fff',
+                  }}
+                />
+                <Button variant="outline" icon="refresh" onClick={() => loadRecordings(selectedDate)} disabled={loadingRecordings}>
                   {loadingRecordings ? 'Đang tải...' : 'Làm mới'}
                 </Button>
                 <Button variant="outline" icon="close" onClick={() => setPlaybackOpen(false)}>
@@ -837,39 +909,59 @@ function CameraTile({
             </div>
 
             {playbackError && <small style={{ color: '#dc2626' }}>{playbackError}</small>}
-            {playbackUrl && activeClip ? (
+            {!loadingRecordings || activeClip ? (
               <div style={{ display: 'grid', gap: 10 }}>
-                <video
-                  ref={playbackVideoRef}
-                  src={playbackUrl}
-                  autoPlay
-                  playsInline
-                  onLoadedMetadata={(e) => {
-                    const vid = e.currentTarget;
-                    if (pendingSeekRef.current != null) {
-                      vid.currentTime = Math.min(pendingSeekRef.current, Math.max(0, vid.duration - 0.2));
-                      pendingSeekRef.current = null;
-                    }
-                    setIsPlayingRec(!vid.paused);
-                  }}
-                  onTimeUpdate={(e) => {
-                    setGlobalTime(activeClip.startOffset + (e.currentTarget.currentTime || 0));
-                  }}
-                  onPlay={() => setIsPlayingRec(true)}
-                  onPause={() => setIsPlayingRec(false)}
-                  onEnded={() => {
-                    const idx = timeline.clips.findIndex((c) => c.id === activeClip.id);
-                    if (idx >= 0 && idx + 1 < timeline.clips.length) {
-                      pendingSeekRef.current = 0;
-                      setSelectedRecording(timeline.clips[idx + 1]);
-                    } else {
-                      setIsPlayingRec(false);
-                    }
-                  }}
-                  style={{ width: '100%', maxHeight: 400, borderRadius: 12, background: '#0f172a' }}
-                />
+                {noDataGap || !playbackUrl || !activeClip ? (
+                  <div
+                    style={{
+                      width: '100%',
+                      height: 360,
+                      borderRadius: 12,
+                      background: '#000',
+                      color: '#cbd5e1',
+                      display: 'grid',
+                      placeItems: 'center',
+                      fontSize: 15,
+                      fontWeight: 700,
+                    }}
+                  >
+                    Không có dữ liệu
+                  </div>
+                ) : (
+                  <video
+                    ref={playbackVideoRef}
+                    src={playbackUrl}
+                    autoPlay
+                    playsInline
+                    onLoadedMetadata={(e) => {
+                      const vid = e.currentTarget;
+                      if (pendingSeekRef.current != null) {
+                        vid.currentTime = Math.min(pendingSeekRef.current, Math.max(0, vid.duration - 0.2));
+                        pendingSeekRef.current = null;
+                      }
+                      setIsPlayingRec(!vid.paused);
+                    }}
+                    onTimeUpdate={(e) => {
+                      const t = e.currentTarget.currentTime || 0;
+                      setGlobalTime(activeClip.startOffset + t);
+                      setCurrentDaySec(Math.min(86400, activeClip.dayStartSec + t));
+                    }}
+                    onPlay={() => setIsPlayingRec(true)}
+                    onPause={() => setIsPlayingRec(false)}
+                    onEnded={() => {
+                      const idx = timeline.clips.findIndex((c) => c.id === activeClip.id);
+                      if (idx >= 0 && idx + 1 < timeline.clips.length) {
+                        pendingSeekRef.current = 0;
+                        setSelectedRecording(timeline.clips[idx + 1]);
+                      } else {
+                        setIsPlayingRec(false);
+                      }
+                    }}
+                    style={{ width: '100%', maxHeight: 400, borderRadius: 12, background: '#000' }}
+                  />
+                )}
 
-                {/* Thanh tua liên tục kiểu YouTube theo thời gian thực */}
+                {/* Thanh tua 24 giờ (0h → 24h) dán đúng từng đoạn video theo khung giờ */}
                 <div
                   style={{
                     padding: '12px 14px',
@@ -880,31 +972,87 @@ function CameraTile({
                     gap: 8,
                   }}
                 >
-                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                  <div style={{ position: 'relative', height: 22, display: 'flex', alignItems: 'center' }}>
+                    <div
+                      style={{
+                        position: 'absolute',
+                        left: 0,
+                        right: 0,
+                        height: 10,
+                        borderRadius: 99,
+                        background: '#334155',
+                        overflow: 'hidden',
+                        pointerEvents: 'none',
+                      }}
+                    >
+                      {timeline.clips.map((c) => {
+                        const leftPct = (c.dayStartSec / 86400) * 100;
+                        const widthPct = Math.max(0.4, ((c.dayEndSec - c.dayStartSec) / 86400) * 100);
+                        return (
+                          <div
+                            key={c.id}
+                            style={{
+                              position: 'absolute',
+                              left: `${leftPct}%`,
+                              width: `${widthPct}%`,
+                              top: 0,
+                              bottom: 0,
+                              background: c.triggerType === 'ALERT' ? '#ef4444' : '#14b8a6',
+                            }}
+                          />
+                        );
+                      })}
+                    </div>
                     <input
                       type="range"
                       min={0}
-                      max={Math.max(1, timeline.totalSeconds)}
-                      step={0.5}
-                      value={Math.min(globalTime, Math.max(1, timeline.totalSeconds))}
+                      max={86400}
+                      step={1}
+                      value={Math.min(86400, Math.max(0, currentDaySec))}
                       onChange={(e) => {
                         const targetSec = Number(e.target.value);
-                        setGlobalTime(targetSec);
-                        const matchClip =
-                          timeline.clips.find(
-                            (c) => targetSec >= c.startOffset && targetSec < c.startOffset + c.duration
-                          ) || timeline.clips[timeline.clips.length - 1];
-                        if (!matchClip) return;
-                        const offsetInClip = Math.max(0, targetSec - matchClip.startOffset);
-                        if (matchClip.id === activeClip.id && playbackVideoRef.current) {
+                        setCurrentDaySec(targetSec);
+                        if (!timeline.clips.length) {
+                          setNoDataGap(true);
+                          return;
+                        }
+                        const matchClip = timeline.clips.find(
+                          (c) => targetSec >= c.dayStartSec && targetSec <= c.dayEndSec
+                        );
+                        if (!matchClip) {
+                          setNoDataGap(true);
+                          if (playbackVideoRef.current) {
+                            playbackVideoRef.current.pause();
+                          }
+                          return;
+                        }
+                        setNoDataGap(false);
+                        const offsetInClip = Math.max(
+                          0,
+                          Math.min(matchClip.duration, targetSec - matchClip.dayStartSec)
+                        );
+                        setGlobalTime(matchClip.startOffset + offsetInClip);
+                        if (activeClip && matchClip.id === activeClip.id && playbackVideoRef.current) {
                           playbackVideoRef.current.currentTime = offsetInClip;
                         } else {
                           pendingSeekRef.current = offsetInClip;
                           setSelectedRecording(matchClip);
                         }
                       }}
-                      style={{ width: '100%', accentColor: '#ef4444', cursor: 'pointer' }}
+                      style={{
+                        position: 'relative',
+                        width: '100%',
+                        margin: 0,
+                        accentColor: '#ef4444',
+                        background: 'transparent',
+                        cursor: 'pointer',
+                      }}
                     />
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: '#94a3b8' }}>
+                    {['00h', '03h', '06h', '09h', '12h', '15h', '18h', '21h', '24h'].map((h) => (
+                      <span key={h}>{h}</span>
+                    ))}
                   </div>
                   <div className="row between wrap" style={{ gap: 8, fontSize: 12.5 }}>
                     <div className="row tight">
@@ -936,14 +1084,16 @@ function CameraTile({
                       <span style={{ color: '#cbd5e1' }}>
                         Khoảng ghi:{' '}
                         <b>
-                          {timeline.firstStartMs ? formatRecordingTime(new Date(timeline.firstStartMs).toISOString()) : ''}
+                          {timeline.firstStartMs ? formatRecordingTime(new Date(timeline.firstStartMs).toISOString()) : '00:00:00'}
                           {' → '}
-                          {timeline.lastEndMs ? formatRecordingTime(new Date(timeline.lastEndMs).toISOString()) : ''}
+                          {timeline.lastEndMs ? formatRecordingTime(new Date(timeline.lastEndMs).toISOString()) : '24:00:00'}
                         </b>
                       </span>
-                      <Badge tone={activeClip.triggerType === 'ALERT' ? 'red' : 'teal'}>
-                        {activeClip.triggerType === 'ALERT' ? 'Có cảnh báo' : 'Tự động'}
-                      </Badge>
+                      {activeClip && (
+                        <Badge tone={activeClip.triggerType === 'ALERT' ? 'red' : 'teal'}>
+                          {activeClip.triggerType === 'ALERT' ? 'Có cảnh báo' : 'Tự động'}
+                        </Badge>
+                      )}
                     </div>
                   </div>
                 </div>
