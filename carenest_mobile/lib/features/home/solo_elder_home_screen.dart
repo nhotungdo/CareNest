@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
+import 'package:carenest_mobile/core/network/api_client.dart';
 import 'package:carenest_mobile/core/constants/app_text_styles.dart';
 import 'package:carenest_mobile/core/network/carenest_session.dart';
 import 'package:carenest_mobile/core/routes/app_routes.dart';
@@ -27,11 +30,28 @@ class SoloElderHomeScreen extends StatefulWidget {
 class _SoloElderHomeScreenState extends State<SoloElderHomeScreen> {
   int _currentIndex = 0;
   ElderProfileModel? _myProfile;
+  int? _latestHeartRate;
+  int? _latestSpo2;
+  bool _hrViolated = false;
+  bool _spo2Violated = false;
+  Timer? _vitalTimer;
 
   @override
   void initState() {
     super.initState();
     _loadMyElderProfile();
+    if (CareNestSession.instance.isAuthenticated) {
+      _vitalTimer = Timer.periodic(
+        const Duration(seconds: 5),
+        (_) => _loadLatestVitals(),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _vitalTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadMyElderProfile() async {
@@ -43,10 +63,61 @@ class _SoloElderHomeScreenState extends State<SoloElderHomeScreen> {
           await CareNestSession.instance.listElders();
       if (mounted && list.isNotEmpty) {
         setState(() => _myProfile = list.first);
+        unawaited(_loadLatestVitals());
       }
     } catch (_) {
       // Fallback to cached CareNestSession info if offline
     }
+  }
+
+  Future<void> _loadLatestVitals() async {
+    final String? elderId = _myProfile?.id;
+    if (!CareNestSession.instance.isAuthenticated ||
+        elderId == null ||
+        elderId.isEmpty) {
+      return;
+    }
+    try {
+      final Map<String, dynamic> vitalRes = await ApiClient.instance.get(
+        '/vital-records?elderId=$elderId&page=0&size=1',
+      );
+      final dynamic data = vitalRes['data'] ?? vitalRes;
+      final List<dynamic> items = data is Map<String, dynamic>
+          ? ((data['items'] ?? const <dynamic>[]) as List<dynamic>)
+          : const <dynamic>[];
+      int? hr;
+      int? spo2;
+      if (items.isNotEmpty && items.first is Map<String, dynamic>) {
+        final Map<String, dynamic> first = items.first as Map<String, dynamic>;
+        hr = (first['heartRate'] as num?)?.toInt();
+        spo2 = (first['spo2'] as num?)?.toInt();
+      }
+      int hrLow = 50;
+      int hrHigh = 120;
+      int spo2Min = 92;
+      try {
+        final Map<String, dynamic> watchRes = await ApiClient.instance.get(
+          '/smartwatches?elderId=$elderId&page=0&size=5',
+        );
+        final dynamic wData = watchRes['data'] ?? watchRes;
+        final List<dynamic> wItems = wData is Map<String, dynamic>
+            ? ((wData['items'] ?? const <dynamic>[]) as List<dynamic>)
+            : const <dynamic>[];
+        if (wItems.isNotEmpty && wItems.first is Map<String, dynamic>) {
+          final Map<String, dynamic> w = wItems.first as Map<String, dynamic>;
+          hrLow = (w['minHeartRateSetup'] as num?)?.toInt() ?? hrLow;
+          hrHigh = (w['maxHeartRateSetup'] as num?)?.toInt() ?? hrHigh;
+          spo2Min = (w['minSpo2Setup'] as num?)?.toInt() ?? spo2Min;
+        }
+      } catch (_) {}
+      if (!mounted) return;
+      setState(() {
+        _latestHeartRate = hr;
+        _latestSpo2 = spo2;
+        _hrViolated = hr != null && (hr < hrLow || hr > hrHigh);
+        _spo2Violated = spo2 != null && spo2 < spo2Min;
+      });
+    } catch (_) {}
   }
 
   void _switchTab(int index) {
@@ -72,6 +143,10 @@ class _SoloElderHomeScreenState extends State<SoloElderHomeScreen> {
       _SoloElderDashboardTab(
         elderName: elderName,
         profile: _myProfile,
+        latestHeartRate: _latestHeartRate,
+        latestSpo2: _latestSpo2,
+        hrViolated: _hrViolated,
+        spo2Violated: _spo2Violated,
         onNavigateTab: _switchTab,
       ),
       HealthScreen(
@@ -101,11 +176,19 @@ class _SoloElderDashboardTab extends StatelessWidget {
   const _SoloElderDashboardTab({
     required this.elderName,
     required this.profile,
+    this.latestHeartRate,
+    this.latestSpo2,
+    this.hrViolated = false,
+    this.spo2Violated = false,
     required this.onNavigateTab,
   });
 
   final String elderName;
   final ElderProfileModel? profile;
+  final int? latestHeartRate;
+  final int? latestSpo2;
+  final bool hrViolated;
+  final bool spo2Violated;
   final ValueChanged<int> onNavigateTab;
 
   void _showQuickHelp(BuildContext context, String message) {
@@ -273,25 +356,33 @@ class _SoloElderDashboardTab extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 10),
-                    const Row(
+                    Row(
                       children: [
                         Expanded(
                           child: _SoloVitalBox(
                             icon: Icons.favorite_rounded,
-                            iconColor: Color(0xFF15803D),
+                            iconColor: hrViolated
+                                ? const Color(0xFFDC2626)
+                                : const Color(0xFF15803D),
                             label: 'Nhịp tim',
-                            value: '76',
-                            sub: 'lần/phút · Tốt',
+                            value: latestHeartRate?.toString() ?? '76',
+                            sub: hrViolated
+                                ? 'lần/phút · Vượt ngưỡng'
+                                : 'lần/phút · Tốt',
                           ),
                         ),
-                        SizedBox(width: 12),
+                        const SizedBox(width: 12),
                         Expanded(
                           child: _SoloVitalBox(
                             icon: Icons.water_drop_outlined,
-                            iconColor: AppColors.primary,
+                            iconColor: spo2Violated
+                                ? const Color(0xFFDC2626)
+                                : AppColors.primary,
                             label: 'Oxy máu',
-                            value: '98%',
-                            sub: 'SpO2 · Ổn định',
+                            value: latestSpo2 != null ? '$latestSpo2%' : '98%',
+                            sub: spo2Violated
+                                ? 'SpO2 · Vượt ngưỡng'
+                                : 'SpO2 · Ổn định',
                           ),
                         ),
                       ],

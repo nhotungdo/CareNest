@@ -112,6 +112,41 @@ class WatchApiClient {
     return null;
   }
 
+  Future<Map<String, dynamic>?> syncVitalRecord({
+    required int heartRate,
+    required int spo2,
+    int? batteryPercent,
+  }) async {
+    await ensurePairedSession();
+    final Map<String, dynamic> watchRes = await _send(
+      'GET',
+      '/smartwatches?elderId=$elderId&page=0&size=5',
+    );
+    final dynamic watchPage = watchRes['data'];
+    String? smartwatchId;
+    if (watchPage is Map<String, dynamic>) {
+      final List<dynamic> items =
+          (watchPage['items'] as List<dynamic>?) ?? const <dynamic>[];
+      if (items.isNotEmpty && items.first is Map<String, dynamic>) {
+        smartwatchId = (items.first as Map<String, dynamic>)['id']?.toString();
+      }
+    }
+    if (smartwatchId == null || smartwatchId.isEmpty) {
+      return null;
+    }
+    final Map<String, dynamic> syncRes = await _send(
+      'POST',
+      '/vital-records/sync',
+      body: <String, dynamic>{
+        'smartwatchId': smartwatchId,
+        'heartRate': heartRate,
+        'spo2': spo2,
+        if (batteryPercent != null) 'batteryPercent': batteryPercent,
+      },
+    );
+    return syncRes['data'] as Map<String, dynamic>?;
+  }
+
   Future<String> startWatchSession({String triggerType = 'MANUAL_PTT'}) async {
     await ensurePairedSession();
     final Map<String, dynamic> res = await _send(

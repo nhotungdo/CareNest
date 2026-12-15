@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:video_player/video_player.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/constants/app_text_styles.dart';
@@ -190,6 +191,7 @@ class _CameraScreenState extends State<CameraScreen> {
               break;
             }
             buffer.addAll(chunk);
+            Uint8List? latestJpeg;
             while (true) {
               if (soiIndex < 0) {
                 soiIndex = _findJpegMarker(buffer, 0xD8, 0);
@@ -212,17 +214,24 @@ class _CameraScreenState extends State<CameraScreen> {
                 }
                 break;
               }
-              final Uint8List jpeg = Uint8List.fromList(
+              latestJpeg = Uint8List.fromList(
                 buffer.sublist(0, eoiIndex + 2),
               );
               buffer.removeRange(0, eoiIndex + 2);
               soiIndex = -1;
-              if (jpeg.isNotEmpty && mounted && _streamEpoch == activeEpoch) {
-                _liveFrameNotifier.value = jpeg;
+            }
+            if (latestJpeg != null &&
+                latestJpeg.isNotEmpty &&
+                mounted &&
+                _streamEpoch == activeEpoch) {
+              _liveFrameNotifier.value = latestJpeg;
+              if (_liveFrameBytes == null || _streamHint != null) {
                 setState(() {
-                  _liveFrameBytes = jpeg;
+                  _liveFrameBytes = latestJpeg;
                   _streamHint = null;
                 });
+              } else {
+                _liveFrameBytes = latestJpeg;
               }
             }
           }
@@ -368,6 +377,62 @@ class _CameraScreenState extends State<CameraScreen> {
       await SystemChrome.setPreferredOrientations(const <DeviceOrientation>[]);
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
+  }
+
+  Future<void> _openRecordingsSheet() async {
+    final String? serial = _liveSerial;
+    final String? token = ApiClient.instance.authToken;
+    if (serial == null || serial.isEmpty || token == null || token.isEmpty) {
+      _showActionFeedback('Chưa có Camera để xem lại video.');
+      return;
+    }
+    List<Map<String, dynamic>> items = <Map<String, dynamic>>[];
+    try {
+      final Map<String, dynamic> res = await ApiClient.instance.get(
+        '/camera-streams/${Uri.encodeComponent(serial)}/recordings?limit=50',
+      );
+      final dynamic raw = res['data'] ?? res;
+      if (raw is List<dynamic>) {
+        items = raw.whereType<Map<String, dynamic>>().toList();
+      }
+    } catch (e) {
+      _showActionFeedback('Không tải được video ($e)');
+      return;
+    }
+    if (!mounted) return;
+    if (items.isEmpty) {
+      _showActionFeedback(
+        'Chưa có video nào được ghi. Hãy bật Camera Wall ít nhất vài giây.',
+      );
+      return;
+    }
+    items.sort((Map<String, dynamic> a, Map<String, dynamic> b) {
+      final DateTime ta =
+          DateTime.tryParse((a['recordedAt'] ?? '').toString()) ??
+              DateTime.fromMillisecondsSinceEpoch(0);
+      final DateTime tb =
+          DateTime.tryParse((b['recordedAt'] ?? '').toString()) ??
+              DateTime.fromMillisecondsSinceEpoch(0);
+      return ta.compareTo(tb);
+    });
+    await showDialog<void>(
+      context: context,
+      barrierColor: Colors.black87,
+      builder: (_) => _RecordedVideoPlayerDialog(
+        title: '${_liveRoom ?? "Phòng khách"} ($serial)',
+        baseUrl: ApiClient.instance.baseUrl,
+        serial: serial,
+        token: token,
+        clips: items,
+      ),
+    );
+  }
+
+  String _formatRecTime(String iso) {
+    final DateTime? parsed = DateTime.tryParse(iso)?.toLocal();
+    if (parsed == null) return iso;
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${two(parsed.hour)}:${two(parsed.minute)}:${two(parsed.second)} · ${two(parsed.day)}/${two(parsed.month)}';
   }
 
   void _showActionFeedback(String text) {
@@ -644,45 +709,50 @@ class _CameraScreenState extends State<CameraScreen> {
                                     Positioned.fill(
                                       child: GestureDetector(
                                         onTap: _openFullscreenZoom,
-                                        child: (_liveFrameBytes != null &&
+                                        child: ValueListenableBuilder<Uint8List?>(
+                                          valueListenable: _liveFrameNotifier,
+                                          builder: (_, Uint8List? bytes, __) {
+                                            if (bytes != null &&
                                                 _liveStatus == 'ONLINE' &&
-                                                _sendToMobileEnabled)
-                                            ? Image.memory(
-                                                _liveFrameBytes!,
+                                                _sendToMobileEnabled) {
+                                              return Image.memory(
+                                                bytes,
                                                 fit: BoxFit.cover,
                                                 gaplessPlayback: true,
-                                              )
-                                            : Column(
-                                                mainAxisAlignment:
-                                                    MainAxisAlignment.center,
-                                                children: [
-                                                  const Icon(
-                                                    Icons.videocam_rounded,
-                                                    size: 48,
-                                                    color: Color(0x44FFFFFF),
-                                                  ),
-                                                  if (_streamHint != null) ...[
-                                                    const SizedBox(height: 8),
-                                                    Padding(
-                                                      padding:
-                                                          const EdgeInsets
-                                                              .symmetric(
-                                                        horizontal: 16,
-                                                      ),
-                                                      child: Text(
-                                                        _streamHint!,
-                                                        textAlign:
-                                                            TextAlign.center,
-                                                        style: const TextStyle(
-                                                          fontSize: 12,
-                                                          color: Color(
-                                                              0xCCFFFFFF),
-                                                        ),
+                                              );
+                                            }
+                                            return Column(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.center,
+                                              children: [
+                                                const Icon(
+                                                  Icons.videocam_rounded,
+                                                  size: 48,
+                                                  color: Color(0x44FFFFFF),
+                                                ),
+                                                if (_streamHint != null) ...[
+                                                  const SizedBox(height: 8),
+                                                  Padding(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                      horizontal: 16,
+                                                    ),
+                                                    child: Text(
+                                                      _streamHint!,
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      style: const TextStyle(
+                                                        fontSize: 12,
+                                                        color:
+                                                            Color(0xCCFFFFFF),
                                                       ),
                                                     ),
-                                                  ],
+                                                  ),
                                                 ],
-                                              ),
+                                              ],
+                                            );
+                                          },
+                                        ),
                                       ),
                                     ),
                                     Positioned(
@@ -763,6 +833,35 @@ class _CameraScreenState extends State<CameraScreen> {
                         ),
                         const SizedBox(height: 16),
 
+                        // Xem lại video tự động ghi hình (30 ngày)
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: AppColors.card,
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(color: AppColors.cardBorder),
+                          ),
+                          child: SizedBox(
+                            height: 48,
+                            child: OutlinedButton.icon(
+                              onPressed: _openRecordingsSheet,
+                              icon: const Icon(
+                                Icons.history_rounded,
+                                size: 20,
+                              ),
+                              label: const Text('Xem lại'),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppColors.primary,
+                                side: const BorderSide(color: AppColors.primary),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+
                         // 2. Emergency Actions Card
                         Container(
                           padding: const EdgeInsets.all(17),
@@ -825,6 +924,352 @@ class _CameraScreenState extends State<CameraScreen> {
                   ),
                 ),
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RecordedVideoPlayerDialog extends StatefulWidget {
+  const _RecordedVideoPlayerDialog({
+    required this.title,
+    required this.baseUrl,
+    required this.serial,
+    required this.token,
+    required this.clips,
+  });
+
+  final String title;
+  final String baseUrl;
+  final String serial;
+  final String token;
+  final List<Map<String, dynamic>> clips;
+
+  @override
+  State<_RecordedVideoPlayerDialog> createState() =>
+      _RecordedVideoPlayerDialogState();
+}
+
+class _RecordedVideoPlayerDialogState
+    extends State<_RecordedVideoPlayerDialog> {
+  VideoPlayerController? _controller;
+  File? _tempFile;
+  bool _loading = true;
+  String? _error;
+  int _activeIndex = 0;
+  double _globalTime = 0;
+  bool _advancing = false;
+  late final List<double> _startOffsets;
+  late final double _totalDuration;
+
+  @override
+  void initState() {
+    super.initState();
+    double cursor = 0;
+    _startOffsets = <double>[];
+    for (final Map<String, dynamic> c in widget.clips) {
+      _startOffsets.add(cursor);
+      final double dur =
+          ((c['durationSeconds'] as num?)?.toDouble() ?? 15.0).clamp(1.0, 300.0);
+      cursor += dur;
+    }
+    _totalDuration = cursor > 0 ? cursor : 15.0;
+    _activeIndex = widget.clips.length - 1;
+    _loadClip(_activeIndex);
+  }
+
+  Future<void> _loadClip(int index, {double seekOffset = 0}) async {
+    if (index < 0 || index >= widget.clips.length) return;
+    _advancing = false;
+    final VideoPlayerController? prevCtrl = _controller;
+    _controller = null;
+    if (mounted) {
+      setState(() {
+        _activeIndex = index;
+        _loading = true;
+        _error = null;
+      });
+    }
+    await prevCtrl?.dispose();
+    final File? prevFile = _tempFile;
+    _tempFile = null;
+    if (prevFile != null) {
+      unawaited(prevFile.delete().catchError((_) => prevFile));
+    }
+
+    final String recId = (widget.clips[index]['id'] ?? '').toString();
+    final String url =
+        '${widget.baseUrl}/camera-streams/${Uri.encodeComponent(widget.serial)}/recordings/${Uri.encodeComponent(recId)}/video';
+    final HttpClient client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 8);
+    try {
+      final HttpClientRequest req = await client.getUrl(Uri.parse(url));
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer ${widget.token}');
+      final HttpClientResponse res =
+          await req.close().timeout(const Duration(seconds: 15));
+      if (res.statusCode != 200) {
+        await res.drain<void>();
+        throw HttpException('HTTP ${res.statusCode}');
+      }
+      final BytesBuilder builder = BytesBuilder(copy: false);
+      await for (final List<int> chunk in res) {
+        builder.add(chunk);
+      }
+      final File temp = File(
+        '${Directory.systemTemp.path}/carenest_rec_${DateTime.now().millisecondsSinceEpoch}.webm',
+      );
+      await temp.writeAsBytes(builder.takeBytes(), flush: true);
+      if (!mounted) {
+        unawaited(temp.delete().catchError((_) => temp));
+        return;
+      }
+      _tempFile = temp;
+      final VideoPlayerController ctrl = VideoPlayerController.file(temp);
+      _controller = ctrl;
+      await ctrl.initialize();
+      if (seekOffset > 0 && seekOffset < ctrl.value.duration.inSeconds) {
+        await ctrl.seekTo(Duration(milliseconds: (seekOffset * 1000).round()));
+      }
+      ctrl.addListener(() {
+        if (!mounted || _controller != ctrl) return;
+        final double pos = ctrl.value.position.inMilliseconds / 1000.0;
+        final double dur = ctrl.value.duration.inMilliseconds / 1000.0;
+        setState(() {
+          _globalTime = _startOffsets[index] + pos;
+        });
+        if (!_advancing &&
+            ctrl.value.isInitialized &&
+            !ctrl.value.isPlaying &&
+            dur > 0 &&
+            pos >= dur - 0.15 &&
+            index + 1 < widget.clips.length) {
+          _advancing = true;
+          unawaited(_loadClip(index + 1));
+        }
+      });
+      await ctrl.play();
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = 'Không phát được video ($e)';
+        });
+      }
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  String _clockAt(double targetSec) {
+    int targetIdx = widget.clips.length - 1;
+    for (int i = 0; i < _startOffsets.length; i++) {
+      final double nextStart = i + 1 < _startOffsets.length
+          ? _startOffsets[i + 1]
+          : _totalDuration + 1;
+      if (targetSec >= _startOffsets[i] && targetSec < nextStart) {
+        targetIdx = i;
+        break;
+      }
+    }
+    final Map<String, dynamic> clip = widget.clips[targetIdx];
+    final double dur =
+        ((clip['durationSeconds'] as num?)?.toDouble() ?? 15.0).clamp(1.0, 300.0);
+    final DateTime endTime =
+        (DateTime.tryParse((clip['recordedAt'] ?? '').toString()) ??
+                DateTime.now())
+            .toLocal();
+    final DateTime startTime =
+        endTime.subtract(Duration(milliseconds: (dur * 1000).round()));
+    final double offsetInClip =
+        (targetSec - _startOffsets[targetIdx]).clamp(0.0, dur);
+    final DateTime at =
+        startTime.add(Duration(milliseconds: (offsetInClip * 1000).round()));
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${two(at.hour)}:${two(at.minute)}:${two(at.second)} · ${two(at.day)}/${two(at.month)}';
+  }
+
+  String _fmtClock(String iso) {
+    final DateTime? parsed = DateTime.tryParse(iso)?.toLocal();
+    if (parsed == null) return iso;
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${two(parsed.hour)}:${two(parsed.minute)}:${two(parsed.second)} · ${two(parsed.day)}/${two(parsed.month)}';
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    final File? f = _tempFile;
+    if (f != null) {
+      unawaited(f.delete().catchError((_) => f));
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final String liveClock = _clockAt(_globalTime);
+    final String startClock = _clockAt(0);
+    final String endClock = _fmtClock(
+      (widget.clips.last['recordedAt'] ?? '').toString(),
+    );
+    return Dialog(
+      backgroundColor: const Color(0xFF0F172A),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        widget.title,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        'Đang xem: $liveClock',
+                        style: const TextStyle(
+                          color: Color(0xFF94A3B8),
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close_rounded, color: Colors.white),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 24),
+                child: Text(
+                  _error!,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Color(0xFFFCA5A5)),
+                ),
+              )
+            else if (_loading || _controller == null)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 48),
+                child: Center(
+                  child: CircularProgressIndicator(color: Colors.white),
+                ),
+              )
+            else
+              ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: AspectRatio(
+                  aspectRatio: _controller!.value.aspectRatio > 0
+                      ? _controller!.value.aspectRatio
+                      : 16 / 9,
+                  child: VideoPlayer(_controller!),
+                ),
+              ),
+            const SizedBox(height: 10),
+            SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                activeTrackColor: const Color(0xFFEF4444),
+                inactiveTrackColor: const Color(0x33FFFFFF),
+                thumbColor: const Color(0xFFEF4444),
+                trackHeight: 4,
+              ),
+              child: Slider(
+                min: 0,
+                max: _totalDuration,
+                value: _globalTime.clamp(0, _totalDuration),
+                onChanged: (double targetSec) {
+                  setState(() => _globalTime = targetSec);
+                },
+                onChangeEnd: (double targetSec) async {
+                  int targetIdx = widget.clips.length - 1;
+                  for (int i = 0; i < _startOffsets.length; i++) {
+                    final double nextStart = i + 1 < _startOffsets.length
+                        ? _startOffsets[i + 1]
+                        : _totalDuration + 1;
+                    if (targetSec >= _startOffsets[i] && targetSec < nextStart) {
+                      targetIdx = i;
+                      break;
+                    }
+                  }
+                  final double offsetInClip =
+                      (targetSec - _startOffsets[targetIdx]).clamp(0, 300);
+                  if (targetIdx == _activeIndex && _controller != null) {
+                    await _controller!.seekTo(
+                      Duration(milliseconds: (offsetInClip * 1000).round()),
+                    );
+                  } else {
+                    await _loadClip(targetIdx, seekOffset: offsetInClip);
+                  }
+                },
+              ),
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        liveClock,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        'Khoảng ghi: $startClock → $endClock',
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  onPressed: _controller == null
+                      ? null
+                      : () {
+                          setState(() {
+                            if (_controller!.value.isPlaying) {
+                              _controller!.pause();
+                            } else {
+                              _controller!.play();
+                            }
+                          });
+                        },
+                  icon: Icon(
+                    (_controller?.value.isPlaying ?? false)
+                        ? Icons.pause_circle_filled_rounded
+                        : Icons.play_circle_fill_rounded,
+                    color: Colors.white,
+                    size: 38,
+                  ),
+                ),
+              ],
             ),
           ],
         ),

@@ -1,8 +1,42 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ElderSelectorBar } from '../components/DeviceShared.jsx';
-import { Badge, Button, Icon, PageHead, Table } from '../components/ui.jsx';
+import { Badge, Icon, PageHead } from '../components/ui.jsx';
 import { useDeviceScope } from '../data/useDeviceScope.js';
 import { getAuthToken } from '../services/apiClient.js';
+
+function deriveThresholdsFromMedicalNotes(medicalHistoryNotes) {
+  const notes = (medicalHistoryNotes || '').toLowerCase();
+  if (/tim|mạch|loạn nhịp|suy tim|đột quỵ/.test(notes)) {
+    return {
+      minH: 55,
+      maxH: 100,
+      spo2: 95,
+      reason: 'tim mạch / nguy cơ đột quỵ',
+    };
+  }
+  if (/phổi|hen|hô hấp|copd|khó thở/.test(notes)) {
+    return {
+      minH: 55,
+      maxH: 110,
+      spo2: 92,
+      reason: 'hô hấp / phổi',
+    };
+  }
+  if (/huyết áp|tiểu đường/.test(notes)) {
+    return {
+      minH: 52,
+      maxH: 105,
+      spo2: 94,
+      reason: 'huyết áp / tiểu đường',
+    };
+  }
+  return {
+    minH: 50,
+    maxH: 110,
+    spo2: 94,
+    reason: 'tiêu chuẩn hồ sơ',
+  };
+}
 
 export default function Thresholds() {
   const {
@@ -15,23 +49,34 @@ export default function Thresholds() {
   const [minSpo2, setMinSpo2] = useState(94);
   const [error, setError] = useState('');
   const [downloadingSheet, setDownloadingSheet] = useState(false);
+  const [savedBanner, setSavedBanner] = useState('');
+  const initializedWatchRef = useRef('');
 
   useEffect(() => {
+    if (!activeElder) return undefined;
+    const scopeKey = `${activeElder.id}:${activeWatch?.id || 'none'}`;
     const timer = setTimeout(() => {
+      if (initializedWatchRef.current !== scopeKey) {
+        initializedWatchRef.current = scopeKey;
+        setError('');
+        setSavedBanner('');
+      }
       if (activeWatch) {
         setMinHr(activeWatch.minHeartRateSetup);
         setMaxHr(activeWatch.maxHeartRateSetup);
         setMinSpo2(activeWatch.minSpo2Setup);
-        setError('');
       } else if (latestSheetMetrics) {
         setMinHr(latestSheetMetrics.suggestedMinHeartRate ?? 55);
         setMaxHr(latestSheetMetrics.suggestedMaxHeartRate ?? 110);
         setMinSpo2(latestSheetMetrics.suggestedMinSpo2 ?? 94);
-        setError('');
+      } else {
+        setMinHr(55);
+        setMaxHr(110);
+        setMinSpo2(94);
       }
     }, 0);
     return () => clearTimeout(timer);
-  }, [activeWatch, latestSheetMetrics]);
+  }, [activeElder, activeWatch, latestSheetMetrics]);
 
   const applyDockerMetrics = async () => {
     if (!latestSheetMetrics) return;
@@ -77,6 +122,14 @@ export default function Thresholds() {
     }
   };
 
+  const suggestByMedicalNotes = () => {
+    const derived = deriveThresholdsFromMedicalNotes(activeElder?.medicalHistoryNotes);
+    setMinHr(derived.minH);
+    setMaxHr(derived.maxH);
+    setMinSpo2(derived.spo2);
+    setSavedBanner(`Đã lấy cấu hình từ bệnh lý (${derived.reason}: ${derived.minH}–${derived.maxH} bpm, SpO2 >= ${derived.spo2}%). Bấm Lưu & đồng bộ đồng hồ để áp dụng.`);
+  };
+
   const submit = async (e) => {
     e.preventDefault();
     setError('');
@@ -101,6 +154,7 @@ export default function Thresholds() {
 
     try {
       await updateThresholds(activeWatch.id, minH, maxH, spo2);
+      setSavedBanner(`Đã lưu và tự động đồng bộ ngưỡng (${minH}–${maxH} bpm, SpO2 >= ${spo2}%) lên đồng hồ ${activeWatch.serialNumber}.`);
     } catch (err) {
       setError(err.message);
     }
@@ -109,8 +163,8 @@ export default function Thresholds() {
   return (
     <>
       <PageHead
-        title="Cấu hình Ngưỡng Cảnh báo Sức khỏe"
-        sub="Thiết lập giới hạn nhịp tim và nồng độ oxy máu (SpO2) an toàn theo từng hồ sơ người cao tuổi"
+        title="Cấu hình"
+        sub="Tự động lấy ngưỡng an toàn từ hồ sơ bệnh lý của người cao tuổi và đồng bộ lên đồng hồ"
       />
 
       <ElderSelectorBar
@@ -184,39 +238,112 @@ export default function Thresholds() {
             </div>
 
             {error && <div className="form-msg" role="alert">{error}</div>}
+            {savedBanner && (
+              <div
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 10,
+                  background: '#f0fdfa',
+                  border: '1px solid #99f6e4',
+                  color: '#0f766e',
+                  fontSize: 13,
+                  fontWeight: 600,
+                }}
+              >
+                {savedBanner}
+              </div>
+            )}
 
-            <div className="row right">
-              <button type="submit" className="btn primary lg" disabled={!activeWatch}>Lưu ngưỡng sức khỏe</button>
+            <div className="row between wrap" style={{ gap: 8 }}>
+              <button
+                type="button"
+                className="btn outline"
+                onClick={suggestByMedicalNotes}
+                disabled={!activeElder}
+              >
+                Lấy thông tin từ bệnh lý
+              </button>
+              <button type="submit" className="btn primary lg" disabled={!activeWatch}>Lưu & đồng bộ đồng hồ</button>
             </div>
           </form>
         </section>
 
-        <section className="card flush">
-          <div className="card-head pad">
-            <h2><Icon name="tune" size={20} />Bảng ngưỡng đang áp dụng</h2>
-            <Badge tone="purple">Theo từng hồ sơ</Badge>
+        <section className="card">
+          <div className="card-head">
+            <h2><Icon name="badge" size={20} />Hồ sơ lý lịch người cao tuổi</h2>
+            <Badge tone="teal">
+              {activeWatch?.serialNumber || activeElder?.smartwatchSerial || 'Chưa gắn đồng hồ'}
+            </Badge>
           </div>
-          <Table head={['Người cao tuổi', 'Đồng hồ', 'Nhịp tim an toàn', 'Ngưỡng SpO2', 'Chọn']} empty="Chưa có Smartwatch nào đang cấu hình.">
-            {elders.map((elder) => {
-              const w = elder.id === selectedElderId
-                ? activeWatch
-                : (!isLive ? mockWatches.find((item) => item.elderId === elder.id) : null);
-              const emptyText = isLive && elder.id !== selectedElderId ? 'Bấm Cấu hình để tải' : 'Chưa gắn';
-              return (
-                <tr key={elder.id}>
-                  <td><b>{elder.fullName}</b></td>
-                  <td><small>{w ? w.serialNumber : emptyText}</small></td>
-                  <td>{w ? `${w.minHeartRateSetup} – ${w.maxHeartRateSetup} bpm` : '—'}</td>
-                  <td>{w ? `>= ${w.minSpo2Setup}%` : '—'}</td>
-                  <td>
-                    <Button variant={elder.id === selectedElderId ? 'primary' : 'outline'} onClick={() => setSelectedElderId(elder.id)}>
-                      {elder.id === selectedElderId ? 'Đang chọn' : 'Cấu hình'}
-                    </Button>
-                  </td>
-                </tr>
-              );
-            })}
-          </Table>
+
+          {!activeElder ? (
+            <div className="empty">Chưa có hồ sơ người cao tuổi nào.</div>
+          ) : (() => {
+            const profileThresholds = deriveThresholdsFromMedicalNotes(activeElder.medicalHistoryNotes);
+            return (
+              <div style={{ display: 'grid', gap: 10 }}>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+                    gap: 10,
+                    padding: 12,
+                    borderRadius: 12,
+                    background: '#f8fafc',
+                    border: '1px solid var(--border-subtle)',
+                    fontSize: 13,
+                  }}
+                >
+                  <div>
+                    <small style={{ color: 'var(--text-muted)' }}>Họ tên</small>
+                    <div><b>{activeElder.fullName}</b></div>
+                  </div>
+                  <div>
+                    <small style={{ color: 'var(--text-muted)' }}>ID đồng hồ</small>
+                    <div><b>{activeWatch?.serialNumber || activeElder.smartwatchSerial || 'Chưa gắn'}</b></div>
+                  </div>
+                  <div>
+                    <small style={{ color: 'var(--text-muted)' }}>Mức cấu hình theo hồ sơ</small>
+                    <div>
+                      <b>
+                        {profileThresholds.minH}–{profileThresholds.maxH} bpm · SpO2 &gt;= {profileThresholds.spo2}%
+                      </b>
+                    </div>
+                  </div>
+                  <div>
+                    <small style={{ color: 'var(--text-muted)' }}>Người thân gửi hồ sơ</small>
+                    <div>
+                      <b>{activeElder.familyMemberName || activeElder.guardianName || 'Tự đăng ký'}</b>
+                      {(activeElder.familyMemberPhone || activeElder.guardianPhone) && (
+                        <div><small>{activeElder.familyMemberPhone || activeElder.guardianPhone}</small></div>
+                      )}
+                    </div>
+                  </div>
+                  {activeElder.homeAddress && (
+                    <div style={{ gridColumn: '1 / -1' }}>
+                      <small style={{ color: 'var(--text-muted)' }}>Địa chỉ</small>
+                      <div><b>{activeElder.homeAddress}</b></div>
+                    </div>
+                  )}
+                </div>
+
+                <div
+                  style={{
+                    padding: 12,
+                    borderRadius: 12,
+                    background: '#fffbeb',
+                    border: '1px solid #fde68a',
+                    fontSize: 13,
+                  }}
+                >
+                  <small style={{ color: '#92400e', fontWeight: 700 }}>Bệnh lý trong hồ sơ</small>
+                  <div style={{ marginTop: 4, color: '#78350f', fontWeight: 600 }}>
+                    {activeElder.medicalHistoryNotes?.trim() || 'Chưa ghi nhận bệnh lý nền trong hồ sơ'}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </section>
       </div>
     </>

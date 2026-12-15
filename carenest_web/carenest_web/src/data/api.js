@@ -110,8 +110,19 @@ export const carenestApi = {
   unlinkSmartwatch: (id) =>
     request(`/smartwatches/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
-  listVitalRecords: (elderId, page = 0, size = 20) =>
-    request(`/vital-records?elderId=${encodeURIComponent(elderId)}&page=${page}&size=${size}`),
+  listVitalRecords: (elderId, page = 0, size = 20, { from, to } = {}) => {
+    const params = new URLSearchParams({
+      elderId,
+      page: String(page),
+      size: String(size),
+    });
+    if (from) params.set('from', from);
+    if (to) params.set('to', to);
+    return request(`/vital-records?${params.toString()}`);
+  },
+
+  getOperationalReport: (days = 30) =>
+    request(`/reports/operational?days=${encodeURIComponent(days)}`),
 
   syncVitalSigns: (payload) =>
     request('/vital-records/sync', { method: 'POST', body: payload }),

@@ -103,6 +103,7 @@ public class SecurityConfig {
                             .requestMatchers(HttpMethod.PATCH, "/api/v1/staffs/{id}/duty-status",
                                     "/api/v1/staffs/{id}/account-status").hasAnyRole("MANAGER", "ADMIN")
                             .requestMatchers("/api/v1/shifts", "/api/v1/shifts/**").hasAnyRole("MANAGER", "ADMIN")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/reports/**").hasAnyRole("MANAGER", "ADMIN")
                             .requestMatchers(HttpMethod.GET, "/api/v1/shift-handovers", "/api/v1/shift-handovers/briefing")
                             .hasRole("STAFF")
                             .requestMatchers(HttpMethod.POST, "/api/v1/shift-handovers").hasRole("STAFF")

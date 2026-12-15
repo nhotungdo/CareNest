@@ -438,7 +438,7 @@ void main() {
     // 3. Screen 4 & 5: Chỉ số & Hồ sơ
     await tester.tap(find.text('Chỉ số'));
     await tester.pumpAndSettle();
-    expect(find.text('Chi tiết Đồng hồ AI'), findsOneWidget);
+    expect(find.text('Chi tiết Đồng hồ'), findsOneWidget);
 
     await tester.tap(find.text('Hồ sơ'));
     await tester.pumpAndSettle();
@@ -485,7 +485,7 @@ void main() {
     // Health tab in Solo Elder context
     await tester.tap(find.text('Sức khỏe'));
     await tester.pumpAndSettle();
-    expect(find.text('Đồng hồ AI của tôi'), findsOneWidget);
+    expect(find.text('Đồng hồ của tôi'), findsOneWidget);
     expect(
       find.text('14:15 · Đặt dịch vụ trực tiếp bằng giọng nói'),
       findsOneWidget,

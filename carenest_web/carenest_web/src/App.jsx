@@ -11,6 +11,8 @@ import { ManagerHome, Approvals, Assignments, ElderlyManagement, Profiles, Careg
 import { ServiceCatalog } from './pages/ServiceCoordination.jsx';
 import Devices from './pages/Devices.jsx';
 import Thresholds from './pages/Thresholds.jsx';
+import VitalsHistory from './pages/VitalsHistory.jsx';
+import OperationalReports from './pages/OperationalReports.jsx';
 import { StaffList, StaffProfile } from './pages/StaffManagement.jsx';
 import { ShiftPlanner } from './pages/ShiftPlanner.jsx';
 import { VerificationTemplates } from './pages/VerificationTemplates.jsx';
@@ -41,6 +43,8 @@ export default function App() {
         <Route path="service-catalog" element={<ServiceCatalog />} />
         <Route path="devices" element={<Devices />} />
         <Route path="thresholds" element={<Thresholds />} />
+        <Route path="vitals" element={<VitalsHistory />} />
+        <Route path="reports" element={<OperationalReports />} />
         <Route path="profiles" element={<Profiles />} />
         <Route path="feedback" element={<CaregiverFeedback />} />
         <Route path="import" element={<ImportData key="manager" role="manager" />} />

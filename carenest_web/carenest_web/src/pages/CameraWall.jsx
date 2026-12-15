@@ -4,11 +4,41 @@ import { Avatar, Badge, Button, Icon, PageHead, Tabs } from '../components/ui.js
 import { carenestApi, getStoredSession } from '../data/api.js';
 import { getAuthToken } from '../services/apiClient.js';
 import { getAssignedElderlyForStaff } from '../services/shiftService.js';
+import {
+  detectPoseAnomaly,
+  drawPoseSkeleton,
+  getPoseLandmarker,
+} from '../services/poseAiService.js';
 import { useStore } from '../store.jsx';
-import cameraPlaceholder from '../assets/camera.jpg';
 
-const SIMULATED_SOURCE = '__SIMULATED__';
 const CAM_SOURCE_STORAGE_PREFIX = 'carenest.camWall.source.';
+const RECORD_SEGMENT_MS = 15000;
+
+function pickRecorderMimeType() {
+  if (typeof MediaRecorder === 'undefined') return '';
+  const candidates = ['video/webm;codecs=vp8', 'video/webm', 'video/mp4'];
+  return candidates.find((m) => MediaRecorder.isTypeSupported(m)) || '';
+}
+
+function formatRecordingTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString('vi-VN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    day: '2-digit',
+    month: '2-digit',
+  });
+}
+
+function formatMmSs(totalSeconds) {
+  const s = Math.max(0, Math.floor(totalSeconds || 0));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
 
 function CameraTile({
   tile,
@@ -19,15 +49,14 @@ function CameraTile({
   onInspectElder,
 }) {
   const usableDevices = useMemo(
-    () => videoDevices.filter((d) => !/obs/i.test(d.label || '')),
+    () => videoDevices.filter((d) => !/obs|droidcam/i.test(d.label || '')),
     [videoDevices]
   );
 
-  const defaultDroidCam = useMemo(() => {
-    const found = usableDevices.find((d) => /droidcam/i.test(d.label || ''));
-    if (found) return found.deviceId;
-    return usableDevices.length > 0 ? usableDevices[0].deviceId : SIMULATED_SOURCE;
-  }, [usableDevices]);
+  const defaultWebcamId = useMemo(
+    () => (usableDevices.length > 0 ? usableDevices[0].deviceId : ''),
+    [usableDevices]
+  );
 
   const storageKey = `${CAM_SOURCE_STORAGE_PREFIX}${tile.serialNumber || tile.key}`;
   const [selectedDeviceId, setSelectedDeviceId] = useState(() => {
@@ -39,23 +68,85 @@ function CameraTile({
   });
   const [streamError, setStreamError] = useState('');
   const [sending, setSending] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordings, setRecordings] = useState([]);
+  const [playbackOpen, setPlaybackOpen] = useState(false);
+  const [loadingRecordings, setLoadingRecordings] = useState(false);
+  const [selectedRecording, setSelectedRecording] = useState(null);
+  const [playbackUrl, setPlaybackUrl] = useState('');
+  const [playbackError, setPlaybackError] = useState('');
+  const [globalTime, setGlobalTime] = useState(0);
+  const [isPlayingRec, setIsPlayingRec] = useState(true);
+  const aiStorageKey = `carenest.camWall.aiEnabled.${tile.serialNumber || tile.key}`;
+  const [aiEnabled, setAiEnabled] = useState(() => {
+    try {
+      const saved = localStorage.getItem(aiStorageKey);
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const [aiStatusText, setAiStatusText] = useState('Cam AI sẵn sàng');
 
+  const frameRef = useRef(null);
   const videoRef = useRef(null);
-  const simImgRef = useRef(null);
   const refreshDevicesRef = useRef(onRefreshDevices);
   const hasUnlabeledDeviceRef = useRef(false);
+  const overlayCanvasRef = useRef(null);
+  const playbackVideoRef = useRef(null);
+  const pendingSeekRef = useRef(null);
+  const triggerNextClipRef = useRef('AUTO');
+  const flushRecorderRef = useRef(null);
+  const clipUrlCacheRef = useRef({});
+  const selectedRecordingRef = useRef(null);
+  const timelineClipsRef = useRef([]);
+  const aiEnabledRef = useRef(true);
+  const lastAiAlertAtRef = useRef(0);
+  const lastGeminiCallAtRef = useRef(0);
+  const geminiEnabledRef = useRef(false);
 
   useEffect(() => {
     refreshDevicesRef.current = onRefreshDevices;
     hasUnlabeledDeviceRef.current = usableDevices.some((d) => !d.label);
   }, [onRefreshDevices, usableDevices]);
+
+  useEffect(() => {
+    aiEnabledRef.current = aiEnabled;
+    try {
+      localStorage.setItem(aiStorageKey, String(aiEnabled));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [aiEnabled, aiStorageKey]);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(document.fullscreenElement === frameRef.current);
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  const toggleFullscreen = useCallback(async () => {
+    const el = frameRef.current;
+    if (!el) return;
+    try {
+      if (document.fullscreenElement === el) {
+        await document.exitFullscreen();
+      } else {
+        await el.requestFullscreen();
+      }
+    } catch {
+      // Ignore browser fullscreen errors
+    }
+  }, []);
   const activeDeviceId = useMemo(() => {
-    if (selectedDeviceId === SIMULATED_SOURCE) return SIMULATED_SOURCE;
     if (selectedDeviceId && usableDevices.some((d) => d.deviceId === selectedDeviceId)) {
       return selectedDeviceId;
     }
-    return defaultDroidCam;
-  }, [selectedDeviceId, usableDevices, defaultDroidCam]);
+    return defaultWebcamId;
+  }, [selectedDeviceId, usableDevices, defaultWebcamId]);
 
   const handleSelectDevice = (value) => {
     setSelectedDeviceId(value);
@@ -66,11 +157,142 @@ function CameraTile({
     }
   };
 
-  const isSimulated = activeDeviceId === SIMULATED_SOURCE;
+  const timeline = useMemo(() => {
+    const ordered = [...recordings].sort(
+      (a, b) => new Date(a.recordedAt).getTime() - new Date(b.recordedAt).getTime()
+    );
+    let cursor = 0;
+    const clips = ordered.map((rec) => {
+      const dur = Math.max(1, Number(rec.durationSeconds) || 15);
+      const endMs = new Date(rec.recordedAt).getTime();
+      const startMs = endMs - dur * 1000;
+      const item = { ...rec, startOffset: cursor, duration: dur, startMs, endMs };
+      cursor += dur;
+      return item;
+    });
+    return {
+      clips,
+      totalSeconds: cursor,
+      firstStartMs: clips[0]?.startMs || null,
+      lastEndMs: clips[clips.length - 1]?.endMs || null,
+    };
+  }, [recordings]);
+
+  const currentClockText = useMemo(() => {
+    if (!timeline.clips.length) return '';
+    const matchClip =
+      timeline.clips.find(
+        (c) => globalTime >= c.startOffset && globalTime < c.startOffset + c.duration
+      ) || timeline.clips[timeline.clips.length - 1];
+    const offsetInClip = Math.max(0, globalTime - matchClip.startOffset);
+    const ms = matchClip.startMs + Math.min(offsetInClip, matchClip.duration) * 1000;
+    return formatRecordingTime(new Date(ms).toISOString());
+  }, [timeline.clips, globalTime]);
+
+  useEffect(() => {
+    selectedRecordingRef.current = selectedRecording;
+  }, [selectedRecording]);
+
+  useEffect(() => {
+    timelineClipsRef.current = timeline.clips;
+  }, [timeline.clips]);
+
+  const activeClip = useMemo(() => {
+    if (!timeline.clips.length) return null;
+    if (selectedRecording) {
+      const found = timeline.clips.find((c) => c.id === selectedRecording.id);
+      if (found) return found;
+    }
+    return timeline.clips[timeline.clips.length - 1];
+  }, [timeline.clips, selectedRecording]);
+
+  const loadRecordings = useCallback(async () => {
+    if (!tile.serialNumber) return;
+    const token = getStoredSession()?.token || getAuthToken();
+    if (!token) return;
+    setLoadingRecordings(true);
+    try {
+      const res = await fetch(
+        `/api/v1/camera-streams/${encodeURIComponent(tile.serialNumber)}/recordings?limit=50`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (res.ok) {
+        const json = await res.json();
+        const items = Array.isArray(json?.data) ? json.data : [];
+        setRecordings(items);
+        if (items.length > 0 && !selectedRecordingRef.current) {
+          selectedRecordingRef.current = items[0];
+          setSelectedRecording(items[0]);
+        }
+      }
+    } catch {
+      // Bỏ qua lỗi tạm thời khi tải danh sách bản ghi
+    } finally {
+      setLoadingRecordings(false);
+    }
+  }, [tile.serialNumber]);
+
+  useEffect(() => {
+    loadRecordings();
+  }, [tile.serialNumber]);
+
+  useEffect(() => {
+    if (!playbackOpen) {
+      Object.values(clipUrlCacheRef.current).forEach((u) => URL.revokeObjectURL(u));
+      clipUrlCacheRef.current = {};
+      setPlaybackUrl('');
+      return undefined;
+    }
+    if (!selectedRecording || !tile.serialNumber) return undefined;
+    let cancelled = false;
+    setPlaybackError('');
+    const token = getStoredSession()?.token || getAuthToken();
+    if (!token) return undefined;
+
+    const fetchClipUrl = async (recId) => {
+      if (clipUrlCacheRef.current[recId]) {
+        return clipUrlCacheRef.current[recId];
+      }
+      const res = await fetch(
+        `/api/v1/camera-streams/${encodeURIComponent(tile.serialNumber)}/recordings/${encodeURIComponent(recId)}/video`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      clipUrlCacheRef.current[recId] = url;
+      return url;
+    };
+
+    (async () => {
+      try {
+        const url = await fetchClipUrl(selectedRecording.id);
+        if (cancelled) return;
+        setPlaybackUrl(url);
+
+        // Preload clip kế tiếp để nối mạch 0ms không khựng
+        const clips = timelineClipsRef.current;
+        const idx = clips.findIndex((c) => c.id === selectedRecording.id);
+        if (idx >= 0 && idx + 1 < clips.length) {
+          fetchClipUrl(clips[idx + 1].id).catch(() => {});
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setPlaybackError(`Không phát được video (${err.message})`);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [playbackOpen, selectedRecording?.id, tile.serialNumber]);
+
   const isAvailableOnWeb = tile.status === 'ONLINE' && tile.sendToWebEnabled !== false;
 
   useEffect(() => {
     if (!isAvailableOnWeb) {
+      setIsRecording(false);
       if (videoRef.current?.srcObject) {
         videoRef.current.srcObject.getTracks().forEach((t) => t.stop());
         videoRef.current.srcObject = null;
@@ -81,21 +303,95 @@ function CameraTile({
     let cancelled = false;
     let activeStream = null;
     let snapshotTimer = null;
+    let segmentTimer = null;
+    let activeRecorder = null;
 
     const canvas = document.createElement('canvas');
     canvas.width = 480;
     canvas.height = 270;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    let prevSample = null;
+    let warmupFrames = 0;
+
+    const uploadRecordedBlob = async (blob, durationSec, triggerType) => {
+      const token = getStoredSession()?.token || getAuthToken();
+      if (!blob || blob.size === 0 || !tile.serialNumber || !token) return;
+      try {
+        const res = await fetch(
+          `/api/v1/camera-streams/${encodeURIComponent(tile.serialNumber)}/recordings?durationSeconds=${durationSec}&triggerType=${encodeURIComponent(triggerType)}`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': blob.type || 'video/webm',
+              Authorization: `Bearer ${token}`,
+            },
+            body: blob,
+          }
+        );
+        if (res.ok && !cancelled) {
+          loadRecordings();
+        }
+      } catch {
+        // Bỏ qua lỗi mạng tạm thời khi upload clip tự động
+      }
+    };
+
+    const startSegmentRecorder = (mediaStream) => {
+      if (cancelled || !mediaStream || typeof MediaRecorder === 'undefined') return;
+      const mimeType = pickRecorderMimeType();
+      let recorder;
+      try {
+        recorder = mimeType
+          ? new MediaRecorder(mediaStream, { mimeType, videoBitsPerSecond: 350000 })
+          : new MediaRecorder(mediaStream);
+      } catch {
+        return;
+      }
+      activeRecorder = recorder;
+      const chunks = [];
+      const startedAt = Date.now();
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) chunks.push(e.data);
+      };
+      recorder.onstop = () => {
+        const elapsedSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+        const clipTrigger = triggerNextClipRef.current || 'AUTO';
+        triggerNextClipRef.current = 'AUTO';
+        if (chunks.length > 0) {
+          const blob = new Blob(chunks, { type: recorder.mimeType || mimeType || 'video/webm' });
+          uploadRecordedBlob(blob, elapsedSec, clipTrigger);
+        }
+        if (!cancelled) {
+          startSegmentRecorder(mediaStream);
+        }
+      };
+      flushRecorderRef.current = () => {
+        if (recorder.state === 'recording') {
+          window.clearTimeout(segmentTimer);
+          recorder.stop();
+        }
+      };
+      recorder.start(1000);
+      setIsRecording(true);
+      segmentTimer = window.setTimeout(() => {
+        if (!cancelled && recorder.state === 'recording') {
+          recorder.stop();
+        }
+      }, RECORD_SEGMENT_MS);
+    };
+
+    let frameInFlight = false;
+    let tickWorker = null;
+    let workerUrl = '';
 
     const pushCurrentFrame = async () => {
-      if (cancelled) return;
-      const sourceEl = isSimulated ? simImgRef.current : videoRef.current;
-      const ready = isSimulated
-        ? Boolean(sourceEl && sourceEl.complete && sourceEl.naturalWidth > 0)
-        : Boolean(sourceEl && sourceEl.readyState >= 2);
-      const token = getStoredSession()?.token || getAuthToken();
-      if (ready && ctx && tile.serialNumber && token) {
-        try {
+      if (cancelled || frameInFlight) return;
+      frameInFlight = true;
+      try {
+        const sourceEl = videoRef.current;
+        const ready = Boolean(sourceEl && sourceEl.readyState >= 2);
+        const token = getStoredSession()?.token || getAuthToken();
+        if (ready && ctx && tile.serialNumber && token) {
           ctx.drawImage(sourceEl, 0, 0, canvas.width, canvas.height);
           const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.62));
           if (blob && !cancelled) {
@@ -108,25 +404,37 @@ function CameraTile({
               body: blob,
             });
           }
-        } catch {
-          // Bỏ qua lỗi tạm thời khi đang đồng bộ frame sang mobile
         }
+      } catch {
+        // Bỏ qua lỗi tạm thời khi đang đồng bộ frame sang mobile
+      } finally {
+        frameInFlight = false;
       }
-      if (!cancelled) {
-        snapshotTimer = window.setTimeout(pushCurrentFrame, isSimulated ? 450 : 45);
+    };
+
+    const startBackgroundTicker = () => {
+      try {
+        const workerBlob = new Blob(
+          ['setInterval(() => postMessage(0), 75);'],
+          { type: 'application/javascript' }
+        );
+        workerUrl = URL.createObjectURL(workerBlob);
+        tickWorker = new Worker(workerUrl);
+        tickWorker.onmessage = () => {
+          pushCurrentFrame();
+        };
+      } catch {
+        // Fallback nếu môi trường không hỗ trợ Web Worker
+        const loop = async () => {
+          await pushCurrentFrame();
+          if (!cancelled) snapshotTimer = window.setTimeout(loop, 75);
+        };
+        snapshotTimer = window.setTimeout(loop, 120);
       }
     };
 
     async function startWebcam() {
       setStreamError('');
-      if (isSimulated) {
-        if (videoRef.current?.srcObject) {
-          videoRef.current.srcObject.getTracks().forEach((t) => t.stop());
-          videoRef.current.srcObject = null;
-        }
-        snapshotTimer = window.setTimeout(pushCurrentFrame, 120);
-        return;
-      }
       try {
         const constraints = {
           video: activeDeviceId ? { deviceId: { exact: activeDeviceId } } : true,
@@ -139,14 +447,16 @@ function CameraTile({
         }
         if (videoRef.current) {
           videoRef.current.srcObject = activeStream;
+          videoRef.current.play().catch(() => {});
         }
         if (hasUnlabeledDeviceRef.current) {
           refreshDevicesRef.current?.();
         }
-        snapshotTimer = window.setTimeout(pushCurrentFrame, 120);
+        startBackgroundTicker();
+        startSegmentRecorder(activeStream);
       } catch (err) {
         if (!cancelled) {
-          setStreamError(`Không mở được Camera (${err.message}). Hãy kiểm tra DroidCam / quyền trình duyệt.`);
+          setStreamError(`Không mở được Webcam (${err.message}). Hãy kiểm tra kết nối camera hoặc quyền trình duyệt.`);
         }
       }
     }
@@ -154,21 +464,165 @@ function CameraTile({
     startWebcam();
     return () => {
       cancelled = true;
+      setIsRecording(false);
+      flushRecorderRef.current = null;
+      if (tickWorker) {
+        tickWorker.terminate();
+      }
+      if (workerUrl) {
+        URL.revokeObjectURL(workerUrl);
+      }
       if (snapshotTimer) {
         window.clearTimeout(snapshotTimer);
+      }
+      if (segmentTimer) {
+        window.clearTimeout(segmentTimer);
+      }
+      if (activeRecorder && activeRecorder.state === 'recording') {
+        try {
+          activeRecorder.stop();
+        } catch {
+          // Bỏ qua nếu recorder đã dừng
+        }
       }
       if (activeStream) {
         activeStream.getTracks().forEach((t) => t.stop());
       }
     };
-  }, [isAvailableOnWeb, activeDeviceId, isSimulated, tile.serialNumber]);
+  }, [isAvailableOnWeb, activeDeviceId, tile.serialNumber]);
+
+  // MediaPipe Pose AI chạy liên tục real-time trên trình duyệt (0ms network, không bị giới hạn 429)
+  useEffect(() => {
+    const overlay = overlayCanvasRef.current;
+    if (!isAvailableOnWeb || !aiEnabled) {
+      if (overlay) {
+        const oCtx = overlay.getContext('2d');
+        oCtx?.clearRect(0, 0, overlay.width, overlay.height);
+      }
+      return undefined;
+    }
+
+    let cancelled = false;
+    let poseTimer = null;
+    let anomalyStreak = 0;
+
+    async function runPoseLoop() {
+      setAiStatusText('Đang tải mô hình MediaPipe Pose AI...');
+      let landmarker;
+      try {
+        landmarker = await getPoseLandmarker();
+      } catch (err) {
+        if (!cancelled) {
+          setAiStatusText(`Không tải được Pose AI (${err.message})`);
+        }
+        return;
+      }
+      if (cancelled) return;
+      setAiStatusText('MediaPipe Pose AI: Đang giám sát liên tục');
+
+      const tick = () => {
+        if (cancelled) return;
+        const vid = videoRef.current;
+        const canvas = overlayCanvasRef.current;
+        if (vid && canvas && vid.readyState >= 2 && vid.videoWidth > 0 && vid.videoHeight > 0) {
+          if (canvas.width !== vid.videoWidth || canvas.height !== vid.videoHeight) {
+            canvas.width = vid.videoWidth;
+            canvas.height = vid.videoHeight;
+          }
+          try {
+            const result = landmarker.detectForVideo(vid, performance.now());
+            const landmarks = result?.landmarks?.[0] || null;
+            const anomaly = detectPoseAnomaly(landmarks);
+            if (anomaly.detected) {
+              anomalyStreak += 1;
+            } else {
+              anomalyStreak = 0;
+            }
+            const confirmedAlert = anomalyStreak >= 5;
+            drawPoseSkeleton(canvas, landmarks, confirmedAlert);
+
+            if (confirmedAlert) {
+              setAiStatusText(anomaly.reason);
+              if (Date.now() - lastAiAlertAtRef.current > 20000) {
+                lastAiAlertAtRef.current = Date.now();
+                triggerNextClipRef.current = 'ALERT';
+                flushRecorderRef.current?.();
+                const snapCanvas = document.createElement('canvas');
+                snapCanvas.width = 480;
+                snapCanvas.height = 270;
+                snapCanvas.getContext('2d')?.drawImage(vid, 0, 0, 480, 270);
+                snapCanvas.toBlob(async (snapBlob) => {
+                  let finalReason = anomaly.reason;
+                  const token = getStoredSession()?.token || getAuthToken();
+                  if (snapBlob && token && tile.serialNumber) {
+                    try {
+                      const aiRes = await fetch(
+                        `/api/v1/camera-streams/${encodeURIComponent(tile.serialNumber)}/ai-analyze`,
+                        {
+                          method: 'POST',
+                          headers: {
+                            'Content-Type': 'image/jpeg',
+                            Authorization: `Bearer ${token}`,
+                          },
+                          body: snapBlob,
+                        }
+                      );
+                      if (aiRes.ok) {
+                        const aiJson = await aiRes.json();
+                        const r = aiJson?.data;
+                        if (r?.geminiEnabled && r.reason && !String(r.reason).includes('429')) {
+                          finalReason = `${anomaly.reason} · Gemini AI: ${r.reason}`;
+                          if (!cancelled) setAiStatusText(finalReason);
+                        }
+                      }
+                    } catch {
+                      // Fallback to MediaPipe reason if Gemini is busy
+                    }
+                  }
+                  if (!cancelled) {
+                    onTriggerAnomaly(tile, {
+                      isSimulated: false,
+                      reason: finalReason,
+                    });
+                  }
+                }, 'image/jpeg', 0.65);
+              }
+            } else if (landmarks) {
+              setAiStatusText('MediaPipe Pose AI: Tư thế bình thường');
+            } else {
+              setAiStatusText('MediaPipe Pose AI: Đang tìm người trong khung hình...');
+            }
+          } catch {
+            // Bỏ qua lỗi frame tạm thời
+          }
+        }
+        if (!cancelled) {
+          poseTimer = window.setTimeout(tick, 100);
+        }
+      };
+
+      tick();
+    }
+
+    runPoseLoop();
+    return () => {
+      cancelled = true;
+      if (poseTimer) window.clearTimeout(poseTimer);
+      if (overlayCanvasRef.current) {
+        const oCtx = overlayCanvasRef.current.getContext('2d');
+        oCtx?.clearRect(0, 0, overlayCanvasRef.current.width, overlayCanvasRef.current.height);
+      }
+    };
+  }, [isAvailableOnWeb, aiEnabled, tile.serialNumber]);
 
   const handleTrigger = async () => {
     if (sending) return;
     setSending(true);
     try {
+      triggerNextClipRef.current = 'ALERT';
+      flushRecorderRef.current?.();
       await onTriggerAnomaly(tile, {
-        isSimulated,
+        isSimulated: false,
       });
     } finally {
       setSending(false);
@@ -201,54 +655,322 @@ function CameraTile({
         </div>
       </div>
 
-      <div className="cam-wall-frame">
+      <div
+        ref={frameRef}
+        className="cam-wall-frame"
+        style={{ position: 'relative' }}
+        onDoubleClick={isAvailableOnWeb ? toggleFullscreen : undefined}
+      >
         {!isAvailableOnWeb ? (
           <div className="cam-wall-locked">
             <Icon name={tile.status === 'MAINTENANCE' ? 'build' : 'videocam_off'} size={28} />
             <b>{tile.status === 'MAINTENANCE' ? 'Camera đang bảo trì' : 'Luồng Web đang tắt / Ngoại tuyến'}</b>
             <small>Trạng thái đồng bộ từ Quản lý thiết bị</small>
           </div>
-        ) : isSimulated ? (
-          <img ref={simImgRef} src={cameraPlaceholder} alt="Camera mô phỏng" className="cam-wall-media" />
         ) : (
           <>
             <video ref={videoRef} autoPlay playsInline muted className="cam-wall-media" />
+            <canvas
+              ref={overlayCanvasRef}
+              style={{
+                position: 'absolute',
+                inset: 0,
+                width: '100%',
+                height: '100%',
+                objectFit: 'cover',
+                pointerEvents: 'none',
+                zIndex: 2,
+              }}
+            />
             {streamError && <div className="cam-wall-overlay-err">{streamError}</div>}
           </>
         )}
+        {isAvailableOnWeb && (
+          <button
+            type="button"
+            title={isFullscreen ? 'Thu nhỏ' : 'Phóng to toàn màn hình'}
+            aria-label={isFullscreen ? 'Thu nhỏ' : 'Phóng to toàn màn hình'}
+            onClick={toggleFullscreen}
+            style={{
+              position: 'absolute',
+              top: 10,
+              right: 10,
+              zIndex: 4,
+              width: 34,
+              height: 34,
+              borderRadius: 10,
+              border: '1px solid rgba(255,255,255,0.22)',
+              background: 'rgba(0,0,0,0.55)',
+              color: '#fff',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+            }}
+          >
+            <Icon name={isFullscreen ? 'fullscreen_exit' : 'fullscreen'} size={20} />
+          </button>
+        )}
       </div>
 
-      {isAvailableOnWeb && (
-        <div className="row between wrap" style={{ gap: 8 }}>
+      <div className="row between wrap" style={{ gap: 8 }}>
+        {isAvailableOnWeb ? (
           <select
             className="compact-select"
             value={activeDeviceId}
             onChange={(e) => handleSelectDevice(e.target.value)}
           >
+            {usableDevices.length === 0 && (
+              <option value="">Không tìm thấy Webcam</option>
+            )}
             {usableDevices.map((d, idx) => (
               <option key={d.deviceId} value={d.deviceId}>
-                {d.label || `Camera ${idx + 1}`}
+                {d.label || `Webcam ${idx + 1}`}
               </option>
             ))}
-            <option value={SIMULATED_SOURCE}>Mô phỏng</option>
           </select>
+        ) : (
+          <small style={{ color: 'var(--text-muted)' }}>Lưu trữ tự động 30 ngày</small>
+        )}
+        <div className="row tight wrap">
           <Button
-            variant="danger-soft"
-            icon="warning"
-            disabled={sending}
-            onClick={handleTrigger}
+            variant="outline"
+            icon="history"
+            onClick={() => {
+              flushRecorderRef.current?.();
+              window.setTimeout(loadRecordings, 350);
+              setPlaybackOpen(true);
+            }}
           >
-            {sending ? 'Đang báo...' : 'Cảnh báo'}
+            Xem lại
           </Button>
+          {isAvailableOnWeb && (
+            <Button
+              variant="danger-soft"
+              icon="warning"
+              disabled={sending}
+              onClick={handleTrigger}
+            >
+              {sending ? 'Đang báo...' : 'Cảnh báo'}
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {isAvailableOnWeb && (
+        <div className="row between wrap" style={{ gap: 8 }}>
+          <small style={{ color: isRecording ? '#0f766e' : 'var(--text-muted)', fontWeight: 600 }}>
+            {isRecording ? '● Đang tự động ghi hình' : 'Sẵn sàng ghi hình'}
+            {aiEnabled ? ` · ${aiStatusText}` : ''}
+          </small>
+          <button
+            type="button"
+            onClick={() => setAiEnabled((v) => !v)}
+            style={{
+              border: `1px solid ${aiEnabled ? '#0f766e' : '#cbd5e1'}`,
+              background: aiEnabled ? '#f0fdfa' : '#f8fafc',
+              color: aiEnabled ? '#0f766e' : '#64748b',
+              borderRadius: 99,
+              padding: '3px 10px',
+              fontSize: 12,
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            {aiEnabled ? 'Cam AI: Đang bật' : 'Cam AI: Đang tắt'}
+          </button>
         </div>
       )}
 
       {openAlert && (
-        <div className="row between" style={{ marginTop: 4, paddingTop: 8, borderTop: '1px solid var(--border-subtle)' }}>
-          <small style={{ color: '#dc2626', fontWeight: 600 }}>
-            {openAlert.status === 'ACKNOWLEDGED' ? 'Staff đang xử lý' : 'Chờ Staff tiếp nhận'} (x{openAlert.occurrenceCount || 1})
-          </small>
-          <Link className="link-inline" to={`/staff/alerts/${openAlert.id}`}>Mở xử lý sự cố →</Link>
+        <Link
+          to={`/staff/alerts/${openAlert.id}`}
+          style={{
+            marginTop: 4,
+            padding: '10px 12px',
+            borderRadius: 12,
+            background: '#fef2f2',
+            border: '1.5px solid #ef4444',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 8,
+            textDecoration: 'none',
+          }}
+        >
+          <div style={{ minWidth: 0 }}>
+            <div style={{ color: '#b91c1c', fontWeight: 700, fontSize: 13 }}>
+              {openAlert.sourceType === 'CAMERA_STROKE'
+                ? 'Cam AI / Camera báo sự cố'
+                : 'Đồng hồ cảnh báo vượt ngưỡng / SOS'}{' '}
+              · {openAlert.status === 'ACKNOWLEDGED' ? 'Đang xử lý' : 'Chờ tiếp nhận'}
+            </div>
+            <small style={{ color: '#7f1d1d', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {openAlert.description || 'Bấm để mở màn hình xử lý sự cố ngay'}
+            </small>
+          </div>
+          <span style={{ color: '#b91c1c', fontWeight: 700, fontSize: 12.5, whiteSpace: 'nowrap' }}>
+            Xử lý sự cố →
+          </span>
+        </Link>
+      )}
+
+      {playbackOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setPlaybackOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.65)',
+            zIndex: 1000,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 20,
+          }}
+        >
+          <div
+            className="card"
+            onClick={(e) => e.stopPropagation()}
+            style={{ width: 'min(820px, 100%)', maxHeight: '90vh', overflow: 'auto', display: 'grid', gap: 14 }}
+          >
+            <div className="row between wrap" style={{ gap: 8 }}>
+              <div>
+                <b>Xem lại video tự động · {tile.elderName}</b>
+                <div><small>{tile.serialNumber} · {tile.roomName} · Lưu trữ cuốn chiếu 30 ngày</small></div>
+              </div>
+              <div className="row tight">
+                <Button variant="outline" icon="refresh" onClick={loadRecordings} disabled={loadingRecordings}>
+                  {loadingRecordings ? 'Đang tải...' : 'Làm mới'}
+                </Button>
+                <Button variant="outline" icon="close" onClick={() => setPlaybackOpen(false)}>
+                  Đóng
+                </Button>
+              </div>
+            </div>
+
+            {playbackError && <small style={{ color: '#dc2626' }}>{playbackError}</small>}
+            {playbackUrl && activeClip ? (
+              <div style={{ display: 'grid', gap: 10 }}>
+                <video
+                  ref={playbackVideoRef}
+                  src={playbackUrl}
+                  autoPlay
+                  playsInline
+                  onLoadedMetadata={(e) => {
+                    const vid = e.currentTarget;
+                    if (pendingSeekRef.current != null) {
+                      vid.currentTime = Math.min(pendingSeekRef.current, Math.max(0, vid.duration - 0.2));
+                      pendingSeekRef.current = null;
+                    }
+                    setIsPlayingRec(!vid.paused);
+                  }}
+                  onTimeUpdate={(e) => {
+                    setGlobalTime(activeClip.startOffset + (e.currentTarget.currentTime || 0));
+                  }}
+                  onPlay={() => setIsPlayingRec(true)}
+                  onPause={() => setIsPlayingRec(false)}
+                  onEnded={() => {
+                    const idx = timeline.clips.findIndex((c) => c.id === activeClip.id);
+                    if (idx >= 0 && idx + 1 < timeline.clips.length) {
+                      pendingSeekRef.current = 0;
+                      setSelectedRecording(timeline.clips[idx + 1]);
+                    } else {
+                      setIsPlayingRec(false);
+                    }
+                  }}
+                  style={{ width: '100%', maxHeight: 400, borderRadius: 12, background: '#0f172a' }}
+                />
+
+                {/* Thanh tua liên tục kiểu YouTube theo thời gian thực */}
+                <div
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: 12,
+                    background: '#0f172a',
+                    color: '#fff',
+                    display: 'grid',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                    <input
+                      type="range"
+                      min={0}
+                      max={Math.max(1, timeline.totalSeconds)}
+                      step={0.5}
+                      value={Math.min(globalTime, Math.max(1, timeline.totalSeconds))}
+                      onChange={(e) => {
+                        const targetSec = Number(e.target.value);
+                        setGlobalTime(targetSec);
+                        const matchClip =
+                          timeline.clips.find(
+                            (c) => targetSec >= c.startOffset && targetSec < c.startOffset + c.duration
+                          ) || timeline.clips[timeline.clips.length - 1];
+                        if (!matchClip) return;
+                        const offsetInClip = Math.max(0, targetSec - matchClip.startOffset);
+                        if (matchClip.id === activeClip.id && playbackVideoRef.current) {
+                          playbackVideoRef.current.currentTime = offsetInClip;
+                        } else {
+                          pendingSeekRef.current = offsetInClip;
+                          setSelectedRecording(matchClip);
+                        }
+                      }}
+                      style={{ width: '100%', accentColor: '#ef4444', cursor: 'pointer' }}
+                    />
+                  </div>
+                  <div className="row between wrap" style={{ gap: 8, fontSize: 12.5 }}>
+                    <div className="row tight">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const vid = playbackVideoRef.current;
+                          if (!vid) return;
+                          if (vid.paused) vid.play();
+                          else vid.pause();
+                        }}
+                        style={{
+                          background: '#ef4444',
+                          color: '#fff',
+                          border: 'none',
+                          borderRadius: 8,
+                          padding: '5px 12px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {isPlayingRec ? 'Tạm dừng' : 'Phát tiếp'}
+                      </button>
+                      <span>
+                        <b>{currentClockText}</b>
+                      </span>
+                    </div>
+                    <div className="row tight">
+                      <span style={{ color: '#cbd5e1' }}>
+                        Khoảng ghi:{' '}
+                        <b>
+                          {timeline.firstStartMs ? formatRecordingTime(new Date(timeline.firstStartMs).toISOString()) : ''}
+                          {' → '}
+                          {timeline.lastEndMs ? formatRecordingTime(new Date(timeline.lastEndMs).toISOString()) : ''}
+                        </b>
+                      </span>
+                      <Badge tone={activeClip.triggerType === 'ALERT' ? 'red' : 'teal'}>
+                        {activeClip.triggerType === 'ALERT' ? 'Có cảnh báo' : 'Tự động'}
+                      </Badge>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="cam-wall-locked" style={{ minHeight: 220 }}>
+                <Icon name="videocam" size={28} />
+                <b>{recordings.length ? 'Đang tải dòng thời gian video...' : 'Chưa có đoạn video nào được ghi'}</b>
+                <small>Camera tự động ghi hình liên tục và gộp thành thanh tua thời gian thực.</small>
+              </div>
+            )}
+          </div>
         </div>
       )}
     </article>
@@ -338,8 +1060,14 @@ export default function CameraWall() {
       loadCameras();
       scanVideoDevices();
     }, 0);
-    return () => clearTimeout(timer);
-  }, [loadCameras, scanVideoDevices]);
+    const alertPoll = window.setInterval(() => {
+      refreshFromApi();
+    }, 6000);
+    return () => {
+      clearTimeout(timer);
+      window.clearInterval(alertPoll);
+    };
+  }, [loadCameras, scanVideoDevices, refreshFromApi]);
 
   const tiles = useMemo(() => {
     const out = [];
@@ -428,7 +1156,6 @@ export default function CameraWall() {
           {tiles.map((tile) => {
             const openAlert = alerts.find(
               (a) => a.elderlyId === tile.elderId
-                && a.sourceType === 'CAMERA_STROKE'
                 && (a.status === 'NEW' || a.status === 'ACKNOWLEDGED')
             );
             return (

@@ -2,10 +2,16 @@ package com.carenest.backend.controller;
 
 import com.carenest.backend.dto.response.ApiResponse;
 import com.carenest.backend.entity.Camera;
+import com.carenest.backend.enums.CameraStatus;
 import com.carenest.backend.enums.UserRole;
+import com.carenest.backend.exception.ForbiddenException;
 import com.carenest.backend.repository.CameraRepository;
 import com.carenest.backend.security.CustomUserDetails;
-import com.carenest.backend.security.UserDataAccess;
+import com.carenest.backend.service.CameraAiVisionService;
+import com.carenest.backend.service.CameraAiVisionService.CameraAiAnalysisResult;
+import com.carenest.backend.service.CameraRecordingService;
+import com.carenest.backend.service.CameraRecordingService.CameraRecordingView;
+import com.carenest.backend.service.CameraRecordingService.StoredVideo;
 import com.carenest.backend.service.CameraStreamService;
 import com.carenest.backend.service.CameraStreamService.BinaryFrame;
 import com.carenest.backend.service.CameraStreamService.SnapshotView;
@@ -13,10 +19,11 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.util.Optional;
+import java.util.List;
 import java.util.concurrent.BlockingDeque;
 import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -25,6 +32,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -38,8 +46,9 @@ public class CameraStreamController {
             MediaType.parseMediaType("multipart/x-mixed-replace;boundary=frame");
 
     private final CameraStreamService streamService;
+    private final CameraRecordingService recordingService;
+    private final CameraAiVisionService aiVisionService;
     private final CameraRepository cameras;
-    private final UserDataAccess access;
 
     public record CameraSnapshotRequest(
             @NotBlank String imageBase64,
@@ -50,7 +59,6 @@ public class CameraStreamController {
             @AuthenticationPrincipal CustomUserDetails actor,
             @PathVariable String serialNumber,
             @Valid @RequestBody CameraSnapshotRequest request) {
-        enforceCameraAccess(actor, serialNumber);
         streamService.saveSnapshot(serialNumber, request.publisherPeerId(), request.imageBase64());
         return ApiResponse.ok(null);
     }
@@ -59,7 +67,7 @@ public class CameraStreamController {
     public ApiResponse<SnapshotView> getSnapshot(
             @AuthenticationPrincipal CustomUserDetails actor,
             @PathVariable String serialNumber) {
-        enforceCameraAccess(actor, serialNumber);
+        enforceLiveMobileFeedAllowed(actor, serialNumber);
         return ApiResponse.ok(streamService.getSnapshot(serialNumber));
     }
 
@@ -68,7 +76,6 @@ public class CameraStreamController {
             @AuthenticationPrincipal CustomUserDetails actor,
             @PathVariable String serialNumber,
             @RequestBody byte[] jpegBytes) {
-        enforceCameraAccess(actor, serialNumber);
         streamService.saveFrame(serialNumber, jpegBytes);
         return ResponseEntity.noContent().build();
     }
@@ -78,7 +85,7 @@ public class CameraStreamController {
             @AuthenticationPrincipal CustomUserDetails actor,
             @PathVariable String serialNumber,
             @RequestParam(required = false, defaultValue = "0") long afterSeq) {
-        enforceCameraAccess(actor, serialNumber);
+        enforceLiveMobileFeedAllowed(actor, serialNumber);
         BinaryFrame frame = streamService.getFrame(serialNumber);
         if (frame == null || (afterSeq > 0 && frame.seq() <= afterSeq)) {
             return ResponseEntity.noContent().build();
@@ -94,7 +101,7 @@ public class CameraStreamController {
     public ResponseEntity<StreamingResponseBody> streamMjpeg(
             @AuthenticationPrincipal CustomUserDetails actor,
             @PathVariable String serialNumber) {
-        enforceCameraAccess(actor, serialNumber);
+        enforceLiveMobileFeedAllowed(actor, serialNumber);
         StreamingResponseBody body = outputStream -> {
             BlockingDeque<byte[]> queue = streamService.subscribeMjpeg(serialNumber);
             try {
@@ -124,14 +131,66 @@ public class CameraStreamController {
                 .body(body);
     }
 
-    private void enforceCameraAccess(CustomUserDetails actor, String serialNumber) {
-        if (actor == null) {
+    /** Tự động lưu 1 đoạn video ghi hình từ Camera (WebM/MP4). */
+    @PostMapping(
+            value = "/{serialNumber}/recordings",
+            consumes = {"video/webm", "video/mp4", MediaType.APPLICATION_OCTET_STREAM_VALUE})
+    public ApiResponse<CameraRecordingView> uploadRecording(
+            @AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable String serialNumber,
+            @RequestParam(defaultValue = "15") int durationSeconds,
+            @RequestParam(defaultValue = "AUTO") String triggerType,
+            @RequestHeader(value = "Content-Type", required = false) String contentType,
+            @RequestBody byte[] videoBytes) {
+        return ApiResponse.ok(recordingService.saveRecording(
+                serialNumber, videoBytes, contentType, durationSeconds, triggerType));
+    }
+
+    /** Danh sách các đoạn video đã tự động ghi hình (cho cả Staff và Family Member xem lại). */
+    @GetMapping("/{serialNumber}/recordings")
+    public ApiResponse<List<CameraRecordingView>> listRecordings(
+            @AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable String serialNumber,
+            @RequestParam(defaultValue = "20") int limit) {
+        return ApiResponse.ok(recordingService.listRecordings(serialNumber, limit));
+    }
+
+    /** Phát lại file video đã ghi hình (hỗ trợ HTTP Range / tua video). */
+    @GetMapping("/{serialNumber}/recordings/{recordingId}/video")
+    public ResponseEntity<Resource> streamRecordedVideo(
+            @AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable String serialNumber,
+            @PathVariable String recordingId) {
+        StoredVideo video = recordingService.loadVideo(serialNumber, recordingId);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .contentType(MediaType.parseMediaType(video.mimeType()))
+                .contentLength(video.sizeBytes())
+                .body(video.resource());
+    }
+
+    /** Phân tích khung hình Camera bằng Gemini Vision AI để phát hiện sự cố khẩn cấp. */
+    @PostMapping(value = "/{serialNumber}/ai-analyze", consumes = MediaType.IMAGE_JPEG_VALUE)
+    public ApiResponse<CameraAiAnalysisResult> analyzeFrameWithGemini(
+            @AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable String serialNumber,
+            @RequestBody byte[] jpegBytes) {
+        return ApiResponse.ok(aiVisionService.analyzeFrame(serialNumber, jpegBytes));
+    }
+
+    private Camera findCamera(String serialNumber) {
+        return cameras.findFirstBySerialNumberIgnoreCase(serialNumber).orElse(null);
+    }
+
+    private void enforceLiveMobileFeedAllowed(CustomUserDetails actor, String serialNumber) {
+        Camera cam = findCamera(serialNumber);
+        if (actor == null || cam == null) {
             return;
         }
-        if (actor.role() == UserRole.STAFF || actor.role() == UserRole.MANAGER || actor.role() == UserRole.ADMIN) {
-            return;
+        if (actor.role() == UserRole.FAMILY_MEMBER || actor.role() == UserRole.ELDER) {
+            if (!Boolean.TRUE.equals(cam.getSendToMobileEnabled()) || cam.getStatus() != CameraStatus.ONLINE) {
+                throw new ForbiddenException();
+            }
         }
-        Optional<Camera> found = cameras.findFirstBySerialNumberIgnoreCase(serialNumber);
-        found.ifPresent(cam -> access.requireElderAccess(actor, cam.getElder().getId()));
     }
 }
