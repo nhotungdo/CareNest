@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
+import 'package:carenest_mobile/core/network/api_client.dart';
+import 'package:carenest_mobile/features/booking/care_booking_screen.dart';
 import 'package:carenest_mobile/features/camera/camera_screen.dart';
 import 'package:carenest_mobile/features/health/health_screen.dart';
 import 'package:carenest_mobile/shared/widgets/bottom_nav_bar.dart';
@@ -25,6 +27,58 @@ class NotificationScreen extends StatefulWidget {
 class _NotificationScreenState extends State<NotificationScreen> {
   String _filter = 'all'; // all | emergency | vital | payment
   bool _allRead = false;
+  late Future<dynamic> _careNotices;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.isSoloElder) _careNotices = _loadCareNotices();
+  }
+
+  Future<dynamic> _loadCareNotices() =>
+      ApiClient.instance.getResult('/service-requests/care-notices');
+
+  Widget _careActivity() => FutureBuilder<dynamic>(
+    future: _careNotices,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return TextButton(
+          onPressed: () => setState(() => _careNotices = _loadCareNotices()),
+          child: const Text('Tải lại thông báo chăm sóc'),
+        );
+      }
+      final notices = snapshot.data as List? ?? const [];
+      return Column(
+        children: [
+          for (final item in notices.whereType<Map<String, dynamic>>())
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.volunteer_activism_outlined),
+                title: Text(
+                  item['type'] == 'COMPLETED'
+                      ? 'Đã hoàn thành ca chăm sóc'
+                      : 'Caregiver đã check-in',
+                ),
+                subtitle: Text("${item['elderName']} · ${item['serviceName']}"),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => CareBookingScreen(
+                        requestId: item['bookingId'] as String,
+                      ),
+                    ),
+                  );
+                  if (mounted) {
+                    setState(() => _careNotices = _loadCareNotices());
+                  }
+                },
+              ),
+            ),
+        ],
+      );
+    },
+  );
 
   void _jumpToTab(int tabIndex) {
     Navigator.of(context).maybePop();
@@ -46,9 +100,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
               decoration: const BoxDecoration(
                 color: AppColors.card,
-                border: Border(
-                  bottom: BorderSide(color: Color(0x66BDC9C6)),
-                ),
+                border: Border(bottom: BorderSide(color: Color(0x66BDC9C6))),
               ),
               child: Column(
                 children: [
@@ -174,6 +226,8 @@ class _NotificationScreenState extends State<NotificationScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        if (!widget.isSoloElder && _filter == 'all')
+                          _careActivity(),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
@@ -273,9 +327,11 @@ class _NotificationScreenState extends State<NotificationScreen> {
                                                   height: 9,
                                                   decoration:
                                                       const BoxDecoration(
-                                                    color: Color(0xFFC82323),
-                                                    shape: BoxShape.circle,
-                                                  ),
+                                                        color: Color(
+                                                          0xFFC82323,
+                                                        ),
+                                                        shape: BoxShape.circle,
+                                                      ),
                                                 ),
                                             ],
                                           ),
@@ -404,9 +460,11 @@ class _NotificationScreenState extends State<NotificationScreen> {
                                                   height: 9,
                                                   decoration:
                                                       const BoxDecoration(
-                                                    color: Color(0xFFD97706),
-                                                    shape: BoxShape.circle,
-                                                  ),
+                                                        color: Color(
+                                                          0xFFD97706,
+                                                        ),
+                                                        shape: BoxShape.circle,
+                                                      ),
                                                 ),
                                             ],
                                           ),

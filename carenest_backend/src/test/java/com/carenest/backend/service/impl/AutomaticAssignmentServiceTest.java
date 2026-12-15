@@ -17,6 +17,7 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -41,6 +42,8 @@ class AutomaticAssignmentServiceTest {
         manager.setId("manager");
         var elder = new Elder();
         elder.setManagedByManager(manager);
+        elder.setFullName("Người cao tuổi mẫu");
+        elder.setLocalEmergencyPhone("0900000030");
         var booking = new ServiceRequest();
         booking.setId("booking");
         booking.setManager(manager);
@@ -55,6 +58,7 @@ class AutomaticAssignmentServiceTest {
         booking.setScheduledEnd(start.plusHours(1));
         booking.setPaidAt(start.minusHours(2));
         booking.setBookedPriceVnd(100000L);
+        booking.setServiceAddress("Địa chỉ ca mẫu");
         var first = caregiver("first");
         var second = caregiver("second");
         var mapper = new ObjectMapper();
@@ -90,10 +94,26 @@ class AutomaticAssignmentServiceTest {
 
         when(offers.ownedBookingId("offer-1", "second")).thenReturn(Optional.of("booking"));
         when(caregivers.findForUpdate("second")).thenReturn(Optional.of(second));
+        when(caregivers.findByIdAndAccountStatus("first", AccountStatus.ACTIVE)).thenReturn(Optional.of(first));
+        when(caregivers.findByIdAndAccountStatus("second", AccountStatus.ACTIVE)).thenReturn(Optional.of(second));
+        when(offers.findByIdAndCaregiver_Id("offer-0", "first")).thenReturn(Optional.of(history.getFirst()));
         when(offers.findByIdAndCaregiver_Id("offer-1", "second")).thenReturn(Optional.of(history.getLast()));
-        assertThat(service.respond(actor("second", UserRole.CAREGIVER), "offer-1", true).state())
+        var firstActor = actor("first", UserRole.CAREGIVER);
+        var secondActor = actor("second", UserRole.CAREGIVER);
+        assertThatThrownBy(() -> service.jobOffer(firstActor, "offer-1"))
+                .isInstanceOf(com.carenest.backend.exception.ResourceNotFoundException.class);
+        var expired = service.jobOffer(firstActor, "offer-0");
+        assertThat(expired.state()).isEqualTo(State.EXPIRED);
+        assertThat(expired.contactPhone()).isNull();
+        assertThat(expired.address()).isNull();
+        var pending = service.jobOffer(secondActor, "offer-1");
+        assertThat(pending.contactPhone()).isEqualTo("0900000030");
+        assertThat(pending.elderName()).isEqualTo("Người cao tuổi mẫu");
+        assertThat(pending.address()).isEqualTo("Địa chỉ ca mẫu");
+        assertThat(pending.priceVnd()).isEqualTo(100000L);
+        assertThat(service.respondToJob(secondActor, "offer-1", true).state())
                 .isEqualTo(State.ACCEPTED);
-        assertThat(service.respond(actor("second", UserRole.CAREGIVER), "offer-1", true).state())
+        assertThat(service.respondToJob(secondActor, "offer-1", true).state())
                 .isEqualTo(State.ACCEPTED);
         assertThat(booking.getCaregiver()).isSameAs(second);
         assertThat(booking.getMatchingState()).isEqualTo(MatchingState.CONFIRMED);

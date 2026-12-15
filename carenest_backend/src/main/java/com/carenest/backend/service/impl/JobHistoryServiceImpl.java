@@ -1,0 +1,133 @@
+package com.carenest.backend.service.impl;
+
+import com.carenest.backend.dto.response.PageResponse;
+import com.carenest.backend.entity.CaregiverJobReview;
+import com.carenest.backend.entity.ServiceRequest;
+import com.carenest.backend.enums.RecruitmentStatus;
+import com.carenest.backend.enums.ServiceRequestStatus;
+import com.carenest.backend.enums.UserRole;
+import com.carenest.backend.exception.BadRequestException;
+import com.carenest.backend.exception.ConflictException;
+import com.carenest.backend.exception.ForbiddenException;
+import com.carenest.backend.exception.ResourceNotFoundException;
+import com.carenest.backend.repository.CaregiverJobReviewRepository;
+import com.carenest.backend.repository.CaregiverRepository;
+import com.carenest.backend.repository.ServiceRequestRepository;
+import com.carenest.backend.security.CustomUserDetails;
+import com.carenest.backend.service.JobHistoryService;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.EnumSet;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class JobHistoryServiceImpl implements JobHistoryService {
+    private final ServiceRequestRepository requests;
+    private final CaregiverJobReviewRepository ratings;
+    private final CaregiverRepository caregivers;
+
+    @Override
+    public BookingReview bookingReview(CustomUserDetails actor, String bookingId) {
+        if (requireParticipant(actor) != UserRole.FAMILY_MEMBER) {
+            throw new ForbiddenException();
+        }
+        requests.findByIdAndFamilyMember_IdAndElder_FamilyMember_Id(bookingId, actor.id(), actor.id())
+                .orElseThrow(ResourceNotFoundException::new);
+        return new BookingReview(ratings.findById(bookingId).map(this::review).orElse(null));
+    }
+
+    @Override
+    public PageResponse<HistoryItem> history(CustomUserDetails actor, int page, int size) {
+        var role = requireParticipant(actor);
+        var time = now();
+        var results = requests.jobHistory(actor.id(), role == UserRole.FAMILY_MEMBER,
+                EnumSet.of(ServiceRequestStatus.COMPLETED, ServiceRequestStatus.CANCELLED,
+                        ServiceRequestStatus.NOT_PERFORMED), time, PageRequest.of(page, size));
+        var reviews = ratings.findAllById(results.stream().map(ServiceRequest::getId).toList())
+                .stream().collect(Collectors.toMap(CaregiverJobReview::getBookingId, Function.identity()));
+        return PageResponse.from(results.map(request -> historyItem(request, role, reviews.get(request.getId()), time)));
+    }
+
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Review rate(CustomUserDetails actor, String bookingId, ReviewInput input) {
+        if (requireParticipant(actor) != UserRole.FAMILY_MEMBER) {
+            throw new ForbiddenException();
+        }
+        var request = requests.findFamilyDraftForUpdate(bookingId, actor.id())
+                .orElseThrow(ResourceNotFoundException::new);
+        var family = request.getElder().getFamilyMember();
+        if (family == null || !actor.id().equals(family.getId())) {
+            throw new ResourceNotFoundException();
+        }
+        if (!request.isReviewable()) {
+            throw new ConflictException("Chỉ đánh giá được khi ca đã check-out và có báo cáo chăm sóc.");
+        }
+        var stars = input.stars();
+        if (stars == null || stars.stripTrailingZeros().scale() > 0
+                || stars.compareTo(BigDecimal.ONE) < 0 || stars.compareTo(BigDecimal.valueOf(5)) > 0) {
+            throw new BadRequestException("Số sao phải là số nguyên từ 1 đến 5.");
+        }
+        if (ratings.existsById(bookingId)) {
+            throw new ConflictException("Ca chăm sóc này đã được đánh giá.");
+        }
+        var rating = new CaregiverJobReview();
+        rating.setBookingId(bookingId);
+        rating.setStars(stars.byteValueExact());
+        rating.setComment(input.comment() == null || input.comment().isBlank() ? null : input.comment().strip());
+        rating.setReviewedAt(now());
+        return review(ratings.save(rating));
+    }
+
+    @Override
+    public Reviews reviews(CustomUserDetails actor, String caregiverId, int page, int size) {
+        var role = requireParticipant(actor);
+        if (role == UserRole.CAREGIVER && !actor.id().equals(caregiverId)) {
+            throw new ForbiddenException();
+        }
+        var caregiver = caregivers.findById(caregiverId).orElseThrow(ResourceNotFoundException::new);
+        if (role == UserRole.FAMILY_MEMBER && caregiver.getRecruitmentStatus() != RecruitmentStatus.APPROVED) {
+            throw new ResourceNotFoundException();
+        }
+        var totals = ratings.totals(caregiverId);
+        var average = totals.getAverage() == null ? null
+                : BigDecimal.valueOf(totals.getAverage()).setScale(1, RoundingMode.HALF_UP);
+        var results = ratings.reviews(caregiverId, PageRequest.of(page, size)).map(this::review);
+        return new Reviews(caregiver.getFullName(), average, totals.getTotal(), PageResponse.from(results));
+    }
+
+    private HistoryItem historyItem(ServiceRequest request, UserRole role, CaregiverJobReview rating, LocalDateTime time) {
+        var caregiver = request.getCaregiver();
+        boolean family = role == UserRole.FAMILY_MEMBER;
+        return new HistoryItem(request.getId(), request.getServiceName(), request.careStatusAt(time), request.getRequestedTime(),
+                request.getScheduledEnd(), request.getCheckedInAt(), request.getCheckedOutAt(),
+                request.getCareReport(), rating == null ? null : review(rating),
+                family && caregiver != null ? caregiver.getId() : null,
+                family && caregiver != null ? caregiver.getFullName() : null);
+    }
+
+    private Review review(CaregiverJobReview rating) {
+        return new Review(rating.getStars(), rating.getComment(), rating.getReviewedAt(), "Khách hàng ẩn danh");
+    }
+
+    private UserRole requireParticipant(CustomUserDetails actor) {
+        if (actor == null || (actor.role() != UserRole.CAREGIVER && actor.role() != UserRole.FAMILY_MEMBER)) {
+            throw new ForbiddenException();
+        }
+        return actor.role();
+    }
+
+    private LocalDateTime now() {
+        return LocalDateTime.now(CaregiverSchedule.WORK_ZONE).truncatedTo(ChronoUnit.MICROS);
+    }
+}

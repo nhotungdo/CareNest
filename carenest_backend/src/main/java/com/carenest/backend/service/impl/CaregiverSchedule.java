@@ -23,6 +23,7 @@ public class CaregiverSchedule {
 
     boolean available(String caregiverId, LocalDateTime start, LocalDateTime end) {
         return covers(slots(caregiverId, start, end), start, end)
+                && !requests.hasAssignmentConflict(caregiverId, ServiceRequestStatus.IN_PROGRESS, start, end)
                 && !requests.hasAssignmentConflict(caregiverId, ServiceRequestStatus.ASSIGNED, start, end);
     }
 
@@ -30,7 +31,10 @@ public class CaregiverSchedule {
     void requireCoverageAfterChange(CaregiverAvailability original, CaregiverAvailability replacement) {
         var assignments = requests.findByCaregiver_IdAndStatusAndScheduledEndGreaterThan(
                 original.getCaregiverId(), ServiceRequestStatus.ASSIGNED, LocalDateTime.now(WORK_ZONE));
-        for (var assignment : assignments) {
+        var active = new ArrayList<>(assignments);
+        active.addAll(requests.findByCaregiver_IdAndStatusAndScheduledEndGreaterThan(
+                original.getCaregiverId(), ServiceRequestStatus.IN_PROGRESS, LocalDateTime.now(WORK_ZONE)));
+        for (var assignment : active) {
             var start = assignment.getRequestedTime();
             var end = assignment.getScheduledEnd();
             if (!original.getStartsAt().isBefore(end) || !original.getEndsAt().isAfter(start)) {

@@ -104,6 +104,7 @@ class ApiSecurityTest {
     @MockitoBean com.carenest.backend.service.CaregiverWorkSettingsService caregiverWorkSettings;
     @MockitoBean com.carenest.backend.service.ServiceCoordinationService serviceCoordination;
     @MockitoBean com.carenest.backend.service.AutomaticAssignmentService automaticAssignment;
+    @MockitoBean com.carenest.backend.service.CareJobService careJobService;
     @MockitoBean ElderRepository elders;
     @MockitoBean DeviceInventoryRepository deviceInventory;
     @MockitoBean CameraRepository cameras;
@@ -117,6 +118,7 @@ class ApiSecurityTest {
     @MockitoBean ServiceRequestRepository serviceRequests;
     @MockitoBean CatalogServiceRepository catalogServices;
     @MockitoBean com.carenest.backend.service.CareBookingService careBookingService;
+    @MockitoBean com.carenest.backend.service.JobHistoryService jobHistoryService;
     @MockitoBean FeedbackRepository feedbacks;
     @MockitoBean ServerMaintenanceRepository serverMaintenances;
     @MockitoBean AiVoiceProfileRepository voiceProfiles;
@@ -175,6 +177,12 @@ class ApiSecurityTest {
                 "/caregiver-work-settings/me/availability", "/caregiver-work-settings/me/availability/{id}",
                 "/caregiver-work-settings/me/preferred-jobs",
                 "/caregiver-work-settings/me/assignment-offers", "/caregiver-work-settings/me/assignment-offers/{id}/response",
+                "/caregiver-work-settings/me/jobs", "/caregiver-work-settings/me/jobs/offers/{id}",
+                "/caregiver-work-settings/me/jobs/offers/{id}/response",
+                "/caregiver-work-settings/me/jobs/{id}/care",
+                "/caregiver-work-settings/me/jobs/{id}/care/check-in",
+                "/caregiver-work-settings/me/jobs/{id}/care/progress",
+                "/caregiver-work-settings/me/jobs/{id}/care/check-out",
                 "/manager/service-coordination/jobs/{id}/matching",
                 "/manager/service-coordination/catalog", "/manager/service-coordination/catalog/{id}",
                 "/manager/service-coordination/catalog/{id}/status",
@@ -184,6 +192,8 @@ class ApiSecurityTest {
                 "/service-requests/{id}/decision", "/service-requests/watch/rejections",
                 "/service-requests/watch/rejections/{id}/ack",
                 "/service-requests/booking-catalog", "/service-requests/booking", "/service-requests/{id}/booking",
+                "/service-requests/care-notices",
+                "/job-history", "/caregiver-reviews/{id}", "/service-requests/{id}/booking/review",
                 "/service-requests/{id}/booking/payment-attempts",
                 "/service-requests/{id}/booking/payment-attempts/{attemptId}/demo-result",
                 "/server-maintenances", "/server-maintenances/{id}",

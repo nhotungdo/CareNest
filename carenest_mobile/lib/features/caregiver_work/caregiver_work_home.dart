@@ -1,12 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/constants/app_text_styles.dart';
 import 'package:carenest_mobile/core/network/api_client.dart';
-import 'package:carenest_mobile/core/network/carenest_session.dart';
 import 'package:carenest_mobile/features/caregiver_work/caregiver_availability_screen.dart';
+import 'package:carenest_mobile/features/caregiver_work/caregiver_assigned_jobs_screen.dart';
 import 'package:carenest_mobile/features/caregiver_work/caregiver_preferred_jobs_screen.dart';
-import 'package:carenest_mobile/features/profile/caregiver_profile_screen.dart';
+import 'package:carenest_mobile/features/profile/caregiver_submitted_profile_screen.dart';
 
 class CaregiverWorkHome extends StatefulWidget {
   const CaregiverWorkHome({
@@ -28,7 +30,45 @@ class CaregiverWorkHome extends StatefulWidget {
 
 class _CaregiverWorkHomeState extends State<CaregiverWorkHome> {
   late Future<List<String>> _jobs = _loadJobs();
-  bool _showAccount = false;
+  int _selectedTab = 0;
+  bool _loadingOffers = false;
+  int _offerCount = 0;
+  Timer? _offerTimer;
+
+  ApiClient get _api => widget.client ?? ApiClient.instance;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshOffers();
+    _offerTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        _refreshOffers();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _offerTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refreshOffers() async {
+    if (_loadingOffers) return;
+    _loadingOffers = true;
+    try {
+      final jobs = await _api.get(caregiverJobsPath);
+      if (mounted) {
+        setState(() => _offerCount = caregiverJobItems(jobs, 'offers').length);
+      }
+    } catch (_) {
+      // The jobs screen exposes the retry action.
+    } finally {
+      _loadingOffers = false;
+    }
+  }
 
   Future<List<String>> _loadJobs() async {
     final response = await (widget.client ?? ApiClient.instance).get(
@@ -106,38 +146,22 @@ class _CaregiverWorkHomeState extends State<CaregiverWorkHome> {
             ),
             const Divider(height: 1, color: AppColors.cardBorder),
             Expanded(
-              child: ListView(
-                padding: const EdgeInsets.all(16),
-                children: _showAccount
-                    ? [_accountCard()]
-                    : [
-                        _preferencesCard(),
-                        const SizedBox(height: 16),
-                        _availabilityCard(),
-                        const SizedBox(height: 16),
-                        _surface(
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Hồ sơ & Giấy tờ',
-                                style: AppTextStyles.heading2,
-                              ),
-                              ListTile(
-                                contentPadding: EdgeInsets.zero,
-                                leading: const Icon(
-                                  Icons.folder_shared_outlined,
-                                  color: AppColors.primary,
-                                ),
-                                title: const Text('Xem hồ sơ đã nộp'),
-                                trailing: const Icon(Icons.chevron_right),
-                                onTap: _openProfile,
-                              ),
+              child: _selectedTab == 1
+                  ? CaregiverAssignedJobsScreen(
+                      client: _api,
+                      embedded: true,
+                      onOfferCountChanged: _updateOfferCount,
+                    )
+                  : ListView(
+                      padding: const EdgeInsets.all(16),
+                      children: _selectedTab == 2
+                          ? [_accountCard()]
+                          : [
+                              _preferencesCard(),
+                              const SizedBox(height: 16),
+                              _availabilityCard(),
                             ],
-                          ),
-                        ),
-                      ],
-              ),
+                    ),
             ),
           ],
         ),
@@ -145,25 +169,20 @@ class _CaregiverWorkHomeState extends State<CaregiverWorkHome> {
       bottomNavigationBar: NavigationBar(
         backgroundColor: AppColors.card,
         indicatorColor: AppColors.primaryLight,
-        selectedIndex: _showAccount ? 2 : 0,
-        onDestinationSelected: (index) {
-          if (index == 1) {
-            _openProfile();
-            return;
-          }
-          setState(() => _showAccount = index == 2);
-        },
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.work_outline),
-            selectedIcon: Icon(Icons.work),
+        selectedIndex: _selectedTab,
+        onDestinationSelected: (index) => setState(() => _selectedTab = index),
+        destinations: [
+          const NavigationDestination(
+            icon: Icon(Icons.calendar_today_outlined),
+            selectedIcon: Icon(Icons.calendar_today),
             label: 'Việc làm',
           ),
           NavigationDestination(
-            icon: Icon(Icons.folder_shared_outlined),
-            label: 'Hồ sơ',
+            icon: _jobsIcon(Icons.work_outline),
+            selectedIcon: _jobsIcon(Icons.work),
+            label: 'Công việc chăm sóc',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.person_outline),
             label: 'Tài khoản',
           ),
@@ -172,13 +191,20 @@ class _CaregiverWorkHomeState extends State<CaregiverWorkHome> {
     );
   }
 
+  void _updateOfferCount(int count) {
+    if (mounted && count != _offerCount) setState(() => _offerCount = count);
+  }
+
+  Widget _jobsIcon(IconData icon) => Badge(
+    isLabelVisible: _offerCount > 0,
+    label: Text(_offerCount > 99 ? '99+' : '$_offerCount'),
+    child: Icon(icon),
+  );
+
   void _openProfile() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => CaregiverProfileScreen(
-          client: CareNestSession.instance.apiClient,
-          redirectApprovedToHome: false,
-        ),
+        builder: (_) => CaregiverSubmittedProfileScreen(client: _api),
       ),
     );
   }
@@ -299,6 +325,18 @@ class _CaregiverWorkHomeState extends State<CaregiverWorkHome> {
           leading: const Icon(Icons.phone_outlined, color: AppColors.primary),
           title: const Text('Số điện thoại đăng ký'),
           subtitle: Text(widget.phone ?? 'Chưa cập nhật'),
+        ),
+        const Divider(height: 1),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(
+            Icons.folder_shared_outlined,
+            color: AppColors.primary,
+          ),
+          title: const Text('Hồ sơ & Giấy tờ'),
+          subtitle: const Text('Xem hồ sơ đã nộp'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: _openProfile,
         ),
         const Divider(height: 1),
         ListTile(

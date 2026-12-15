@@ -25,6 +25,11 @@ public class CareBookingController {
 
     public record DemoResult(@NotNull DemoOutcome outcome) {}
 
+    @GetMapping("/care-notices")
+    public ApiResponse<List<CareNotice>> careNotices(@AuthenticationPrincipal CustomUserDetails actor) {
+        return ApiResponse.ok(service.careNotices(actor));
+    }
+
     @GetMapping("/booking-catalog")
     public ApiResponse<List<ServiceOption>> catalog(@AuthenticationPrincipal CustomUserDetails actor) {
         return ApiResponse.ok(service.catalog(actor));

@@ -13,6 +13,10 @@ public interface AutomaticAssignmentService {
             double distancePoints, Double distanceKm, boolean estimatedDistance, double score) {}
 
     record Progress(MatchingState state, String reason, List<Offer> history) {}
+    record CaregiverJob(String id, String serviceName, LocalDateTime startsAt, LocalDateTime endsAt,
+            LocalDateTime expiresAt, State state, Long priceVnd, String elderName,
+            String address, String contactPhone) {}
+    record CaregiverJobs(List<CaregiverJob> offers, List<CaregiverJob> scheduled) {}
 
     Progress progress(CustomUserDetails actor, String id);
     Progress start(CustomUserDetails actor, String id);
@@ -23,4 +27,7 @@ public interface AutomaticAssignmentService {
     void recordFailure(String id);
     List<Offer> inbox(CustomUserDetails actor);
     Offer respond(CustomUserDetails actor, String offerId, boolean accept);
+    CaregiverJobs jobs(CustomUserDetails actor);
+    CaregiverJob jobOffer(CustomUserDetails actor, String offerId);
+    CaregiverJob respondToJob(CustomUserDetails actor, String offerId, boolean accept);
 }

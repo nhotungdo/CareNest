@@ -86,7 +86,6 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
       );
     } finally {
-      client.close();
       if (mounted) setState(() => _signingIn = false);
     }
   }

@@ -99,6 +99,31 @@ public class ServiceRequest {
     @Column(name = "watch_rejection_seen_at")
     private LocalDateTime watchRejectionSeenAt;
 
+    @Column(name = "checked_in_at")
+    private LocalDateTime checkedInAt;
+
+    @Column(name = "check_in_category", length = 12)
+    private String checkInCategory;
+
+    @Column(name = "late_check_in_reason", length = 500)
+    private String lateCheckInReason;
+
+    @Column(name = "care_progress", length = 1000)
+    private String careProgress;
+
+    @Column(name = "checked_out_at")
+    private LocalDateTime checkedOutAt;
+
+    @Column(name = "check_out_category", length = 12)
+    private String checkOutCategory;
+
+    @Column(name = "early_check_out_reason", columnDefinition = "TEXT")
+    private String earlyCheckOutReason;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "care_report")
+    private com.fasterxml.jackson.databind.JsonNode careReport;
+
     @Column(name = "assigned_at")
     private LocalDateTime assignedAt;
 
@@ -110,4 +135,21 @@ public class ServiceRequest {
     @Generated
     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
     private LocalDateTime createdAt;
+
+    public boolean isReviewable() {
+        return status == ServiceRequestStatus.COMPLETED && caregiver != null
+                && checkedOutAt != null && careReport != null && careReport.isObject();
+    }
+
+    public String careStatusAt(LocalDateTime time) {
+        if (status == ServiceRequestStatus.ASSIGNED && checkedInAt == null
+                && scheduledEnd != null && !scheduledEnd.isAfter(time)) {
+            return ServiceRequestStatus.NOT_PERFORMED.name();
+        }
+        if (status == ServiceRequestStatus.FAMILY_APPROVED && paidAt != null && caregiver == null
+                && !requestedTime.isAfter(time)) {
+            return "MATCHING_FAILED";
+        }
+        return status.name();
+    }
 }

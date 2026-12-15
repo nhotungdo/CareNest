@@ -112,6 +112,74 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
                 .stream().map(this::response).toList();
     }
 
+    @Override
+    public CaregiverJobs jobs(CustomUserDetails actor) {
+        requireApprovedCaregiver(actor);
+        var time = now();
+        var pending = offers.findByCaregiver_IdAndStateAndExpiresAtAfterOrderByExpiresAt(actor.id(), State.PENDING, time)
+                .stream().filter(offer -> ready(offer.getRequest(), time))
+                .map(offer -> caregiverJob(offer.getId(), offer.getRequest(), State.PENDING, offer.getExpiresAt(), false))
+                .toList();
+        var scheduled = requests.findByCaregiver_IdAndStatusIn(actor.id(), List.of(ServiceRequestStatus.ASSIGNED, ServiceRequestStatus.IN_PROGRESS),
+                Pageable.unpaged(org.springframework.data.domain.Sort.by("requestedTime", "id")))
+                .stream().filter(request -> request.getPaidAt() != null)
+                .filter(request -> request.getStatus() == ServiceRequestStatus.IN_PROGRESS
+                        || request.getScheduledEnd() == null || request.getScheduledEnd().isAfter(time))
+                .map(request -> caregiverJob(request.getId(), request, State.ACCEPTED, null, true))
+                .toList();
+        return new CaregiverJobs(pending, scheduled);
+    }
+
+    @Override
+    public CaregiverJob jobOffer(CustomUserDetails actor, String offerId) {
+        requireApprovedCaregiver(actor);
+        return ownedJobOffer(actor, offerId);
+    }
+
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public CaregiverJob respondToJob(CustomUserDetails actor, String offerId, boolean accept) {
+        requireApprovedCaregiver(actor);
+        respond(actor, offerId, accept);
+        return ownedJobOffer(actor, offerId);
+    }
+
+    private CaregiverJob ownedJobOffer(CustomUserDetails actor, String offerId) {
+        var offer = offers.findByIdAndCaregiver_Id(offerId, actor.id()).orElseThrow(ResourceNotFoundException::new);
+        var request = offer.getRequest();
+        var time = now();
+        var state = offer.getState();
+        if (state == State.PENDING && !offer.getExpiresAt().isAfter(time)) {
+            state = State.EXPIRED;
+        } else if (state == State.PENDING && !ready(request, time)) {
+            state = State.UNAVAILABLE;
+        }
+        boolean disclose = state == State.PENDING || (state == State.ACCEPTED
+                && request.getStatus() == ServiceRequestStatus.ASSIGNED
+                && request.getCaregiver() != null && actor.id().equals(request.getCaregiver().getId()));
+        return caregiverJob(offer.getId(), request, state, offer.getExpiresAt(), disclose);
+    }
+
+    private CaregiverJob caregiverJob(String id, ServiceRequest request, State state, LocalDateTime expires,
+            boolean disclose) {
+        var elder = request.getElder();
+        var address = request.getServiceAddress();
+        var family = elder.getFamilyMember();
+        String contact = family == null ? null : family.getPhone();
+        if (contact == null || contact.isBlank()) contact = elder.getLocalEmergencyPhone();
+        return new CaregiverJob(id, request.getServiceName(), request.getRequestedTime(), request.getScheduledEnd(),
+                expires, state, request.getBookedPriceVnd(), disclose ? elder.getFullName() : null,
+                disclose ? (address == null || address.isBlank() ? elder.getHomeAddress() : address) : null,
+                disclose ? contact : null);
+    }
+
+    private void requireApprovedCaregiver(CustomUserDetails actor) {
+        requireCaregiver(actor);
+        caregivers.findByIdAndAccountStatus(actor.id(), AccountStatus.ACTIVE)
+                .filter(caregiver -> caregiver.getRecruitmentStatus() == RecruitmentStatus.APPROVED)
+                .orElseThrow(ForbiddenException::new);
+    }
+
     @Transactional(isolation = Isolation.READ_COMMITTED)
     @Override
     public Offer respond(CustomUserDetails actor, String offerId, boolean accept) {

@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _DraftClient extends ApiClient {
+  _DraftClient({this.completed = false});
+
+  final bool completed;
   int version = 0;
   final submittedVersions = <int>[];
 
@@ -12,19 +15,26 @@ class _DraftClient extends ApiClient {
     'serviceName': version == 0 ? 'Hỗ trợ ăn uống' : 'Chuẩn bị bữa ăn',
     'elderName': 'Người cao tuổi mẫu',
     'requestedTime': '2026-12-20T09:00:00',
-    'status': 'DRAFT_WAITING_FAMILY',
+    'status': completed ? 'COMPLETED' : 'DRAFT_WAITING_FAMILY',
+    if (completed) 'reviewable': true,
     'version': version,
   };
 
   @override
   Future<Map<String, dynamic>> get(String path) async {
+    if (path.endsWith('/booking/review')) return {'review': null};
     if (path.endsWith('/booking')) {
       return {
         ...draft,
         'startsAt': '2026-12-20T09:00:00',
         'address': 'Địa chỉ thử nghiệm',
         'demoEnabled': true,
-        'confirmed': false,
+        'confirmed': completed,
+        if (completed) ...{
+          'paidAt': '2026-12-20T08:30:00',
+          'checkedOutAt': '2026-12-20T10:00:00',
+          'careReport': {'summary': 'Đã hoàn thành'},
+        },
       };
     }
     return path.contains('?')
@@ -65,6 +75,28 @@ class _DraftClient extends ApiClient {
 }
 
 void main() {
+  testWidgets('opens the booking at the rating form for a reviewable request', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final client = _DraftClient(completed: true);
+    addTearDown(client.close);
+    await tester.pumpWidget(
+      MaterialApp(home: DraftRequestsScreen(client: client)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hỗ trợ ăn uống'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Đánh giá dịch vụ'));
+    await tester.pumpAndSettle();
+    expect(find.text('Chi tiết booking'), findsOneWidget);
+    expect(find.byTooltip('5 sao').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'reloads a stale draft before approving and hands off after save',
     (tester) async {
