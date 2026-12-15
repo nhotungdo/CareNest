@@ -386,10 +386,14 @@ class _CameraScreenState extends State<CameraScreen> {
       _showActionFeedback('Chưa có Camera để xem lại video.');
       return;
     }
+    final DateTime now = DateTime.now();
+    final DateTime today = DateTime(now.year, now.month, now.day);
+    String two(int v) => v.toString().padLeft(2, '0');
+    final String dateKey = '${today.year}-${two(today.month)}-${two(today.day)}';
     List<Map<String, dynamic>> items = <Map<String, dynamic>>[];
     try {
       final Map<String, dynamic> res = await ApiClient.instance.get(
-        '/camera-streams/${Uri.encodeComponent(serial)}/recordings?limit=50',
+        '/camera-streams/${Uri.encodeComponent(serial)}/recordings?date=$dateKey&limit=500',
       );
       final dynamic raw = res['data'] ?? res;
       if (raw is List<dynamic>) {
@@ -400,12 +404,6 @@ class _CameraScreenState extends State<CameraScreen> {
       return;
     }
     if (!mounted) return;
-    if (items.isEmpty) {
-      _showActionFeedback(
-        'Chưa có video nào được ghi. Hãy bật Camera Wall ít nhất vài giây.',
-      );
-      return;
-    }
     items.sort((Map<String, dynamic> a, Map<String, dynamic> b) {
       final DateTime ta =
           DateTime.tryParse((a['recordedAt'] ?? '').toString()) ??
@@ -423,6 +421,7 @@ class _CameraScreenState extends State<CameraScreen> {
         baseUrl: ApiClient.instance.baseUrl,
         serial: serial,
         token: token,
+        initialDate: today,
         clips: items,
       ),
     );
@@ -938,6 +937,7 @@ class _RecordedVideoPlayerDialog extends StatefulWidget {
     required this.baseUrl,
     required this.serial,
     required this.token,
+    required this.initialDate,
     required this.clips,
   });
 
@@ -945,6 +945,7 @@ class _RecordedVideoPlayerDialog extends StatefulWidget {
   final String baseUrl;
   final String serial;
   final String token;
+  final DateTime initialDate;
   final List<Map<String, dynamic>> clips;
 
   @override
@@ -959,29 +960,112 @@ class _RecordedVideoPlayerDialogState
   bool _loading = true;
   String? _error;
   int _activeIndex = 0;
-  double _globalTime = 0;
+  double _currentDaySec = 0;
   bool _advancing = false;
-  late final List<double> _startOffsets;
-  late final double _totalDuration;
+  bool _noDataGap = false;
+  DateTime _selectedDate = DateTime.now();
+  List<Map<String, dynamic>> _clips = <Map<String, dynamic>>[];
+  List<double> _dayStarts = <double>[];
+  List<double> _dayEnds = <double>[];
+  List<double> _clipDurations = <double>[];
 
   @override
   void initState() {
     super.initState();
-    double cursor = 0;
-    _startOffsets = <double>[];
-    for (final Map<String, dynamic> c in widget.clips) {
-      _startOffsets.add(cursor);
+    _selectedDate = widget.initialDate;
+    _applyClips(widget.clips);
+  }
+
+  void _applyClips(List<Map<String, dynamic>> rawClips) {
+    final DateTime dayStart =
+        DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day);
+    final DateTime dayEnd = dayStart.add(const Duration(days: 1));
+    _clips = rawClips.where((Map<String, dynamic> c) {
+      final DateTime? dt = DateTime.tryParse((c['recordedAt'] ?? '').toString())?.toLocal();
+      if (dt == null) return false;
+      return !dt.isBefore(dayStart) && dt.isBefore(dayEnd);
+    }).toList()
+      ..sort((Map<String, dynamic> a, Map<String, dynamic> b) {
+        final DateTime ta =
+            DateTime.tryParse((a['recordedAt'] ?? '').toString()) ??
+                DateTime.fromMillisecondsSinceEpoch(0);
+        final DateTime tb =
+            DateTime.tryParse((b['recordedAt'] ?? '').toString()) ??
+                DateTime.fromMillisecondsSinceEpoch(0);
+        return ta.compareTo(tb);
+      });
+    _dayStarts = <double>[];
+    _dayEnds = <double>[];
+    _clipDurations = <double>[];
+    for (final Map<String, dynamic> c in _clips) {
       final double dur =
           ((c['durationSeconds'] as num?)?.toDouble() ?? 15.0).clamp(1.0, 300.0);
-      cursor += dur;
+      final DateTime end =
+          (DateTime.tryParse((c['recordedAt'] ?? '').toString()) ?? dayStart)
+              .toLocal();
+      final DateTime start =
+          end.subtract(Duration(milliseconds: (dur * 1000).round()));
+      final double sSec =
+          (start.difference(dayStart).inMilliseconds / 1000.0).clamp(0.0, 86399.0);
+      final double eSec =
+          (end.difference(dayStart).inMilliseconds / 1000.0).clamp(sSec + 1.0, 86400.0);
+      _dayStarts.add(sSec);
+      _dayEnds.add(eSec);
+      _clipDurations.add(dur);
     }
-    _totalDuration = cursor > 0 ? cursor : 15.0;
-    _activeIndex = widget.clips.length - 1;
-    _loadClip(_activeIndex);
+    if (_clips.isNotEmpty) {
+      _activeIndex = 0;
+      _currentDaySec = _dayStarts.first;
+      _noDataGap = false;
+      unawaited(_loadClip(0));
+    } else {
+      _controller?.dispose();
+      _controller = null;
+      _loading = false;
+      _error = null;
+      _currentDaySec = 0;
+      _noDataGap = true;
+    }
+  }
+
+  Future<void> _pickDateAndReload() async {
+    final DateTime now = DateTime.now();
+    final DateTime today = DateTime(now.year, now.month, now.day);
+    final DateTime? picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDate,
+      firstDate: today.subtract(const Duration(days: 30)),
+      lastDate: today,
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _selectedDate = picked;
+      _loading = true;
+      _error = null;
+    });
+    String two(int v) => v.toString().padLeft(2, '0');
+    final String dateKey = '${picked.year}-${two(picked.month)}-${two(picked.day)}';
+    try {
+      final Map<String, dynamic> res = await ApiClient.instance.get(
+        '/camera-streams/${Uri.encodeComponent(widget.serial)}/recordings?date=$dateKey&limit=500',
+      );
+      final dynamic raw = res['data'] ?? res;
+      final List<Map<String, dynamic>> items = raw is List<dynamic>
+          ? raw.whereType<Map<String, dynamic>>().toList()
+          : <Map<String, dynamic>>[];
+      if (!mounted) return;
+      setState(() => _applyClips(items));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'Không tải được video ($e)';
+      });
+    }
   }
 
   Future<void> _loadClip(int index, {double seekOffset = 0}) async {
-    if (index < 0 || index >= widget.clips.length) return;
+    if (index < 0 || index >= _clips.length) return;
     _advancing = false;
     final VideoPlayerController? prevCtrl = _controller;
     _controller = null;
@@ -999,7 +1083,7 @@ class _RecordedVideoPlayerDialogState
       unawaited(prevFile.delete().catchError((_) => prevFile));
     }
 
-    final String recId = (widget.clips[index]['id'] ?? '').toString();
+    final String recId = (_clips[index]['id'] ?? '').toString();
     final String url =
         '${widget.baseUrl}/camera-streams/${Uri.encodeComponent(widget.serial)}/recordings/${Uri.encodeComponent(recId)}/video';
     final HttpClient client = HttpClient()
@@ -1037,14 +1121,14 @@ class _RecordedVideoPlayerDialogState
         final double pos = ctrl.value.position.inMilliseconds / 1000.0;
         final double dur = ctrl.value.duration.inMilliseconds / 1000.0;
         setState(() {
-          _globalTime = _startOffsets[index] + pos;
+          _currentDaySec = (_dayStarts[index] + pos).clamp(0.0, 86400.0);
         });
         if (!_advancing &&
             ctrl.value.isInitialized &&
             !ctrl.value.isPlaying &&
             dur > 0 &&
             pos >= dur - 0.15 &&
-            index + 1 < widget.clips.length) {
+            index + 1 < _clips.length) {
           _advancing = true;
           unawaited(_loadClip(index + 1));
         }
@@ -1065,32 +1149,13 @@ class _RecordedVideoPlayerDialogState
     }
   }
 
-  String _clockAt(double targetSec) {
-    int targetIdx = widget.clips.length - 1;
-    for (int i = 0; i < _startOffsets.length; i++) {
-      final double nextStart = i + 1 < _startOffsets.length
-          ? _startOffsets[i + 1]
-          : _totalDuration + 1;
-      if (targetSec >= _startOffsets[i] && targetSec < nextStart) {
-        targetIdx = i;
-        break;
-      }
-    }
-    final Map<String, dynamic> clip = widget.clips[targetIdx];
-    final double dur =
-        ((clip['durationSeconds'] as num?)?.toDouble() ?? 15.0).clamp(1.0, 300.0);
-    final DateTime endTime =
-        (DateTime.tryParse((clip['recordedAt'] ?? '').toString()) ??
-                DateTime.now())
-            .toLocal();
-    final DateTime startTime =
-        endTime.subtract(Duration(milliseconds: (dur * 1000).round()));
-    final double offsetInClip =
-        (targetSec - _startOffsets[targetIdx]).clamp(0.0, dur);
-    final DateTime at =
-        startTime.add(Duration(milliseconds: (offsetInClip * 1000).round()));
+  String _dayClockText(double sec) {
+    final int total = sec.round().clamp(0, 86399);
     String two(int v) => v.toString().padLeft(2, '0');
-    return '${two(at.hour)}:${two(at.minute)}:${two(at.second)} · ${two(at.day)}/${two(at.month)}';
+    final int hh = total ~/ 3600;
+    final int mm = (total % 3600) ~/ 60;
+    final int ss = total % 60;
+    return '${two(hh)}:${two(mm)}:${two(ss)} · ${two(_selectedDate.day)}/${two(_selectedDate.month)}';
   }
 
   String _fmtClock(String iso) {
@@ -1112,11 +1177,15 @@ class _RecordedVideoPlayerDialogState
 
   @override
   Widget build(BuildContext context) {
-    final String liveClock = _clockAt(_globalTime);
-    final String startClock = _clockAt(0);
-    final String endClock = _fmtClock(
-      (widget.clips.last['recordedAt'] ?? '').toString(),
-    );
+    String two(int v) => v.toString().padLeft(2, '0');
+    final String dateBadge = '${two(_selectedDate.day)}/${two(_selectedDate.month)}';
+    final String liveClock = _dayClockText(_currentDaySec);
+    final String startClock = (_clips.isNotEmpty && _dayStarts.isNotEmpty)
+        ? _dayClockText(_dayStarts.first)
+        : '00:00:00';
+    final String endClock = _clips.isNotEmpty
+        ? _fmtClock((_clips.last['recordedAt'] ?? '').toString())
+        : '24:00:00';
     return Dialog(
       backgroundColor: const Color(0xFF0F172A),
       insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 24),
@@ -1152,6 +1221,33 @@ class _RecordedVideoPlayerDialogState
                     ],
                   ),
                 ),
+                InkWell(
+                  onTap: _pickDateAndReload,
+                  borderRadius: BorderRadius.circular(10),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1E293B),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFF334155)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.calendar_today_rounded, size: 14, color: Colors.white),
+                        const SizedBox(width: 5),
+                        Text(
+                          dateBadge,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
                 IconButton(
                   onPressed: () => Navigator.of(context).pop(),
                   icon: const Icon(Icons.close_rounded, color: Colors.white),
@@ -1159,13 +1255,23 @@ class _RecordedVideoPlayerDialogState
               ],
             ),
             const SizedBox(height: 8),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 24),
-                child: Text(
-                  _error!,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Color(0xFFFCA5A5)),
+            if (_error != null || _noDataGap || _clips.isEmpty)
+              ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: Container(
+                    color: Colors.black,
+                    alignment: Alignment.center,
+                    child: const Text(
+                      'Không có dữ liệu',
+                      style: TextStyle(
+                        color: Color(0xFFCBD5E1),
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
                 ),
               )
             else if (_loading || _controller == null)
@@ -1186,43 +1292,96 @@ class _RecordedVideoPlayerDialogState
                 ),
               ),
             const SizedBox(height: 10),
-            SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                activeTrackColor: const Color(0xFFEF4444),
-                inactiveTrackColor: const Color(0x33FFFFFF),
-                thumbColor: const Color(0xFFEF4444),
-                trackHeight: 4,
-              ),
-              child: Slider(
-                min: 0,
-                max: _totalDuration,
-                value: _globalTime.clamp(0, _totalDuration),
-                onChanged: (double targetSec) {
-                  setState(() => _globalTime = targetSec);
-                },
-                onChangeEnd: (double targetSec) async {
-                  int targetIdx = widget.clips.length - 1;
-                  for (int i = 0; i < _startOffsets.length; i++) {
-                    final double nextStart = i + 1 < _startOffsets.length
-                        ? _startOffsets[i + 1]
-                        : _totalDuration + 1;
-                    if (targetSec >= _startOffsets[i] && targetSec < nextStart) {
-                      targetIdx = i;
-                      break;
-                    }
-                  }
-                  final double offsetInClip =
-                      (targetSec - _startOffsets[targetIdx]).clamp(0, 300);
-                  if (targetIdx == _activeIndex && _controller != null) {
-                    await _controller!.seekTo(
-                      Duration(milliseconds: (offsetInClip * 1000).round()),
-                    );
-                  } else {
-                    await _loadClip(targetIdx, seekOffset: offsetInClip);
-                  }
-                },
+            SizedBox(
+              height: 30,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Positioned.fill(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      child: CustomPaint(
+                        painter: _DayTimelinePainter(
+                          clips: _clips,
+                          dayStarts: _dayStarts,
+                          dayEnds: _dayEnds,
+                        ),
+                      ),
+                    ),
+                  ),
+                  SliderTheme(
+                    data: SliderTheme.of(context).copyWith(
+                      activeTrackColor: Colors.transparent,
+                      inactiveTrackColor: Colors.transparent,
+                      thumbColor: const Color(0xFFEF4444),
+                      overlayColor: const Color(0x33EF4444),
+                      trackHeight: 6,
+                    ),
+                    child: Slider(
+                      min: 0,
+                      max: 86400,
+                      value: _currentDaySec.clamp(0.0, 86400.0),
+                      onChanged: (double targetSec) {
+                        setState(() => _currentDaySec = targetSec);
+                      },
+                      onChangeEnd: (double targetSec) async {
+                        if (_clips.isEmpty) {
+                          setState(() => _noDataGap = true);
+                          return;
+                        }
+                        int targetIdx = -1;
+                        for (int i = 0; i < _clips.length; i++) {
+                          if (targetSec >= _dayStarts[i] && targetSec <= _dayEnds[i]) {
+                            targetIdx = i;
+                            break;
+                          }
+                        }
+                        if (targetIdx == -1) {
+                          await _controller?.pause();
+                          if (mounted) {
+                            setState(() {
+                              _noDataGap = true;
+                              _currentDaySec = targetSec;
+                            });
+                          }
+                          return;
+                        }
+                        final double offsetInClip =
+                            (targetSec - _dayStarts[targetIdx]).clamp(0.0, _clipDurations[targetIdx]);
+                        setState(() {
+                          _noDataGap = false;
+                          _currentDaySec = _dayStarts[targetIdx] + offsetInClip;
+                        });
+                        if (targetIdx == _activeIndex && _controller != null) {
+                          await _controller!.seekTo(
+                            Duration(milliseconds: (offsetInClip * 1000).round()),
+                          );
+                          await _controller!.play();
+                        } else {
+                          await _loadClip(targetIdx, seekOffset: offsetInClip);
+                        }
+                      },
+                    ),
+                  ),
+                ],
               ),
             ),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 10),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('00h', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 10)),
+                  Text('04h', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 10)),
+                  Text('08h', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 10)),
+                  Text('12h', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 10)),
+                  Text('16h', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 10)),
+                  Text('20h', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 10)),
+                  Text('24h', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 10)),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -1413,4 +1572,56 @@ class _EmergencyActionBtn extends StatelessWidget {
       ),
     );
   }
+}
+
+class _DayTimelinePainter extends CustomPainter {
+  _DayTimelinePainter({
+    required this.clips,
+    required this.dayStarts,
+    required this.dayEnds,
+  });
+
+  final List<Map<String, dynamic>> clips;
+  final List<double> dayStarts;
+  final List<double> dayEnds;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final RRect trackRect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(0, 0, size.width, size.height),
+      const Radius.circular(99),
+    );
+    canvas.drawRRect(
+      trackRect,
+      Paint()..color = const Color(0xFF334155),
+    );
+
+    final int count = clips.length;
+    for (int i = 0; i < count && i < dayStarts.length && i < dayEnds.length; i++) {
+      final double startX = (dayStarts[i] / 86400.0) * size.width;
+      final double rawW = ((dayEnds[i] - dayStarts[i]) / 86400.0) * size.width;
+      final double width = rawW < 3.0 ? 3.0 : rawW;
+      final bool isAlert = clips[i]['triggerType'] == 'ALERT';
+      final Paint segPaint = Paint()
+        ..color = isAlert ? const Color(0xFFEF4444) : const Color(0xFF14B8A6);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+            startX.clamp(0.0, size.width - width),
+            0,
+            width,
+            size.height,
+          ),
+          const Radius.circular(4),
+        ),
+        segPaint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DayTimelinePainter oldDelegate) =>
+      oldDelegate.clips != clips ||
+      oldDelegate.dayStarts != dayStarts ||
+      oldDelegate.dayEnds != dayEnds;
 }
