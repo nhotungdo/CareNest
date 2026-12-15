@@ -1,7 +1,11 @@
 package com.carenest.backend.controller;
 
+import com.carenest.backend.dto.request.DeviceInventoryImportRequest;
+import com.carenest.backend.dto.request.DeviceInventoryUpsertRequest;
 import com.carenest.backend.dto.request.PackagePurchaseRequest;
 import com.carenest.backend.dto.response.ApiResponse;
+import com.carenest.backend.dto.response.DeviceInventoryImportResponse;
+import com.carenest.backend.dto.response.DeviceInventoryResponse;
 import com.carenest.backend.dto.response.DeviceInventorySummaryResponse;
 import com.carenest.backend.dto.response.PackagePurchaseResponse;
 import com.carenest.backend.security.CustomUserDetails;
@@ -17,6 +21,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -35,6 +40,40 @@ public class DeviceInventoryController {
     public ApiResponse<DeviceInventorySummaryResponse> getInventory(
             @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor) {
         return ApiResponse.ok(service.getInventorySummary(actor));
+    }
+
+    @PostMapping("/device-inventory")
+    @Operation(summary = "Create a device inventory item (ADMIN)")
+    public ApiResponse<DeviceInventoryResponse> createInventoryItem(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
+            @Valid @RequestBody DeviceInventoryUpsertRequest request) {
+        return ApiResponse.ok(service.createInventoryItem(actor, request));
+    }
+
+    @PutMapping("/device-inventory/{id}")
+    @Operation(summary = "Update a device inventory item and its assigned elder profile (ADMIN)")
+    public ApiResponse<DeviceInventoryResponse> updateInventoryItem(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable @Pattern(regexp = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}") String id,
+            @Valid @RequestBody DeviceInventoryUpsertRequest request) {
+        return ApiResponse.ok(service.updateInventoryItem(actor, id, request));
+    }
+
+    @DeleteMapping("/device-inventory/{id}")
+    @Operation(summary = "Delete an unassigned device inventory item (ADMIN)")
+    public ApiResponse<Void> deleteInventoryItem(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable @Pattern(regexp = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}") String id) {
+        service.deleteInventoryItem(actor, id);
+        return ApiResponse.ok(null);
+    }
+
+    @PostMapping("/device-inventory/import")
+    @Operation(summary = "Bulk import or update device inventory items from Excel (ADMIN)")
+    public ApiResponse<DeviceInventoryImportResponse> importInventory(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
+            @Valid @RequestBody DeviceInventoryImportRequest request) {
+        return ApiResponse.ok(service.importInventory(actor, request));
     }
 
     @PostMapping("/device-packages/purchase")

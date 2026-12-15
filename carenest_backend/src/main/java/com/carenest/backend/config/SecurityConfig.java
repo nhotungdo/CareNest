@@ -129,8 +129,10 @@ public class SecurityConfig {
                             .requestMatchers(HttpMethod.POST, "/api/v1/caregiver-profiles/me/submit").hasRole("CAREGIVER")
                             .requestMatchers(HttpMethod.POST, "/api/v1/caregiver-profiles/{id}/review").hasRole("MANAGER")
                             .requestMatchers("/api/v1/caregiver-work-settings/me/**").hasRole("CAREGIVER")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/elders", "/api/v1/elders/{id}")
+                            .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER", "ADMIN")
                             .requestMatchers(HttpMethod.GET,
-                                    "/api/v1/elders", "/api/v1/elders/{id}", "/api/v1/vital-records",
+                                    "/api/v1/vital-records",
                                     "/api/v1/cameras", "/api/v1/cameras/{id}",
                                     "/api/v1/cameras/{id}/monitor-info",
                                     "/api/v1/cameras/serial/{serialNumber}/monitor-info",
@@ -166,6 +168,12 @@ public class SecurityConfig {
                             .hasRole("MANAGER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/device-inventory")
                             .hasAnyRole("MANAGER", "ADMIN")
+                            .requestMatchers(HttpMethod.POST, "/api/v1/device-inventory", "/api/v1/device-inventory/import")
+                            .hasRole("ADMIN")
+                            .requestMatchers(HttpMethod.PUT, "/api/v1/device-inventory/{id}")
+                            .hasRole("ADMIN")
+                            .requestMatchers(HttpMethod.DELETE, "/api/v1/device-inventory/{id}")
+                            .hasRole("ADMIN")
                             .requestMatchers(HttpMethod.POST, "/api/v1/device-packages/purchase")
                             .hasAnyRole("FAMILY_MEMBER", "MANAGER")
                             .requestMatchers(HttpMethod.DELETE, "/api/v1/device-packages/{elderId}")

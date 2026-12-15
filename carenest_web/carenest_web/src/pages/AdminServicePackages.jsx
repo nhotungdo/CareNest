@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Badge, Button, Icon, PageHead, Table, Tabs } from '../components/ui.jsx';
-import { carenestApi } from '../data/api.js';
 import { useStore } from '../store.jsx';
 
 const STORAGE_KEY = 'carenest.admin.packageConfig.v1';
@@ -321,7 +320,7 @@ function CreatePackageModal({ existingCodes, onCreate, onClose }) {
 }
 
 export default function AdminServicePackages() {
-  const { notify, match, setModal, accounts } = useStore();
+  const { notify, setModal, accounts } = useStore();
   const [tab, setTab] = useState('packages');
   const [cfg, setCfg] = useState(loadConfig);
   const [savedAt, setSavedAt] = useState(null);
@@ -333,12 +332,6 @@ export default function AdminServicePackages() {
       ),
     [accounts]
   );
-
-  const [inventory, setInventory] = useState(null);
-  const [invLoading, setInvLoading] = useState(false);
-  const [invError, setInvError] = useState('');
-  const [invTypeFilter, setInvTypeFilter] = useState('ALL');
-  const [invStatusFilter, setInvStatusFilter] = useState('ALL');
 
   const updateSection = (section, field, value) => {
     setCfg((prev) => ({
@@ -386,36 +379,6 @@ export default function AdminServicePackages() {
     reader.readAsDataURL(file);
   };
 
-  const loadInventory = useCallback(async () => {
-    setInvLoading(true);
-    setInvError('');
-    try {
-      const data = await carenestApi.getDeviceInventory();
-      setInventory(data || null);
-    } catch (err) {
-      setInvError(err?.message || 'Không thể tải kho thiết bị từ máy chủ.');
-    } finally {
-      setInvLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    carenestApi.getDeviceInventory()
-      .then((data) => {
-        if (!cancelled) setInventory(data || null);
-      })
-      .catch((err) => {
-        if (!cancelled) setInvError(err?.message || 'Không thể tải kho thiết bị từ máy chủ.');
-      })
-      .finally(() => {
-        if (!cancelled) setInvLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
   // Derived calculations matching Plan v1.0
   const basicInitialPayment =
     (Number(cfg.basic.devicePrice) || 0) +
@@ -453,22 +416,6 @@ export default function AdminServicePackages() {
       };
     });
   }, [trialDevicePrice, trialRefundRate, trialMonths]);
-
-  const filteredInventory = useMemo(() => {
-    const items = inventory?.items || [];
-    return items.filter((item) => {
-      if (invTypeFilter !== 'ALL' && item.deviceType !== invTypeFilter) return false;
-      if (invStatusFilter !== 'ALL' && item.inventoryStatus !== invStatusFilter) return false;
-      return match(
-        item.serialNumber,
-        item.modelName,
-        item.deviceType,
-        item.inventoryStatus,
-        item.assignedElderName || '',
-        item.assignedElderId || ''
-      );
-    });
-  }, [inventory, invTypeFilter, invStatusFilter, match]);
 
   const updateCustomPackage = (id, field, value) => {
     setCfg((prev) => ({
@@ -544,7 +491,7 @@ export default function AdminServicePackages() {
     <>
       <PageHead
         title="Cấu hình Gói dịch vụ & Thanh toán QR"
-        sub="Quản trị giá gói Cơ bản 24 tháng, Dùng thử 3 tháng, mã QR thanh toán giả lập, biểu đồ khấu hao và kho mã Serial thiết bị"
+        sub="Quản trị giá gói Cơ bản 24 tháng, Dùng thử 3 tháng, mã QR thanh toán giả lập và biểu đồ khấu hao"
       >
         <div className="row" style={{ gap: 8 }}>
           <Button variant="outline" icon="add" onClick={openAddPackageModal}>
@@ -567,7 +514,6 @@ export default function AdminServicePackages() {
             ['packages', `Gói dịch vụ (${activeCount}/${totalPackagesCount} đang bật)`],
             ['qr', 'Thanh toán QR giả lập'],
             ['policy', 'Khấu hao & Quỹ nâng cấp'],
-            ['inventory', `Kho Serial thiết bị (${inventory?.items?.length ?? '…'})`],
           ]}
         />
         {savedAt && (
@@ -1411,116 +1357,6 @@ export default function AdminServicePackages() {
                 </tr>
               ))}
             </Table>
-          </div>
-        </div>
-      )}
-
-      {tab === 'inventory' && (
-        <div className="stack">
-          <div className="grid-2 start">
-            <section className="card">
-              <div className="row between">
-                <div>
-                  <small>Kho Camera AI (Serial gắn trực tiếp hồ sơ)</small>
-                  <h2 style={{ marginTop: 4 }}>
-                    {inventory ? `${inventory.inStockCameras} trong kho / ${inventory.totalCameras} tổng` : 'Đang tải...'}
-                  </h2>
-                </div>
-                <Badge tone="teal">Đã gán: {inventory?.assignedCameras ?? 0}</Badge>
-              </div>
-            </section>
-            <section className="card">
-              <div className="row between">
-                <div>
-                  <small>Kho Smartwatch AI (Serial gắn trực tiếp hồ sơ)</small>
-                  <h2 style={{ marginTop: 4 }}>
-                    {inventory
-                      ? `${inventory.inStockSmartwatches} trong kho / ${inventory.totalSmartwatches} tổng`
-                      : 'Đang tải...'}
-                  </h2>
-                </div>
-                <Badge tone="blue">Đã gán: {inventory?.assignedSmartwatches ?? 0}</Badge>
-              </div>
-            </section>
-          </div>
-
-          <div className="card flush">
-            <div className="card-head pad" style={{ flexWrap: 'wrap', gap: 10 }}>
-              <h2>Danh sách thiết bị &amp; mã Serial ({filteredInventory.length})</h2>
-              <div className="row" style={{ gap: 8 }}>
-                <select
-                  className="compact-select"
-                  value={invTypeFilter}
-                  onChange={(e) => setInvTypeFilter(e.target.value)}
-                  aria-label="Lọc loại thiết bị"
-                >
-                  <option value="ALL">Tất cả loại</option>
-                  <option value="CAMERA">Camera AI</option>
-                  <option value="SMARTWATCH">Smartwatch AI</option>
-                </select>
-                <select
-                  className="compact-select"
-                  value={invStatusFilter}
-                  onChange={(e) => setInvStatusFilter(e.target.value)}
-                  aria-label="Lọc trạng thái kho"
-                >
-                  <option value="ALL">Tất cả trạng thái</option>
-                  <option value="IN_STOCK">Trong kho (IN_STOCK)</option>
-                  <option value="ASSIGNED">Đã cấp phát (ASSIGNED)</option>
-                </select>
-                <Button variant="soft" icon="refresh" disabled={invLoading} onClick={loadInventory}>
-                  {invLoading ? 'Đang tải...' : 'Làm mới'}
-                </Button>
-              </div>
-            </div>
-
-            {invError ? (
-              <div className="empty" style={{ padding: 24, color: '#b91c1c' }}>
-                {invError}
-              </div>
-            ) : (
-              <Table
-                head={[
-                  'Mã Serial',
-                  'Loại thiết bị',
-                  'Model',
-                  'Trạng thái kho',
-                  'Người cao tuổi được gán',
-                  'Thời điểm gán',
-                ]}
-                empty={invLoading ? 'Đang tải dữ liệu kho từ Backend...' : 'Không có thiết bị phù hợp bộ lọc.'}
-              >
-                {filteredInventory.map((item) => (
-                  <tr key={item.id}>
-                    <td>
-                      <b>{item.serialNumber}</b>
-                    </td>
-                    <td>
-                      <Badge tone={item.deviceType === 'CAMERA' ? 'teal' : 'blue'}>
-                        {item.deviceType === 'CAMERA' ? 'Camera AI' : 'Smartwatch AI'}
-                      </Badge>
-                    </td>
-                    <td>{item.modelName || '—'}</td>
-                    <td>
-                      <Badge tone={item.inventoryStatus === 'ASSIGNED' ? 'green' : 'orange'}>
-                        {item.inventoryStatus === 'ASSIGNED' ? 'Đã gắn hồ sơ' : 'Sẵn sàng trong kho'}
-                      </Badge>
-                    </td>
-                    <td>
-                      {item.assignedElderName ? (
-                        <div>
-                          <b>{item.assignedElderName}</b>
-                          <small style={{ display: 'block', opacity: 0.7 }}>{item.assignedElderId}</small>
-                        </div>
-                      ) : (
-                        <small>Chưa gán</small>
-                      )}
-                    </td>
-                    <td>{formatDateTime(item.assignedAt)}</td>
-                  </tr>
-                ))}
-              </Table>
-            )}
           </div>
         </div>
       )}

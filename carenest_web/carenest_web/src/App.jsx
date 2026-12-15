@@ -18,6 +18,7 @@ import { ShiftPlanner } from './pages/ShiftPlanner.jsx';
 import { VerificationTemplates } from './pages/VerificationTemplates.jsx';
 import { AdminHome, Accounts, RolesPermissions, ApiKeyManagement, SystemAuditLogs, Maintenance, AiFeedback, Settings } from './pages/Admin.jsx';
 import AdminServicePackages from './pages/AdminServicePackages.jsx';
+import AdminDeviceManagement from './pages/AdminDeviceManagement.jsx';
 
 export default function App() {
   return (
@@ -54,6 +55,7 @@ export default function App() {
         <Route path="accounts" element={<Accounts />} />
         <Route path="roles" element={<RolesPermissions />} />
         <Route path="packages" element={<AdminServicePackages />} />
+        <Route path="devices" element={<AdminDeviceManagement />} />
         <Route path="api-keys" element={<ApiKeyManagement />} />
         <Route path="audit-logs" element={<SystemAuditLogs />} />
         <Route path="maintenance" element={<Maintenance />} />

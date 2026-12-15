@@ -94,7 +94,7 @@ public class ElderServiceImpl implements ElderService {
         Page<Elder> elders = switch (actor.role()) {
             case FAMILY_MEMBER -> repository.findByGuardianId(actor.id(), pageRequest);
             case STAFF -> repository.findByAssignedStaff_Id(actor.id(), pageRequest);
-            case MANAGER -> repository.findAll(pageRequest);
+            case MANAGER, ADMIN -> repository.findAll(pageRequest);
             default -> throw new ForbiddenException();
         };
         return PageResponse.from(elders.map(this::toResponse));

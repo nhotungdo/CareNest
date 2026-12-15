@@ -133,6 +133,18 @@ export const carenestApi = {
   getDeviceInventory: () =>
     request('/device-inventory'),
 
+  createDeviceInventoryItem: (payload) =>
+    request('/device-inventory', { method: 'POST', body: payload }),
+
+  updateDeviceInventoryItem: (id, payload) =>
+    request(`/device-inventory/${encodeURIComponent(id)}`, { method: 'PUT', body: payload }),
+
+  deleteDeviceInventoryItem: (id) =>
+    request(`/device-inventory/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  importDeviceInventory: (payload) =>
+    request('/device-inventory/import', { method: 'POST', body: payload }),
+
   purchaseDevicePackage: (payload) =>
     request('/device-packages/purchase', { method: 'POST', body: payload }),
 

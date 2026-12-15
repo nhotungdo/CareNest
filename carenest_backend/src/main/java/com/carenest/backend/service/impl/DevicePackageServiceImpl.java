@@ -1,7 +1,10 @@
 package com.carenest.backend.service.impl;
 
+import com.carenest.backend.dto.request.DeviceInventoryImportRequest;
+import com.carenest.backend.dto.request.DeviceInventoryUpsertRequest;
 import com.carenest.backend.dto.request.PackagePurchaseRequest;
 import com.carenest.backend.dto.response.CameraResponse;
+import com.carenest.backend.dto.response.DeviceInventoryImportResponse;
 import com.carenest.backend.dto.response.DeviceInventoryResponse;
 import com.carenest.backend.dto.response.DeviceInventorySummaryResponse;
 import com.carenest.backend.dto.response.PackagePurchaseResponse;
@@ -77,6 +80,144 @@ public class DevicePackageServiceImpl implements DevicePackageService {
         List<DeviceInventoryResponse> items = all.stream().map(this::toInventoryResponse).toList();
         return new DeviceInventorySummaryResponse(
                 totalCam, inStockCam, assignedCam, totalWatch, inStockWatch, assignedWatch, items);
+    }
+
+    @Override
+    @Transactional
+    public DeviceInventoryResponse createInventoryItem(CustomUserDetails actor, DeviceInventoryUpsertRequest request) {
+        requireAdmin(actor);
+        String serial = request.serialNumber().trim();
+        if (inventoryRepository.findBySerialNumber(serial).isPresent()) {
+            throw new ConflictException("Mã Serial \"" + serial + "\" đã tồn tại trong kho");
+        }
+        DeviceInventory item = new DeviceInventory();
+        applyUpsert(item, request.deviceType(), serial, request.modelName().trim(),
+                request.inventoryStatus(), request.assignedElderId());
+        return toInventoryResponse(inventoryRepository.save(item));
+    }
+
+    @Override
+    @Transactional
+    public DeviceInventoryResponse updateInventoryItem(
+            CustomUserDetails actor, String id, DeviceInventoryUpsertRequest request) {
+        requireAdmin(actor);
+        DeviceInventory item = inventoryRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thiết bị trong kho"));
+        String serial = request.serialNumber().trim();
+        inventoryRepository.findBySerialNumber(serial)
+                .filter(existing -> !existing.getId().equals(id))
+                .ifPresent(existing -> {
+                    throw new ConflictException("Mã Serial \"" + serial + "\" đã thuộc về thiết bị khác");
+                });
+        applyUpsert(item, request.deviceType(), serial, request.modelName().trim(),
+                request.inventoryStatus(), request.assignedElderId());
+        return toInventoryResponse(inventoryRepository.save(item));
+    }
+
+    @Override
+    @Transactional
+    public void deleteInventoryItem(CustomUserDetails actor, String id) {
+        requireAdmin(actor);
+        DeviceInventory item = inventoryRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thiết bị trong kho"));
+        if (item.getInventoryStatus() == DeviceInventoryStatus.ASSIGNED && item.getAssignedElder() != null) {
+            throw new ConflictException("Không thể xóa thiết bị đang gắn với hồ sơ người dùng. Vui lòng gỡ gán trước.");
+        }
+        inventoryRepository.delete(item);
+    }
+
+    @Override
+    @Transactional
+    public DeviceInventoryImportResponse importInventory(
+            CustomUserDetails actor, DeviceInventoryImportRequest request) {
+        requireAdmin(actor);
+        int created = 0;
+        int updated = 0;
+        LocalDateTime now = LocalDateTime.now();
+
+        for (DeviceInventoryImportRequest.Item row : request.items()) {
+            String serial = row.serialNumber().trim();
+            String modelName = row.modelName().trim();
+            DeviceInventoryType type = row.deviceType() != null
+                    ? row.deviceType()
+                    : inferDeviceType(modelName, serial);
+
+            DeviceInventory existing = inventoryRepository.findBySerialNumber(serial).orElse(null);
+            if (existing == null) {
+                DeviceInventory item = new DeviceInventory();
+                item.setDeviceType(type);
+                item.setSerialNumber(serial);
+                item.setModelName(modelName);
+                assignElderToInventory(item, row.assignedElderId(), null, now);
+                inventoryRepository.save(item);
+                created++;
+            } else {
+                existing.setDeviceType(type);
+                existing.setModelName(modelName);
+                if (row.assignedElderId() != null && !row.assignedElderId().isBlank()) {
+                    assignElderToInventory(existing, row.assignedElderId(), existing.getInventoryStatus(), now);
+                }
+                inventoryRepository.save(existing);
+                updated++;
+            }
+        }
+
+        return new DeviceInventoryImportResponse(created, updated, getInventorySummary(actor));
+    }
+
+    private void requireAdmin(CustomUserDetails actor) {
+        if (actor == null || actor.role() != UserRole.ADMIN) {
+            throw new ForbiddenException();
+        }
+    }
+
+    private void applyUpsert(
+            DeviceInventory item,
+            DeviceInventoryType deviceType,
+            String serial,
+            String modelName,
+            DeviceInventoryStatus requestedStatus,
+            String assignedElderId) {
+        item.setDeviceType(deviceType);
+        item.setSerialNumber(serial);
+        item.setModelName(modelName);
+        assignElderToInventory(item, assignedElderId, requestedStatus, LocalDateTime.now());
+    }
+
+    private void assignElderToInventory(
+            DeviceInventory item,
+            String assignedElderId,
+            DeviceInventoryStatus requestedStatus,
+            LocalDateTime now) {
+        String cleanElderId = assignedElderId == null ? "" : assignedElderId.trim();
+        if (!cleanElderId.isEmpty()) {
+            Elder elder = elders.findById(cleanElderId)
+                    .orElseThrow(() -> new ResourceNotFoundException(
+                            "Không tìm thấy hồ sơ người dùng với ID: " + cleanElderId));
+            boolean elderChanged = item.getAssignedElder() == null
+                    || !cleanElderId.equals(item.getAssignedElder().getId());
+            item.setAssignedElder(elder);
+            if (elderChanged || item.getAssignedAt() == null) {
+                item.setAssignedAt(now);
+            }
+            item.setInventoryStatus(requestedStatus == DeviceInventoryStatus.MAINTENANCE
+                    ? DeviceInventoryStatus.MAINTENANCE
+                    : DeviceInventoryStatus.ASSIGNED);
+        } else {
+            item.setAssignedElder(null);
+            item.setAssignedAt(null);
+            item.setInventoryStatus(requestedStatus == DeviceInventoryStatus.MAINTENANCE
+                    ? DeviceInventoryStatus.MAINTENANCE
+                    : DeviceInventoryStatus.IN_STOCK);
+        }
+    }
+
+    private DeviceInventoryType inferDeviceType(String modelName, String serial) {
+        String combined = (modelName + " " + serial).toLowerCase(Locale.ROOT);
+        if (combined.contains("watch") || combined.contains("đồng hồ") || combined.contains("dong ho")) {
+            return DeviceInventoryType.SMARTWATCH;
+        }
+        return DeviceInventoryType.CAMERA;
     }
 
     @Override
