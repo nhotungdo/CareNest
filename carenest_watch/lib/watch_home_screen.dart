@@ -1,11 +1,11 @@
 import 'dart:async';
-import 'dart:math';
 
 import 'package:flutter/material.dart';
 
 import 'package:carenest_watch/watch_api_client.dart';
 import 'package:carenest_watch/watch_audio_bridge.dart';
 import 'package:carenest_watch/watch_emergency_voice_intent.dart';
+import 'package:carenest_watch/watch_sensor_bridge.dart';
 
 /// Màn hình chính của thiết bị Smartwatch độc lập (Wear OS Round / UC-22).
 class WatchHomeScreen extends StatefulWidget {
@@ -13,10 +13,12 @@ class WatchHomeScreen extends StatefulWidget {
     super.key,
     this.apiClient,
     this.audioBridge,
+    this.sensorBridge,
   });
 
   final WatchApiClient? apiClient;
   final WatchAudioBridge? audioBridge;
+  final WatchSensorBridge? sensorBridge;
 
   @override
   State<WatchHomeScreen> createState() => _WatchHomeScreenState();
@@ -25,6 +27,7 @@ class WatchHomeScreen extends StatefulWidget {
 class _WatchHomeScreenState extends State<WatchHomeScreen> {
   late final WatchApiClient _api;
   late final WatchAudioBridge _audio;
+  late final WatchSensorBridge _sensors;
   final PageController _pageController = PageController();
 
   int _pageIndex = 0;
@@ -35,9 +38,12 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
   bool _isBusy = false;
   bool _isMeasuringVitals = false;
   bool _sosTriggered = false;
-  final Random _random = Random();
+  bool _didInitialWearMeasure = false;
+  int _batteryPercent = 100;
+  String _vitalStatus = 'Đang kết nối cảm biến...';
   Timer? _reminderTimer;
   Timer? _emergencyVoiceTimer;
+  Timer? _autoVitalsTimer;
   Map<String, dynamic>? _activeReminder;
   final Set<String> _deliveredReminderIds = <String>{};
 
@@ -69,6 +75,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
     super.initState();
     _api = widget.apiClient ?? WatchApiClient();
     _audio = widget.audioBridge ?? const WatchAudioBridge();
+    _sensors = widget.sensorBridge ?? WatchSensorBridge();
     _bootstrapWatch();
     _reminderTimer = Timer.periodic(
       const Duration(seconds: 15),
@@ -84,10 +91,12 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
   void dispose() {
     _reminderTimer?.cancel();
     _emergencyVoiceTimer?.cancel();
+    _autoVitalsTimer?.cancel();
     final String? sid = _sessionId;
     if (sid != null && sid.isNotEmpty) {
       unawaited(_api.endWatchSession(sid).catchError((_) {}));
     }
+    unawaited(_sensors.stopMeasurement());
     unawaited(_audio.stopAudio());
     _pageController.dispose();
     super.dispose();
@@ -475,41 +484,145 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
     );
   }
 
+  int _parseSpo2Baseline() {
+    final String digits = _spo2.replaceAll(RegExp(r'[^0-9]'), '');
+    final int? parsed = int.tryParse(digits);
+    if (parsed != null && parsed >= 70 && parsed <= 100) {
+      return parsed;
+    }
+    return 97;
+  }
+
+  String _formatSensorError(String? errorCode) {
+    switch (errorCode) {
+      case 'PERMISSION_DENIED':
+        return 'Cần cấp quyền cảm biến cơ thể';
+      case 'NO_CONTACT':
+        return 'Đeo sát đồng hồ lên cổ tay';
+      case 'NO_HEALTH_SENSOR':
+      case 'SENSOR_MANAGER_UNAVAILABLE':
+      case 'UNSUPPORTED_PLATFORM':
+        return 'Không có cảm biến nhịp tim';
+      case 'SENSOR_TIMEOUT':
+        return 'Chưa bắt được mạch, giữ yên tay';
+      default:
+        return 'Không đọc được cảm biến';
+    }
+  }
+
+  Future<void> _measureAndSyncFromWatch({
+    required bool userInitiated,
+    bool simulateAbnormal = false,
+  }) async {
+    if (_isMeasuringVitals) return;
+
+    if (!userInitiated && !simulateAbnormal && _didInitialWearMeasure) {
+      final WatchSensorCapabilities? caps = await _sensors.getCapabilities();
+      if (!mounted) return;
+      if (caps == null || !caps.hasHeartRateSensor || !caps.bodySensorsGranted) {
+        return;
+      }
+    }
+
+    setState(() {
+      _isMeasuringVitals = true;
+      _vitalStatus = simulateAbnormal
+          ? 'Đang gửi ngưỡng cảnh báo...'
+          : 'Đang đo nhịp tim trên Watch 4...';
+    });
+
+    int? measuredHr;
+    int measuredSpo2 = _parseSpo2Baseline();
+    int batteryPct = _batteryPercent;
+    bool spo2FromSensor = false;
+
+    if (simulateAbnormal) {
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      if (!mounted) return;
+      measuredHr = 136;
+      measuredSpo2 = 86;
+      spo2FromSensor = true;
+    } else {
+      final WatchSensorReading reading = await _sensors.measureVitals();
+      if (!mounted) return;
+      batteryPct = reading.batteryPercent;
+      if (!reading.hasHeartRate) {
+        final String errMsg = _formatSensorError(reading.error);
+        setState(() {
+          _batteryPercent = batteryPct;
+          _vitalStatus = errMsg;
+          if (userInitiated) {
+            _statusText = errMsg;
+          }
+          _isMeasuringVitals = false;
+        });
+        return;
+      }
+      measuredHr = reading.heartRate;
+      if (reading.hasSpo2) {
+        measuredSpo2 = reading.spo2!;
+        spo2FromSensor = true;
+      }
+    }
+
+    bool violated = false;
+    bool synced = false;
+    try {
+      final Map<String, dynamic>? syncRes = await _api.syncVitalRecord(
+        heartRate: measuredHr!,
+        spo2: measuredSpo2,
+        batteryPercent: batteryPct,
+      );
+      synced = true;
+      violated = (syncRes?['violated'] as bool?) ??
+          (syncRes?['isViolated'] as bool?) ??
+          false;
+    } catch (_) {
+      // Giữ kết quả đo cảm biến thực trên đồng hồ dù tạm mất mạng
+    }
+    if (!mounted) return;
+    final String spo2Label = spo2FromSensor ? '$measuredSpo2%' : '$measuredSpo2%*';
+    setState(() {
+      _connected = synced;
+      _batteryPercent = batteryPct;
+      _heartRate = '$measuredHr';
+      _spo2 = spo2Label;
+      _vitalStatus = violated
+          ? 'Vượt ngưỡng! Đã báo Staff'
+          : (spo2FromSensor
+              ? 'Watch 4 thực · Pin $batteryPct%'
+              : 'HR Watch 4 · SpO2 nền · Pin $batteryPct%');
+      if (violated) {
+        _statusText = 'Vượt ngưỡng! Đã báo Staff';
+      } else if (userInitiated) {
+        _statusText = 'Đã đo $measuredHr bpm · Pin $batteryPct%';
+      }
+      _isMeasuringVitals = false;
+    });
+  }
+
   Future<void> _loadVitals({
     bool manualRemeasure = false,
     bool simulateAbnormal = false,
   }) async {
-    if (_isMeasuringVitals) return;
     if (manualRemeasure) {
-      setState(() => _isMeasuringVitals = true);
-      await Future<void>.delayed(const Duration(milliseconds: 650));
-      if (!mounted) return;
-      final int measuredHr =
-          simulateAbnormal ? 136 : 68 + _random.nextInt(28);
-      final int measuredSpo2 =
-          simulateAbnormal ? 86 : 93 + _random.nextInt(7);
-      bool violated = false;
-      try {
-        final Map<String, dynamic>? syncRes = await _api.syncVitalRecord(
-          heartRate: measuredHr,
-          spo2: measuredSpo2,
-        );
-        violated = (syncRes?['violated'] as bool?) ?? false;
-      } catch (_) {
-        // Fallback hiển thị local nếu tạm mất mạng
-      }
-      if (!mounted) return;
-      setState(() {
-        _connected = true;
-        _heartRate = '$measuredHr';
-        _spo2 = '$measuredSpo2%';
-        _statusText = violated
-            ? 'Vượt ngưỡng! Đã báo Staff'
-            : 'Đã đồng bộ $measuredHr bpm · $measuredSpo2%';
-        _isMeasuringVitals = false;
-      });
+      _didInitialWearMeasure = true;
+      await _measureAndSyncFromWatch(
+        userInitiated: true,
+        simulateAbnormal: simulateAbnormal,
+      );
       return;
     }
+
+    WatchSensorCapabilities? caps;
+    try {
+      caps = await _sensors.getCapabilities();
+    } catch (_) {}
+    if (!mounted) return;
+    if (caps != null) {
+      setState(() => _batteryPercent = caps!.batteryPercent);
+    }
+
     try {
       final Map<String, dynamic>? latest = await _api.getLatestVitalRecord();
       if (!mounted) return;
@@ -520,25 +633,32 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
           _connected = true;
           _heartRate = '${latest['heartRate']}';
           _spo2 = '$rawSpo2%';
+          if (!_isMeasuringVitals) {
+            _vitalStatus = caps?.hasHeartRateSensor == true
+                ? 'Đang theo dõi · Pin $_batteryPercent%'
+                : 'Dữ liệu gần nhất · Pin $_batteryPercent%';
+          }
         });
-      } else {
-        final int measuredHr =
-            _heartRate == '--' ? 76 : int.tryParse(_heartRate) ?? 76;
-        final int measuredSpo2 = _spo2 == '--'
-            ? 97
-            : int.tryParse(_spo2.replaceAll('%', '')) ?? 97;
+      } else if (caps?.hasHeartRateSensor != true) {
         setState(() {
-          _heartRate = '$measuredHr';
-          _spo2 = '$measuredSpo2%';
+          _vitalStatus = 'Chưa có cảm biến HR trên thiết bị';
         });
       }
     } catch (_) {
       if (!mounted) return;
-      if (_heartRate == '--') {
-        setState(() {
-          _heartRate = '76';
-          _spo2 = '97%';
-        });
+      if (caps?.hasHeartRateSensor == true && !_isMeasuringVitals) {
+        setState(() => _vitalStatus = 'Đang theo dõi · Pin $_batteryPercent%');
+      }
+    }
+
+    if (caps?.hasHeartRateSensor == true) {
+      _autoVitalsTimer ??= Timer.periodic(
+        const Duration(seconds: 30),
+        (_) => unawaited(_measureAndSyncFromWatch(userInitiated: false)),
+      );
+      if (!_didInitialWearMeasure) {
+        _didInitialWearMeasure = true;
+        unawaited(_measureAndSyncFromWatch(userInitiated: false));
       }
     }
   }
@@ -1356,15 +1476,30 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            _api.elderName,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: const Color(0xFF81D4C3),
-              fontWeight: FontWeight.w700,
-              fontSize: compact ? 11 : 13,
-            ),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                _api.elderName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: const Color(0xFF81D4C3),
+                  fontWeight: FontWeight.w700,
+                  fontSize: compact ? 11 : 13,
+                ),
+              ),
+              Text(
+                _vitalStatus,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.white60,
+                  fontSize: compact ? 8.5 : 9.5,
+                ),
+              ),
+            ],
           ),
           Column(
             children: [
