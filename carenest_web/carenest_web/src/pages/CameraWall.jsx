@@ -1299,7 +1299,6 @@ export default function CameraWall() {
     <>
       <PageHead
         title="Camera Wall — Giám sát Trực tiếp"
-        sub="Theo dõi luồng Camera các hộ gia đình theo lưới 2 cột và tự động đồng bộ sang App Gia đình"
       >
         <div className="row tight wrap">
           <Tabs
