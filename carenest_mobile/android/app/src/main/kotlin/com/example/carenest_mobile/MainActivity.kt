@@ -46,6 +46,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        watchSensorHandler?.cleanup()
         stopVoicePlayer()
         super.onDestroy()
     }
@@ -155,5 +156,20 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        val handler = WatchSensorHandler(this)
+        watchSensorHandler = handler
+        handler.attach(flutterEngine.dartExecutor.binaryMessenger)
+    }
+
+    private var watchSensorHandler: WatchSensorHandler? = null
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        watchSensorHandler?.onRequestPermissionsResult(requestCode, grantResults)
     }
 }

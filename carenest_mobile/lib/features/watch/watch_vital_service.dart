@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 import 'package:carenest_mobile/core/network/api_client.dart';
 
@@ -51,6 +52,8 @@ class WatchVitalController extends ChangeNotifier {
 
   static const int defaultBatteryPercent = 100;
   static const Duration _apiTimeout = Duration(seconds: 6);
+  static const MethodChannel _sensorChannel =
+      MethodChannel('carenest.watch/sensors');
 
   final ApiClient _apiClient;
   final String elderTitle;
@@ -67,8 +70,13 @@ class WatchVitalController extends ChangeNotifier {
   int maxHeartRate = 110;
   int minSpo2 = 94;
 
-  int get batteryPercent => defaultBatteryPercent;
+  int _batteryPercent = defaultBatteryPercent;
+  int get batteryPercent => _batteryPercent;
   bool isSimulatedData = true;
+  bool hasHardwareHeartRate = false;
+  bool spo2SensorAvailable = false;
+  bool isMeasuringSensor = false;
+  bool _capabilitiesProbed = false;
   bool isConnected = true;
   bool isListening = false;
   bool backgroundSyncEnabled = false;
@@ -243,15 +251,136 @@ class WatchVitalController extends ChangeNotifier {
     }
 
     backgroundSyncEnabled = true;
+    statusIsError = false;
+    notifyListeners();
+    unawaited(_startBackgroundSensorOrFallbackLoop());
+  }
+
+  Future<void> _startBackgroundSensorOrFallbackLoop() async {
+    if (!_capabilitiesProbed) {
+      await probeHardwareSensors();
+    }
+    if (!backgroundSyncEnabled) return;
+
+    if (hasHardwareHeartRate) {
+      statusMessage = 'Đang đo & đồng bộ cảm biến Watch 4 (10s/lần)';
+      statusIsError = false;
+      notifyListeners();
+      unawaited(measureFromWatchSensor(syncAfterMeasure: true));
+      _syncTimer?.cancel();
+      _syncTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+        if (!isMeasuringSensor && !isSyncing) {
+          unawaited(measureFromWatchSensor(syncAfterMeasure: true));
+        }
+      });
+      return;
+    }
+
     statusMessage = 'Đang đồng bộ định kỳ (5s/lần)';
     statusIsError = false;
     notifyListeners();
-
+    _syncTimer?.cancel();
     _syncTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       final int delta = _random.nextInt(5) - 2;
       heartRate = (heartRate + delta).clamp(48, 138);
       unawaited(syncNow());
     });
+  }
+
+  /// Kiểm tra phần cứng cảm biến thực trên Samsung Galaxy Watch 4 / Wear OS.
+  Future<void> probeHardwareSensors() async {
+    try {
+      final Object? raw =
+          await _sensorChannel.invokeMethod<Object?>('getCapabilities');
+      _capabilitiesProbed = true;
+      if (raw is Map<Object?, Object?>) {
+        hasHardwareHeartRate = raw['hasHeartRateSensor'] == true;
+        spo2SensorAvailable = raw['hasSpo2Sensor'] == true;
+        final int? pct = (raw['batteryPercent'] as num?)?.toInt();
+        if (pct != null && pct >= 0 && pct <= 100) {
+          _batteryPercent = pct;
+        }
+        if (hasHardwareHeartRate) {
+          isSimulatedData = false;
+        }
+        notifyListeners();
+      }
+    } catch (_) {
+      _capabilitiesProbed = true;
+    }
+  }
+
+  /// Đo trực tiếp nhịp tim (và SpO2 nếu firmware hỗ trợ) từ cảm biến Galaxy Watch 4.
+  Future<bool> measureFromWatchSensor({bool syncAfterMeasure = true}) async {
+    if (isMeasuringSensor) {
+      return false;
+    }
+    isMeasuringSensor = true;
+    statusIsError = false;
+    statusMessage = 'Đang đo nhịp tim thực từ Samsung Watch 4...';
+    notifyListeners();
+
+    try {
+      final Object? raw = await _sensorChannel.invokeMethod<Object?>(
+        'measureVitals',
+        const <String, dynamic>{'timeoutMs': 10000},
+      );
+      if (raw is! Map<Object?, Object?>) {
+        statusIsError = true;
+        statusMessage = 'Không nhận được dữ liệu từ cảm biến đồng hồ';
+        return false;
+      }
+
+      hasHardwareHeartRate = raw['hasHeartRateSensor'] == true;
+      spo2SensorAvailable = raw['spo2Available'] == true;
+      final int? pct = (raw['batteryPercent'] as num?)?.toInt();
+      if (pct != null && pct >= 0 && pct <= 100) {
+        _batteryPercent = pct;
+      }
+
+      final int? measuredHr = (raw['heartRate'] as num?)?.toInt();
+      final int? measuredSpo2 = (raw['spo2'] as num?)?.toInt();
+      final String? errorCode = raw['error'] as String?;
+
+      if (measuredHr == null || measuredHr <= 0) {
+        statusIsError = true;
+        statusMessage = switch (errorCode) {
+          'PERMISSION_DENIED' => 'Hãy cấp quyền Cảm biến cơ thể trên đồng hồ',
+          'NO_CONTACT' => 'Hãy đeo sát đồng hồ lên cổ tay rồi đo lại',
+          'NO_HEALTH_SENSOR' => 'Thiết bị này không có cảm biến nhịp tim',
+          'SENSOR_TIMEOUT' => 'Chưa bắt được mạch Watch 4, giữ yên cổ tay',
+          _ => 'Không đọc được nhịp tim từ đồng hồ',
+        };
+        return false;
+      }
+
+      heartRate = measuredHr;
+      if (measuredSpo2 != null && measuredSpo2 > 0) {
+        spo2 = measuredSpo2;
+      }
+      isSimulatedData = false;
+      statusIsError = false;
+      statusMessage = (measuredSpo2 != null && measuredSpo2 > 0)
+          ? 'Watch 4 thực: $heartRate bpm · SpO2 $spo2%'
+          : 'Watch 4 thực: $heartRate bpm (SpO2 nền $spo2%)';
+      notifyListeners();
+
+      if (syncAfterMeasure) {
+        return await syncNow();
+      }
+      return true;
+    } on MissingPluginException {
+      statusIsError = true;
+      statusMessage = 'Thiết bị không hỗ trợ kênh cảm biến Wear OS';
+      return false;
+    } catch (_) {
+      statusIsError = true;
+      statusMessage = 'Lỗi khi đọc cảm biến đồng hồ';
+      return false;
+    } finally {
+      isMeasuringSensor = false;
+      notifyListeners();
+    }
   }
 
   /// Đồng bộ ngay 1 phép đo lên Backend (`POST /api/v1/vital-records/sync`).
@@ -296,7 +425,7 @@ class WatchVitalController extends ChangeNotifier {
               'smartwatchId': smartwatchId,
               'heartRate': heartRate,
               'spo2': spo2,
-              'batteryPercent': defaultBatteryPercent,
+              'batteryPercent': _batteryPercent,
             },
           )
           .timeout(_apiTimeout);
@@ -398,7 +527,7 @@ class WatchVitalController extends ChangeNotifier {
                 'smartwatchId': smartwatchId,
                 'heartRate': sample.heartRate,
                 'spo2': sample.spo2,
-                'batteryPercent': defaultBatteryPercent,
+                'batteryPercent': _batteryPercent,
               },
             )
             .timeout(_apiTimeout);

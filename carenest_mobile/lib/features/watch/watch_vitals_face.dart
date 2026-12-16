@@ -522,17 +522,27 @@ class WatchVitalSyncFace extends StatelessWidget {
                   children: <Widget>[
                     _chip(
                       scale: scale,
+                      label: controller.isMeasuringSensor
+                          ? 'Đang đo Watch 4...'
+                          : 'Đo từ Watch 4',
+                      color: const Color(0xFF0F766E),
+                      onTap: (controller.isMeasuringSensor || controller.isSyncing)
+                          ? null
+                          : () => unawaited(controller.measureFromWatchSensor()),
+                    ),
+                    _chip(
+                      scale: scale,
                       label: controller.isSyncing ? 'Đang gửi...' : 'Sync ngay',
                       color: const Color(0xFF005C55),
-                      onTap: controller.isSyncing
+                      onTap: (controller.isSyncing || controller.isMeasuringSensor)
                           ? null
                           : () => unawaited(controller.syncNow()),
                     ),
                     _chip(
                       scale: scale,
                       label: controller.backgroundSyncEnabled
-                          ? 'Dừng 5s'
-                          : 'Auto 5s',
+                          ? 'Dừng đo'
+                          : 'Tự động',
                       color: controller.backgroundSyncEnabled
                           ? _sosRed
                           : const Color(0xFF283233),
