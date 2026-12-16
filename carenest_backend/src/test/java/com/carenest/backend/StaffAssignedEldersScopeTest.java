@@ -1,6 +1,7 @@
 package com.carenest.backend;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -8,18 +9,25 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.carenest.backend.dto.request.AssignStaffEldersRequest;
+import com.carenest.backend.dto.request.ShiftRequest;
 import com.carenest.backend.dto.response.AssignedElderResponse;
 import com.carenest.backend.dto.response.ElderResponse;
 import com.carenest.backend.dto.response.PageResponse;
 import com.carenest.backend.entity.Elder;
 import com.carenest.backend.entity.MonitoringShift;
 import com.carenest.backend.entity.MonitoringShiftElder;
+import com.carenest.backend.entity.Staff;
+import com.carenest.backend.enums.AccountStatus;
 import com.carenest.backend.enums.ElderProfileStatus;
 import com.carenest.backend.enums.Gender;
 import com.carenest.backend.enums.ShiftStatus;
 import com.carenest.backend.enums.UserRole;
 import com.carenest.backend.enums.WorkShift;
+import com.carenest.backend.exception.BadRequestException;
+import com.carenest.backend.exception.ConflictException;
 import com.carenest.backend.exception.ForbiddenException;
+import com.carenest.backend.repository.AdminRepository;
 import com.carenest.backend.repository.CameraRepository;
 import com.carenest.backend.repository.ElderGuardianRepository;
 import com.carenest.backend.repository.ElderRepository;
@@ -27,11 +35,14 @@ import com.carenest.backend.repository.FamilyMemberRepository;
 import com.carenest.backend.repository.ManagerRepository;
 import com.carenest.backend.repository.MonitoringShiftRepository;
 import com.carenest.backend.repository.SmartwatchRepository;
+import com.carenest.backend.repository.StaffElderAssignmentRepository;
 import com.carenest.backend.repository.StaffRepository;
 import com.carenest.backend.repository.VitalRecordRepository;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.impl.ElderServiceImpl;
 import com.carenest.backend.service.impl.MonitoringShiftServiceImpl;
+import com.carenest.backend.service.impl.StaffAttendanceServiceImpl;
+import com.carenest.backend.service.impl.StaffServiceImpl;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -40,6 +51,8 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.util.ReflectionTestUtils;
 
 class StaffAssignedEldersScopeTest {
 
@@ -137,5 +150,101 @@ class StaffAssignedEldersScopeTest {
         assertEquals(1, result.size());
         assertEquals("shift-active", result.getFirst().shiftId());
         assertEquals(ShiftStatus.ACTIVE, result.getFirst().shiftStatus());
+    }
+
+    @Test
+    void assignEldersClearsStaleAssignedStaffAndEnforcesCapacityLimit() {
+        StaffRepository staffRepo = mock(StaffRepository.class);
+        AdminRepository adminRepo = mock(AdminRepository.class);
+        PasswordEncoder encoder = mock(PasswordEncoder.class);
+        StaffElderAssignmentRepository assignmentRepo = mock(StaffElderAssignmentRepository.class);
+        ElderRepository elderRepo = mock(ElderRepository.class);
+
+        StaffServiceImpl service = new StaffServiceImpl(staffRepo, adminRepo, encoder);
+        ReflectionTestUtils.setField(service, "staffElderAssignments", assignmentRepo);
+        ReflectionTestUtils.setField(service, "elders", elderRepo);
+
+        String staffId = "10000000-0000-0000-0000-000000000011";
+        String elderKeepId = "e0000000-0000-0000-0000-000000000001";
+        String elderRemoveId = "e0000000-0000-0000-0000-000000000002";
+
+        Staff staff = new Staff();
+        staff.setId(staffId);
+        staff.setFullName("Đỗ Văn Huy");
+        staff.setAccountStatus(AccountStatus.ACTIVE);
+        staff.setMaxConcurrentElders(1);
+
+        Elder keep = new Elder();
+        keep.setId(elderKeepId);
+        Elder removed = new Elder();
+        removed.setId(elderRemoveId);
+        removed.setAssignedStaff(staff);
+
+        when(staffRepo.findById(staffId)).thenReturn(Optional.of(staff));
+        when(elderRepo.findById(elderKeepId)).thenReturn(Optional.of(keep));
+        when(elderRepo.findByAssignedStaff_Id(staffId)).thenReturn(List.of(removed));
+
+        CustomUserDetails manager = new CustomUserDetails(
+                "20000000-0000-0000-0000-000000000001", "0903000333", UserRole.MANAGER, true, true, "hash");
+
+        // Over capacity (2 > maxConcurrentElders 1) must fail
+        assertThrows(ConflictException.class, () -> service.assignElders(
+                manager, staffId, new AssignStaffEldersRequest(List.of(elderKeepId, elderRemoveId), null)));
+
+        // Reassigning only elderKeepId must clear stale assignedStaff on removed elder
+        service.assignElders(manager, staffId, new AssignStaffEldersRequest(List.of(elderKeepId), null));
+        assertNull(removed.getAssignedStaff());
+        verify(elderRepo).save(removed);
+    }
+
+    @Test
+    void createShiftBlocksStaffWithoutAssignedEldersOrWithUnassignedElder() {
+        MonitoringShiftRepository shiftRepo = mock(MonitoringShiftRepository.class);
+        StaffRepository staffRepo = mock(StaffRepository.class);
+        ElderRepository elderRepo = mock(ElderRepository.class);
+        StaffElderAssignmentRepository assignmentRepo = mock(StaffElderAssignmentRepository.class);
+
+        MonitoringShiftServiceImpl service = new MonitoringShiftServiceImpl(shiftRepo, staffRepo, elderRepo);
+        ReflectionTestUtils.setField(service, "staffElderAssignments", assignmentRepo);
+
+        String staffId = "10000000-0000-0000-0000-000000000011";
+        String assignedElderId = "e0000000-0000-0000-0000-000000000001";
+        String unassignedElderId = "e0000000-0000-0000-0000-000000000002";
+
+        Staff staff = new Staff();
+        staff.setId(staffId);
+        staff.setFullName("Đỗ Văn Huy");
+        staff.setAccountStatus(AccountStatus.ACTIVE);
+        staff.setMaxConcurrentElders(10);
+
+        Elder assigned = new Elder();
+        assigned.setId(assignedElderId);
+        assigned.setFullName("Nguyễn Văn An");
+        Elder unassigned = new Elder();
+        unassigned.setId(unassignedElderId);
+        unassigned.setFullName("Bà Bùi Thị Lan");
+
+        when(staffRepo.findById(staffId)).thenReturn(Optional.of(staff));
+        when(elderRepo.findById(assignedElderId)).thenReturn(Optional.of(assigned));
+        when(elderRepo.findById(unassignedElderId)).thenReturn(Optional.of(unassigned));
+
+        ShiftRequest req = new ShiftRequest(
+                staffId, LocalDate.now().plusDays(1), WorkShift.AFTERNOON,
+                LocalTime.of(15, 0), LocalTime.of(23, 0), List.of(unassignedElderId), ShiftStatus.SCHEDULED, null);
+
+        // 0 assigned elders -> BadRequestException
+        when(assignmentRepo.findElderIdsByStaffId(staffId)).thenReturn(List.of());
+        assertThrows(BadRequestException.class, () -> service.create(req));
+
+        // Picking an unassigned elder -> ConflictException
+        when(assignmentRepo.findElderIdsByStaffId(staffId)).thenReturn(List.of(assignedElderId));
+        assertThrows(ConflictException.class, () -> service.create(req));
+    }
+
+    @Test
+    void detectWorkShiftClassifies23HourAsNightEvenWithMorningFallback() {
+        WorkShift detected = ReflectionTestUtils.invokeMethod(
+                StaffAttendanceServiceImpl.class, "detectWorkShift", LocalTime.of(23, 30), WorkShift.MORNING);
+        assertEquals(WorkShift.NIGHT, detected);
     }
 }

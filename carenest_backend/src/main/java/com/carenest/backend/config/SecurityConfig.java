@@ -1,5 +1,6 @@
 package com.carenest.backend.config;
 
+import com.carenest.backend.repository.AuthTokenRevocationRepository;
 import com.carenest.backend.security.ApiAccessDeniedHandler;
 import com.carenest.backend.security.ApiAuthenticationEntryPoint;
 import com.carenest.backend.security.CustomUserDetailsService;
@@ -8,6 +9,7 @@ import com.carenest.backend.security.JwtTokenProvider;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -34,7 +36,8 @@ public class SecurityConfig {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, JwtTokenProvider tokens,
             CustomUserDetailsService users, ApiAuthenticationEntryPoint entryPoint,
-            ApiAccessDeniedHandler deniedHandler, Environment environment) throws Exception {
+            ApiAccessDeniedHandler deniedHandler, Environment environment,
+            ObjectProvider<AuthTokenRevocationRepository> tokenRevocations) throws Exception {
         return http
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(Customizer.withDefaults())
@@ -309,7 +312,7 @@ public class SecurityConfig {
                             .requestMatchers("/api/v1/manager/service-coordination/**").hasRole("MANAGER")
                             .anyRequest().denyAll();
                 })
-                .addFilterBefore(new JwtAuthenticationFilter(tokens, users, entryPoint),
+                .addFilterBefore(new JwtAuthenticationFilter(tokens, users, entryPoint, tokenRevocations.getIfAvailable()),
                         UsernamePasswordAuthenticationFilter.class)
                 .build();
     }

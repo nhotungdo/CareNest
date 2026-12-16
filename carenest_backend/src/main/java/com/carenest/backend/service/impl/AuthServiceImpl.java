@@ -15,6 +15,7 @@ import com.carenest.backend.dto.response.CurrentAccountResponse;
 import com.carenest.backend.dto.response.MyPermissionsResponse;
 import com.carenest.backend.dto.response.OtpSendResponse;
 import com.carenest.backend.entity.Admin;
+import com.carenest.backend.entity.AuthTokenRevocation;
 import com.carenest.backend.entity.Caregiver;
 import com.carenest.backend.entity.Elder;
 import com.carenest.backend.entity.FamilyMember;
@@ -33,6 +34,7 @@ import com.carenest.backend.exception.ResourceNotFoundException;
 import com.carenest.backend.exception.TooManyRequestsException;
 import com.carenest.backend.exception.UnauthorizedException;
 import com.carenest.backend.repository.AdminRepository;
+import com.carenest.backend.repository.AuthTokenRevocationRepository;
 import com.carenest.backend.repository.CaregiverRepository;
 import com.carenest.backend.repository.ElderRepository;
 import com.carenest.backend.repository.FamilyMemberRepository;
@@ -50,6 +52,8 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -99,6 +103,9 @@ public class AuthServiceImpl implements AuthService {
 
     @Autowired(required = false)
     private StaffAttendanceService staffAttendanceService;
+
+    @Autowired(required = false)
+    private AuthTokenRevocationRepository tokenRevocations;
 
     private record ResolvedIdentifier(LoginMethod method, String value) {
     }
@@ -548,6 +555,7 @@ public class AuthServiceImpl implements AuthService {
         if (actor == null) {
             throw new UnauthorizedException();
         }
+        revokeTokensBeforeNow(actor.id(), actor.role());
         if (actor.role() == UserRole.STAFF && staffAttendanceService != null) {
             try {
                 staffAttendanceService.recordLogoutCheckOut(actor.id());
@@ -799,6 +807,7 @@ public class AuthServiceImpl implements AuthService {
         if (familyMembers.findByPhone(phone).map(f -> {
             f.setPasswordHash(encoded);
             familyMembers.save(f);
+            revokeTokensBeforeNow(f.getId(), UserRole.FAMILY_MEMBER);
             return true;
         }).orElse(false)) {
             return;
@@ -806,6 +815,7 @@ public class AuthServiceImpl implements AuthService {
         if (caregivers.findByPhone(phone).map(c -> {
             c.setPasswordHash(encoded);
             caregivers.save(c);
+            revokeTokensBeforeNow(c.getId(), UserRole.CAREGIVER);
             return true;
         }).orElse(false)) {
             return;
@@ -813,6 +823,7 @@ public class AuthServiceImpl implements AuthService {
         if (staffs.findByPhone(phone).map(s -> {
             s.setPasswordHash(encoded);
             staffs.save(s);
+            revokeTokensBeforeNow(s.getId(), UserRole.STAFF);
             return true;
         }).orElse(false)) {
             return;
@@ -820,6 +831,7 @@ public class AuthServiceImpl implements AuthService {
         if (managers.findByPhone(phone).map(m -> {
             m.setPasswordHash(encoded);
             managers.save(m);
+            revokeTokensBeforeNow(m.getId(), UserRole.MANAGER);
             return true;
         }).orElse(false)) {
             return;
@@ -827,11 +839,20 @@ public class AuthServiceImpl implements AuthService {
         if (admins.findByPhone(phone).map(a -> {
             a.setPasswordHash(encoded);
             admins.save(a);
+            revokeTokensBeforeNow(a.getId(), UserRole.ADMIN);
             return true;
         }).orElse(false)) {
             return;
         }
         throw new ResourceNotFoundException("Không tìm thấy tài khoản để đặt lại mật khẩu");
+    }
+
+    private void revokeTokensBeforeNow(String accountId, UserRole role) {
+        if (tokenRevocations == null || accountId == null || role == null) {
+            return;
+        }
+        LocalDateTime nowUtc = LocalDateTime.ofInstant(Instant.now(), ZoneOffset.UTC);
+        tokenRevocations.save(new AuthTokenRevocation(accountId, role, nowUtc));
     }
 
     private UserRole findExistingPhoneRole(String phone) {

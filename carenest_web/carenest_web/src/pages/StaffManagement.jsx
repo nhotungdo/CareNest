@@ -47,14 +47,24 @@ function toggleSkillPreset(currentSkills, preset) {
   return next.join(', ');
 }
 
-// Modal Bước 1: Phân công danh sách hộ người cao tuổi cần giám sát cho một Staff
-function AssignEldersModal({ staff, families, staffs, onSave, onClose }) {
+// Bộ chọn Hộ được giao dùng chung cho Modal (Danh sách Staff) và thẻ Bước 1 (Hồ sơ Staff)
+function StaffElderAssignmentPicker({
+  staff,
+  families,
+  staffs,
+  maxCapOverride = null,
+  onSave,
+  onClose = null,
+  savedCount = null,
+  compact = false,
+}) {
   const [selectedIds, setSelectedIds] = useState(() => [...(staff.assignedElderIds || [])]);
   const [query, setQuery] = useState('');
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState('');
 
-  const maxCap = staff.maxConcurrentElders || 10;
+  const maxCap = maxCapOverride || staff.maxConcurrentElders || 10;
+  const locked = staff.accountStatus === 'LOCKED';
   const otherStaffByElder = useMemo(() => {
     const map = new Map();
     for (const s of staffs) {
@@ -96,34 +106,49 @@ function AssignEldersModal({ staff, families, staffs, onSave, onClose }) {
     setSaving(true);
     try {
       await onSave(staff.id, selectedIds);
-      onClose();
+      if (onClose) onClose();
     } catch (e) {
-      setErr(e?.message || 'Không thể lưu phân công hộ.');
+      setErr(e?.message || 'Không thể lưu hộ được giao.');
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <div className="stack" style={{ gap: 12 }}>
-      <div className="info-box row between wrap">
-        <span>
-          Bước 1: Chọn hộ được giao cho <b>{staff.fullName} ({staff.staffCode})</b>
-        </span>
-        <Badge tone={selectedIds.length >= maxCap ? 'orange' : 'teal'}>
-          Đã chọn {selectedIds.length} / {maxCap} hộ
-        </Badge>
-      </div>
-      {err && <div className="alert-banner danger"><Icon name="error" size={18} /><span>{err}</span></div>}
+    <div className="stack" style={{ gap: compact ? 10 : 12, flex: compact ? 1 : undefined }}>
+      {!compact && (
+        <div className="info-box row between wrap">
+          <span>
+            Bước 1: Chọn hộ được giao cho <b>{staff.fullName} ({staff.staffCode})</b>
+          </span>
+          <Badge tone={selectedIds.length >= maxCap ? 'orange' : 'teal'}>
+            Đã chọn {selectedIds.length} / {maxCap} hộ
+          </Badge>
+        </div>
+      )}
+      {compact && (
+        <div className="row between wrap">
+          <small>
+            Chọn các hộ mà <b>{staff.fullName}</b> quản lý giám sát, sau đó bấm lưu trước khi xếp ca.
+          </small>
+          <Badge tone={selectedIds.length >= maxCap ? 'orange' : 'teal'}>
+            {selectedIds.length} / {maxCap} hộ
+          </Badge>
+        </div>
+      )}
+      {err && <div className="alert-banner danger"><Icon name="error" size={16} /><span>{err}</span></div>}
       <label className="picker-search">
         <Icon name="search" size={16} />
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Tìm theo tên người cao tuổi, địa chỉ, SĐT, mã Camera..."
+          placeholder="Tìm tên người cao tuổi, địa chỉ, SĐT, mã Camera..."
         />
       </label>
-      <div className="stack" style={{ gap: 8, maxHeight: 340, overflowY: 'auto', paddingRight: 4 }}>
+      <div
+        className="stack"
+        style={{ gap: compact ? 6 : 8, maxHeight: compact ? 260 : 340, overflowY: 'auto', paddingRight: 4, flex: compact ? 1 : undefined }}
+      >
         {filtered.length === 0 ? (
           <div className="info-box">Không tìm thấy hộ phù hợp.</div>
         ) : (
@@ -134,34 +159,40 @@ function AssignEldersModal({ staff, families, staffs, onSave, onClose }) {
               <label
                 key={f.id}
                 className={`elder-pick ${checked ? 'picked' : ''}`}
-                style={{ cursor: 'pointer' }}
+                style={{ padding: compact ? '8px 10px' : undefined, cursor: 'pointer' }}
               >
-                <input type="checkbox" checked={checked} onChange={() => toggle(f.id)} />
-                <Avatar src={f.avatar} letter={f.letter} tone={f.tone} size={34} />
+                <input type="checkbox" checked={checked} disabled={locked || saving} onChange={() => toggle(f.id)} />
+                {!compact && <Avatar src={f.avatar} letter={f.letter} tone={f.tone} size={34} />}
                 <div className="elder-info">
                   <div className="elder-card-top">
                     <b className="elder-name">{f.name}</b>
                     {others.length > 0 && (
                       <Badge tone="blue" title={others.join(', ')}>
-                        +{others.length} Staff khác
+                        +{others.length} Staff{compact ? '' : ' khác'}
                       </Badge>
                     )}
                   </div>
-                  <small>{f.cam} · {f.room} · {f.address}</small>
+                  <small>{compact ? `${f.cam} · ${f.room}` : `${f.cam} · ${f.room} · ${f.address}`}</small>
                 </div>
               </label>
             );
           })
         )}
       </div>
-      <div className="row between wrap" style={{ paddingTop: 6, borderTop: '1px solid var(--line)' }}>
-        <Button variant="ghost" onClick={() => setSelectedIds([])} disabled={saving || selectedIds.length === 0}>
-          Bỏ chọn tất cả
-        </Button>
+      <div className="row between wrap" style={{ marginTop: 'auto', paddingTop: 6, borderTop: '1px solid var(--line)' }}>
+        {compact ? (
+          <small>Đã lưu: <b>{savedCount ?? selectedIds.length} hộ</b></small>
+        ) : (
+          <Button variant="ghost" onClick={() => setSelectedIds([])} disabled={saving || selectedIds.length === 0}>
+            Bỏ chọn tất cả
+          </Button>
+        )}
         <div className="row tight">
-          <Button variant="outline" onClick={onClose} disabled={saving}>Hủy</Button>
-          <Button variant="primary" icon="save" onClick={handleSave} disabled={saving}>
-            {saving ? 'Đang lưu...' : `Lưu hộ được giao (${selectedIds.length} hộ)`}
+          {onClose && (
+            <Button variant="outline" onClick={onClose} disabled={saving}>Hủy</Button>
+          )}
+          <Button variant="primary" icon="save" onClick={handleSave} disabled={locked || saving}>
+            {saving ? 'Đang lưu...' : compact ? 'Lưu hộ được giao' : `Lưu hộ được giao (${selectedIds.length} hộ)`}
           </Button>
         </div>
       </div>
@@ -530,7 +561,8 @@ export function StaffList() {
                           title: `Hộ được giao · ${s.fullName}`,
                           className: 'modal-wide',
                           content: (
-                            <AssignEldersModal
+                            <StaffElderAssignmentPicker
+                              key={`${s.id}:${(s.assignedElderIds || []).join(',')}`}
                               staff={s}
                               families={families}
                               staffs={staffs}
@@ -629,10 +661,6 @@ function StaffProfileEditor({
   const [error, setError] = useState('');
   const [attendanceHistory, setAttendanceHistory] = useState([]);
   const [attendanceLoading, setAttendanceLoading] = useState(true);
-  const [assignSelectedIds, setAssignSelectedIds] = useState(() => [...(staff.assignedElderIds || [])]);
-  const [assignQuery, setAssignQuery] = useState('');
-  const [assignSaving, setAssignSaving] = useState(false);
-  const [assignErr, setAssignErr] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -658,42 +686,6 @@ function StaffProfileEditor({
   const assignedElderly = getAssignedElderlyForStaff(staff.id, shifts, families, staff.assignedElderIds);
   const isOnline = staff.dutyStatus === 'ONLINE' && staff.accountStatus === 'ACTIVE';
   const maxCap = Number(form.maxConcurrentElders) || staff.maxConcurrentElders || 10;
-
-  const filteredAssignFamilies = useMemo(() => {
-    const q = assignQuery.trim().toLowerCase();
-    return families.filter((f) => {
-      if (!q) return true;
-      return [f.name, f.cam, f.address, f.phone, f.room]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase()
-        .includes(q);
-    });
-  }, [families, assignQuery]);
-
-  const toggleAssignElder = (eid) => {
-    setAssignErr('');
-    setAssignSelectedIds((prev) => {
-      if (prev.includes(eid)) return prev.filter((x) => x !== eid);
-      if (prev.length >= maxCap) {
-        setAssignErr(`Vượt hạn mức tối đa ${maxCap} hộ của ${staff.fullName}.`);
-        return prev;
-      }
-      return [...prev, eid];
-    });
-  };
-
-  const handleSaveAssignments = async () => {
-    setAssignErr('');
-    setAssignSaving(true);
-    try {
-      await assignStaffElders(staff.id, assignSelectedIds);
-    } catch (err) {
-      setAssignErr(err?.message || 'Không thể lưu phân công hộ.');
-    } finally {
-      setAssignSaving(false);
-    }
-  };
 
   // Lưu các thay đổi thông tin hồ sơ nhân viên sau khi chỉnh sửa
   // Lưu thay đổi thông tin nhân viên trực ca (PUT /api/v1/staffs/{id})
@@ -841,68 +833,17 @@ function StaffProfileEditor({
         <section className="card staff-step-card">
           <div className="card-head" style={{ marginBottom: 4 }}>
             <h2><Icon name="family_restroom" size={19} />Bước 1 · Hộ được giao</h2>
-            <Badge tone={assignSelectedIds.length >= maxCap ? 'orange' : 'teal'}>
-              {assignSelectedIds.length} / {maxCap} hộ
-            </Badge>
           </div>
-          <small>
-            Chọn các hộ người cao tuổi mà <b>{staff.fullName}</b> quản lý giám sát, sau đó bấm lưu trước khi xếp ca.
-          </small>
-          {assignErr && (
-            <div className="alert-banner danger"><Icon name="error" size={16} /><span>{assignErr}</span></div>
-          )}
-          <label className="picker-search">
-            <Icon name="search" size={16} />
-            <input
-              value={assignQuery}
-              onChange={(e) => setAssignQuery(e.target.value)}
-              placeholder="Tìm tên người cao tuổi, mã Camera..."
-            />
-          </label>
-          <div className="stack" style={{ gap: 6, maxHeight: 260, overflowY: 'auto', paddingRight: 2, flex: 1 }}>
-            {filteredAssignFamilies.length === 0 ? (
-              <div className="info-box">Không có hộ người cao tuổi phù hợp.</div>
-            ) : (
-              filteredAssignFamilies.map((f) => {
-                const checked = assignSelectedIds.includes(f.id);
-                const otherCount = staffs.filter(
-                  (s) => s.id !== staff.id && (s.assignedElderIds || []).includes(f.id)
-                ).length;
-                return (
-                  <label
-                    key={f.id}
-                    className={`elder-pick ${checked ? 'picked' : ''}`}
-                    style={{ padding: '8px 10px', cursor: 'pointer' }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      disabled={staff.accountStatus === 'LOCKED' || assignSaving}
-                      onChange={() => toggleAssignElder(f.id)}
-                    />
-                    <div className="elder-info">
-                      <div className="elder-card-top">
-                        <b className="elder-name">{f.name}</b>
-                        {otherCount > 0 && <Badge tone="blue">+{otherCount} Staff</Badge>}
-                      </div>
-                      <small>{f.cam} · {f.room}</small>
-                    </div>
-                  </label>
-                );
-              })
-            )}
-          </div>
-          <div className="row between wrap" style={{ marginTop: 'auto', paddingTop: 6, borderTop: '1px solid var(--line)' }}>
-            <small>Đã lưu: <b>{assignedElderly.length} hộ</b></small>
-            <Button
-              variant="primary"
-              icon="save"
-              disabled={staff.accountStatus === 'LOCKED' || assignSaving}
-              onClick={handleSaveAssignments}
-            >
-              {assignSaving ? 'Đang lưu...' : 'Lưu hộ được giao'}
-            </Button>
-          </div>
+          <StaffElderAssignmentPicker
+            key={`${staff.id}:${(staff.assignedElderIds || []).join(',')}`}
+            staff={staff}
+            families={families}
+            staffs={staffs}
+            maxCapOverride={maxCap}
+            savedCount={assignedElderly.length}
+            onSave={assignStaffElders}
+            compact
+          />
         </section>
 
         <section className="card staff-step-card">

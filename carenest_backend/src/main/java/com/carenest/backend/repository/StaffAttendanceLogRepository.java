@@ -3,6 +3,7 @@ package com.carenest.backend.repository;
 import com.carenest.backend.entity.StaffAttendanceLog;
 import com.carenest.backend.enums.AttendanceStatus;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
@@ -16,6 +17,9 @@ public interface StaffAttendanceLogRepository extends JpaRepository<StaffAttenda
             String staffId, AttendanceStatus status);
 
     Optional<StaffAttendanceLog> findFirstByStaff_IdOrderByCheckInAtDesc(String staffId);
+
+    @Query("select a from StaffAttendanceLog a where a.staff.id in :staffIds order by a.checkInAt desc")
+    List<StaffAttendanceLog> findByStaffIdInOrderByCheckInAtDesc(@Param("staffIds") Collection<String> staffIds);
 
     List<StaffAttendanceLog> findByStaff_IdAndWorkDateOrderByCheckInAtDesc(String staffId, LocalDate workDate);
 
