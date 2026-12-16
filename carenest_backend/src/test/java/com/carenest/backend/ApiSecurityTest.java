@@ -126,6 +126,7 @@ class ApiSecurityTest {
     @MockitoBean com.carenest.backend.service.CareBookingService careBookingService;
     @MockitoBean com.carenest.backend.service.CareJobService careJobService;
     @MockitoBean com.carenest.backend.service.JobHistoryService jobHistoryService;
+    @MockitoBean com.carenest.backend.service.PackagePolicyAndRevenueService packagePolicyAndRevenueService;
     @MockitoBean FeedbackRepository feedbacks;
     @MockitoBean ServerMaintenanceRepository serverMaintenances;
     @MockitoBean AiVoiceProfileRepository voiceProfiles;
@@ -234,6 +235,26 @@ class ApiSecurityTest {
                 "/admin/ai/voices",
                 "/admin/ai/prompts",
                 "/admin/ai/prompts/{id}",
+                "/caregiver-profiles/me/work-area",
+                "/caregiver-reviews/{id}",
+                "/caregiver-work-settings/me/jobs",
+                "/caregiver-work-settings/me/jobs/offers/{id}",
+                "/caregiver-work-settings/me/jobs/offers/{id}/response",
+                "/caregiver-work-settings/me/jobs/{id}/care",
+                "/caregiver-work-settings/me/jobs/{id}/care/check-in",
+                "/caregiver-work-settings/me/jobs/{id}/care/check-out",
+                "/caregiver-work-settings/me/jobs/{id}/care/progress",
+                "/device-inventory/import",
+                "/device-inventory/{id}",
+                "/device-packages/depreciation-preview",
+                "/device-packages/policy",
+                "/job-history",
+                "/manager/revenue",
+                "/manager/revenue/transactions",
+                "/manager/revenue/transactions/{id}/status",
+                "/service-requests/matching-notices",
+                "/service-requests/{id}/booking/review",
+                "/transactions/my",
                 "/reports/operational");
     }
 
