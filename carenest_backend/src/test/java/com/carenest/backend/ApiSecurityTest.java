@@ -172,7 +172,8 @@ class ApiSecurityTest {
                 "/admins/audit-logs", "/admins/website-settings",
                 "/admins/system-updates", "/admins/system-updates/{id}/deploy",
                 "/admins/system-updates/{id}/rollback", "/admins/{id}",
-                "/staffs", "/staffs/me/elders", "/staffs/{id}", "/staffs/{id}/duty-status", "/staffs/{id}/account-status",
+                "/staffs", "/staffs/me/elders", "/staffs/{id}", "/staffs/{id}/assigned-elders",
+                "/staffs/{id}/duty-status", "/staffs/{id}/account-status",
                 "/shifts", "/shifts/{id}",
                 "/staff-attendance", "/staff-attendance/me/current",
                 "/staff-attendance/check-in", "/staff-attendance/check-out",
@@ -257,17 +258,9 @@ class ApiSecurityTest {
                 "/caregiver-work-settings/me/jobs/{id}/care/check-in",
                 "/caregiver-work-settings/me/jobs/{id}/care/check-out",
                 "/caregiver-work-settings/me/jobs/{id}/care/progress",
-                "/device-inventory/import",
-                "/device-inventory/{id}",
-                "/device-packages/depreciation-preview",
-                "/device-packages/policy",
                 "/job-history",
-                "/manager/revenue",
-                "/manager/revenue/transactions",
-                "/manager/revenue/transactions/{id}/status",
                 "/service-requests/matching-notices",
                 "/service-requests/{id}/booking/review",
-                "/transactions/my",
                 "/reports/operational");
     }
 

@@ -154,7 +154,7 @@ class WatchApiClient {
         'smartwatchId': smartwatchId,
         'heartRate': heartRate,
         'spo2': spo2,
-        if (batteryPercent != null) 'batteryPercent': batteryPercent,
+        'batteryPercent': ?batteryPercent,
       },
     );
     return syncRes['data'] as Map<String, dynamic>?;

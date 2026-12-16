@@ -290,7 +290,7 @@ class _QrPaymentScreenState extends State<QrPaymentScreen> {
                 child: Image.asset(
                   'assets/images/payment_qr.png',
                   fit: BoxFit.contain,
-                  errorBuilder: (_, __, ___) => _FallbackQrVisual(
+                  errorBuilder: (_, _, _) => _FallbackQrVisual(
                     code: draft.transferContent,
                   ),
                 ),

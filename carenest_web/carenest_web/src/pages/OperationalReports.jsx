@@ -20,7 +20,6 @@ function BarRow({ label, value, max, color }) {
 
 export default function OperationalReports() {
   const [report, setReport] = useState(null);
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   const isLive = Boolean(
@@ -29,20 +28,20 @@ export default function OperationalReports() {
 
   const loadReport = useCallback(async () => {
     if (!isLive) return;
-    setLoading(true);
     setError('');
     try {
       const data = await carenestApi.getOperationalReport(30);
       setReport(data);
     } catch (err) {
       setError(err?.message || 'Không tải được báo cáo vận hành');
-    } finally {
-      setLoading(false);
     }
   }, [isLive]);
 
   useEffect(() => {
-    loadReport();
+    const timer = window.setTimeout(() => {
+      loadReport();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadReport]);
 
   const incidents = report?.incidents || {};

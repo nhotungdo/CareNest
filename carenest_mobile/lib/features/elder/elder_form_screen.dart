@@ -222,8 +222,6 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final String honorific = _gender == 'MALE' ? 'Ông' : 'Bà';
-
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
       child: Scaffold(

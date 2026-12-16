@@ -91,8 +91,12 @@ class CompanionServiceTest {
     void updateSettingsIncrementsConfigVersionAndSyncsWatchRoleTitle() {
         var setting = defaultSetting();
         var watch = watchFor(ELDER_ID);
+        var elder = new Elder();
+        elder.setId(ELDER_ID);
+        elder.setGender(com.carenest.backend.enums.Gender.FEMALE);
         when(templates.findById(TEMPLATE_ID)).thenReturn(Optional.of(defaultTemplate()));
         when(voices.findById(VOICE_ID)).thenReturn(Optional.of(defaultVoice()));
+        when(elders.findById(ELDER_ID)).thenReturn(Optional.of(elder));
         when(settings.findByElderId(ELDER_ID)).thenReturn(Optional.of(setting));
         when(settings.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(smartwatches.findByElder_Id(ELDER_ID)).thenReturn(Optional.of(watch));

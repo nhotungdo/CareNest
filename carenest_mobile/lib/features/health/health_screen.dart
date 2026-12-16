@@ -352,7 +352,7 @@ class _HealthScreenState extends State<HealthScreen> {
               InkWell(
                 onTap: () {
                   if (onBackToHome != null) {
-                    onBackToHome!();
+                    onBackToHome();
                   } else {
                     Navigator.of(context).maybePop();
                   }

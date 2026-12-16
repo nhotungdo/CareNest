@@ -136,7 +136,7 @@ class _MedicalRecordScreenState extends State<MedicalRecordScreen> {
       '/elders/$_selectedElderId/medical-records',
       fields: <String, String>{
         'title': _pickedFileName!,
-        if (conflictAction != null) 'conflictAction': conflictAction,
+        'conflictAction': ?conflictAction,
       },
       fileName: _pickedFileName,
       fileContentType: _guessContentType(_pickedFileName),

@@ -31,6 +31,7 @@ public class AuthTokenRevocation {
 
     @Id
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "account_role", nullable = false, length = 20)
     private UserRole accountRole;
 

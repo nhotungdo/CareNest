@@ -67,7 +67,6 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
   String _statusText = 'Chạm hoặc giữ ♥ để nói';
   String _lastElderText = '';
   String _lastAiReply = '';
-  String _lastAudioBase64 = '';
   String _heartRate = '--';
   String _spo2 = '--';
 
@@ -805,7 +804,6 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
         _connected = true;
         _sosTriggered = escalated;
         _lastAiReply = reply;
-        _lastAudioBase64 = audioB64;
         _statusText =
             escalated ? 'ĐÃ GỬI SOS VỀ STAFF!' : 'Chạm hoặc giữ ♥ để nói';
       });
@@ -1676,23 +1674,20 @@ class _WatchQuickButton extends StatelessWidget {
 
 class _MiniWatchAction extends StatelessWidget {
   const _MiniWatchAction({
-    this.icon,
     required this.label,
     required this.compact,
     required this.onTap,
     this.onLongPress,
-    this.accent = const Color(0xFF81D4C3),
   });
 
-  final IconData? icon;
   final String label;
   final bool compact;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
-  final Color accent;
 
   @override
   Widget build(BuildContext context) {
+    const Color accent = Color(0xFF81D4C3);
     return GestureDetector(
       onTap: onTap,
       onLongPress: onLongPress,
@@ -1706,22 +1701,13 @@ class _MiniWatchAction extends StatelessWidget {
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: accent.withValues(alpha: 0.45)),
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[
-              Icon(icon, color: accent, size: compact ? 13 : 15),
-              const SizedBox(width: 4),
-            ],
-            Text(
-              label,
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: compact ? 10 : 12,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
+        child: Text(
+          label,
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: compact ? 10 : 12,
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ),
     );

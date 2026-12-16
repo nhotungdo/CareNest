@@ -544,7 +544,10 @@ export default function AdminDeviceManagement() {
   }, []);
 
   useEffect(() => {
-    loadData();
+    const timer = window.setTimeout(() => {
+      loadData();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadData]);
 
   const filteredInventory = useMemo(() => {

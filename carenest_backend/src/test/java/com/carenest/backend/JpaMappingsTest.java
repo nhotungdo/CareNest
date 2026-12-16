@@ -26,6 +26,9 @@ class JpaMappingsTest {
     private static final List<Class<?>> ENTITIES = List.of(
             Admin.class,
             Staff.class,
+            StaffAttendanceLog.class,
+            StaffElderAssignment.class,
+            AuthTokenRevocation.class,
             Manager.class,
             FamilyMember.class,
             Elder.class,
@@ -69,6 +72,9 @@ class JpaMappingsTest {
     private static final List<Class<?>> REPOSITORIES = List.of(
             AdminRepository.class,
             StaffRepository.class,
+            StaffAttendanceLogRepository.class,
+            StaffElderAssignmentRepository.class,
+            AuthTokenRevocationRepository.class,
             ManagerRepository.class,
             FamilyMemberRepository.class,
             ElderRepository.class,
@@ -129,7 +135,7 @@ class JpaMappingsTest {
                 var metamodel = factory.unwrap(SessionFactoryImplementor.class)
                         .getRuntimeMetamodels().getMappingMetamodel();
                 for (Class<?> type : ENTITIES) {
-                    if (type == Permission.class) {
+                    if (type == Permission.class || type == AuthTokenRevocation.class) {
                         continue;
                     }
                     var generator = (BeforeExecutionGenerator) metamodel.getEntityDescriptor(type).getGenerator();
@@ -148,7 +154,14 @@ class JpaMappingsTest {
     @Test
     void identifiersEnumsAndJsonUseExplicitJdbcTypes() throws Exception {
         for (Class<?> type : ENTITIES) {
-            if (type == Permission.class) {
+            if (type == Permission.class || type == AuthTokenRevocation.class) {
+                if (type == AuthTokenRevocation.class) {
+                    for (var field : type.getDeclaredFields()) {
+                        if (field.getType().isEnum()) {
+                            assertThat(field.getAnnotation(JdbcTypeCode.class).value()).isEqualTo(SqlTypes.VARCHAR);
+                        }
+                    }
+                }
                 continue;
             }
             var id = type.getDeclaredField("id");

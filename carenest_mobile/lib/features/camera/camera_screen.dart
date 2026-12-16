@@ -28,7 +28,6 @@ class CameraScreen extends StatefulWidget {
 }
 
 class _CameraScreenState extends State<CameraScreen> {
-  int _scenarioIndex = 0; // 0: Bình thường, 1: Nghi đột quỵ, 2: SOS Không phản hồi
   bool _loadingLive = false;
   List<Map<String, dynamic>> _liveCameras = <Map<String, dynamic>>[];
   int _selectedCameraIndex = 0;
@@ -226,7 +225,7 @@ class _CameraScreenState extends State<CameraScreen> {
                       child: Center(
                         child: ValueListenableBuilder<Uint8List?>(
                           valueListenable: _liveFrameNotifier,
-                          builder: (_, Uint8List? bytes, __) {
+                          builder: (_, Uint8List? bytes, _) {
                             if (bytes != null &&
                                 _liveStatus == 'ONLINE' &&
                                 _sendToMobileEnabled) {
@@ -357,13 +356,6 @@ class _CameraScreenState extends State<CameraScreen> {
     );
   }
 
-  String _formatRecTime(String iso) {
-    final DateTime? parsed = DateTime.tryParse(iso)?.toLocal();
-    if (parsed == null) return iso;
-    String two(int v) => v.toString().padLeft(2, '0');
-    return '${two(parsed.hour)}:${two(parsed.minute)}:${two(parsed.second)} · ${two(parsed.day)}/${two(parsed.month)}';
-  }
-
   void _showActionFeedback(String text) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -377,48 +369,6 @@ class _CameraScreenState extends State<CameraScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final bool isNormal = _scenarioIndex == 0;
-    final bool isStrokeWarning = _scenarioIndex == 1;
-
-    final String bannerTitle = isNormal
-        ? 'An toàn · Không có bất thường'
-        : isStrokeWarning
-            ? 'Cảnh báo · Nghi ngờ choáng / đột quỵ'
-            : 'KHẨN CẤP · SOS Không phản hồi';
-    final String bannerDesc = isNormal
-        ? 'Camera AI đang theo dõi dấu hiệu té ngã và đột quỵ 24/7.'
-        : isStrokeWarning
-            ? 'Camera AI phát hiện dáng đi loạng choạng bất thường tại phòng khách.'
-            : 'Nằm bất động quá 25 giây, Đồng hồ AI hỏi thăm chưa có tiếng trả lời!';
-    final Color bannerColor = isNormal
-        ? const Color(0xFF15803D)
-        : isStrokeWarning
-            ? const Color(0xFFD97706)
-            : const Color(0xFFC82323);
-    final Color bannerBg = isNormal
-        ? const Color(0xFFDCFCE7)
-        : isStrokeWarning
-            ? const Color(0xFFFFEDE3)
-            : const Color(0xFFFEE2E2);
-
-    final List<String> steps = isNormal
-        ? const <String>[
-            '1. Camera AI: Đang giám sát tư thế & chuyển động.',
-            '2. Đồng hồ AI: Sẵn sàng phát giọng nói hỏi thăm.',
-            '3. Staff trực camera: Tiếp nhận khi không có phản hồi.',
-          ]
-        : isStrokeWarning
-            ? const <String>[
-                '1. Camera AI: Phát hiện dáng đứng bất thường (89%).',
-                '2. Đồng hồ AI: Đang phát giọng nói hỏi thăm Bác.',
-                '3. Staff trực camera: Đang mở luồng trực tiếp để theo dõi.',
-              ]
-            : const <String>[
-                '1. Camera AI: Xác nhận ngã nằm bất động tại phòng khách.',
-                '2. Đồng hồ AI: Hỏi thăm 2 lần không nhận được phản hồi.',
-                '3. Staff trực camera: Đã nhận SOS đỏ & gọi SĐT khẩn cấp!',
-              ];
-
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
@@ -640,7 +590,7 @@ class _CameraScreenState extends State<CameraScreen> {
                                         onTap: _openFullscreenZoom,
                                         child: ValueListenableBuilder<Uint8List?>(
                                           valueListenable: _liveFrameNotifier,
-                                          builder: (_, Uint8List? bytes, __) {
+                                          builder: (_, Uint8List? bytes, _) {
                                             if (bytes != null &&
                                                 _liveStatus == 'ONLINE' &&
                                                 _sendToMobileEnabled) {
@@ -1346,76 +1296,6 @@ class _RecordedVideoPlayerDialogState
               ],
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ScenarioTile extends StatelessWidget {
-  const _ScenarioTile({
-    required this.label,
-    this.icon,
-    this.badgeText,
-    required this.activeColor,
-    required this.activeBg,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final IconData? icon;
-  final String? badgeText;
-  final Color activeColor;
-  final Color activeBg;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 84),
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-          decoration: BoxDecoration(
-            color: selected ? activeBg : const Color(0xFFF7FAF8),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: selected ? activeColor : AppColors.cardBorder,
-              width: selected ? 1.5 : 1,
-            ),
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (badgeText != null)
-                Text(
-                  badgeText!,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    color: activeColor,
-                  ),
-                )
-              else
-                Icon(icon, size: 21, color: activeColor),
-              const SizedBox(height: 5),
-              Text(
-                label,
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  color: selected ? activeColor : AppColors.textPrimary,
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );

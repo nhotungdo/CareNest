@@ -33,13 +33,6 @@ function formatRecordingTime(iso) {
   });
 }
 
-function formatMmSs(totalSeconds) {
-  const s = Math.max(0, Math.floor(totalSeconds || 0));
-  const m = Math.floor(s / 60);
-  const rem = s % 60;
-  return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
-}
-
 function CameraTile({
   tile,
   videoDevices,
@@ -81,7 +74,6 @@ function CameraTile({
   });
   const [playbackUrl, setPlaybackUrl] = useState('');
   const [playbackError, setPlaybackError] = useState('');
-  const [globalTime, setGlobalTime] = useState(0);
   const [currentDaySec, setCurrentDaySec] = useState(0);
   const [noDataGap, setNoDataGap] = useState(false);
   const [isPlayingRec, setIsPlayingRec] = useState(true);
@@ -110,13 +102,15 @@ function CameraTile({
   const timelineClipsRef = useRef([]);
   const aiEnabledRef = useRef(true);
   const lastAiAlertAtRef = useRef(0);
-  const lastGeminiCallAtRef = useRef(0);
-  const geminiEnabledRef = useRef(false);
+  const onTriggerAnomalyRef = useRef(onTriggerAnomaly);
+  const tileRef = useRef(tile);
 
   useEffect(() => {
     refreshDevicesRef.current = onRefreshDevices;
     hasUnlabeledDeviceRef.current = usableDevices.some((d) => !d.label);
-  }, [onRefreshDevices, usableDevices]);
+    onTriggerAnomalyRef.current = onTriggerAnomaly;
+    tileRef.current = tile;
+  }, [onRefreshDevices, usableDevices, onTriggerAnomaly, tile]);
 
   useEffect(() => {
     aiEnabledRef.current = aiEnabled;
@@ -184,13 +178,14 @@ function CameraTile({
     );
     const dayStartMs = new Date(`${selectedDate}T00:00:00`).getTime();
     let cursor = 0;
-    const clips = ordered.map((rec) => {
+    const clips = [];
+    for (const rec of ordered) {
       const dur = Math.max(1, Number(rec.durationSeconds) || 15);
       const endMs = new Date(rec.recordedAt).getTime();
       const startMs = endMs - dur * 1000;
       const dayStartSec = Math.max(0, Math.min(86400, (startMs - dayStartMs) / 1000));
       const dayEndSec = Math.max(dayStartSec + 1, Math.min(86400, (endMs - dayStartMs) / 1000));
-      const item = {
+      clips.push({
         ...rec,
         startOffset: cursor,
         duration: dur,
@@ -198,10 +193,9 @@ function CameraTile({
         endMs,
         dayStartSec,
         dayEndSec,
-      };
+      });
       cursor += dur;
-      return item;
-    });
+    }
     return {
       clips,
       totalSeconds: cursor,
@@ -282,20 +276,29 @@ function CameraTile({
     }
   }, [tile.serialNumber, selectedDate]);
 
+  const loadRecordingsRef = useRef(loadRecordings);
+
   useEffect(() => {
-    loadRecordings(selectedDate);
+    loadRecordingsRef.current = loadRecordings;
+  }, [loadRecordings]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      loadRecordings(selectedDate);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [tile.serialNumber, selectedDate, loadRecordings]);
+
+  const selectedRecordingId = selectedRecording?.id ?? null;
 
   useEffect(() => {
     if (!playbackOpen) {
       Object.values(clipUrlCacheRef.current).forEach((u) => URL.revokeObjectURL(u));
       clipUrlCacheRef.current = {};
-      setPlaybackUrl('');
       return undefined;
     }
-    if (!selectedRecording || !tile.serialNumber) return undefined;
+    if (!selectedRecordingId || !tile.serialNumber) return undefined;
     let cancelled = false;
-    setPlaybackError('');
     const token = getStoredSession()?.token || getAuthToken();
     if (!token) return undefined;
 
@@ -316,13 +319,14 @@ function CameraTile({
 
     (async () => {
       try {
-        const url = await fetchClipUrl(selectedRecording.id);
+        setPlaybackError('');
+        const url = await fetchClipUrl(selectedRecordingId);
         if (cancelled) return;
         setPlaybackUrl(url);
 
         // Preload clip kế tiếp để nối mạch 0ms không khựng
         const clips = timelineClipsRef.current;
-        const idx = clips.findIndex((c) => c.id === selectedRecording.id);
+        const idx = clips.findIndex((c) => c.id === selectedRecordingId);
         if (idx >= 0 && idx + 1 < clips.length) {
           fetchClipUrl(clips[idx + 1].id).catch(() => {});
         }
@@ -336,13 +340,13 @@ function CameraTile({
     return () => {
       cancelled = true;
     };
-  }, [playbackOpen, selectedRecording?.id, tile.serialNumber]);
+  }, [playbackOpen, selectedRecordingId, tile.serialNumber]);
 
   const isAvailableOnWeb = tile.status === 'ONLINE' && tile.sendToWebEnabled !== false;
+  const recordingActive = isAvailableOnWeb && isRecording;
 
   useEffect(() => {
     if (!isAvailableOnWeb) {
-      setIsRecording(false);
       if (videoRef.current?.srcObject) {
         videoRef.current.srcObject.getTracks().forEach((t) => t.stop());
         videoRef.current.srcObject = null;
@@ -360,8 +364,6 @@ function CameraTile({
     canvas.width = 480;
     canvas.height = 270;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    let prevSample = null;
-    let warmupFrames = 0;
 
     const uploadRecordedBlob = async (blob, durationSec, triggerType) => {
       const token = getStoredSession()?.token || getAuthToken();
@@ -379,7 +381,7 @@ function CameraTile({
           }
         );
         if (res.ok && !cancelled) {
-          loadRecordings();
+          loadRecordingsRef.current?.();
         }
       } catch {
         // Bỏ qua lỗi mạng tạm thời khi upload clip tự động
@@ -630,7 +632,7 @@ function CameraTile({
                     }
                   }
                   if (!cancelled) {
-                    onTriggerAnomaly(tile, {
+                    onTriggerAnomalyRef.current?.(tileRef.current, {
                       isSimulated: false,
                       reason: finalReason,
                     });
@@ -658,9 +660,9 @@ function CameraTile({
     return () => {
       cancelled = true;
       if (poseTimer) window.clearTimeout(poseTimer);
-      if (overlayCanvasRef.current) {
-        const oCtx = overlayCanvasRef.current.getContext('2d');
-        oCtx?.clearRect(0, 0, overlayCanvasRef.current.width, overlayCanvasRef.current.height);
+      if (overlay) {
+        const oCtx = overlay.getContext('2d');
+        oCtx?.clearRect(0, 0, overlay.width, overlay.height);
       }
     };
   }, [isAvailableOnWeb, aiEnabled, tile.serialNumber]);
@@ -809,8 +811,8 @@ function CameraTile({
 
       {isAvailableOnWeb && (
         <div className="row between wrap" style={{ gap: 8 }}>
-          <small style={{ color: isRecording ? '#0f766e' : 'var(--text-muted)', fontWeight: 600 }}>
-            {isRecording ? '● Đang tự động ghi hình' : 'Sẵn sàng ghi hình'}
+          <small style={{ color: recordingActive ? '#0f766e' : 'var(--text-muted)', fontWeight: 600 }}>
+            {recordingActive ? '● Đang tự động ghi hình' : 'Sẵn sàng ghi hình'}
             {aiEnabled ? ` · ${aiStatusText}` : ''}
           </small>
           <button
@@ -923,7 +925,7 @@ function CameraTile({
             {playbackError && <small style={{ color: '#dc2626' }}>{playbackError}</small>}
             {!loadingRecordings || activeClip ? (
               <div style={{ display: 'grid', gap: 10 }}>
-                {noDataGap || !playbackUrl || !activeClip ? (
+                {noDataGap || !playbackOpen || !playbackUrl || !activeClip ? (
                   <div
                     style={{
                       width: '100%',
@@ -955,7 +957,6 @@ function CameraTile({
                     }}
                     onTimeUpdate={(e) => {
                       const t = e.currentTarget.currentTime || 0;
-                      setGlobalTime(activeClip.startOffset + t);
                       setCurrentDaySec(Math.min(86400, activeClip.dayStartSec + t));
                     }}
                     onPlay={() => setIsPlayingRec(true)}
@@ -1043,7 +1044,6 @@ function CameraTile({
                           0,
                           Math.min(matchClip.duration, targetSec - matchClip.dayStartSec)
                         );
-                        setGlobalTime(matchClip.startOffset + offsetInClip);
                         if (activeClip && matchClip.id === activeClip.id && playbackVideoRef.current) {
                           playbackVideoRef.current.currentTime = offsetInClip;
                         } else {
@@ -1128,7 +1128,6 @@ export default function CameraWall() {
   const { families, shifts, currentStaff, alerts, refreshFromApi, notify, match } = useStore();
   const [scopeTab, setScopeTab] = useState('all');
   const [cameraMap, setCameraMap] = useState({});
-  const [loading, setLoading] = useState(false);
   const [videoDevices, setVideoDevices] = useState([]);
   const [inspectingInfo, setInspectingInfo] = useState(null);
   const [inspectLoading, setInspectLoading] = useState(false);
@@ -1182,7 +1181,6 @@ export default function CameraWall() {
 
   const loadCameras = useCallback(async () => {
     if (!families.length) return;
-    setLoading(true);
     try {
       const entries = await Promise.all(
         families.map(async (f) => {
@@ -1195,8 +1193,8 @@ export default function CameraWall() {
         })
       );
       setCameraMap(Object.fromEntries(entries));
-    } finally {
-      setLoading(false);
+    } catch {
+      // Ignore camera list errors
     }
   }, [families]);
 

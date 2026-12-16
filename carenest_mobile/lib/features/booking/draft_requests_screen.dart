@@ -212,8 +212,9 @@ class _DraftDetailState extends State<_DraftDetail> {
             ),
             FilledButton(
               onPressed: () {
-                if (formKey.currentState!.validate())
+                if (formKey.currentState!.validate()) {
                   Navigator.pop(context, input.trim());
+                }
               },
               child: const Text('Xác nhận từ chối'),
             ),
@@ -232,7 +233,7 @@ class _DraftDetailState extends State<_DraftDetail> {
         body: {
           'version': draft['version'],
           'decision': approve ? 'APPROVE' : 'REJECT',
-          if (reason != null) 'reason': reason,
+          'reason': ?reason,
         },
       );
       if (!mounted) return;
@@ -264,10 +265,11 @@ class _DraftDetailState extends State<_DraftDetail> {
         setState(() => _message = error.message);
       }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(
           () => _message = 'Không lưu được quyết định. Vui lòng thử lại.',
         );
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }

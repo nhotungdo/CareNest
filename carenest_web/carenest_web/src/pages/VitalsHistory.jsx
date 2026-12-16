@@ -101,10 +101,13 @@ function SingleVitalChart({ title, unit, points, valueKey, minScale, maxScale, t
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
 
-  const yFor = (val) => {
-    const norm = Math.max(0, Math.min(1, (val - minScale) / (maxScale - minScale)));
-    return padTop + plotH - norm * plotH;
-  };
+  const yFor = useCallback(
+    (val) => {
+      const norm = Math.max(0, Math.min(1, (val - minScale) / (maxScale - minScale)));
+      return padTop + plotH - norm * plotH;
+    },
+    [minScale, maxScale, padTop, plotH]
+  );
 
   const pathD = useMemo(() => {
     const valid = ordered
@@ -118,7 +121,7 @@ function SingleVitalChart({ title, unit, points, valueKey, minScale, maxScale, t
         return `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
       })
       .join(' ');
-  }, [ordered, valueKey, plotW, plotH, minScale, maxScale]);
+  }, [ordered, valueKey, padLeft, plotW, yFor]);
 
   return (
     <div className="panel" style={{ marginBottom: 0, padding: compact ? '5px 8px' : '8px 10px' }}>
@@ -284,7 +287,10 @@ export default function VitalsHistory({ elderId = '', hideElderSelector = false,
   }, [isLive, selectedElderId, range]);
 
   useEffect(() => {
-    loadVitals();
+    const timer = window.setTimeout(() => {
+      loadVitals();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadVitals]);
 
   const stats = useMemo(() => {

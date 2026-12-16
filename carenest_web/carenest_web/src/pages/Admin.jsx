@@ -400,7 +400,6 @@ export function AdminHome() {
   const staffManagerTotal = countBy('MANAGER') + countBy('STAFF');
   const newFb = feedbacks.filter((f) => f.status === 'NEW').length;
   const pendingDeviceReq = (deviceRequests || []).length;
-  const latestMaint = maintenances[0];
 
   return (
     <Overview

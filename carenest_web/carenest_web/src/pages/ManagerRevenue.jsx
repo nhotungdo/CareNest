@@ -54,8 +54,7 @@ function CreateTransactionModal({ elders, onCreated, onClose }) {
 
   useEffect(() => {
     if (!isRefund) {
-      setPreview(null);
-      return;
+      return undefined;
     }
     let cancelled = false;
     carenestApi
@@ -264,7 +263,10 @@ export default function ManagerRevenue() {
   }, []);
 
   useEffect(() => {
-    loadRevenue();
+    const timer = window.setTimeout(() => {
+      loadRevenue();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadRevenue]);
 
   const transactions = useMemo(() => {
