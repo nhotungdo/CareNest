@@ -201,6 +201,8 @@ class ElderMedicalStorageIntegrationTest {
     @MockitoBean ServiceRequestRepository serviceRequests;
     @MockitoBean CatalogServiceRepository catalogServices;
     @MockitoBean com.carenest.backend.service.CareBookingService careBookingService;
+    @MockitoBean com.carenest.backend.service.CareJobService careJobService;
+    @MockitoBean com.carenest.backend.service.JobHistoryService jobHistoryService;
     @MockitoBean FeedbackRepository feedbacks;
     @MockitoBean ServerMaintenanceRepository serverMaintenances;
     @MockitoBean AiVoiceProfileRepository voiceProfiles;

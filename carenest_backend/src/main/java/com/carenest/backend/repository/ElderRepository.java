@@ -18,9 +18,12 @@ public interface ElderRepository extends JpaRepository<Elder, String> {
     boolean existsByPhone(String phone);
 
     @Query("""
-            select distinct g.elder from ElderGuardian g
-            where g.familyMember.id = :familyMemberId
-            order by g.elder.createdAt desc
+            select e from Elder e
+            where exists (
+                select 1 from ElderGuardian g
+                where g.elder.id = e.id and g.familyMember.id = :familyMemberId
+            )
+            order by e.createdAt desc
             """)
     Page<Elder> findByGuardianId(@Param("familyMemberId") String familyMemberId, Pageable page);
 

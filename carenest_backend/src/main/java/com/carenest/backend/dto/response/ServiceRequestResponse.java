@@ -12,4 +12,5 @@ public record ServiceRequestResponse(
         String caregiverName,
         String familyMemberName,
         Long priceVnd,
-        Integer durationMinutes) {}
+        Integer durationMinutes,
+        String elderId) {}

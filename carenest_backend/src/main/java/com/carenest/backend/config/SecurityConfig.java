@@ -125,10 +125,13 @@ public class SecurityConfig {
                                     "/api/v1/caregiver-profiles/{id}/documents/{type}")
                             .hasAnyRole("CAREGIVER", "MANAGER")
                             .requestMatchers(HttpMethod.PUT, "/api/v1/caregiver-profiles/me",
+                                    "/api/v1/caregiver-profiles/me/work-area",
                                     "/api/v1/caregiver-profiles/me/documents/{type}").hasRole("CAREGIVER")
                             .requestMatchers(HttpMethod.POST, "/api/v1/caregiver-profiles/me/submit").hasRole("CAREGIVER")
                             .requestMatchers(HttpMethod.POST, "/api/v1/caregiver-profiles/{id}/review").hasRole("MANAGER")
                             .requestMatchers("/api/v1/caregiver-work-settings/me/**").hasRole("CAREGIVER")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/job-history", "/api/v1/caregiver-reviews/{id}")
+                            .hasAnyRole("FAMILY_MEMBER", "CAREGIVER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/elders", "/api/v1/elders/{id}")
                             .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER", "ADMIN")
                             .requestMatchers(HttpMethod.GET,
@@ -226,7 +229,8 @@ public class SecurityConfig {
                             .requestMatchers(HttpMethod.GET, "/api/v1/service-requests/watch/rejections").hasRole("ELDER")
                             .requestMatchers(HttpMethod.PUT, "/api/v1/service-requests/watch/rejections/{id}/ack").hasRole("ELDER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/service-requests/booking-catalog",
-                                    "/api/v1/service-requests/{id}/booking").hasRole("FAMILY_MEMBER")
+                                    "/api/v1/service-requests/{id}/booking",
+                                    "/api/v1/service-requests/matching-notices").hasRole("FAMILY_MEMBER")
                             .requestMatchers(HttpMethod.POST, "/api/v1/service-requests/booking").hasRole("FAMILY_MEMBER")
                             .requestMatchers("/api/v1/service-requests/{id}/booking/**").hasRole("FAMILY_MEMBER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/service-requests/{id}").hasRole("FAMILY_MEMBER")

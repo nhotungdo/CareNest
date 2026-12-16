@@ -1,0 +1,47 @@
+package com.carenest.backend.controller;
+
+import com.carenest.backend.dto.response.ApiResponse;
+import com.carenest.backend.dto.response.PageResponse;
+import com.carenest.backend.security.CustomUserDetails;
+import com.carenest.backend.service.JobHistoryService;
+import com.carenest.backend.service.JobHistoryService.*;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/v1")
+@RequiredArgsConstructor
+public class JobHistoryController {
+    private final JobHistoryService jobs;
+
+    @GetMapping("/job-history")
+    public ApiResponse<PageResponse<HistoryItem>> history(@AuthenticationPrincipal CustomUserDetails actor,
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
+        return ApiResponse.ok(jobs.history(actor, page, size));
+    }
+
+    @GetMapping("/service-requests/{id}/booking/review")
+    public ApiResponse<BookingReview> bookingReview(@AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable String id) {
+        return ApiResponse.ok(jobs.bookingReview(actor, id));
+    }
+
+    @PostMapping("/service-requests/{id}/booking/review")
+    public ApiResponse<Review> rate(@AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable String id, @Valid @RequestBody ReviewInput input) {
+        return ApiResponse.ok(jobs.rate(actor, id, input));
+    }
+
+    @GetMapping("/caregiver-reviews/{id}")
+    public ApiResponse<Reviews> reviews(@AuthenticationPrincipal CustomUserDetails actor, @PathVariable String id,
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
+        String caregiverId = "me".equals(id) ? actor.id() : id;
+        return ApiResponse.ok(jobs.reviews(actor, caregiverId, page, size));
+    }
+}

@@ -30,6 +30,7 @@ DROP TABLE IF EXISTS server_maintenances;
 DROP TABLE IF EXISTS assignment_offers;
 DROP TABLE IF EXISTS matching_locations;
 DROP TABLE IF EXISTS booking_payment_attempts;
+DROP TABLE IF EXISTS caregiver_job_reviews;
 DROP TABLE IF EXISTS service_requests;
 DROP TABLE IF EXISTS service_catalog;
 DROP TABLE IF EXISTS caregiver_docs;
@@ -565,7 +566,21 @@ CREATE TABLE service_requests (
     matching_round INT NOT NULL DEFAULT 0,
     matching_failures INT NOT NULL DEFAULT 0,
     matching_reason VARCHAR(100) NULL,
+    booking_confirmed_at DATETIME NULL,
+    matching_stage INT NOT NULL DEFAULT 0,
+    matching_next_at DATETIME NULL,
+    matching_warning_due_at DATETIME NULL,
+    matching_warned_at DATETIME NULL,
+    matching_failed_at DATETIME NULL,
     KEY ix_request_matching (matching_state, status, requested_time),
+    checked_in_at DATETIME(6) NULL,
+    check_in_category VARCHAR(12) NULL,
+    late_check_in_reason VARCHAR(500) NULL,
+    care_progress VARCHAR(1000) NULL,
+    checked_out_at DATETIME(6) NULL,
+    check_out_category VARCHAR(12) NULL,
+    early_check_out_reason TEXT NULL,
+    care_report JSON NULL,
     KEY idx_service_requests_status (status),
     KEY ix_service_request_caregiver_schedule (caregiver_id, status, requested_time),
     CONSTRAINT fk_service_request_catalog FOREIGN KEY (catalog_service_id) REFERENCES service_catalog (id),
@@ -580,12 +595,22 @@ CREATE TABLE service_requests (
     CONSTRAINT fk_service_requests_caregiver
         FOREIGN KEY (caregiver_id) REFERENCES caregivers(id) ON DELETE SET NULL,
     CONSTRAINT chk_service_requests_status
-        CHECK (status IN ('DRAFT_WAITING_FAMILY', 'FAMILY_APPROVED', 'FAMILY_REJECTED', 'ASSIGNED', 'COMPLETED'))
+        CHECK (status IN ('DRAFT_WAITING_FAMILY', 'FAMILY_APPROVED', 'FAMILY_REJECTED', 'ASSIGNED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED', 'NOT_PERFORMED'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =============================================================================
 -- 14. BẢNG SERVER_MAINTENANCES (Nhật ký Admin bảo trì Server & Hệ thống)
 -- =============================================================================
+CREATE TABLE caregiver_job_reviews (
+    booking_id CHAR(36) NOT NULL,
+    stars TINYINT NOT NULL,
+    comment VARCHAR(500) NULL,
+    reviewed_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (booking_id),
+    CONSTRAINT fk_job_review_booking FOREIGN KEY (booking_id) REFERENCES service_requests(id) ON DELETE CASCADE,
+    CONSTRAINT chk_job_review_stars CHECK (stars BETWEEN 1 AND 5)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE booking_payment_attempts (
     id CHAR(36) NOT NULL PRIMARY KEY,
     request_id CHAR(36) NOT NULL,

@@ -23,6 +23,10 @@ Only ACTIVE accounts authenticate. An identifier matching two different accounts
 
 Active caregivers with `APPROVED` recruitment status can manage their own work settings under `/caregiver-work-settings/me`. Missing authentication returns 401, and an ineligible account returns 403.
 
+The caregiver jobs screen uses `GET /caregiver-work-settings/me/jobs` for pending offers and scheduled jobs. A caregiver can read and respond to their own offer under `/caregiver-work-settings/me/jobs/offers/{id}`, and record check-in, progress and check-out for an assigned job under `/caregiver-work-settings/me/jobs/{id}/care`.
+
+`GET /job-history` and `GET /caregiver-reviews/{id}` serve authenticated family members and caregivers. Caregivers can read their own reviews. Booking review operations under `/service-requests/{id}/booking/review` require a family member with access to that booking.
+
 | Method and suffix | Contract |
 | --- | --- |
 | `GET /availability?from=YYYY-MM-DD&to=YYYY-MM-DD` | Returns matching slots sorted by start time. The date range is inclusive at `from`, exclusive at `to`, and at most 62 days. |
@@ -38,17 +42,17 @@ The Manager catalog under `/api/v1/manager/service-coordination/catalog` support
 - `PUT /{id}` updates the fields in `service`. The code and group remain fixed.
 - `PUT /{id}/status` changes service availability with `{"active":true}` or `{"active":false}`.
 
-For automatic assignment, Managers can read progress with `GET /api/v1/manager/service-coordination/jobs/{id}/matching` and start or retry with `POST` on the same path. Both require the booking and elder to belong to the Manager. Progress includes the separate matching state, reason and offer history with score components. A retry starts a new round and keeps the previous history.
+For automatic assignment, Managers can read progress with `GET /api/v1/manager/service-coordination/jobs/{id}/matching` and request processing of a due booking with `POST` on the same path. Both require the booking and elder to belong to the Manager. Progress includes the separate matching state, reason and offer history with score components. The backend schedules retries and preserves offer history across cycles.
 
 Caregivers can list their pending offers with `GET /api/v1/caregiver-work-settings/me/assignment-offers` and respond to their own offer with `PUT /api/v1/caregiver-work-settings/me/assignment-offers/{id}/response` and `{"accept":true}` or `{"accept":false}`. The response contains the final state of that offer, including when it expired or could no longer be accepted. Replaying a response returns the existing outcome.
 
-UC30 draft review uses the existing family-scoped list at `GET /api/v1/service-requests`. Only a Family Member linked on both the request and the elder can read `GET /api/v1/service-requests/{id}` or submit `PUT /api/v1/service-requests/{id}/decision` with `{ "version": 0, "decision": "APPROVE" }` or `{ "version": 0, "decision": "REJECT", "reason": "Reason" }`. Stale decisions receive 409. Deleted or out-of-scope drafts receive 404. Rejection requires a reason up to 500 characters. Approval leaves payment and assignment for downstream flows.
+UC30 draft review uses the existing family-scoped list at `GET /api/v1/service-requests`. Each list item includes `elderId` so the family dashboard can count pending requests for the selected elder. Only a Family Member linked on both the request and the elder can read `GET /api/v1/service-requests/{id}` or submit `PUT /api/v1/service-requests/{id}/decision` with `{ "version": 0, "decision": "APPROVE" }` or `{ "version": 0, "decision": "REJECT", "reason": "Reason" }`. Stale decisions receive 409. Deleted or out-of-scope drafts receive 404. Rejection requires a reason up to 500 characters. Approval leaves payment and assignment for downstream flows.
 
 An authenticated Elder can read their unseen rejection notices using `GET /api/v1/service-requests/watch/rejections` and acknowledge one using `PUT /api/v1/service-requests/watch/rejections/{id}/ack`. Apply V14 before running UC30.
 
 UC31 is scoped to the current Family Member through both the request and the Elder. `GET /api/v1/service-requests/booking-catalog` lists active services. `GET /api/v1/service-requests/{id}/booking` reads the approved request or confirmed booking. `PUT` on the same path confirms the service, catalog price, duration, start and address, then opens a demo payment attempt. It takes `catalogServiceId`, `version`, `priceVnd`, `durationMinutes`, `startsAt` and `address`. The service and start must match the approved request. `POST /api/v1/service-requests/booking?elderId={id}` takes the same fields and creates a separate family booking and demo payment attempt for a linked Elder.
 
-`POST /api/v1/service-requests/{id}/booking/payment-attempts` starts or resumes an attempt. `PUT /api/v1/service-requests/{id}/booking/payment-attempts/{attemptId}/demo-result` accepts `{"outcome":"SUCCESS"}` or `{"outcome":"FAILURE"}`. Writes require the dev/test profile, with production profiles excluded. Replays return the current booking state. Start and result processing acquire the booking lock. Failed/expired attempts cannot be changed to successful. Apply V15 after V14.
+`POST /api/v1/service-requests/{id}/booking/payment-attempts` starts or resumes an attempt. `PUT /api/v1/service-requests/{id}/booking/payment-attempts/{attemptId}/demo-result` accepts `{"outcome":"SUCCESS"}` or `{"outcome":"FAILURE"}`. Writes require the dev/test profile, with production profiles excluded. Replays return the current booking state. Start and result processing acquire the booking lock. Failed/expired attempts cannot be changed to successful. Apply V15 after V14. After applying V18, booking details include matching status and the latest warning timestamp. Families can read the latest 50 bookings with matching notices using `GET /api/v1/service-requests/matching-notices`. The endpoint scopes results to the requesting family member and elders linked to that member.
 
 UC06 profile requests accept optional `specialtyGroups` with up to four codes (`PERSONAL_CARE`, `DAILY_LIVING`, `EMOTIONAL_SUPPORT`, `OUTSIDE_SUPPORT`). Omission preserves saved groups and `[]` clears them. UC06 and UC07 profile responses include `specialtyGroups` as an array.
 
@@ -110,6 +114,7 @@ UC-31 must persist the service link, scheduled end, booked price and trusted `pa
 | `GET /staffs` | `ADMIN` or `MANAGER` lists staff accounts. |
 | `GET /caregivers` | `ADMIN` or `MANAGER` lists caregiver profiles. Optional `status` filters by `RecruitmentStatus`. The response includes `preferredWorkArea` for submitted profiles. |
 | `PUT /caregiver-profiles/me` | `CAREGIVER` saves their editable profile. Optional `preferredWorkArea` accepts up to 255 characters. Omit the field to keep its current value or send an empty string to clear it. |
+| `PUT /caregiver-profiles/me/work-area` | An approved `CAREGIVER` updates their own work area in `ward, province` format (up to 255 characters). Matching uses the updated address for subsequent searches. |
 | `POST /caregiver-profiles/me/submit` | `CAREGIVER` submits or resubmits their profile. The request can include the profile fields accepted by `PUT /caregiver-profiles/me` and saves them in the submission transaction. Requests without a body use the already saved profile. Both flows require `preferredWorkArea` in the format `ward, province`. A profile awaiting review is read-only. |
 | `GET /caregiver-profiles/{id}` and `GET /caregiver-profiles/pending` | Manager review responses include the submitted `preferredWorkArea`, or null when no area was provided. |
 | `PATCH /caregivers/{id}/recruitment` | `MANAGER` only. Sets caregiver `recruitmentStatus` (`APPROVED` / `REJECTED`) and `approvedByManager`. |

@@ -160,6 +160,7 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
                 entity.getElder() != null ? entity.getElder().getFullName() : null,
                 entity.getCaregiver() != null ? entity.getCaregiver().getFullName() : null,
                 entity.getFamilyMember() != null ? entity.getFamilyMember().getFullName() : null,
-                price(entity, service), duration(entity, service));
+                price(entity, service), duration(entity, service),
+                entity.getElder() != null ? entity.getElder().getId() : null);
     }
 }

@@ -109,7 +109,8 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
 
   Future<void> _pickTime() async {
     final now = DateTime.now();
-    final first = DateTime(now.year, now.month, now.day);
+    final earliest = now.add(const Duration(hours: 2));
+    final first = DateTime(earliest.year, earliest.month, earliest.day);
     final selected = _starts;
     final last = first.add(const Duration(days: 365));
     final initial =
@@ -125,7 +126,7 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
     if (day == null || !mounted) return;
     final time = await showTimePicker(
       context: context,
-      initialTime: TimeOfDay.fromDateTime(selected ?? now),
+      initialTime: TimeOfDay.fromDateTime(selected ?? earliest),
     );
     if (time == null || !mounted) return;
     setState(
@@ -154,6 +155,12 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
     if (!_formKey.currentState!.validate() || service == null) return;
     if (starts == null) {
       setState(() => _error = 'Chọn thời gian thực hiện.');
+      return;
+    }
+    if (starts.isBefore(DateTime.now().add(const Duration(hours: 2)))) {
+      setState(
+        () => _error = 'Vui lòng đặt lịch trước giờ chăm sóc ít nhất 2 giờ.',
+      );
       return;
     }
     final body = <String, dynamic>{
@@ -400,6 +407,17 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
 
   Widget _receipt(Map<String, dynamic> booking) {
     final attempt = booking['payment'] as Map<String, dynamic>?;
+    final matchingMessage = switch (booking['matchingState']) {
+      'MATCHING_FAILED' => 'Đã hết hạn tìm người chăm sóc cho ca này.',
+      'CONFIRMED' => 'Đã phân công người chăm sóc.',
+      'RETRY_WAIT' => 'Chưa tìm được người chăm sóc. Hệ thống sẽ tự tìm lại.',
+      'INVITING' || 'NOT_STARTED' =>
+        booking['matchingWarnedAt'] != null
+            ? 'Chưa tìm được người chăm sóc. Hệ thống vẫn đang tìm.'
+            : 'Đang tìm người chăm sóc.',
+      'NEEDS_MANAGER' => 'Quản lý đang cần xử lý phân công.',
+      _ => null,
+    };
     return _card([
       const Icon(Icons.check_circle, color: AppColors.primary, size: 42),
       const Text(
@@ -407,6 +425,13 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
         style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
       ),
       Text(booking['serviceName'] as String),
+      if (matchingMessage != null) ...[
+        Text(matchingMessage),
+        TextButton(
+          onPressed: _busy ? null : _load,
+          child: const Text('Cập nhật phân công'),
+        ),
+      ],
       Text("Mã booking · ${booking['id']}"),
       if (attempt != null) Text("Mã giao dịch demo · ${attempt['id']}"),
       Text('Số tiền · ${_formatMoney(booking['priceVnd'])}'),

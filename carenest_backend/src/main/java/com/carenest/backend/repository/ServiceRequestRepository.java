@@ -43,14 +43,25 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, 
 
     @Query("""
             select r.id from ServiceRequest r
-            where r.status = :status and r.matchingState = :matchingState and r.caregiver is null
-              and r.manager.id = r.elder.managedByManager.id and r.paidAt is not null
-              and r.catalogService is not null and r.bookedPriceVnd >= 0
-              and r.scheduledEnd > r.requestedTime and r.requestedTime > :now
+            where r.status = :status and r.matchingState in :states and r.caregiver is null
+              and r.paidAt is not null and r.catalogService is not null and r.bookedPriceVnd >= 0
+              and r.scheduledEnd > r.requestedTime
+              and (r.matchingNextAt is null or r.matchingNextAt <= :now
+                   or r.requestedTime <= :cutoff
+                   or (r.matchingWarnedAt is null and r.matchingWarningDueAt <= :now))
             order by r.requestedTime, r.id
             """)
-    List<String> readyForMatching(ServiceRequestStatus status, ServiceRequest.MatchingState matchingState,
-            LocalDateTime now, Pageable page);
+    List<String> dueForMatching(ServiceRequestStatus status, Collection<ServiceRequest.MatchingState> states,
+            LocalDateTime now, LocalDateTime cutoff, Pageable page);
+
+    @Query("""
+            select r from ServiceRequest r
+            where r.familyMember.id = :familyId
+              and (r.matchingWarnedAt is not null or r.matchingFailedAt is not null)
+              and exists (select g from ElderGuardian g where g.elder = r.elder and g.familyMember.id = :familyId)
+            order by coalesce(r.matchingFailedAt, r.matchingWarnedAt) desc, r.id
+            """)
+    List<ServiceRequest> findMatchingNotices(String familyId, Pageable page);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from ServiceRequest r where r.id = :id and r.familyMember.id = :familyId")
@@ -87,6 +98,25 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, 
     Page<ServiceRequest> findByElder_Id(String elderId, Pageable page);
     Page<ServiceRequest> findByManager_IdAndElder_ManagedByManager_Id(String id, String managerId, Pageable page);
     Page<ServiceRequest> findByCaregiver_IdAndStatusIn(String id, Collection<ServiceRequestStatus> statuses, Pageable page);
+
+    boolean existsByCaregiver_IdAndStatus(String caregiverId, ServiceRequestStatus status);
+
+    Optional<ServiceRequest> findByIdAndCaregiver_Id(String id, String caregiverId);
+
+    @Query("""
+            select r from ServiceRequest r
+            where ((:family = true and r.familyMember.id = :actor
+                    and exists (select g from ElderGuardian g where g.elder = r.elder and g.familyMember.id = :actor))
+                or (:family = false and r.caregiver.id = :actor
+                    and (r.matchingState = CONFIRMED or r.assignedAt is not null or r.status = COMPLETED)))
+              and (r.status in :terminal
+                   or (r.status = ASSIGNED and r.checkedInAt is null and r.scheduledEnd <= :now)
+                   or (:family = true and r.status = FAMILY_APPROVED
+                       and r.paidAt is not null and r.caregiver is null and r.requestedTime <= :now))
+            order by r.requestedTime desc, r.id desc
+            """)
+    Page<ServiceRequest> jobHistory(String actor, boolean family, Collection<ServiceRequestStatus> terminal,
+            LocalDateTime now, Pageable page);
     Optional<ServiceRequest> findFirstByElder_IdAndStatusOrderByCreatedAtDesc(String elderId, ServiceRequestStatus status);
     List<ServiceRequest> findByManager_Id(String managerId);
 }
