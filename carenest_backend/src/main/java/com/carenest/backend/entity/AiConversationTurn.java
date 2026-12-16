@@ -9,13 +9,8 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UuidGenerator;
 import org.hibernate.type.SqlTypes;
 
-@Entity
-@Table(name = "ai_conversation_turns", uniqueConstraints = {
-        @UniqueConstraint(name = "uk_ai_turns_session_idx", columnNames = {"session_id", "turn_index"})
-})
 @Getter
 @Setter
-@DynamicInsert
 public class AiConversationTurn {
     @Id
     @GeneratedValue

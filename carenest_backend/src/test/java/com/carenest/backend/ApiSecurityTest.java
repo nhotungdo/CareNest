@@ -93,6 +93,10 @@ class ApiSecurityTest {
     @Autowired PasswordEncoder encoder;
     @Autowired @Qualifier("requestMappingHandlerMapping") RequestMappingHandlerMapping mappings;
     @MockitoBean AdminRepository admins;
+    @MockitoBean SystemConfigRepository systemConfigs;
+    @MockitoBean AdminOperationRepository adminOperations;
+    @MockitoBean StaffElderAssignmentRepository staffElderAssignments;
+    @MockitoBean AuthTokenRevocationRepository authTokenRevocations;
     @MockitoBean StaffRepository staff;
     @MockitoBean MonitoringShiftRepository monitoringShifts;
     @MockitoBean com.carenest.backend.service.StaffAttendanceService staffAttendanceService;

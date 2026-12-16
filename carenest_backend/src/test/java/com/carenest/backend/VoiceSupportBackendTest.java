@@ -90,6 +90,8 @@ class VoiceSupportBackendTest {
     @Autowired JwtTokenProvider tokens;
 
     @MockitoBean AdminRepository admins;
+    @MockitoBean com.carenest.backend.repository.SystemConfigRepository systemConfigs;
+    @MockitoBean com.carenest.backend.repository.AdminOperationRepository adminOperations;
     @MockitoBean StaffRepository staffs;
     @MockitoBean ManagerRepository managers;
     @MockitoBean FamilyMemberRepository families;

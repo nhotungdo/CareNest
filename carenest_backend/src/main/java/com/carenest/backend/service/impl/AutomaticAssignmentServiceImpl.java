@@ -379,8 +379,11 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
         for (String key = full; !key.isBlank();) {
             if (!cache.containsKey(key)) {
                 var found = jdbc.query("""
-                        select latitude, longitude, approximate
-                        from matching_locations where address_key = ?
+                        select CAST(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.latitude')) AS DOUBLE),
+                               CAST(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.longitude')) AS DOUBLE),
+                               COALESCE(JSON_EXTRACT(payload_json, '$.approximate') = true, false)
+                        from system_configs
+                        where config_group = 'MATCHING_LOCATION' and config_key = ?
                         """, (row, index) -> new Coordinates(row.getDouble(1), row.getDouble(2), row.getBoolean(3)), key);
                 cache.put(key, found.isEmpty() ? null : found.getFirst());
             }

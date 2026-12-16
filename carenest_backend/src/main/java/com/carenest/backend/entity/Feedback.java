@@ -59,6 +59,9 @@ public class Feedback {
     @Column(name = "resolution_note", columnDefinition = "TEXT")
     private String resolutionNote;
 
+    @Column(name = "metadata_json", columnDefinition = "JSON")
+    private String metadataJson;
+
     @Column(name = "resolved_at")
     private LocalDateTime resolvedAt;
 

@@ -27,16 +27,12 @@ class JpaMappingsTest {
             Admin.class,
             Staff.class,
             StaffAttendanceLog.class,
-            StaffElderAssignment.class,
-            AuthTokenRevocation.class,
             Manager.class,
             FamilyMember.class,
             Elder.class,
             ElderGuardian.class,
             ElderMedicalRecord.class,
-            ElderMedicalAttachment.class,
             MonitoringShift.class,
-            MonitoringShiftElder.class,
             ShiftHandover.class,
             Camera.class,
             Smartwatch.class,
@@ -44,45 +40,26 @@ class JpaMappingsTest {
             VitalRecord.class,
             EmergencyAlert.class,
             ProblemSolving.class,
-            VerificationQuestionTemplate.class,
-            EmergencyDispatchLog.class,
             Reminder.class,
             Caregiver.class,
-            CaregiverAvailability.class,
-            CaregiverDoc.class,
             CatalogService.class,
             AssignmentOffer.class,
             ServiceRequest.class,
-            BookingPaymentAttempt.class,
-            ServerMaintenance.class,
-            DeviceRequest.class,
             Feedback.class,
-            AiVoiceProfile.class,
-            AiPromptTemplate.class,
-            AiCompanionSetting.class,
+            VoiceSupportSession.class,
             AiCompanionSession.class,
-            AiConversationTurn.class,
-            RolePermission.class,
-            Permission.class,
-            ApiKey.class,
-            SystemAuditLog.class,
-            WebsiteSetting.class,
-            SystemUpdate.class,
-            DatabaseBackup.class);
+            SystemConfig.class,
+            AdminOperation.class);
     private static final List<Class<?>> REPOSITORIES = List.of(
             AdminRepository.class,
             StaffRepository.class,
             StaffAttendanceLogRepository.class,
-            StaffElderAssignmentRepository.class,
-            AuthTokenRevocationRepository.class,
             ManagerRepository.class,
             FamilyMemberRepository.class,
             ElderRepository.class,
             ElderGuardianRepository.class,
             ElderMedicalRecordRepository.class,
-            ElderMedicalAttachmentRepository.class,
             MonitoringShiftRepository.class,
-            MonitoringShiftElderRepository.class,
             ShiftHandoverRepository.class,
             CameraRepository.class,
             SmartwatchRepository.class,
@@ -90,31 +67,16 @@ class JpaMappingsTest {
             VitalRecordRepository.class,
             EmergencyAlertRepository.class,
             ProblemSolvingRepository.class,
-            VerificationQuestionTemplateRepository.class,
-            EmergencyDispatchLogRepository.class,
             ReminderRepository.class,
             CaregiverRepository.class,
-            CaregiverAvailabilityRepository.class,
-            CaregiverDocRepository.class,
             CatalogServiceRepository.class,
             AssignmentOfferRepository.class,
             ServiceRequestRepository.class,
-            BookingPaymentAttemptRepository.class,
-            ServerMaintenanceRepository.class,
-            DeviceRequestRepository.class,
             FeedbackRepository.class,
-            AiVoiceProfileRepository.class,
-            AiPromptTemplateRepository.class,
-            AiCompanionSettingRepository.class,
+            VoiceSupportSessionRepository.class,
             AiCompanionSessionRepository.class,
-            AiConversationTurnRepository.class,
-            RolePermissionRepository.class,
-            PermissionRepository.class,
-            ApiKeyRepository.class,
-            SystemAuditLogRepository.class,
-            WebsiteSettingRepository.class,
-            SystemUpdateRepository.class,
-            DatabaseBackupRepository.class);
+            SystemConfigRepository.class,
+            AdminOperationRepository.class);
 
     @Test
     void hibernateAndSpringDataBuildMappingsAndQueriesWithoutAConnection() throws Exception {
@@ -135,7 +97,7 @@ class JpaMappingsTest {
                 var metamodel = factory.unwrap(SessionFactoryImplementor.class)
                         .getRuntimeMetamodels().getMappingMetamodel();
                 for (Class<?> type : ENTITIES) {
-                    if (type == Permission.class || type == AuthTokenRevocation.class) {
+                    if (type == AdminOperation.class || type == VoiceSupportSession.class) {
                         continue;
                     }
                     var generator = (BeforeExecutionGenerator) metamodel.getEntityDescriptor(type).getGenerator();
@@ -154,14 +116,10 @@ class JpaMappingsTest {
     @Test
     void identifiersEnumsAndJsonUseExplicitJdbcTypes() throws Exception {
         for (Class<?> type : ENTITIES) {
-            if (type == Permission.class || type == AuthTokenRevocation.class) {
-                if (type == AuthTokenRevocation.class) {
-                    for (var field : type.getDeclaredFields()) {
-                        if (field.getType().isEnum()) {
-                            assertThat(field.getAnnotation(JdbcTypeCode.class).value()).isEqualTo(SqlTypes.VARCHAR);
-                        }
-                    }
-                }
+            if (type == AdminOperation.class || type == VoiceSupportSession.class) {
+                var id = type.getDeclaredField("id");
+                assertThat(id.getType()).isEqualTo(String.class);
+                assertThat(id.isAnnotationPresent(Id.class)).isTrue();
                 continue;
             }
             var id = type.getDeclaredField("id");
@@ -178,13 +136,10 @@ class JpaMappingsTest {
         }
         assertJson(Smartwatch.class, "companionQuestions");
         assertJson(ProblemSolving.class, "confirmQuestions");
-        assertJson(VerificationQuestionTemplate.class, "questionsJson");
         assertJson(ShiftHandover.class, "checklistJson");
         assertJson(Caregiver.class, "skills");
         assertJson(Caregiver.class, "desiredJobs");
         assertJson(Elder.class, "emergencyContacts");
-        assertJson(RolePermission.class, "allowedPermissions");
-        assertJson(RolePermission.class, "restrictedPermissions");
         assertThat(Feedback.class.getDeclaredField("senderId").isAnnotationPresent(JoinColumn.class)).isFalse();
     }
 

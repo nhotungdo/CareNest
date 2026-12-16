@@ -170,6 +170,8 @@ class ElderMedicalStorageIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired JwtTokenProvider tokens;
     @MockitoBean AdminRepository admins;
+    @MockitoBean SystemConfigRepository systemConfigs;
+    @MockitoBean AdminOperationRepository adminOperations;
     @MockitoBean StaffRepository staff;
     @MockitoBean MonitoringShiftRepository monitoringShifts;
     @MockitoBean com.carenest.backend.service.StaffAttendanceService staffAttendanceService;

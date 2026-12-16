@@ -139,6 +139,9 @@ public class ServiceRequest {
     @Column(name = "status", nullable = false, length = 30)
     private ServiceRequestStatus status = ServiceRequestStatus.DRAFT_WAITING_FAMILY;
 
+    @Column(name = "review_json", columnDefinition = "JSON")
+    private String reviewJson;
+
     @Generated
     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
     private LocalDateTime createdAt;

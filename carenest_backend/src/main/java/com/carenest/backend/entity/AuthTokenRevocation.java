@@ -16,9 +16,6 @@ import lombok.Setter;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
-@Entity
-@Table(name = "auth_token_revocations")
-@IdClass(AuthTokenRevocationId.class)
 @Getter
 @Setter
 @NoArgsConstructor

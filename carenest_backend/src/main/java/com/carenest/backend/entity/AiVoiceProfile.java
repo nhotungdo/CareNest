@@ -11,10 +11,6 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UuidGenerator;
 import org.hibernate.type.SqlTypes;
 
-@Entity
-@Table(name = "ai_voice_profiles", uniqueConstraints = {
-        @UniqueConstraint(name = "uk_ai_voice_profiles_code", columnNames = {"code"})
-})
 @Getter
 @Setter
 @DynamicInsert

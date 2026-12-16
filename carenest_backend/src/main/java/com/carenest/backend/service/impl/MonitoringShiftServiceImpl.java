@@ -21,6 +21,8 @@ import com.carenest.backend.repository.StaffElderAssignmentRepository;
 import com.carenest.backend.repository.StaffRepository;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.MonitoringShiftService;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.LinkedHashMap;
@@ -158,8 +160,8 @@ public class MonitoringShiftServiceImpl implements MonitoringShiftService {
                 .toList();
         Map<String, AssignedElderResponse> unique = new LinkedHashMap<>();
         for (MonitoringShift sh : myShifts) {
-            for (MonitoringShiftElder se : sh.getShiftElders()) {
-                Elder elder = se.getElder();
+            List<Elder> shiftElderEntities = resolveEldersForShift(sh);
+            for (Elder elder : shiftElderEntities) {
                 unique.putIfAbsent(elder.getId(), new AssignedElderResponse(
                         elder.getId(),
                         elder.getFullName(),
@@ -321,18 +323,48 @@ public class MonitoringShiftServiceImpl implements MonitoringShiftService {
         shift.setShiftStatus(request.shiftStatus() == null ? ShiftStatus.SCHEDULED : request.shiftStatus());
         shift.setNote(request.note() == null ? null : request.note().trim());
 
+        List<String> elderIds = new java.util.ArrayList<>();
         for (Elder elder : targetElders) {
+            elderIds.add(elder.getId());
             MonitoringShiftElder link = new MonitoringShiftElder();
             link.setShift(shift);
             link.setElder(elder);
             shift.getShiftElders().add(link);
         }
+        try {
+            shift.setElderIdsJson(new ObjectMapper().writeValueAsString(elderIds));
+        } catch (Exception ex) {
+            shift.setElderIdsJson("[]");
+        }
+    }
+
+    private List<String> extractElderIds(MonitoringShift entity) {
+        if (entity.getElderIdsJson() != null && !entity.getElderIdsJson().isBlank()) {
+            try {
+                List<String> parsed = new ObjectMapper().readValue(
+                        entity.getElderIdsJson(), new TypeReference<List<String>>() {});
+                if (parsed != null) {
+                    return parsed;
+                }
+            } catch (Exception ignored) {
+                // fallback below
+            }
+        }
+        return entity.getShiftElders().stream()
+                .map(se -> se.getElder().getId())
+                .toList();
+    }
+
+    private List<Elder> resolveEldersForShift(MonitoringShift sh) {
+        if (sh.getShiftElders() != null && !sh.getShiftElders().isEmpty()) {
+            return sh.getShiftElders().stream().map(MonitoringShiftElder::getElder).toList();
+        }
+        List<String> ids = extractElderIds(sh);
+        return ids.isEmpty() ? List.of() : elders.findAllById(ids);
     }
 
     private ShiftResponse toResponse(MonitoringShift entity) {
-        List<String> elderIds = entity.getShiftElders().stream()
-                .map(se -> se.getElder().getId())
-                .toList();
+        List<String> elderIds = extractElderIds(entity);
         return new ShiftResponse(
                 entity.getId(),
                 entity.getStaff().getId(),

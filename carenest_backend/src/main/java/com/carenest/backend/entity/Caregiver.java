@@ -82,6 +82,12 @@ public class Caregiver {
     @Column(name = "account_status", nullable = false, length = 20)
     private AccountStatus accountStatus = AccountStatus.ACTIVE;
 
+    @Column(name = "availability_json", columnDefinition = "JSON")
+    private String availabilityJson;
+
+    @Column(name = "documents_json", columnDefinition = "JSON")
+    private String documentsJson;
+
     @Generated
     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
     private LocalDateTime createdAt;

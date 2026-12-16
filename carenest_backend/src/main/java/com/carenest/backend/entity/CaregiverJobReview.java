@@ -7,8 +7,6 @@ import lombok.Setter;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
-@Entity
-@Table(name = "caregiver_job_reviews")
 @Getter
 @Setter
 public class CaregiverJobReview {

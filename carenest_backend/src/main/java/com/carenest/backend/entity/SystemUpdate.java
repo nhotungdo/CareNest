@@ -9,10 +9,6 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UuidGenerator;
 import org.hibernate.type.SqlTypes;
 
-@Entity
-@Table(name = "system_updates", indexes = {
-        @Index(name = "idx_system_updates_created", columnList = "created_at DESC")
-})
 @Getter
 @Setter
 public class SystemUpdate {

@@ -42,50 +42,93 @@ public interface ElderRepository extends JpaRepository<Elder, String> {
     Page<Elder> findByAssignedStaff_Id(String id, Pageable page);
     List<Elder> findByAssignedStaff_Id(String id);
 
-    @Query("""
-            select e from Elder e
-            left join e.assignedStaff assignedStaff
-            where assignedStaff.id = :staffId
-               or exists (
-                   select 1 from StaffElderAssignment sa
-                   where sa.elder = e
-                     and sa.staff.id = :staffId
-               )
-               or exists (
-                   select 1 from MonitoringShiftElder se
-                   where se.elder = e
-                     and se.shift.staff.id = :staffId
-                     and se.shift.shiftStatus in :openStatuses
-               )
-            """)
-    Page<Elder> findAccessibleByStaff(
+    @Query(
+            value = """
+                    select e.* from elders e
+                    where e.assigned_staff_id = :staffId
+                       or exists (
+                           select 1 from staffs s
+                           where s.id = :staffId
+                             and s.assigned_elder_ids_json is not null
+                             and json_contains(s.assigned_elder_ids_json, json_quote(e.id))
+                       )
+                       or exists (
+                           select 1 from monitoring_shifts ms
+                           where ms.staff_id = :staffId
+                             and ms.shift_status in :openStatuses
+                             and ms.elder_ids_json is not null
+                             and json_contains(ms.elder_ids_json, json_quote(e.id))
+                       )
+                    """,
+            countQuery = """
+                    select count(*) from elders e
+                    where e.assigned_staff_id = :staffId
+                       or exists (
+                           select 1 from staffs s
+                           where s.id = :staffId
+                             and s.assigned_elder_ids_json is not null
+                             and json_contains(s.assigned_elder_ids_json, json_quote(e.id))
+                       )
+                       or exists (
+                           select 1 from monitoring_shifts ms
+                           where ms.staff_id = :staffId
+                             and ms.shift_status in :openStatuses
+                             and ms.elder_ids_json is not null
+                             and json_contains(ms.elder_ids_json, json_quote(e.id))
+                       )
+                    """,
+            nativeQuery = true)
+    Page<Elder> findAccessibleByStaffNative(
             @Param("staffId") String staffId,
-            @Param("openStatuses") Collection<ShiftStatus> openStatuses,
+            @Param("openStatuses") Collection<String> openStatuses,
             Pageable page);
 
-    @Query("""
-            select (count(e) > 0) from Elder e
-            left join e.assignedStaff assignedStaff
-            where e.id = :elderId
-              and (
-                  assignedStaff.id = :staffId
-                  or exists (
-                      select 1 from StaffElderAssignment sa
-                      where sa.elder = e
-                        and sa.staff.id = :staffId
-                  )
-                  or exists (
-                      select 1 from MonitoringShiftElder se
-                      where se.elder = e
-                        and se.shift.staff.id = :staffId
-                        and se.shift.shiftStatus in :openStatuses
-                  )
-              )
-            """)
-    boolean existsAccessibleByStaff(
+    default Page<Elder> findAccessibleByStaff(
+            String staffId,
+            Collection<ShiftStatus> openStatuses,
+            Pageable page) {
+        return findAccessibleByStaffNative(
+                staffId,
+                openStatuses.stream().map(Enum::name).toList(),
+                page);
+    }
+
+    @Query(
+            value = """
+                    select count(*) from elders e
+                    where e.id = :elderId
+                      and (
+                          e.assigned_staff_id = :staffId
+                          or exists (
+                              select 1 from staffs s
+                              where s.id = :staffId
+                                and s.assigned_elder_ids_json is not null
+                                and json_contains(s.assigned_elder_ids_json, json_quote(e.id))
+                          )
+                          or exists (
+                              select 1 from monitoring_shifts ms
+                              where ms.staff_id = :staffId
+                                and ms.shift_status in :openStatuses
+                                and ms.elder_ids_json is not null
+                                and json_contains(ms.elder_ids_json, json_quote(e.id))
+                          )
+                      )
+                    """,
+            nativeQuery = true)
+    long countAccessibleByStaffNative(
             @Param("elderId") String elderId,
             @Param("staffId") String staffId,
-            @Param("openStatuses") Collection<ShiftStatus> openStatuses);
+            @Param("openStatuses") Collection<String> openStatuses);
+
+    default boolean existsAccessibleByStaff(
+            String elderId,
+            String staffId,
+            Collection<ShiftStatus> openStatuses) {
+        return countAccessibleByStaffNative(
+                elderId,
+                staffId,
+                openStatuses.stream().map(Enum::name).toList()) > 0;
+    }
     Page<Elder> findByManagedByManager_Id(String id, Pageable page);
     List<Elder> findByManagedByManager_Id(String id);
     @Lock(LockModeType.PESSIMISTIC_WRITE)

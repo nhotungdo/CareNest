@@ -102,6 +102,8 @@ class Iteration1BackendTest {
     @Autowired EmergencyAlertService alertService;
 
     @MockitoBean AdminRepository admins;
+    @MockitoBean SystemConfigRepository systemConfigs;
+    @MockitoBean AdminOperationRepository adminOperations;
     @MockitoBean StaffRepository staffs;
     @MockitoBean ManagerRepository managers;
     @MockitoBean FamilyMemberRepository families;

@@ -62,7 +62,10 @@ public class MonitoringShift {
     @Column(name = "check_out_at")
     private LocalDateTime checkOutAt;
 
-    @OneToMany(mappedBy = "shift", cascade = CascadeType.ALL, orphanRemoval = true)
+    @Column(name = "elder_ids_json", columnDefinition = "JSON")
+    private String elderIdsJson;
+
+    @Transient
     private List<MonitoringShiftElder> shiftElders = new ArrayList<>();
 
     @Generated

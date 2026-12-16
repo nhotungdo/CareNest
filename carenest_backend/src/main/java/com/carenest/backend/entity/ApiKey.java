@@ -9,11 +9,6 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UuidGenerator;
 import org.hibernate.type.SqlTypes;
 
-@Entity
-@Table(name = "api_keys", indexes = {
-        @Index(name = "idx_api_keys_status", columnList = "status"),
-        @Index(name = "idx_api_keys_provider_status", columnList = "provider, status")
-})
 @Getter
 @Setter
 public class ApiKey {

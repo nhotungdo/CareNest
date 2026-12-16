@@ -137,6 +137,12 @@ public class Elder {
         return primaryGuardian();
     }
 
+    @Column(name = "companion_settings_json", columnDefinition = "JSON")
+    private String companionSettingsJson;
+
+    @Column(name = "medical_attachments_json", columnDefinition = "JSON")
+    private String medicalAttachmentsJson;
+
     public void setFamilyMember(FamilyMember familyMember) {
         if (guardians == null) {
             guardians = new ArrayList<>();
