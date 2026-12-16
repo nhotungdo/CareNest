@@ -1332,6 +1332,135 @@ class ApiSecurityTest {
         }
     }
 
+    @Test
+    void registerWithExistingElderNameAndDobLinksToExistingElderInsteadOfCreatingDuplicate(CapturedOutput output)
+            throws Exception {
+        FamilyMember existingGuardian = new FamilyMember();
+        existingGuardian.setId(ACCOUNT_ID);
+        existingGuardian.setFullName("Nguyễn Văn Hùng");
+        existingGuardian.setPhone("0901112223");
+
+        Elder existingElder = new Elder();
+        existingElder.setId(ELDER_ID);
+        existingElder.setFullName("Ông Nguyễn Văn An");
+        existingElder.setDateOfBirth(LocalDate.of(1950, 1, 1));
+        existingElder.setGender(Gender.MALE);
+        existingElder.setHomeAddress("Số 18 Cầu Giấy, Hà Nội");
+        existingElder.setLocalEmergencyPhone("0901112223");
+        existingElder.setMedicalHistoryNotes("Tăng huyết áp");
+        existingElder.setProfileStatus(ElderProfileStatus.ACTIVE);
+        existingElder.linkGuardian(existingGuardian, "Con trai", true);
+
+        String newPhone = "0911222333";
+        org.mockito.Mockito.when(families.existsByPhone(newPhone)).thenReturn(false);
+        org.mockito.Mockito.when(families.save(any(FamilyMember.class))).thenAnswer(inv -> {
+            FamilyMember saved = inv.getArgument(0);
+            if (saved.getId() == null) {
+                saved.setId("fm-new-002");
+            }
+            return saved;
+        });
+        org.mockito.Mockito.when(elders.findByDateOfBirth(LocalDate.of(1950, 1, 1)))
+                .thenReturn(List.of(existingElder));
+        org.mockito.Mockito.when(elders.save(any(Elder.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/send-otp")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"phone":"0911222333","accountType":"FAMILY_MEMBER"}
+                                """))
+                .andExpect(status().isOk());
+
+        Matcher matcher = TERMINAL_OTP_PATTERN.matcher(output.getOut());
+        String otp = null;
+        while (matcher.find()) {
+            otp = matcher.group(1);
+        }
+        assertThat(otp).isNotNull();
+
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName": "Nguyễn Thị Bình",
+                                  "phone": "0911222333",
+                                  "password": "Password123!",
+                                  "accountType": "FAMILY_MEMBER",
+                                  "otpCode": "%s",
+                                  "elderFullName": "NGUYỄN VĂN AN",
+                                  "elderDateOfBirth": "1950-01-01",
+                                  "elderGender": "MALE",
+                                  "relationshipWithFamily": "Con gái",
+                                  "elderHomeAddress": "Số 18 Cầu Giấy, Hà Nội"
+                                }
+                                """.formatted(otp)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.accountId").value("fm-new-002"));
+
+        ArgumentCaptor<Elder> elderCaptor = ArgumentCaptor.forClass(Elder.class);
+        verify(elders).save(elderCaptor.capture());
+        Elder savedElder = elderCaptor.getValue();
+        assertThat(savedElder.getId()).isEqualTo(ELDER_ID);
+        assertThat(savedElder.getFullName()).isEqualTo("Ông Nguyễn Văn An");
+        assertThat(savedElder.getGuardians()).hasSize(2);
+        assertThat(savedElder.getGuardians().get(0).isPrimary()).isTrue();
+        assertThat(savedElder.getGuardians().get(1).isPrimary()).isFalse();
+        assertThat(savedElder.getGuardians().get(1).getFamilyMember().getId()).isEqualTo("fm-new-002");
+        assertThat(savedElder.getGuardians().get(1).getRelationshipWithElder()).isEqualTo("Con gái");
+    }
+
+    @Test
+    void createElderWithExistingNameAndDobLinksGuardianToExistingElder() throws Exception {
+        FamilyMember existingGuardian = new FamilyMember();
+        existingGuardian.setId("fm-existing-001");
+        existingGuardian.setFullName("Nguyễn Văn Hùng");
+        existingGuardian.setPhone("0901112223");
+
+        FamilyMember secondGuardian = new FamilyMember();
+        secondGuardian.setId(ACCOUNT_ID);
+        secondGuardian.setFullName("Trần Thị Lan");
+        secondGuardian.setPhone(PHONE);
+
+        Elder existingElder = new Elder();
+        existingElder.setId(ELDER_ID);
+        existingElder.setFullName("Ông Nguyễn Văn An");
+        existingElder.setDateOfBirth(LocalDate.of(1950, 1, 1));
+        existingElder.setGender(Gender.MALE);
+        existingElder.setHomeAddress("Số 18 Cầu Giấy, Hà Nội");
+        existingElder.setLocalEmergencyPhone("0901112223");
+        existingElder.setProfileStatus(ElderProfileStatus.ACTIVE);
+        existingElder.linkGuardian(existingGuardian, "Con trai", true);
+
+        org.mockito.Mockito.when(families.findByIdAndAccountStatus(ACCOUNT_ID, AccountStatus.ACTIVE))
+                .thenReturn(Optional.of(secondGuardian));
+        org.mockito.Mockito.when(families.findById(ACCOUNT_ID)).thenReturn(Optional.of(secondGuardian));
+        org.mockito.Mockito.when(elders.findByDateOfBirth(LocalDate.of(1950, 1, 1)))
+                .thenReturn(List.of(existingElder));
+        org.mockito.Mockito.when(elders.save(any(Elder.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/elders")
+                        .header("Authorization", bearer())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName": "ông   nguyễn  văn  an",
+                                  "dateOfBirth": "1950-01-01",
+                                  "gender": "MALE",
+                                  "relationshipWithFamily": "Con dâu",
+                                  "homeAddress": "Địa chỉ mới"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.id").value(ELDER_ID))
+                .andExpect(jsonPath("$.data.fullName").value("Ông Nguyễn Văn An"))
+                .andExpect(jsonPath("$.data.guardians.length()").value(2));
+
+        ArgumentCaptor<Elder> elderCaptor = ArgumentCaptor.forClass(Elder.class);
+        verify(elders).save(elderCaptor.capture());
+        assertThat(elderCaptor.getValue().getId()).isEqualTo(ELDER_ID);
+        assertThat(elderCaptor.getValue().getGuardians()).hasSize(2);
+    }
+
     private String bearer() {
         return bearerFor(ACCOUNT_ID, PHONE, UserRole.FAMILY_MEMBER);
     }

@@ -96,6 +96,21 @@ public class Elder {
         if (guardians == null) {
             guardians = new ArrayList<>();
         }
+        if (familyMember != null && familyMember.getId() != null) {
+            String targetGuardianId = familyMember.getId();
+            for (ElderGuardian existing : guardians) {
+                if (existing.getFamilyMember() != null
+                        && targetGuardianId.equals(existing.getFamilyMember().getId())) {
+                    if (relationship != null && !relationship.isBlank()) {
+                        existing.setRelationshipWithElder(relationship.trim());
+                    }
+                    if (primary && guardians.stream().noneMatch(g -> Boolean.TRUE.equals(g.getIsPrimary()))) {
+                        existing.setIsPrimary(true);
+                    }
+                    return existing;
+                }
+            }
+        }
         ElderGuardian link = new ElderGuardian();
         link.setElder(this);
         link.setFamilyMember(familyMember);
