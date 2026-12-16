@@ -265,6 +265,8 @@ CREATE TABLE monitoring_shifts (
     shift_end TIME NOT NULL,
     shift_status VARCHAR(20) NOT NULL DEFAULT 'SCHEDULED',
     note VARCHAR(255) NULL,
+    check_in_at DATETIME NULL,
+    check_out_at DATETIME NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     KEY idx_monitoring_shifts_staff_date (staff_id, shift_date),
@@ -286,6 +288,57 @@ CREATE TABLE monitoring_shift_elders (
         FOREIGN KEY (shift_id) REFERENCES monitoring_shifts(id) ON DELETE CASCADE,
     CONSTRAINT fk_shift_elders_elder
         FOREIGN KEY (elder_id) REFERENCES elders(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE staff_elder_assignments (
+    id CHAR(36) NOT NULL DEFAULT (UUID()),
+    staff_id CHAR(36) NOT NULL,
+    elder_id CHAR(36) NOT NULL,
+    assigned_by_manager_id CHAR(36) NULL,
+    assigned_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    note VARCHAR(255) NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_staff_elder_assignment (staff_id, elder_id),
+    KEY idx_staff_elder_assignments_elder (elder_id),
+    CONSTRAINT fk_staff_elder_assignment_staff
+        FOREIGN KEY (staff_id) REFERENCES staffs(id) ON DELETE CASCADE,
+    CONSTRAINT fk_staff_elder_assignment_elder
+        FOREIGN KEY (elder_id) REFERENCES elders(id) ON DELETE CASCADE,
+    CONSTRAINT fk_staff_elder_assignment_manager
+        FOREIGN KEY (assigned_by_manager_id) REFERENCES managers(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE staff_attendance_logs (
+    id CHAR(36) NOT NULL DEFAULT (UUID()),
+    staff_id CHAR(36) NOT NULL,
+    shift_id CHAR(36) NULL,
+    work_date DATE NOT NULL,
+    work_shift VARCHAR(20) NULL,
+    check_in_at DATETIME NOT NULL,
+    check_out_at DATETIME NULL,
+    attendance_status VARCHAR(20) NOT NULL DEFAULT 'CHECKED_IN',
+    check_in_source VARCHAR(20) NOT NULL DEFAULT 'LOGIN',
+    check_out_source VARCHAR(20) NULL,
+    note VARCHAR(255) NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_staff_attendance_staff_date (staff_id, work_date),
+    KEY idx_staff_attendance_date_status (work_date, attendance_status),
+    KEY idx_staff_attendance_shift (shift_id),
+    CONSTRAINT fk_staff_attendance_staff
+        FOREIGN KEY (staff_id) REFERENCES staffs(id) ON DELETE CASCADE,
+    CONSTRAINT fk_staff_attendance_shift
+        FOREIGN KEY (shift_id) REFERENCES monitoring_shifts(id) ON DELETE SET NULL,
+    CONSTRAINT chk_staff_attendance_status CHECK (attendance_status IN ('CHECKED_IN', 'CHECKED_OUT')),
+    CONSTRAINT chk_staff_attendance_in_source CHECK (check_in_source IN ('LOGIN', 'MANUAL')),
+    CONSTRAINT chk_staff_attendance_out_source CHECK (check_out_source IS NULL OR check_out_source IN ('LOGOUT', 'MANUAL'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE auth_token_revocations (
+    account_id CHAR(36) NOT NULL,
+    account_role VARCHAR(20) NOT NULL,
+    revoked_before DATETIME(3) NOT NULL,
+    PRIMARY KEY (account_id, account_role)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =============================================================================
@@ -420,7 +473,7 @@ CREATE TABLE problem_solvings (
     CONSTRAINT fk_problem_solvings_staff
         FOREIGN KEY (staff_id) REFERENCES staffs(id) ON DELETE CASCADE,
     CONSTRAINT chk_problem_solvings_action
-        CHECK (action_taken IN ('VERIFYING', 'FALSE_ALARM', 'DISPATCH_AMBULANCE', 'FIRST_AID_GUIDE')),
+        CHECK (action_taken IN ('VERIFYING', 'SAFE_CONFIRMED', 'FALSE_ALARM', 'DISPATCH_AMBULANCE', 'FIRST_AID_GUIDE', 'DANGEROUS_CONFIRMED')),
     CONSTRAINT chk_problem_solvings_status
         CHECK (solving_status IN ('IN_PROGRESS', 'RESOLVED'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -68,6 +68,7 @@ public class JwtTokenProvider {
                 .audience(List.of(AUDIENCE))
                 .subject(account.id())
                 .claim("account_type", account.role().name())
+                .claim("iat_ms", now.toEpochMilli())
                 .issuedAt(now);
         if (customExpirationMs > 0) {
             builder.expiresAt(now.plusMillis(customExpirationMs));
@@ -77,12 +78,21 @@ public class JwtTokenProvider {
     }
 
     public AccountIdentity identity(String token) {
+        DecodedIdentity decoded = decodeIdentity(token);
+        return new AccountIdentity(decoded.id(), decoded.role());
+    }
+
+    public DecodedIdentity decodeIdentity(String token) {
         Jwt jwt = decoder.decode(token);
         try {
             String id = jwt.getSubject();
             String role = jwt.getClaimAsString("account_type");
             if (id != null && role != null && UUID.fromString(id).toString().equals(id)) {
-                return new AccountIdentity(id, UserRole.valueOf(role));
+                Object rawIatMs = jwt.getClaim("iat_ms");
+                Instant issuedAt = rawIatMs instanceof Number n
+                        ? Instant.ofEpochMilli(n.longValue())
+                        : jwt.getIssuedAt();
+                return new DecodedIdentity(id, UserRole.valueOf(role), issuedAt);
             }
         } catch (IllegalArgumentException ex) {
             throw new JwtException("Invalid account identity", ex);
@@ -91,6 +101,8 @@ public class JwtTokenProvider {
     }
 
     public record AccountIdentity(String id, UserRole role) {}
+
+    public record DecodedIdentity(String id, UserRole role, Instant issuedAt) {}
 
     public long expirationMs() {
         return expirationMs;

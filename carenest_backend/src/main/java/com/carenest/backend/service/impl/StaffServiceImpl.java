@@ -26,8 +26,11 @@ import com.carenest.backend.repository.StaffRepository;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.StaffService;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -73,7 +76,31 @@ public class StaffServiceImpl implements StaffService {
         } else {
             result = repository.findAll(pageRequest);
         }
-        return PageResponse.from(result.map(this::toResponse));
+        List<String> staffIds = result.getContent().stream()
+                .map(Staff::getId)
+                .filter(id -> id != null && !id.isBlank())
+                .toList();
+        Map<String, List<String>> elderIdsByStaff = new HashMap<>();
+        if (staffElderAssignments != null && !staffIds.isEmpty()) {
+            for (Object[] pair : staffElderAssignments.findStaffAndElderIdsByStaffIds(staffIds)) {
+                String sid = (String) pair[0];
+                String eid = (String) pair[1];
+                elderIdsByStaff.computeIfAbsent(sid, k -> new ArrayList<>()).add(eid);
+            }
+        }
+        Map<String, StaffAttendanceLog> latestLogByStaff = new HashMap<>();
+        if (attendanceLogs != null && !staffIds.isEmpty()) {
+            for (StaffAttendanceLog log : attendanceLogs.findByStaffIdInOrderByCheckInAtDesc(staffIds)) {
+                String sid = log.getStaff() != null ? log.getStaff().getId() : null;
+                if (sid != null) {
+                    latestLogByStaff.putIfAbsent(sid, log);
+                }
+            }
+        }
+        return PageResponse.from(result.map(s -> toResponse(
+                s,
+                elderIdsByStaff.getOrDefault(s.getId(), List.of()),
+                latestLogByStaff.get(s.getId()))));
     }
 
     @Override
@@ -225,6 +252,14 @@ public class StaffServiceImpl implements StaffService {
         if (staffElderAssignments != null) {
             staffElderAssignments.deleteByStaffId(staffId);
             staffElderAssignments.flush();
+            if (elders != null) {
+                for (Elder previouslyAssigned : elders.findByAssignedStaff_Id(staffId)) {
+                    if (!uniqueElderIds.contains(previouslyAssigned.getId())) {
+                        previouslyAssigned.setAssignedStaff(null);
+                        elders.save(previouslyAssigned);
+                    }
+                }
+            }
             String note = normalizeOptional(request.note());
             for (Elder elder : targetElders) {
                 StaffElderAssignment row = new StaffElderAssignment();
@@ -239,7 +274,7 @@ public class StaffServiceImpl implements StaffService {
                 }
             }
         }
-        return toResponse(staff, List.copyOf(uniqueElderIds));
+        return toResponse(staff, List.copyOf(uniqueElderIds), resolveLatestLog(staff.getId()));
     }
 
     private List<String> resolveAssignedElderIds(String staffId) {
@@ -249,27 +284,25 @@ public class StaffServiceImpl implements StaffService {
         return staffElderAssignments.findElderIdsByStaffId(staffId);
     }
 
-    private StaffResponse toResponse(Staff entity) {
-        return toResponse(entity, resolveAssignedElderIds(entity.getId()));
+    private StaffAttendanceLog resolveLatestLog(String staffId) {
+        if (attendanceLogs == null || staffId == null) {
+            return null;
+        }
+        return attendanceLogs.findFirstByStaff_IdOrderByCheckInAtDesc(staffId).orElse(null);
     }
 
-    private StaffResponse toResponse(Staff entity, List<String> assignedElderIds) {
+    private StaffResponse toResponse(Staff entity) {
+        return toResponse(entity, resolveAssignedElderIds(entity.getId()), resolveLatestLog(entity.getId()));
+    }
+
+    private StaffResponse toResponse(Staff entity, List<String> assignedElderIds, StaffAttendanceLog latestLog) {
         String code = entity.getStaffCode();
         if (code == null || code.isBlank()) {
             String raw = entity.getId() != null ? entity.getId().replace("-", "") : "0000";
             code = "STF-" + raw.substring(0, Math.min(4, raw.length())).toUpperCase();
         }
-        LocalDateTime lastCheckInAt = null;
-        LocalDateTime lastCheckOutAt = null;
-        if (attendanceLogs != null && entity.getId() != null) {
-            StaffAttendanceLog latestLog = attendanceLogs
-                    .findFirstByStaff_IdOrderByCheckInAtDesc(entity.getId())
-                    .orElse(null);
-            if (latestLog != null) {
-                lastCheckInAt = latestLog.getCheckInAt();
-                lastCheckOutAt = latestLog.getCheckOutAt();
-            }
-        }
+        LocalDateTime lastCheckInAt = latestLog != null ? latestLog.getCheckInAt() : null;
+        LocalDateTime lastCheckOutAt = latestLog != null ? latestLog.getCheckOutAt() : null;
         return new StaffResponse(
                 entity.getId(),
                 code,

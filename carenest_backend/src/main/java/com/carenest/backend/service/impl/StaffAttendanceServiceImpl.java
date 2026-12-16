@@ -60,7 +60,10 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
                 logs.findFirstByStaff_IdAndAttendanceStatusOrderByCheckInAtDesc(staffId, AttendanceStatus.CHECKED_IN);
         if (existingOpen.isPresent()) {
             StaffAttendanceLog open = existingOpen.get();
-            if (today.equals(open.getWorkDate())) {
+            boolean sameActiveNightShift = open.getWorkShift() == WorkShift.NIGHT
+                    && today.minusDays(1).equals(open.getWorkDate())
+                    && now.toLocalTime().isBefore(LocalTime.of(8, 0));
+            if (today.equals(open.getWorkDate()) || sameActiveNightShift) {
                 if (!Boolean.TRUE.equals(staff.getIsOnlineOnDuty())) {
                     staff.setIsOnlineOnDuty(true);
                     staffs.save(staff);
@@ -266,7 +269,10 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
                         .thenComparing(MonitoringShift::getShiftStart));
     }
 
-    private WorkShift detectWorkShift(LocalTime clock, WorkShift fallback) {
+    static WorkShift detectWorkShift(LocalTime clock, WorkShift fallback) {
+        if (clock == null) {
+            return fallback != null ? fallback : WorkShift.NIGHT;
+        }
         int hour = clock.getHour();
         if (hour >= 7 && hour < 15) {
             return WorkShift.MORNING;
@@ -274,7 +280,7 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
         if (hour >= 15 && hour < 23) {
             return WorkShift.AFTERNOON;
         }
-        return fallback != null && hour >= 7 ? fallback : WorkShift.NIGHT;
+        return WorkShift.NIGHT;
     }
 
     private StaffAttendanceResponse toResponse(StaffAttendanceLog entity) {
