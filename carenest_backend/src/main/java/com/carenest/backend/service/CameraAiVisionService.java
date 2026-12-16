@@ -9,8 +9,10 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -67,10 +69,12 @@ public class CameraAiVisionService {
         String normalizedModel = (model == null || model.isBlank() || model.contains("3.5"))
                 ? "gemini-flash-latest"
                 : model.trim();
-        String endpoint = String.format(
-                "%s/models/%s:generateContent",
-                baseUrl.replaceAll("/+$", ""),
-                normalizedModel);
+        Set<String> candidateModels = new LinkedHashSet<>();
+        candidateModels.add(normalizedModel);
+        candidateModels.add("gemini-2.5-flash-lite");
+        candidateModels.add("gemini-2.0-flash");
+
+        String cleanBaseUrl = baseUrl.replaceAll("/+$", "");
 
         try {
             String base64Img = Base64.getEncoder().encodeToString(jpegBytes);
@@ -97,39 +101,51 @@ public class CameraAiVisionService {
             HttpClient client = HttpClient.newBuilder()
                     .connectTimeout(Duration.ofSeconds(Math.max(3, timeoutSeconds)))
                     .build();
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(endpoint))
-                    .timeout(Duration.ofSeconds(Math.max(5, timeoutSeconds)))
-                    .header("Content-Type", "application/json")
-                    .header("X-goog-api-key", effectiveKey)
-                    .POST(HttpRequest.BodyPublishers.ofString(body))
-                    .build();
 
-            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                return new CameraAiAnalysisResult(
-                        true,
-                        false,
-                        0,
-                        "Gemini API tạm bận (HTTP " + response.statusCode() + ")",
-                        "GEMINI");
+            int lastErrorStatus = 0;
+            for (String candidateModel : candidateModels) {
+                String endpoint = String.format("%s/models/%s:generateContent", cleanBaseUrl, candidateModel);
+                HttpRequest request = HttpRequest.newBuilder()
+                        .uri(URI.create(endpoint))
+                        .timeout(Duration.ofSeconds(Math.max(5, timeoutSeconds)))
+                        .header("Content-Type", "application/json")
+                        .header("X-goog-api-key", effectiveKey)
+                        .POST(HttpRequest.BodyPublishers.ofString(body))
+                        .build();
+
+                HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+                int status = response.statusCode();
+                if (status >= 200 && status < 300) {
+                    JsonNode root = objectMapper.readTree(response.body());
+                    String rawText = root.path("candidates").path(0).path("content").path("parts").path(0).path("text").asText("");
+                    String cleaned = rawText
+                            .replaceAll("^```json\\s*", "")
+                            .replaceAll("^```\\s*", "")
+                            .replaceAll("```\\s*$", "")
+                            .trim();
+                    if (cleaned.isEmpty()) {
+                        return new CameraAiAnalysisResult(true, false, 0, "Bình thường", "GEMINI");
+                    }
+                    JsonNode parsed = objectMapper.readTree(cleaned);
+                    boolean emergency = parsed.path("emergency").asBoolean(false);
+                    int confidence = Math.max(0, Math.min(100, parsed.path("confidence").asInt(0)));
+                    String reason = parsed.path("reason").asText("Bình thường");
+                    return new CameraAiAnalysisResult(true, emergency, confidence, reason, "GEMINI");
+                }
+
+                lastErrorStatus = status;
+                // Thử model dự phòng khi gặp quá tải / giới hạn tần suất / model không khả dụng
+                if (status != 503 && status != 429 && status != 404) {
+                    break;
+                }
             }
 
-            JsonNode root = objectMapper.readTree(response.body());
-            String rawText = root.path("candidates").path(0).path("content").path("parts").path(0).path("text").asText("");
-            String cleaned = rawText
-                    .replaceAll("^```json\\s*", "")
-                    .replaceAll("^```\\s*", "")
-                    .replaceAll("```\\s*$", "")
-                    .trim();
-            if (cleaned.isEmpty()) {
-                return new CameraAiAnalysisResult(true, false, 0, "Bình thường", "GEMINI");
-            }
-            JsonNode parsed = objectMapper.readTree(cleaned);
-            boolean emergency = parsed.path("emergency").asBoolean(false);
-            int confidence = Math.max(0, Math.min(100, parsed.path("confidence").asInt(0)));
-            String reason = parsed.path("reason").asText("Bình thường");
-            return new CameraAiAnalysisResult(true, emergency, confidence, reason, "GEMINI");
+            return new CameraAiAnalysisResult(
+                    true,
+                    false,
+                    0,
+                    "Gemini API tạm bận (HTTP " + lastErrorStatus + ")",
+                    "GEMINI");
         } catch (Exception ex) {
             return new CameraAiAnalysisResult(
                     true,

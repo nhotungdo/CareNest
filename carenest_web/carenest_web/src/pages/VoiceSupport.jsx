@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Avatar, Badge, Button, Icon, PageHead, Tabs } from '../components/ui.jsx';
+import PackageCancelRequestsPanel from '../components/PackageCancelRequestsPanel.jsx';
 import { formatTimeHHMM } from '../services/alertService.js';
 import {
   QUICK_STAFF_REPLIES,
@@ -439,6 +440,10 @@ export function VoiceSupport() {
           </Button>
         </div>
       </PageHead>
+
+      <div style={{ marginBottom: 14 }}>
+        <PackageCancelRequestsPanel onlyPending />
+      </div>
 
       <div className="voice-desk">
         {/* Cột trái: Hàng đợi phiên theo ngày (gọn 2 dòng/phiên) */}

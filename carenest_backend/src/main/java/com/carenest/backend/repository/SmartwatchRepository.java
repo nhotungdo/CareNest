@@ -14,4 +14,8 @@ public interface SmartwatchRepository extends JpaRepository<Smartwatch, String> 
     boolean existsByElder_Id(String elderId);
 
     boolean existsBySerialNumber(String serialNumber);
+
+    boolean existsBySerialNumberIgnoreCase(String serialNumber);
+
+    Optional<Smartwatch> findFirstBySerialNumberIgnoreCase(String serialNumber);
 }

@@ -1,7 +1,6 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/network/carenest_session.dart';
@@ -166,112 +165,40 @@ class _ServicePackageScreenState extends State<ServicePackageScreen> {
     }
   }
 
-  Future<void> _callManagerHotline() async {
-    const ManagerHotlineInfo hotline = ManagerHotlineInfo.defaultHotline;
-    final bool opened = await _service.dialPhoneNumber(hotline.phone);
-    if (!opened && mounted) {
-      await Clipboard.setData(ClipboardData(text: hotline.phone));
-      _showSnack('Đã sao chép SĐT Tổng đài Manager: ${hotline.phone}');
-    }
-  }
-
   Future<void> _openLongTermCancelDialog(ElderPackageStatus elder) async {
-    const ManagerHotlineInfo hotline = ManagerHotlineInfo.defaultHotline;
+    String cancelReason = '';
     final bool? confirmed = await showDialog<bool>(
       context: context,
       builder: (BuildContext ctx) => AlertDialog(
-        title: const Text('Hủy gói dài hạn & Liên hệ Manager'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Người sử dụng: ${elder.elderName}',
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Gói Cơ bản 24 tháng là gói cam kết dài hạn. Để hủy đăng ký, thanh lý hợp đồng và thu hồi thiết bị Camera/Smartwatch, vui lòng liên hệ trực tiếp Tổng đài CareNest (Role Manager):',
-              style: TextStyle(fontSize: 13, height: 1.35),
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFFECFDF5),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFF6EE7B7)),
+        title: const Text('Yêu cầu hủy gói 24 tháng'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Người sử dụng: ${elder.elderName}',
+                style: const TextStyle(fontWeight: FontWeight.w600),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.support_agent_rounded,
-                        size: 20,
-                        color: AppColors.primary,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          hotline.roleLabel,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.primary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Quản lý phụ trách: ${hotline.name}',
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'SĐT Tổng đài Manager: ${hotline.phone}',
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: Color(0xFF065F46),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.primary,
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                          ),
-                          onPressed: _callManagerHotline,
-                          icon: const Icon(Icons.call_rounded, size: 18),
-                          label: const Text('Gọi Manager ngay'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      IconButton.outlined(
-                        tooltip: 'Sao chép SĐT Manager',
-                        onPressed: () async {
-                          await Clipboard.setData(
-                            ClipboardData(text: hotline.phone),
-                          );
-                          if (mounted) {
-                            _showSnack('Đã sao chép SĐT Manager: ${hotline.phone}');
-                          }
-                        },
-                        icon: const Icon(Icons.copy_rounded, size: 18),
-                      ),
-                    ],
-                  ),
-                ],
+              const SizedBox(height: 8),
+              const Text(
+                'Gói Cơ bản 24 tháng là gói cam kết dài hạn. Khi bạn gửi yêu cầu hủy, hệ thống sẽ lưu lại để nhân viên CareNest gọi điện trao đổi & tư vấn giữ gói. Chỉ khi bạn xác nhận không tiếp tục dùng, gói mới được hủy và thu hồi thiết bị.',
+                style: TextStyle(fontSize: 13, height: 1.35),
               ),
-            ),
-          ],
+              const SizedBox(height: 10),
+              TextField(
+                maxLines: 2,
+                onChanged: (String v) => cancelReason = v,
+                decoration: InputDecoration(
+                  hintText: 'Lý do muốn hủy gói (không bắt buộc)...',
+                  isDense: true,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -283,7 +210,7 @@ class _ServicePackageScreenState extends State<ServicePackageScreen> {
               backgroundColor: const Color(0xFFC82323),
             ),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Xác nhận hủy gói'),
+            child: const Text('Gửi yêu cầu hủy gói'),
           ),
         ],
       ),
@@ -291,14 +218,17 @@ class _ServicePackageScreenState extends State<ServicePackageScreen> {
 
     if (confirmed == true) {
       try {
-        await _service.returnDevicesAndCancelPackage(elder.elderId);
+        final String reqCode = await _service.requestLongTermPackageCancel(
+          elder.elderId,
+          reason: cancelReason,
+        );
         if (!mounted) return;
         _showSnack(
-          'Đã gửi yêu cầu hủy gói dài hạn & thu hồi Serial về kho. Tổng đài Manager (${hotline.phone}) sẽ liên hệ hoàn tất.',
+          'Đã lưu yêu cầu hủy gói 24 tháng${reqCode.isNotEmpty ? ' ($reqCode)' : ''}. Nhân viên sẽ gọi điện trao đổi với bạn.',
         );
         await _loadData();
       } catch (e) {
-        _showSnack('Không thể hủy gói: $e');
+        _showSnack('Không thể gửi yêu cầu hủy gói: $e');
       }
     }
   }
@@ -508,55 +438,51 @@ class _ServicePackageScreenState extends State<ServicePackageScreen> {
                   style: TextStyle(fontSize: 12, color: Color(0xFF166534)),
                 ),
               ),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.cardBorder),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.support_agent_rounded,
-                      color: AppColors.primary,
-                      size: 22,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: const [
-                          Text(
-                            'Tổng đài CareNest (Role Manager)',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.textPrimary,
-                            ),
+              const SizedBox(height: 14),
+              if (elder.hasPendingCancelRequest)
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFFBEB),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFFFCD34D)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.phone_callback_rounded,
+                            size: 20,
+                            color: Color(0xFFB45309),
                           ),
-                          Text(
-                            'Lê Thu Quản Lý · 0903 000 333',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.primary,
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Đang chờ nhân viên gọi điện xác nhận hủy${(elder.pendingCancelRequestCode ?? '').isNotEmpty ? ' (${elder.pendingCancelRequestCode})' : ''}',
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFFB45309),
+                              ),
                             ),
                           ),
                         ],
                       ),
-                    ),
-                    TextButton.icon(
-                      onPressed: _callManagerHotline,
-                      icon: const Icon(Icons.call_rounded, size: 16),
-                      label: const Text('Gọi'),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-              if (elder.isLongTermPlan)
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Yêu cầu hủy gói 24 tháng đã được ghi nhận. Nhân viên CareNest sẽ liên hệ trao đổi với bạn; gói dịch vụ và thiết bị vẫn hoạt động bình thường cho đến khi bạn xác nhận hủy.',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: Color(0xFF92400E),
+                          height: 1.35,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else if (elder.isLongTermPlan)
                 SizedBox(
                   width: double.infinity,
                   child: OutlinedButton.icon(
@@ -567,7 +493,7 @@ class _ServicePackageScreenState extends State<ServicePackageScreen> {
                     ),
                     onPressed: () => _openLongTermCancelDialog(elder),
                     icon: const Icon(Icons.phone_in_talk_rounded, size: 18),
-                    label: const Text('Hủy gói dài hạn (Liên hệ Manager)'),
+                    label: const Text('Yêu cầu hủy gói 24 tháng'),
                   ),
                 )
               else if (elder.isTrialPlan)
@@ -607,7 +533,7 @@ class _ServicePackageScreenState extends State<ServicePackageScreen> {
                       ),
                       onPressed: () => _openLongTermCancelDialog(elder),
                       icon: const Icon(Icons.phone_in_talk_rounded, size: 18),
-                      label: const Text('Hủy gói Dài hạn (Liên hệ Tổng đài Manager)'),
+                      label: const Text('Yêu cầu hủy gói Dài hạn 24 tháng'),
                     ),
                   ],
                 ),

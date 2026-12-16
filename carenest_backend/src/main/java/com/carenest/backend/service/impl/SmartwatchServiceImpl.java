@@ -54,9 +54,28 @@ public class SmartwatchServiceImpl implements SmartwatchService {
             throw new ConflictException("Elder already has a linked smartwatch");
         }
         String serial = request.serialNumber().trim();
-        if (repository.existsBySerialNumber(serial)) {
+        if (repository.existsBySerialNumberIgnoreCase(serial)
+                || repository.existsBySerialNumber(serial)) {
             throw new ConflictException("Smartwatch serial number already exists");
         }
+        LocalDateTime now = LocalDateTime.now();
+        inventoryRepository.findFirstBySerialNumberIgnoreCase(serial)
+                .or(() -> inventoryRepository.findBySerialNumber(serial))
+                .ifPresent(item -> {
+                    if (item.getInventoryStatus() == DeviceInventoryStatus.MAINTENANCE) {
+                        throw new ConflictException("Thiết bị \"" + serial + "\" đang trong trạng thái bảo trì");
+                    }
+                    if (item.getAssignedElder() != null && !item.getAssignedElder().getId().equals(elder.getId())) {
+                        throw new ConflictException(
+                                "Thiết bị \"" + serial + "\" đã được gắn cho hồ sơ khác, không thể gắn cho 2 người");
+                    }
+                    item.setInventoryStatus(DeviceInventoryStatus.ASSIGNED);
+                    item.setAssignedElder(elder);
+                    if (item.getAssignedAt() == null) {
+                        item.setAssignedAt(now);
+                    }
+                    inventoryRepository.save(item);
+                });
 
         int minHr = request.minHeartRateSetup() != null ? request.minHeartRateSetup() : 50;
         int maxHr = request.maxHeartRateSetup() != null ? request.maxHeartRateSetup() : 100;

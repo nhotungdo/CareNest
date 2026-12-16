@@ -8,7 +8,13 @@ import jakarta.validation.constraints.Size;
 import java.util.List;
 
 public record DeviceInventoryImportRequest(
-        @NotEmpty @Valid List<Item> items) {
+        @NotEmpty @Valid List<Item> items,
+        Long totalCostVnd,
+        @Size(max = 250) String supplierNote) {
+    public DeviceInventoryImportRequest(List<Item> items) {
+        this(items, null, null);
+    }
+
     public record Item(
             DeviceInventoryType deviceType,
             @NotBlank @Size(max = 80) String serialNumber,

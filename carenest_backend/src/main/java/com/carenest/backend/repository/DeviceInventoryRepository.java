@@ -18,6 +18,8 @@ public interface DeviceInventoryRepository extends JpaRepository<DeviceInventory
 
     Optional<DeviceInventory> findBySerialNumber(String serialNumber);
 
+    Optional<DeviceInventory> findFirstBySerialNumberIgnoreCase(String serialNumber);
+
     long countByDeviceTypeAndInventoryStatus(
             DeviceInventoryType deviceType, DeviceInventoryStatus inventoryStatus);
 }

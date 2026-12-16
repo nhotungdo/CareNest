@@ -119,16 +119,10 @@ export default function Thresholds({ elderId = '', hideElderSelector = false, is
           >
             <div style={{ minWidth: 0 }}>
               <div className="card-head" style={isModal ? { marginBottom: 6 } : undefined}>
-                <h2><Icon name="description" size={20} />Chỉ số bệnh án từ Docker</h2>
+                <h2><Icon name="description" size={20} />Chỉ số bệnh án</h2>
                 <Badge tone={latestSheetMetrics.smartwatchSynced ? 'green' : 'teal'}>
                   {latestSheetMetrics.smartwatchSynced ? 'Đã đồng bộ Smartwatch' : 'Đọc từ Sheet (.xlsx)'}
                 </Badge>
-              </div>
-
-              <div className="setting" style={{ paddingTop: 0, paddingBottom: isModal ? 8 : undefined }}>
-                <div style={{ minWidth: 0 }}>
-                  <b style={{ wordBreak: 'break-word' }}>{latestSheetMetrics.originalFileName || 'Hồ sơ bệnh án (.pdf)'}</b>
-                </div>
               </div>
 
               <div
@@ -180,7 +174,7 @@ export default function Thresholds({ elderId = '', hideElderSelector = false, is
                     </b>
                   </div>
                   <div style={{ background: '#fff', border: '1px solid var(--line, #e2e8f0)', borderRadius: 8, padding: '6px 10px', minWidth: 0 }}>
-                    <small style={{ color: 'var(--muted)', display: 'block' }}>Ngưỡng đề xuất</small>
+                    <small style={{ color: 'var(--muted)', display: 'block' }}>Ngưỡng an toàn</small>
                     <b style={{ fontSize: 13, color: '#0f766e' }}>
                       {latestSheetMetrics.suggestedMinHeartRate ?? 50}–{latestSheetMetrics.suggestedMaxHeartRate ?? 100} · ≥{latestSheetMetrics.suggestedMinSpo2 ?? 94}%
                     </b>

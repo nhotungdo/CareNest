@@ -44,6 +44,10 @@ class ServicePackageService {
   Future<List<ElderPackageStatus>> loadElderPackages() async {
     final List<ElderProfileModel> elders =
         await CareNestSession.instance.listElders();
+    final Map<String, Map<String, String>> serverPlans =
+        await _loadLatestPackageByElder();
+    final Map<String, String> pendingCancelByElder =
+        await _loadPendingCancelCodesByElder();
 
     final List<ElderPackageStatus> results = <ElderPackageStatus>[];
     for (final ElderProfileModel elder in elders) {
@@ -51,7 +55,23 @@ class ServicePackageService {
       final List<LinkedDeviceInfo> cameras = await _loadCameras(elder.id);
       final LinkedDeviceInfo? watch = await _loadSmartwatch(elder.id);
 
-      final ServicePackagePlan? plan = _purchasedPlanByElder[elder.id];
+      final ServicePackagePlan? cachedPlan = _purchasedPlanByElder[elder.id];
+      final Map<String, String>? serverPlan = serverPlans[elder.id];
+      final String? serverCode = serverPlan?['code'];
+      final ServicePackageCode? resolvedCode = cachedPlan?.code ??
+          (serverCode == 'BASIC_24M'
+              ? ServicePackageCode.basic24m
+              : serverCode == 'TRIAL_3M'
+                  ? ServicePackageCode.trial3m
+                  : null);
+      final String? resolvedName = cachedPlan?.name ??
+          serverPlan?['name'] ??
+          (resolvedCode == ServicePackageCode.basic24m
+              ? ServicePackagePlan.basic24m.name
+              : resolvedCode == ServicePackageCode.trial3m
+                  ? ServicePackagePlan.trial3m.name
+                  : null);
+      final String? pendingCode = pendingCancelByElder[elder.id];
 
       results.add(
         ElderPackageStatus(
@@ -61,12 +81,61 @@ class ServicePackageService {
           contactPhone: elder.localEmergencyPhone ?? elder.phone ?? '',
           cameras: cameras,
           smartwatch: watch,
-          packageName: plan?.name,
-          packageCode: plan?.code,
+          packageName: resolvedName,
+          packageCode: resolvedCode,
+          hasPendingCancelRequest: pendingCode != null,
+          pendingCancelRequestCode: pendingCode,
         ),
       );
     }
     return results;
+  }
+
+  Future<Map<String, Map<String, String>>> _loadLatestPackageByElder() async {
+    try {
+      final Map<String, dynamic> res = await _apiClient.get('/transactions/my');
+      final dynamic data = res['data'];
+      if (data is! List) return const <String, Map<String, String>>{};
+      final Map<String, Map<String, String>> map =
+          <String, Map<String, String>>{};
+      for (final Map<String, dynamic> tx
+          in data.whereType<Map<String, dynamic>>()) {
+        if (tx['category'] != 'DEVICE_PACKAGE' || tx['status'] != 'COMPLETED') {
+          continue;
+        }
+        final String elderId = (tx['elderId'] ?? '').toString();
+        if (elderId.isEmpty || map.containsKey(elderId)) continue;
+        map[elderId] = <String, String>{
+          'code': (tx['packageCode'] ?? '').toString().toUpperCase(),
+          'name': (tx['title'] ?? '').toString(),
+        };
+      }
+      return map;
+    } catch (_) {
+      return const <String, Map<String, String>>{};
+    }
+  }
+
+  Future<Map<String, String>> _loadPendingCancelCodesByElder() async {
+    try {
+      final Map<String, dynamic> res =
+          await _apiClient.get('/package-cancel-requests/my');
+      final dynamic data = res['data'];
+      if (data is! List) return const <String, String>{};
+      final Map<String, String> map = <String, String>{};
+      for (final Map<String, dynamic> item
+          in data.whereType<Map<String, dynamic>>()) {
+        if (item['status'] == 'PENDING_RETENTION') {
+          final String elderId = (item['elderId'] ?? '').toString();
+          if (elderId.isNotEmpty) {
+            map[elderId] = (item['requestCode'] ?? '').toString();
+          }
+        }
+      }
+      return map;
+    } catch (_) {
+      return const <String, String>{};
+    }
   }
 
   Future<List<LinkedDeviceInfo>> _loadCameras(String elderId) async {
@@ -175,6 +244,24 @@ class ServicePackageService {
       cameras: cameras,
       smartwatch: smartwatch,
     );
+  }
+
+  /// Gửi yêu cầu hủy gói 24 tháng (lưu lại để nhân viên gọi điện thuyết phục giữ gói trước khi quyết định hủy).
+  Future<String> requestLongTermPackageCancel(
+    String elderId, {
+    String? reason,
+  }) async {
+    final Map<String, dynamic> res = await _apiClient.post(
+      '/package-cancel-requests',
+      body: <String, dynamic>{
+        'elderId': elderId,
+        'packageCode': 'BASIC_24M',
+        if (reason != null && reason.trim().isNotEmpty)
+          'customerReason': reason.trim(),
+      },
+    );
+    final Map<String, dynamic> data = _unwrap(res);
+    return (data['requestCode'] ?? '').toString();
   }
 
   /// Trả thiết bị & thu hồi toàn bộ serial Camera + Smartwatch về kho (`DELETE /api/v1/device-packages/{elderId}`).

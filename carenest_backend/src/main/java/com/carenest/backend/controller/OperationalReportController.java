@@ -9,6 +9,8 @@ import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -26,6 +28,8 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "Operational Reports")
 @SecurityRequirement(name = "bearerAuth")
 public class OperationalReportController {
+    private static final Pattern FEEDBACK_STAR_PATTERN =
+            Pattern.compile("(\\d(?:\\.\\d+)?)\\s*/\\s*5\\s*sao", Pattern.CASE_INSENSITIVE);
     private final JdbcTemplate jdbc;
 
     @GetMapping("/operational")
@@ -90,7 +94,10 @@ public class OperationalReportController {
                 tsEnd);
 
         int totalFeedbacks = queryInt("SELECT COUNT(*) FROM feedbacks");
-        Double avgRating = queryDouble("SELECT COALESCE(AVG(rating), 0) FROM feedbacks");
+        int totalJobReviews = queryInt("SELECT COUNT(*) FROM caregiver_job_reviews");
+        RatingStats ratingStats = computeRatingStats();
+        int feedbackCount = Math.max(totalFeedbacks + totalJobReviews, ratingStats.ratedCount());
+        double avgRating = ratingStats.average();
 
         List<Map<String, Object>> byElder = jdbc.queryForList(
                 """
@@ -128,8 +135,8 @@ public class OperationalReportController {
                 "total", totalServices,
                 "completed", completedServices,
                 "cancelled", cancelledServices,
-                "feedbackCount", totalFeedbacks,
-                "avgRating", Math.round((avgRating != null ? avgRating : 0.0) * 10.0) / 10.0));
+                "feedbackCount", feedbackCount,
+                "avgRating", avgRating));
         report.put("devices", Map.of(
                 "camerasOnline", camerasOnline,
                 "camerasTotal", camerasTotal,
@@ -150,11 +157,41 @@ public class OperationalReportController {
         }
     }
 
-    private Double queryDouble(String sql, Object... args) {
+    private RatingStats computeRatingStats() {
+        double sum = 0.0;
+        int count = 0;
         try {
-            return jdbc.queryForObject(sql, Double.class, args);
-        } catch (Exception ex) {
-            return 0.0;
+            List<String> contents = jdbc.queryForList("SELECT content FROM feedbacks", String.class);
+            for (String content : contents) {
+                if (content == null) {
+                    continue;
+                }
+                Matcher m = FEEDBACK_STAR_PATTERN.matcher(content);
+                if (m.find()) {
+                    double val = Double.parseDouble(m.group(1));
+                    if (val >= 1.0 && val <= 5.0) {
+                        sum += val;
+                        count++;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // Keep resilient when table is absent in stripped test contexts
         }
+        try {
+            List<Integer> jobStars = jdbc.queryForList("SELECT stars FROM caregiver_job_reviews", Integer.class);
+            for (Integer star : jobStars) {
+                if (star != null && star >= 1 && star <= 5) {
+                    sum += star;
+                    count++;
+                }
+            }
+        } catch (Exception ignored) {
+            // Keep resilient when table is absent in stripped test contexts
+        }
+        double avg = count > 0 ? Math.round((sum / count) * 10.0) / 10.0 : 0.0;
+        return new RatingStats(count, avg);
     }
+
+    private record RatingStats(int ratedCount, double average) {}
 }

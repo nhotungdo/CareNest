@@ -80,7 +80,11 @@ public interface PackagePolicyAndRevenueService {
     record RevenueSummaryResponse(
             long totalGrossRevenueVnd,
             long totalRefundsVnd,
+            long totalOperatingOutflowVnd,
+            long totalOutflowVnd,
             long netRevenueVnd,
+            long pendingInflowVnd,
+            long pendingOutflowVnd,
             long totalUpgradeFundVnd,
             long totalDepreciationVnd,
             int totalCount,

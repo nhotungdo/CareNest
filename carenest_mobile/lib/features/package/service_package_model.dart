@@ -183,6 +183,8 @@ class ElderPackageStatus {
     this.smartwatch,
     this.packageName,
     this.packageCode,
+    this.hasPendingCancelRequest = false,
+    this.pendingCancelRequestCode,
   });
 
   final String elderId;
@@ -193,6 +195,8 @@ class ElderPackageStatus {
   final LinkedDeviceInfo? smartwatch;
   final String? packageName;
   final ServicePackageCode? packageCode;
+  final bool hasPendingCancelRequest;
+  final String? pendingCancelRequestCode;
 
   bool get hasActiveDevices => cameras.isNotEmpty || smartwatch != null;
   bool get isLongTermPlan => packageCode == ServicePackageCode.basic24m;

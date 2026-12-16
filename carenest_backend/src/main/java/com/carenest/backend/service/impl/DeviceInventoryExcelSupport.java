@@ -10,6 +10,9 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -22,8 +25,34 @@ public final class DeviceInventoryExcelSupport {
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
     private static final DateTimeFormatter TS_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss");
+    private static final Pattern SEQUENTIAL_ELDER_ID =
+            Pattern.compile("^e0{7}-0{4}-0{4}-0{4}-0*(\\d+)$", Pattern.CASE_INSENSITIVE);
 
     private DeviceInventoryExcelSupport() {}
+
+    public static String formatShortUserId(String elderId) {
+        if (elderId == null || elderId.isBlank()) {
+            return "";
+        }
+        String clean = elderId.trim().toLowerCase(Locale.ROOT);
+        Matcher m = SEQUENTIAL_ELDER_ID.matcher(clean);
+        if (m.matches()) {
+            try {
+                long num = Long.parseLong(m.group(1));
+                return String.format("u%03d", num);
+            } catch (NumberFormatException ignored) {
+                // fall through to deterministic fallback
+            }
+        }
+        if (clean.matches("^u\\d+$")) {
+            try {
+                return String.format("u%03d", Long.parseLong(clean.substring(1)));
+            } catch (NumberFormatException ignored) {
+                return clean;
+            }
+        }
+        return String.format("u%03d", Math.floorMod(clean.hashCode(), 900) + 100);
+    }
 
     public static byte[] buildWorkbook(List<DeviceInventory> items) {
         List<List<String>> rows = new ArrayList<>(items.size() + 1);
@@ -45,7 +74,7 @@ public final class DeviceInventoryExcelSupport {
                     nonNull(item.getSerialNumber()),
                     nonNull(item.getId()),
                     item.getDeviceType() != null ? item.getDeviceType().name() : "",
-                    elder != null ? nonNull(elder.getId()) : "",
+                    elder != null ? formatShortUserId(elder.getId()) : "",
                     elder != null ? nonNull(elder.getFullName()) : "",
                     formatStatus(item.getInventoryStatus()),
                     formatTs(item.getCreatedAt()),

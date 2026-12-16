@@ -38,7 +38,7 @@ async function request(path, { method = 'GET', body, token } = {}) {
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
   }
-  const authToken = token || getAuthToken() || getStoredSession().token;
+  const authToken = token || getAuthToken() || getStoredSession()?.token;
   if (authToken) {
     headers.Authorization = `Bearer ${authToken}`;
   }
@@ -146,7 +146,7 @@ export const carenestApi = {
     request('/device-inventory/import', { method: 'POST', body: payload }),
 
   exportDeviceInventoryExcel: async ({ deviceType, status, serials } = {}) => {
-    const authToken = getAuthToken() || getStoredSession().token;
+    const authToken = getAuthToken() || getStoredSession()?.token;
     const headers = authToken ? { Authorization: `Bearer ${authToken}` } : {};
     const params = new URLSearchParams();
     if (deviceType && deviceType !== 'ALL') params.set('deviceType', deviceType);
@@ -197,6 +197,24 @@ export const carenestApi = {
 
   cancelDevicePackage: (elderId) =>
     request(`/device-packages/${encodeURIComponent(elderId)}`, { method: 'DELETE' }),
+
+  listDeviceReturns: () =>
+    request('/device-returns'),
+
+  createDeviceReturn: (payload) =>
+    request('/device-returns', { method: 'POST', body: payload }),
+
+  inspectDeviceReturn: (id, payload) =>
+    request(`/device-returns/${encodeURIComponent(id)}/inspect`, { method: 'PUT', body: payload }),
+
+  refundDeviceReturn: (id) =>
+    request(`/device-returns/${encodeURIComponent(id)}/refund`, { method: 'POST' }),
+
+  listPackageCancelRequests: () =>
+    request('/package-cancel-requests'),
+
+  resolvePackageCancelRequest: (id, payload) =>
+    request(`/package-cancel-requests/${encodeURIComponent(id)}/resolve`, { method: 'POST', body: payload }),
 
   triggerSosAlert: (payload) =>
     request('/emergency-alerts/sos', { method: 'POST', body: payload }),

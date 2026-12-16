@@ -107,9 +107,28 @@ public class CameraServiceImpl implements CameraService {
         var elder = elders.findById(request.elderId())
                 .orElseThrow(() -> new ResourceNotFoundException("Elder not found"));
         String serial = request.serialNumber().trim();
-        if (repository.existsBySerialNumber(serial)) {
-            throw new ConflictException("Camera serial number already exists");
+        if (repository.existsBySerialNumberIgnoreCase(serial)
+                || repository.existsBySerialNumber(serial)
+                || smartwatches.existsBySerialNumberIgnoreCase(serial)) {
+            throw new ConflictException("Thiết bị có mã Serial \"" + serial + "\" đã được gắn cho người khác");
         }
+        inventoryRepository.findFirstBySerialNumberIgnoreCase(serial)
+                .or(() -> inventoryRepository.findBySerialNumber(serial))
+                .ifPresent(item -> {
+                    if (item.getInventoryStatus() == DeviceInventoryStatus.MAINTENANCE) {
+                        throw new ConflictException("Thiết bị \"" + serial + "\" đang trong trạng thái bảo trì");
+                    }
+                    if (item.getAssignedElder() != null && !item.getAssignedElder().getId().equals(elder.getId())) {
+                        throw new ConflictException(
+                                "Thiết bị \"" + serial + "\" đã được gắn cho hồ sơ khác, không thể gắn cho 2 người");
+                    }
+                    item.setInventoryStatus(DeviceInventoryStatus.ASSIGNED);
+                    item.setAssignedElder(elder);
+                    if (item.getAssignedAt() == null) {
+                        item.setAssignedAt(java.time.LocalDateTime.now());
+                    }
+                    inventoryRepository.save(item);
+                });
 
         var camera = new Camera();
         camera.setElder(elder);

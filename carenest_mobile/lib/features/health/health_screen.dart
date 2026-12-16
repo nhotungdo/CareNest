@@ -1046,9 +1046,20 @@ class _VitalHistorySection extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 12),
-            const _LegendDot(
-              color: Color(0xFFDC2626),
-              label: 'Nhịp tim TB mỗi 30 phút (bpm)',
+            Wrap(
+              spacing: 10,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const _LegendDot(
+                  color: Color(0xFFDC2626),
+                  label: 'Nhịp tim TB mỗi 30 phút (bpm)',
+                ),
+                _LegendLine(
+                  color: const Color(0xFFF97316),
+                  label: 'Ngưỡng $hrLow–$hrHigh',
+                ),
+              ],
             ),
             const SizedBox(height: 6),
             _InteractiveVitalChart(
@@ -1059,14 +1070,27 @@ class _VitalHistorySection extends StatelessWidget {
               axisEnd: axisEnd,
               range: range,
               minVal: 0,
-              maxVal: 150,
+              maxVal: math.max(150, (hrHigh + 10).toDouble()),
               ticks: const <int>[0, 30, 60, 90, 120, 150],
               color: const Color(0xFFDC2626),
+              thresholdLow: hrLow.toDouble(),
+              thresholdHigh: hrHigh.toDouble(),
             ),
             const SizedBox(height: 14),
-            const _LegendDot(
-              color: AppColors.primary,
-              label: 'Oxy máu TB mỗi 30 phút · SpO2 (%)',
+            Wrap(
+              spacing: 10,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const _LegendDot(
+                  color: AppColors.primary,
+                  label: 'Oxy máu TB mỗi 30 phút · SpO2 (%)',
+                ),
+                _LegendLine(
+                  color: const Color(0xFFF97316),
+                  label: 'Ngưỡng ≥ $spo2Min%',
+                ),
+              ],
             ),
             const SizedBox(height: 6),
             _InteractiveVitalChart(
@@ -1080,6 +1104,7 @@ class _VitalHistorySection extends StatelessWidget {
               maxVal: 100,
               ticks: const <int>[70, 80, 90, 100],
               color: AppColors.primary,
+              thresholdHigh: spo2Min.toDouble(),
             ),
           ],
         ],
@@ -1201,6 +1226,39 @@ class _LegendDot extends StatelessWidget {
   }
 }
 
+class _LegendLine extends StatelessWidget {
+  const _LegendLine({required this.color, required this.label});
+
+  final Color color;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 14,
+          height: 2,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
+        const SizedBox(width: 5),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            color: color,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 int _hrLowSafe(int hrLow) => hrLow > 0 ? hrLow : 50;
 
 class _InteractiveVitalChart extends StatefulWidget {
@@ -1215,6 +1273,8 @@ class _InteractiveVitalChart extends StatefulWidget {
     required this.maxVal,
     required this.ticks,
     required this.color,
+    this.thresholdLow,
+    this.thresholdHigh,
   });
 
   final double height;
@@ -1227,6 +1287,8 @@ class _InteractiveVitalChart extends StatefulWidget {
   final double maxVal;
   final List<int> ticks;
   final Color color;
+  final double? thresholdLow;
+  final double? thresholdHigh;
 
   @override
   State<_InteractiveVitalChart> createState() => _InteractiveVitalChartState();
@@ -1425,6 +1487,8 @@ class _InteractiveVitalChartState extends State<_InteractiveVitalChart> {
                     maxVal: widget.maxVal,
                     ticks: widget.ticks,
                     color: widget.color,
+                    thresholdLow: widget.thresholdLow,
+                    thresholdHigh: widget.thresholdHigh,
                     selectedSlot: selected?.slotStart,
                   ),
                 ),
@@ -1448,6 +1512,8 @@ class _VitalChartPainter extends CustomPainter {
     required this.maxVal,
     required this.ticks,
     required this.color,
+    this.thresholdLow,
+    this.thresholdHigh,
     this.selectedSlot,
   });
 
@@ -1460,6 +1526,8 @@ class _VitalChartPainter extends CustomPainter {
   final double maxVal;
   final List<int> ticks;
   final Color color;
+  final double? thresholdLow;
+  final double? thresholdHigh;
   final DateTime? selectedSlot;
 
   @override
@@ -1569,6 +1637,28 @@ class _VitalChartPainter extends CustomPainter {
       tp.paint(canvas, Offset(dx, topPad + plotH + 5));
     }
 
+    // Đường ngang màu cam biểu thị ngưỡng cấu hình từ Đồng hồ AI
+    final Paint thresholdPaint = Paint()
+      ..color = const Color(0xFFF97316)
+      ..strokeWidth = 1.5;
+
+    void drawHorizontalThreshold(double? val) {
+      if (val == null || val < minVal || val > maxVal) return;
+      final double y = yFor(val);
+      const double dashW = 6;
+      const double gapW = 4;
+      double curX = leftPad;
+      final double endX = leftPad + plotW;
+      while (curX < endX) {
+        final double nextX = math.min(curX + dashW, endX);
+        canvas.drawLine(Offset(curX, y), Offset(nextX, y), thresholdPaint);
+        curX += dashW + gapW;
+      }
+    }
+
+    drawHorizontalThreshold(thresholdHigh);
+    drawHorizontalThreshold(thresholdLow);
+
     final int totalMs =
         axisEnd.millisecondsSinceEpoch - axisStart.millisecondsSinceEpoch;
     if (totalMs <= 0 || buckets.isEmpty) return;
@@ -1635,5 +1725,7 @@ class _VitalChartPainter extends CustomPainter {
       oldDelegate.color != color ||
       oldDelegate.range != range ||
       oldDelegate.useHeartRate != useHeartRate ||
+      oldDelegate.thresholdLow != thresholdLow ||
+      oldDelegate.thresholdHigh != thresholdHigh ||
       oldDelegate.selectedSlot != selectedSlot;
 }
