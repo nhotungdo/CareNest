@@ -3,12 +3,30 @@ import { ApiError, API_BASE_URL, apiRequest, getAuthToken } from './apiClient.js
 const SEVERITY_RANK = { CRITICAL: 4, HIGH: 3, MEDIUM: 2, LOW: 1 };
 
 const STATUS_PRIORITY = {
-  NEW: 4,
-  ACKNOWLEDGED: 3,
-  IN_PROGRESS: 2,
+  NEW: 5,
+  ACKNOWLEDGED: 4,
+  IN_PROGRESS: 3,
+  DANGEROUS_RESOLVED: 2,
   RESOLVED: 1,
   FALSE_ALARM: 0,
 };
+
+export const DANGEROUS_ACTIONS = ['DISPATCH_AMBULANCE', 'FIRST_AID_GUIDE', 'DANGEROUS_CONFIRMED'];
+
+export const DANGEROUS_OUTCOME_OPTIONS = [
+  {
+    value: 'DISPATCH_AMBULANCE',
+    label: 'Nguy hiểm — Đã điều phối cấp cứu 115',
+  },
+  {
+    value: 'FIRST_AID_GUIDE',
+    label: 'Nguy hiểm — Đã hướng dẫn sơ cứu khẩn cấp tại chỗ',
+  },
+  {
+    value: 'DANGEROUS_CONFIRMED',
+    label: 'Nguy hiểm — Xác nhận khẩn cấp (gia đình đưa đi viện / can thiệp trực tiếp)',
+  },
+];
 
 function mapBackendSource(src) {
   if (src === 'WATCH_VITAL_VIOLATION') return 'WATCH_VITAL';
@@ -18,6 +36,7 @@ function mapBackendSource(src) {
 function mapBackendStatus(st, latestAction = null) {
   if (st === 'PROCESSING') return 'ACKNOWLEDGED';
   if (st === 'RESOLVED' && latestAction === 'FALSE_ALARM') return 'FALSE_ALARM';
+  if (st === 'RESOLVED' && DANGEROUS_ACTIONS.includes(latestAction)) return 'DANGEROUS_RESOLVED';
   return st || 'NEW';
 }
 
@@ -34,9 +53,11 @@ function calcAge(dob) {
 
 const ACTION_LABELS = {
   VERIFYING: 'Tiếp nhận & đang xác minh tình trạng người cao tuổi',
+  SAFE_CONFIRMED: 'Kết luận an toàn — người cao tuổi ổn định',
   CALLED_FAMILY: 'Đã liên hệ người giám hộ khẩn cấp',
-  DISPATCH_AMBULANCE: 'Đã điều phối cấp cứu 115',
-  FIRST_AID_GUIDE: 'Hướng dẫn sơ cứu tại chỗ',
+  DISPATCH_AMBULANCE: 'Nguy hiểm — Đã điều phối cấp cứu 115',
+  FIRST_AID_GUIDE: 'Nguy hiểm — Hướng dẫn sơ cứu khẩn cấp tại chỗ',
+  DANGEROUS_CONFIRMED: 'Kết luận trường hợp nguy hiểm / khẩn cấp',
   FALSE_ALARM: 'Đánh dấu báo động giả (False Alarm)',
 };
 
@@ -66,6 +87,7 @@ export function mapBackendAlert(dto) {
     sourceType,
     severity: dto.severity || 'CRITICAL',
     status: mapBackendStatus(dto.alertStatus, dto.latestActionTaken),
+    latestActionTaken: dto.latestActionTaken || null,
     occurrenceCount: dto.occurrenceCount || 1,
     assignedStaffId: dto.assignedStaffId || null,
     assignedStaffName: dto.assignedStaffName || null,
@@ -96,7 +118,7 @@ export function mapBackendAlertDetail(dto) {
   const createdAt = dto.createdAt || new Date().toISOString();
   const lastTriggeredAt = dto.lastTriggeredAt || createdAt;
   const history = Array.isArray(dto.solvingHistory) ? dto.solvingHistory : [];
-  const latestAction = history[0]?.actionTaken || null;
+  const latestAction = dto.latestActionTaken || history[0]?.actionTaken || null;
 
   const elderDto = dto.elder || null;
   const fullName = elderDto?.fullName || 'Người cao tuổi';
@@ -187,6 +209,7 @@ export function mapBackendAlertDetail(dto) {
     sourceType,
     severity: dto.severity || 'CRITICAL',
     status: mapBackendStatus(dto.alertStatus, latestAction),
+    latestActionTaken: latestAction,
     occurrenceCount: dto.occurrenceCount || 1,
     assignedStaffId: dto.assignedStaffId || null,
     assignedStaffName: dto.assignedStaffName || null,
@@ -379,9 +402,9 @@ export async function dispatchEmergency(
   });
 }
 
-/** Đóng cảnh báo hoặc đánh dấu báo động giả trực tiếp trong MySQL (PATCH /api/v1/emergency-alerts/{id}/resolve). */
+/** Đóng cảnh báo (An toàn, Trường hợp nguy hiểm, hoặc Báo động giả) trực tiếp trong MySQL (PATCH /api/v1/emergency-alerts/{id}/resolve). */
 export async function resolveAlert(id, nextStatus, note, options = {}) {
-  if (!['RESOLVED', 'FALSE_ALARM'].includes(nextStatus)) {
+  if (!['RESOLVED', 'DANGEROUS_RESOLVED', 'FALSE_ALARM'].includes(nextStatus)) {
     throw new ApiError(400, 'Trạng thái đóng cảnh báo không hợp lệ.');
   }
 
@@ -391,15 +414,30 @@ export async function resolveAlert(id, nextStatus, note, options = {}) {
     throw new ApiError(400, 'Vui lòng chọn lý do báo động giả hoặc nhập ghi chú chi tiết.');
   }
 
+  const resolvedAction =
+    nextStatus === 'FALSE_ALARM'
+      ? 'FALSE_ALARM'
+      : nextStatus === 'DANGEROUS_RESOLVED'
+        ? (DANGEROUS_ACTIONS.includes(options.actionTaken) ? options.actionTaken : 'DANGEROUS_CONFIRMED')
+        : (options.actionTaken || 'SAFE_CONFIRMED');
+
+  if (
+    nextStatus === 'DANGEROUS_RESOLVED' &&
+    resolvedAction !== 'DISPATCH_AMBULANCE' &&
+    !String(note || '').trim()
+  ) {
+    throw new ApiError(400, 'Vui lòng nhập ghi chú xử lý chi tiết khi kết luận Trường hợp nguy hiểm.');
+  }
+
   const dto = await apiRequest(`/emergency-alerts/${id}/resolve`, {
     method: 'PATCH',
     body: {
-      actionTaken:
-        nextStatus === 'FALSE_ALARM'
-          ? 'FALSE_ALARM'
-          : options.actionTaken || 'VERIFYING',
+      actionTaken: resolvedAction,
       familyContacted: options.familyContacted ?? null,
-      emergencyDispatched: options.emergencyDispatched ?? null,
+      emergencyDispatched:
+        resolvedAction === 'DISPATCH_AMBULANCE'
+          ? true
+          : (options.emergencyDispatched ?? null),
       resolutionNote: note || null,
       falseAlarmReason,
       remeasureRequested,

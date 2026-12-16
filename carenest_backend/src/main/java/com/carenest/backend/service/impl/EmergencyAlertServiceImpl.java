@@ -209,6 +209,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
 
         Staff assigned = alert.getAssignedStaff();
         Staff ackStaff = latestLock == null ? null : latestLock.getStaff();
+        ProblemSolvingAction latestAction = latestLock == null ? null : latestLock.getActionTaken();
         return new EmergencyAlertDetailResponse(
                 alert.getId(),
                 alert.getTriggerSource(),
@@ -230,7 +231,8 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
                 vitalSummary,
                 solvingResponses,
                 activeVerification,
-                dispatchLogResponses);
+                dispatchLogResponses,
+                latestAction);
     }
 
     /**
@@ -276,7 +278,8 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
         alert.setAlertStatus(AlertStatus.NEW);
         alert.setWatchVoiceAsked(Boolean.TRUE.equals(request.watchVoiceAsked())
                 || source == AlertTriggerSource.NO_RESPONSE);
-        alert.setElderRespondedOnWatch(Boolean.TRUE.equals(request.elderRespondedOnWatch()));
+        // Cờ elderRespondedOnWatch chỉ chuyển sang true sau khi người cao tuổi thực sự phản hồi xác minh (verify-reply).
+        alert.setElderRespondedOnWatch(false);
         alert.setOccurrenceCount(1);
         alert.setLastTriggeredAt(now);
         alert.setIsSimulated(Boolean.TRUE.equals(request.isSimulated()));
@@ -560,6 +563,12 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
             if (reason == null && note == null) {
                 throw new BadRequestException("False alarm reason or resolution note is required");
             }
+        } else if (resolvedAction == ProblemSolvingAction.DANGEROUS_CONFIRMED
+                || resolvedAction == ProblemSolvingAction.FIRST_AID_GUIDE) {
+            String note = trimOrNull(request == null ? null : request.resolutionNote());
+            if (note == null) {
+                throw new BadRequestException("Vui lòng nhập ghi chú chi tiết khi kết luận trường hợp nguy hiểm");
+            }
         }
 
         alert.setAlertStatus(AlertStatus.RESOLVED);
@@ -710,13 +719,16 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
      * Ánh xạ thông tin kết quả xử lý (hành động, đã gọi gia đình/115, lý do báo động giả, đo lại thiết bị, ghi chú).
      */
     private void applyResolution(ProblemSolving ps, ResolveAlertRequest request) {
-        ps.setActionTaken(request == null || request.actionTaken() == null
-                ? ProblemSolvingAction.VERIFYING : request.actionTaken());
+        ProblemSolvingAction nextAction = request == null || request.actionTaken() == null
+                ? ProblemSolvingAction.VERIFYING : request.actionTaken();
+        ps.setActionTaken(nextAction);
         if (request != null && request.familyContacted() != null) {
-            ps.setFamilyContacted(request.familyContacted());
+            ps.setFamilyContacted(Boolean.TRUE.equals(ps.getFamilyContacted()) || Boolean.TRUE.equals(request.familyContacted()));
         }
-        if (request != null && request.emergencyDispatched() != null) {
-            ps.setEmergencyDispatched(request.emergencyDispatched());
+        if (nextAction == ProblemSolvingAction.DISPATCH_AMBULANCE) {
+            ps.setEmergencyDispatched(true);
+        } else if (request != null && request.emergencyDispatched() != null) {
+            ps.setEmergencyDispatched(Boolean.TRUE.equals(ps.getEmergencyDispatched()) || Boolean.TRUE.equals(request.emergencyDispatched()));
         }
         if (request != null && request.resolutionNote() != null) {
             ps.setResolutionNote(trimOrNull(request.resolutionNote()));

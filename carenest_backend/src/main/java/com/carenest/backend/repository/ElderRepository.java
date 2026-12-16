@@ -2,7 +2,9 @@ package com.carenest.backend.repository;
 
 import com.carenest.backend.entity.Elder;
 import com.carenest.backend.enums.AccountStatus;
+import com.carenest.backend.enums.ShiftStatus;
 import jakarta.persistence.LockModeType;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
@@ -37,6 +39,51 @@ public interface ElderRepository extends JpaRepository<Elder, String> {
     List<Elder> findAllByGuardianId(@Param("familyMemberId") String familyMemberId);
     Page<Elder> findByAssignedStaff_Id(String id, Pageable page);
     List<Elder> findByAssignedStaff_Id(String id);
+
+    @Query("""
+            select e from Elder e
+            left join e.assignedStaff assignedStaff
+            where assignedStaff.id = :staffId
+               or exists (
+                   select 1 from StaffElderAssignment sa
+                   where sa.elder = e
+                     and sa.staff.id = :staffId
+               )
+               or exists (
+                   select 1 from MonitoringShiftElder se
+                   where se.elder = e
+                     and se.shift.staff.id = :staffId
+                     and se.shift.shiftStatus in :openStatuses
+               )
+            """)
+    Page<Elder> findAccessibleByStaff(
+            @Param("staffId") String staffId,
+            @Param("openStatuses") Collection<ShiftStatus> openStatuses,
+            Pageable page);
+
+    @Query("""
+            select (count(e) > 0) from Elder e
+            left join e.assignedStaff assignedStaff
+            where e.id = :elderId
+              and (
+                  assignedStaff.id = :staffId
+                  or exists (
+                      select 1 from StaffElderAssignment sa
+                      where sa.elder = e
+                        and sa.staff.id = :staffId
+                  )
+                  or exists (
+                      select 1 from MonitoringShiftElder se
+                      where se.elder = e
+                        and se.shift.staff.id = :staffId
+                        and se.shift.shiftStatus in :openStatuses
+                  )
+              )
+            """)
+    boolean existsAccessibleByStaff(
+            @Param("elderId") String elderId,
+            @Param("staffId") String staffId,
+            @Param("openStatuses") Collection<ShiftStatus> openStatuses);
     Page<Elder> findByManagedByManager_Id(String id, Pageable page);
     List<Elder> findByManagedByManager_Id(String id);
     @Lock(LockModeType.PESSIMISTIC_WRITE)

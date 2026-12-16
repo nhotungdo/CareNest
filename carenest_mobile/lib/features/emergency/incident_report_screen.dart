@@ -129,8 +129,9 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
     if (item.alertStatus == 'RESOLVED' && item.latestActionTaken == 'FALSE_ALARM') {
       return const Color(0xFF64748B);
     }
-    if (item.isDispatched115) return AppColors.danger;
+    if (item.isDangerousOutcome) return AppColors.danger;
     if (item.alertStatus == 'RESOLVED') return AppColors.success;
+    if (item.alertStatus == 'NEW') return AppColors.danger;
     return AppColors.warning;
   }
 
@@ -284,9 +285,13 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
                                                       Icon(
                                                         item.isDispatched115
                                                             ? Icons.local_hospital_rounded
-                                                            : item.alertStatus == 'RESOLVED'
-                                                                ? Icons.check_circle_rounded
-                                                                : Icons.warning_amber_rounded,
+                                                            : item.isDangerousOutcome
+                                                                ? Icons.gpp_maybe_rounded
+                                                                : item.alertStatus == 'RESOLVED'
+                                                                    ? (item.latestActionTaken == 'FALSE_ALARM'
+                                                                        ? Icons.flag_rounded
+                                                                        : Icons.check_circle_rounded)
+                                                                    : Icons.warning_amber_rounded,
                                                         color: color,
                                                         size: 18,
                                                       ),
@@ -576,13 +581,19 @@ class _IncidentDetailSheetState extends State<_IncidentDetailSheet> {
 
   String _actionLabel(String? action, String? status) {
     switch (action?.toUpperCase()) {
+      case 'VERIFYING':
+        return status?.toUpperCase() == 'RESOLVED'
+            ? 'Đã xác minh & đóng sự cố an toàn'
+            : 'Tiếp nhận & đang xác minh tình trạng';
       case 'VOICE_VERIFY':
       case 'VOICE_VERIFICATION':
         return 'Gửi câu hỏi xác minh qua Đồng hồ';
       case 'DISPATCH_AMBULANCE':
-        return 'Điều phối xe cấp cứu 115';
+        return 'Nguy hiểm — Điều phối xe cấp cứu 115';
       case 'FIRST_AID_GUIDE':
-        return 'Hướng dẫn sơ cứu khẩn cấp';
+        return 'Nguy hiểm — Hướng dẫn sơ cứu khẩn cấp';
+      case 'DANGEROUS_CONFIRMED':
+        return 'Xác nhận trường hợp nguy hiểm / khẩn cấp';
       case 'CALL_FAMILY':
       case 'CONTACT_FAMILY':
         return 'Liên hệ thông báo người nhà';
@@ -626,6 +637,7 @@ class _IncidentDetailSheetState extends State<_IncidentDetailSheet> {
         return 'Bác xác nhận vẫn ổn';
       case 'REPLIED_NEED_HELP':
         return 'Bác báo cần trợ giúp ngay';
+      case 'NO_REPLY':
       case 'NO_RESPONSE':
       case 'TIMEOUT':
         return 'Hết thời gian chờ — chưa có phản hồi';
@@ -639,6 +651,7 @@ class _IncidentDetailSheetState extends State<_IncidentDetailSheet> {
       case 'REPLIED_SAFE':
         return AppColors.success;
       case 'REPLIED_NEED_HELP':
+      case 'NO_REPLY':
       case 'NO_RESPONSE':
       case 'TIMEOUT':
         return AppColors.danger;
@@ -666,6 +679,7 @@ class _IncidentDetailSheetState extends State<_IncidentDetailSheet> {
     switch (action?.toUpperCase()) {
       case 'DISPATCH_AMBULANCE':
       case 'FIRST_AID_GUIDE':
+      case 'DANGEROUS_CONFIRMED':
         return AppColors.danger;
       case 'FALSE_ALARM':
         return const Color(0xFF64748B);
@@ -675,6 +689,191 @@ class _IncidentDetailSheetState extends State<_IncidentDetailSheet> {
       default:
         return AppColors.primary;
     }
+  }
+
+  String? _effectiveVerificationStatus(
+    IncidentReportDetail detail,
+    PendingVerification? activeVer,
+  ) {
+    if (activeVer != null && activeVer.verificationStatus.trim().isNotEmpty) {
+      return activeVer.verificationStatus.trim().toUpperCase();
+    }
+    for (final ProblemSolvingEntry ps in detail.problemSolvings) {
+      if (ps.verificationStatus != null &&
+          ps.verificationStatus!.trim().isNotEmpty) {
+        return ps.verificationStatus!.trim().toUpperCase();
+      }
+    }
+    return null;
+  }
+
+  String _watchConfirmationText(
+    EmergencyAlertResult alert,
+    IncidentReportDetail detail,
+    PendingVerification? activeVer,
+  ) {
+    final String? verStatus = _effectiveVerificationStatus(detail, activeVer);
+    switch (verStatus) {
+      case 'PENDING':
+        return 'Đã gửi câu hỏi — đang chờ bác trả lời trên đồng hồ';
+      case 'REPLIED_NEED_HELP':
+        return 'Bác phản hồi CẦN TRỢ GIÚP khẩn cấp trên đồng hồ';
+      case 'NO_REPLY':
+      case 'NO_RESPONSE':
+      case 'TIMEOUT':
+        return 'Hết thời gian chờ — chưa nhận được phản hồi từ đồng hồ';
+      case 'REPLIED_SAFE':
+        if (alert.isClosed &&
+            !alert.isDangerousOutcome &&
+            alert.latestActionTaken != 'FALSE_ALARM') {
+          return 'Bác đã phản hồi an toàn trên đồng hồ';
+        }
+        return 'Bác báo vẫn ổn trên đồng hồ — đang chờ Staff chốt đóng sự cố';
+    }
+    if (alert.isClosed &&
+        !alert.isDangerousOutcome &&
+        alert.latestActionTaken != 'FALSE_ALARM' &&
+        detail.elderRespondedOnWatch == true) {
+      return 'Bác đã phản hồi an toàn trên đồng hồ';
+    }
+    if (detail.watchVoiceAsked) {
+      return 'Đã gửi câu hỏi — chưa ghi nhận phản hồi';
+    }
+    if (!alert.isClosed) {
+      return 'Sự cố chưa đóng — đang chờ Staff xác minh qua đồng hồ';
+    }
+    return 'Không phát sinh hỏi giọng nói qua đồng hồ';
+  }
+
+  Color _watchConfirmationColor(
+    EmergencyAlertResult alert,
+    IncidentReportDetail detail,
+    PendingVerification? activeVer,
+  ) {
+    final String? verStatus = _effectiveVerificationStatus(detail, activeVer);
+    switch (verStatus) {
+      case 'REPLIED_NEED_HELP':
+      case 'NO_REPLY':
+      case 'NO_RESPONSE':
+      case 'TIMEOUT':
+        return AppColors.danger;
+      case 'PENDING':
+        return AppColors.warning;
+      case 'REPLIED_SAFE':
+        return (alert.isClosed && !alert.isDangerousOutcome)
+            ? AppColors.success
+            : AppColors.primary;
+    }
+    if (alert.isClosed &&
+        !alert.isDangerousOutcome &&
+        alert.latestActionTaken != 'FALSE_ALARM' &&
+        detail.elderRespondedOnWatch == true) {
+      return AppColors.success;
+    }
+    return alert.isClosed ? AppColors.textSecondary : AppColors.warning;
+  }
+
+  Widget _buildResolutionStatusBanner(
+    EmergencyAlertResult alert,
+    IncidentReportDetail? detail,
+  ) {
+    final bool hasDispatch =
+        alert.isDispatched115 || (detail?.dispatchLogs.isNotEmpty ?? false);
+    late final Color fg;
+    late final Color bg;
+    late final IconData icon;
+    late final String title;
+    late final String subtitle;
+
+    if (!alert.isClosed) {
+      if (alert.alertStatus == 'NEW') {
+        fg = AppColors.danger;
+        bg = AppColors.dangerLight;
+        icon = Icons.notifications_active_rounded;
+        title = 'Sự cố chưa đóng — Đang chờ Staff tiếp nhận';
+        subtitle =
+            'Nhân viên trực chưa xác nhận kết luận cuối cùng. Vui lòng theo dõi trực tiếp hoặc liên hệ người thân.';
+      } else if (hasDispatch) {
+        fg = AppColors.danger;
+        bg = AppColors.dangerLight;
+        icon = Icons.local_hospital_rounded;
+        title = 'Sự cố đang xử lý — Đã điều phối cấp cứu 115';
+        subtitle =
+            'Nhân viên trực đã gọi cấp cứu và đang tiếp tục theo dõi sát, chưa chốt đóng sự cố.';
+      } else {
+        fg = AppColors.warning;
+        bg = const Color(0xFFFEF3C7);
+        icon = Icons.pending_actions_rounded;
+        title = 'Sự cố chưa đóng — Staff đang kiểm tra & xác minh';
+        subtitle =
+            'Nhân viên trực đang tiếp nhận xử lý, chưa có kết luận an toàn hay đóng sự cố.';
+      }
+    } else if (alert.latestActionTaken == 'FALSE_ALARM') {
+      fg = const Color(0xFF475569);
+      bg = const Color(0xFFF1F5F9);
+      icon = Icons.flag_rounded;
+      title = 'Staff đã đóng sự cố — Báo động giả';
+      subtitle = 'Nhân viên trực đã xác minh cảnh báo là báo động giả.';
+    } else if (alert.isDangerousOutcome) {
+      fg = AppColors.danger;
+      bg = AppColors.dangerLight;
+      icon = Icons.gpp_maybe_rounded;
+      title = 'Staff đã đóng sự cố — Kết luận: Trường hợp nguy hiểm';
+      subtitle = alert.latestActionTaken == 'DISPATCH_AMBULANCE'
+          ? 'Đã điều phối cấp cứu 115 và lưu biên bản xử lý khẩn cấp.'
+          : (alert.latestActionTaken == 'FIRST_AID_GUIDE'
+              ? 'Đã hướng dẫn sơ cứu khẩn cấp tại chỗ và ghi nhận báo cáo.'
+              : 'Nhân viên trực xác nhận đây là tình huống nguy hiểm cần theo dõi đặc biệt.');
+    } else {
+      fg = AppColors.success;
+      bg = const Color(0xFFDCFCE7);
+      icon = Icons.verified_user_rounded;
+      title = 'Staff đã đóng sự cố — Bác an toàn';
+      subtitle =
+          'Nhân viên trực đã kiểm tra, xác nhận tình trạng người cao tuổi ổn định và hoàn tất đóng sự cố.';
+    }
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(13),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: fg.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 22, color: fg),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: fg,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  subtitle,
+                  style: const TextStyle(
+                    fontSize: 12.4,
+                    height: 1.38,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   void _openCamera(String? elderId, String elderName) {
@@ -790,11 +989,14 @@ class _IncidentDetailSheetState extends State<_IncidentDetailSheet> {
             : (widget.fallbackElderName ?? 'Người cao tuổi');
 
     final Color sevColor = _severityColor(alert.severity);
-    final Color statusAccent = alert.isDispatched115 || alert.alertStatus == 'NEW'
-        ? AppColors.danger
-        : (alert.alertStatus == 'RESOLVED'
-            ? AppColors.success
-            : AppColors.warning);
+    final Color statusAccent = alert.alertStatus == 'RESOLVED' &&
+            alert.latestActionTaken == 'FALSE_ALARM'
+        ? const Color(0xFF64748B)
+        : (alert.isDangerousOutcome || alert.alertStatus == 'NEW'
+            ? AppColors.danger
+            : (alert.alertStatus == 'RESOLVED'
+                ? AppColors.success
+                : AppColors.warning));
 
     return DraggableScrollableSheet(
       expand: false,
@@ -832,7 +1034,11 @@ class _IncidentDetailSheetState extends State<_IncidentDetailSheet> {
                         child: Icon(
                           alert.isDispatched115
                               ? Icons.local_hospital_rounded
-                              : Icons.assignment_turned_in_rounded,
+                              : alert.isDangerousOutcome
+                                  ? Icons.gpp_maybe_rounded
+                                  : alert.alertStatus == 'RESOLVED'
+                                      ? Icons.assignment_turned_in_rounded
+                                      : Icons.pending_actions_rounded,
                           color: statusAccent,
                         ),
                       ),
@@ -906,6 +1112,9 @@ class _IncidentDetailSheetState extends State<_IncidentDetailSheet> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // Banner trạng thái đóng / đang xử lý rõ ràng cho Người giám hộ
+                    _buildResolutionStatusBanner(alert, _detail),
+
                     // Khối 1: Tóm tắt sự cố & Mốc thời gian
                     if (alert.description != null &&
                         alert.description!.trim().isNotEmpty) ...[
@@ -959,14 +1168,9 @@ class _IncidentDetailSheetState extends State<_IncidentDetailSheet> {
                           if (_detail != null)
                             _buildInfoRow(
                               'Đồng hồ xác nhận',
-                              _detail!.elderRespondedOnWatch == true
-                                  ? 'Bác đã phản hồi trên đồng hồ'
-                                  : (_detail!.watchVoiceAsked
-                                      ? 'Đã gửi câu hỏi — chưa thấy phản hồi'
-                                      : 'Chưa gửi hỏi giọng nói'),
-                              valueColor: _detail!.elderRespondedOnWatch == true
-                                  ? AppColors.success
-                                  : AppColors.textPrimary,
+                              _watchConfirmationText(alert, _detail!, activeVer),
+                              valueColor:
+                                  _watchConfirmationColor(alert, _detail!, activeVer),
                             ),
                         ],
                       ),

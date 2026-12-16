@@ -15,9 +15,11 @@ import com.carenest.backend.entity.FamilyMember;
 import com.carenest.backend.entity.Manager;
 import com.carenest.backend.entity.Smartwatch;
 import com.carenest.backend.entity.Staff;
+import com.carenest.backend.entity.StaffElderAssignment;
 import com.carenest.backend.entity.VitalRecord;
 import com.carenest.backend.enums.ElderProfileStatus;
 import com.carenest.backend.enums.Gender;
+import com.carenest.backend.enums.ShiftStatus;
 import com.carenest.backend.enums.UserRole;
 import com.carenest.backend.exception.BadRequestException;
 import com.carenest.backend.exception.ConflictException;
@@ -29,6 +31,7 @@ import com.carenest.backend.repository.ElderRepository;
 import com.carenest.backend.repository.FamilyMemberRepository;
 import com.carenest.backend.repository.ManagerRepository;
 import com.carenest.backend.repository.SmartwatchRepository;
+import com.carenest.backend.repository.StaffElderAssignmentRepository;
 import com.carenest.backend.repository.StaffRepository;
 import com.carenest.backend.repository.VitalRecordRepository;
 import com.carenest.backend.security.CustomUserDetails;
@@ -41,6 +44,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,6 +53,9 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class ElderServiceImpl implements ElderService {
+    private static final List<ShiftStatus> OPEN_SHIFT_STATUSES =
+            List.of(ShiftStatus.ACTIVE, ShiftStatus.SCHEDULED);
+
     private final ElderRepository repository;
     private final ElderGuardianRepository elderGuardians;
     private final FamilyMemberRepository familyMembers;
@@ -58,6 +65,9 @@ public class ElderServiceImpl implements ElderService {
     private final SmartwatchRepository smartwatches;
     private final VitalRecordRepository vitalRecords;
     private final ObjectMapper objectMapper;
+
+    @Autowired(required = false)
+    private StaffElderAssignmentRepository staffElderAssignments;
 
     public static String formatElderHonorificName(String rawName, Gender gender) {
         if (rawName == null) {
@@ -93,7 +103,7 @@ public class ElderServiceImpl implements ElderService {
         var pageRequest = ApiPage.of(page, size);
         Page<Elder> elders = switch (actor.role()) {
             case FAMILY_MEMBER -> repository.findByGuardianId(actor.id(), pageRequest);
-            case STAFF -> repository.findByAssignedStaff_Id(actor.id(), pageRequest);
+            case STAFF -> repository.findAccessibleByStaff(actor.id(), OPEN_SHIFT_STATUSES, pageRequest);
             case MANAGER, ADMIN -> repository.findAll(pageRequest);
             default -> throw new ForbiddenException();
         };
@@ -109,7 +119,7 @@ public class ElderServiceImpl implements ElderService {
                 }
             }
             case STAFF -> {
-                if (!repository.existsByIdAndAssignedStaff_Id(id, actor.id())) {
+                if (!repository.existsAccessibleByStaff(id, actor.id(), OPEN_SHIFT_STATUSES)) {
                     throw new ForbiddenException();
                 }
             }
@@ -204,6 +214,15 @@ public class ElderServiceImpl implements ElderService {
             } else {
                 Staff staff = staffs.findById(request.assignedStaffId()).orElseThrow(ResourceNotFoundException::new);
                 elder.setAssignedStaff(staff);
+                if (staffElderAssignments != null
+                        && !staffElderAssignments.existsByStaff_IdAndElder_Id(staff.getId(), elder.getId())) {
+                    StaffElderAssignment assignment = new StaffElderAssignment();
+                    assignment.setStaff(staff);
+                    assignment.setElder(elder);
+                    assignment.setAssignedByManager(manager);
+                    assignment.setNote("Phân công từ hồ sơ Người cao tuổi");
+                    staffElderAssignments.save(assignment);
+                }
             }
         }
         if (request.profileStatus() != null) {

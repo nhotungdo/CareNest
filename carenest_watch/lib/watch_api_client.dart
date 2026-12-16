@@ -264,7 +264,7 @@ class WatchApiClient {
         'triggerSource': 'WATCH_SOS',
         'isSimulated': false,
         'watchVoiceAsked': false,
-        'elderRespondedOnWatch': true,
+        'elderRespondedOnWatch': false,
         'description': 'Người cao tuổi kêu cứu bằng giọng nói: "$spokenText"',
       },
     );

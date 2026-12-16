@@ -3,6 +3,7 @@ package com.carenest.backend.dto.response;
 import com.carenest.backend.enums.AlertSeverity;
 import com.carenest.backend.enums.AlertStatus;
 import com.carenest.backend.enums.AlertTriggerSource;
+import com.carenest.backend.enums.ProblemSolvingAction;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -28,7 +29,8 @@ public record EmergencyAlertDetailResponse(
         WatchVitalSummary latestVitals,
         List<ProblemSolvingResponse> solvingHistory,
         PendingVerificationResponse activeVerification,
-        List<EmergencyDispatchLogResponse> dispatchLogs) {
+        List<EmergencyDispatchLogResponse> dispatchLogs,
+        ProblemSolvingAction latestActionTaken) {
 
     public record ElderSummary(
             String id,

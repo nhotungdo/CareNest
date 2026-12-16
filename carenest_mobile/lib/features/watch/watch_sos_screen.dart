@@ -383,7 +383,7 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
         elderId: elder.id,
         triggerSource: triggerSource,
         watchVoiceAsked: watchVoiceAsked,
-        elderRespondedOnWatch: spokenText != null,
+        elderRespondedOnWatch: false,
         description: spokenText != null
             ? 'Người cao tuổi kêu cứu bằng giọng nói trên Đồng hồ: "$spokenText"'
             : null,

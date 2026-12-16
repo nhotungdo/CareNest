@@ -3,6 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { Avatar, Badge, Button, Icon, PageHead } from '../components/ui.jsx';
 import { ALERT_SOURCES, ALERT_STATUS_META, SEVERITY_META } from '../data/constants.js';
 import {
+  DANGEROUS_ACTIONS,
+  DANGEROUS_OUTCOME_OPTIONS,
   FALSE_ALARM_REASONS,
   VERIFICATION_STATUS_META,
   dispatchEmergency,
@@ -21,6 +23,46 @@ import {
 } from '../services/voiceSupportService.js';
 import { useStore } from '../store.jsx';
 import cameraImg from '../assets/camera.jpg';
+
+const CONCLUSION_OPTIONS = [
+  {
+    value: 'SAFE',
+    cls: 'safe',
+    icon: 'verified_user',
+    title: 'An toàn / Đã ổn định',
+    desc: 'Bác tỉnh táo, tình trạng ổn định — đóng sự cố an toàn',
+  },
+  {
+    value: 'DANGEROUS',
+    cls: 'danger',
+    icon: 'gpp_maybe',
+    title: 'Trường hợp nguy hiểm',
+    desc: 'Cần cấp cứu 115, sơ cứu tại chỗ hoặc đưa đi viện',
+  },
+  {
+    value: 'FALSE_ALARM',
+    cls: 'false-alarm',
+    icon: 'flag',
+    title: 'Báo động giả',
+    desc: 'Bấm nhầm nút SOS, đeo đồng hồ lỏng hoặc nhận diện nhầm',
+  },
+];
+
+const QUICK_CONCLUSION_NOTES = {
+  SAFE: [
+    'Đã xác minh qua đồng hồ, bác tỉnh táo và sức khỏe ổn định.',
+    'Chỉ số sinh tồn đã trở lại bình thường, tiếp tục theo dõi.',
+  ],
+  DANGEROUS: [
+    'Đã hướng dẫn sơ cứu khẩn cấp và thông báo người giám hộ.',
+    'Đã điều phối cấp cứu 115 tới địa chỉ nhà người cao tuổi.',
+    'Người thân đã tiếp nhận và đưa bác đến cơ sở y tế.',
+  ],
+  FALSE_ALARM: [
+    'Bác bấm nhầm nút SOS trên đồng hồ, đã xác minh bác khỏe mạnh.',
+    'Đồng hồ đeo lỏng gây đo sai chỉ số, đã nhắc bác đeo lại.',
+  ],
+};
 
 // Trang Chi tiết Cảnh báo: Điều phối 115, Xác minh 1 lần qua Đồng hồ & Kết luận đóng sự cố (UC-16..19)
 export function AlertDetail() {
@@ -66,7 +108,11 @@ export function AlertDetail() {
   const [guardianNotified, setGuardianNotified] = useState(true);
   const [dispatching, setDispatching] = useState(false);
 
-  // Bước 3: Kết luận & Báo động giả
+  // Bước 3: Kết luận & Đóng sự cố (An toàn / Trường hợp nguy hiểm / Báo động giả)
+  const [conclusionType, setConclusionType] = useState('SAFE'); // SAFE | DANGEROUS | FALSE_ALARM
+  const conclusionTouchedRef = useRef(false);
+  const [dangerousAction, setDangerousAction] = useState('FIRST_AID_GUIDE');
+  const [familyContactedOnClose, setFamilyContactedOnClose] = useState(true);
   const [falseAlarmReason, setFalseAlarmReason] = useState('');
   const [remeasureRequested, setRemeasureRequested] = useState(false);
   const [note, setNote] = useState('');
@@ -80,6 +126,14 @@ export function AlertDetail() {
       setDetailAlert(data);
       if (data?.elderDetail?.localEmergencyPhone) {
         setDispatchHotline(data.elderDetail.localEmergencyPhone);
+      }
+      const hasDispatchLogs = Array.isArray(data?.dispatchLogs) && data.dispatchLogs.length > 0;
+      const verSt = data?.activeVerification?.verificationStatus;
+      if (hasDispatchLogs) {
+        setDangerousAction('DISPATCH_AMBULANCE');
+      }
+      if (!conclusionTouchedRef.current && (hasDispatchLogs || verSt === 'REPLIED_NEED_HELP' || verSt === 'NO_REPLY')) {
+        setConclusionType('DANGEROUS');
       }
       if (data?.elderlyId) {
         try {
@@ -140,7 +194,7 @@ export function AlertDetail() {
   }, [lastVoiceEvent, detailAlert?.elderlyId]);
 
   const storeAlert = alerts.find((a) => a.id === id);
-  const statusRank = { NEW: 0, ACKNOWLEDGED: 1, FALSE_ALARM: 2, RESOLVED: 3 };
+  const statusRank = { NEW: 0, ACKNOWLEDGED: 1, FALSE_ALARM: 2, RESOLVED: 3, DANGEROUS_RESOLVED: 4 };
   const mergedStatus = (() => {
     const dSt = detailAlert?.status;
     const sSt = storeAlert?.status;
@@ -207,7 +261,10 @@ export function AlertDetail() {
   const sevMeta = SEVERITY_META[alert.severity] || SEVERITY_META.HIGH;
   const stMeta = ALERT_STATUS_META[alert.status] || ALERT_STATUS_META.NEW;
 
-  const isClosed = alert.status === 'RESOLVED' || alert.status === 'FALSE_ALARM';
+  const isClosed =
+    alert.status === 'RESOLVED' ||
+    alert.status === 'DANGEROUS_RESOLVED' ||
+    alert.status === 'FALSE_ALARM';
   const lockedByOther =
     alert.status === 'ACKNOWLEDGED' &&
     alert.acknowledgedById &&
@@ -304,10 +361,10 @@ export function AlertDetail() {
     }
   };
 
-  // Mục 3: Chốt kết luận và đóng sự cố (RESOLVED hoặc FALSE_ALARM — PATCH /{id}/resolve)
-  const handleResolve = async (nextStatus) => {
+  // Mục 3: Chốt kết luận và đóng sự cố (An toàn / Trường hợp nguy hiểm / Báo động giả — PATCH /{id}/resolve)
+  const handleResolve = async () => {
     setErrMsg('');
-    if (nextStatus === 'FALSE_ALARM') {
+    if (conclusionType === 'FALSE_ALARM') {
       if (!falseAlarmReason && !note.trim()) {
         setErrMsg('Vui lòng chọn lý do báo động giả hoặc nhập ghi chú xác minh trước khi đóng.');
         return;
@@ -317,23 +374,44 @@ export function AlertDetail() {
         return;
       }
     }
+    if (conclusionType === 'DANGEROUS') {
+      if (dangerousAction !== 'DISPATCH_AMBULANCE' && !note.trim()) {
+        setErrMsg('Vui lòng nhập ghi chú xử lý chi tiết khi kết luận Trường hợp nguy hiểm.');
+        return;
+      }
+    }
+
+    const nextStatus =
+      conclusionType === 'FALSE_ALARM'
+        ? 'FALSE_ALARM'
+        : conclusionType === 'DANGEROUS'
+          ? 'DANGEROUS_RESOLVED'
+          : 'RESOLVED';
+
+    const resolvedAction =
+      conclusionType === 'FALSE_ALARM'
+        ? 'FALSE_ALARM'
+        : conclusionType === 'DANGEROUS'
+          ? (DANGEROUS_ACTIONS.includes(dangerousAction) ? dangerousAction : 'DANGEROUS_CONFIRMED')
+          : 'SAFE_CONFIRMED';
+
     setResolving(true);
     try {
       await resolveAlert(alert.id, nextStatus, note.trim(), {
-        falseAlarmReason: nextStatus === 'FALSE_ALARM' ? falseAlarmReason || null : null,
+        falseAlarmReason: conclusionType === 'FALSE_ALARM' ? falseAlarmReason || null : null,
         remeasureRequested,
-        emergencyDispatched: dispatchLogs.length > 0,
-        familyContacted: dispatchLogs.some((l) => l.guardianNotified),
-        actionTaken:
-          nextStatus === 'FALSE_ALARM'
-            ? 'FALSE_ALARM'
-            : dispatchLogs.length > 0
-              ? 'DISPATCH_AMBULANCE'
-              : 'VERIFYING',
+        emergencyDispatched:
+          resolvedAction === 'DISPATCH_AMBULANCE' || dispatchLogs.length > 0,
+        familyContacted:
+          conclusionType === 'DANGEROUS'
+            ? familyContactedOnClose || dispatchLogs.some((l) => l.guardianNotified)
+            : dispatchLogs.some((l) => l.guardianNotified),
+        actionTaken: resolvedAction,
       });
       setNote('');
       setFalseAlarmReason('');
       setRemeasureRequested(false);
+      conclusionTouchedRef.current = false;
       await loadDetail();
     } catch (err) {
       setErrMsg(err.message || 'Không đóng được sự cố.');
@@ -639,27 +717,6 @@ export function AlertDetail() {
               </div>
             </div>
           </section>
-
-          <section className="card">
-            <div className="card-head">
-              <h2><Icon name="history" size={20} />Nhật ký xử lý sự cố (Incident Timeline)</h2>
-              <Badge tone="teal">{alert.timeline.length} sự kiện</Badge>
-            </div>
-            <div className="timeline">
-              {alert.timeline.map((item, idx) => (
-                <div className="timeline-item" key={`${item.at}-${idx}`}>
-                  <span className="timeline-dot" />
-                  <div className="grow">
-                    <div className="row between wrap">
-                      <b>{item.actor}</b>
-                      <small>{formatTimeHHMM(item.at)}</small>
-                    </div>
-                    <p>{item.text}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
         </div>
 
         <div className="stack">
@@ -689,10 +746,13 @@ export function AlertDetail() {
               </Button>
             </section>
           )}
+        </div>
+      </div>
 
-          {/* BƯỚC 1: Xác minh 1 lần qua Đồng hồ (Confirm 1x) */}
-          {/* BƯỚC 1: Điều phối cấp cứu 115 & Thông báo người giám hộ */}
-          <section className="card side-card">
+      {/* Hàng ngang 3 bước thao tác xử lý sự cố: 1. Điều phối 115 · 2. Xác minh Đồng hồ · 3. Kết luận & Đóng */}
+      <div className="alert-actions-row">
+        {/* BƯỚC 1: Điều phối cấp cứu 115 & Thông báo người giám hộ */}
+        <section className="card alert-action-card">
             <div className="card-head" style={{ marginBottom: 6 }}>
               <h2><Icon name="e911_emergency" size={20} />1. Điều phối Cấp cứu 115</h2>
               <Badge tone={dispatchLogs.length > 0 ? 'red' : 'teal'}>
@@ -750,7 +810,7 @@ export function AlertDetail() {
                   type="submit"
                   variant="danger-soft"
                   icon="ambulance"
-                  className="big block"
+                  className="big block alert-action-submit"
                   disabled={lockedByOther || dispatching}
                 >
                   {dispatching ? 'Đang ghi nhận điều phối...' : `Ghi nhận điều phối ${dispatchHotline || '115'} & Báo người giám hộ`}
@@ -783,7 +843,7 @@ export function AlertDetail() {
           </section>
 
           {/* BƯỚC 2: Xác minh 1 lần qua Đồng hồ */}
-          <section className="card side-card">
+          <section className="card alert-action-card">
             <div className="card-head" style={{ marginBottom: 6 }}>
               <h2><Icon name="record_voice_over" size={20} />2. Xác minh 1 lần qua Đồng hồ</h2>
               <Badge tone={verification ? verificationMeta.tone : 'teal'}>
@@ -825,7 +885,7 @@ export function AlertDetail() {
                 <Button
                   variant="primary"
                   icon="send"
-                  className="big block"
+                  className="big block alert-action-submit"
                   disabled={isClosed || lockedByOther || sendingVerify || !activeTemplate}
                   onClick={handleSendVerification}
                 >
@@ -981,8 +1041,8 @@ export function AlertDetail() {
             )}
           </section>
 
-          {/* BƯỚC 3: Kết luận & Đóng sự cố / Báo động giả */}
-          <section className="card side-card">
+          {/* BƯỚC 3: Kết luận & Đóng sự cố (An toàn / Trường hợp nguy hiểm / Báo động giả) */}
+          <section className="card alert-action-card">
             <div className="card-head" style={{ marginBottom: 4 }}>
               <h2><Icon name="fact_check" size={20} />3. Kết luận & Đóng sự cố</h2>
               <Badge tone={stMeta.tone}>{stMeta.label}</Badge>
@@ -996,72 +1056,190 @@ export function AlertDetail() {
 
             {!isClosed ? (
               <>
-                <div className="form">
-                  <label>
-                    Lý do báo động giả (bắt buộc khi đánh dấu Báo động giả)
-                    <select
-                      value={falseAlarmReason}
-                      onChange={(e) => setFalseAlarmReason(e.target.value)}
-                      disabled={lockedByOther || resolving}
-                    >
-                      <option value="">-- Chọn lý do báo động giả --</option>
-                      {FALSE_ALARM_REASONS.map((r) => (
-                        <option key={r.value} value={r.value}>{r.label}</option>
-                      ))}
-                    </select>
-                  </label>
+                <div className="form" style={{ gap: 12 }}>
+                  <div style={{ display: 'grid', gap: 6 }}>
+                    <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text)' }}>
+                      Phân loại kết luận sự cố *
+                    </span>
+                    <div className="conclusion-group" role="radiogroup" aria-label="Phân loại kết luận sự cố">
+                      {CONCLUSION_OPTIONS.map((opt) => {
+                        const active = conclusionType === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            className={`conclusion-option ${opt.cls}${active ? ' active' : ''}`}
+                            disabled={lockedByOther || resolving}
+                            onClick={() => {
+                              setConclusionType(opt.value);
+                              conclusionTouchedRef.current = true;
+                              setErrMsg('');
+                            }}
+                          >
+                            <span className="conclusion-option-icon">
+                              <Icon name={opt.icon} size={19} />
+                            </span>
+                            <span className="conclusion-option-body">
+                              <b>{opt.title}</b>
+                              <small>{opt.desc}</small>
+                            </span>
+                            <span className="conclusion-option-check">
+                              {active && <Icon name="check" size={12} />}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
-                  <label className="row tight" style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  {conclusionType === 'DANGEROUS' && (
+                    <div className="conclusion-panel danger">
+                      <label>
+                        Hướng xử lý trường hợp nguy hiểm *
+                        <select
+                          value={dangerousAction}
+                          onChange={(e) => setDangerousAction(e.target.value)}
+                          disabled={lockedByOther || resolving}
+                        >
+                          {DANGEROUS_OUTCOME_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>{opt.label}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="conclusion-check">
+                        <input
+                          type="checkbox"
+                          checked={familyContactedOnClose}
+                          onChange={(e) => setFamilyContactedOnClose(e.target.checked)}
+                          disabled={lockedByOther || resolving}
+                        />
+                        <span>Đã gọi điện / thông báo trực tiếp cho Người giám hộ</span>
+                      </label>
+                    </div>
+                  )}
+
+                  {conclusionType === 'FALSE_ALARM' && (
+                    <div className="conclusion-panel">
+                      <label>
+                        Lý do báo động giả *
+                        <select
+                          value={falseAlarmReason}
+                          onChange={(e) => setFalseAlarmReason(e.target.value)}
+                          disabled={lockedByOther || resolving}
+                        >
+                          <option value="">-- Chọn lý do báo động giả --</option>
+                          {FALSE_ALARM_REASONS.map((r) => (
+                            <option key={r.value} value={r.value}>{r.label}</option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                  )}
+
+                  <label className="conclusion-check">
                     <input
                       type="checkbox"
                       checked={remeasureRequested}
                       onChange={(e) => setRemeasureRequested(e.target.checked)}
                       disabled={lockedByOther || resolving}
-                      style={{ width: 16, height: 16 }}
                     />
                     <span>Yêu cầu kiểm tra / đo lại chỉ số thiết bị sau sự cố</span>
                   </label>
 
                   <label>
-                    Ghi chú kết quả xử lý chi tiết
-                    <input
-                      placeholder="VD: Bác bấm nhầm nút SOS, đã xác minh bác khỏe mạnh..."
+                    {conclusionType === 'DANGEROUS'
+                      ? 'Biên bản xử lý & tình trạng nguy hiểm *'
+                      : 'Ghi chú kết quả xử lý chi tiết'}
+                    <textarea
+                      className="conclusion-textarea"
+                      rows={3}
+                      placeholder={
+                        conclusionType === 'DANGEROUS'
+                          ? 'Mô tả triệu chứng, biện pháp sơ cứu/115 và tình trạng hiện tại của bác...'
+                          : conclusionType === 'FALSE_ALARM'
+                            ? 'VD: Bác bấm nhầm nút SOS, đã xác minh bác khỏe mạnh...'
+                            : 'VD: Đã liên hệ đồng hồ & xác nhận bác tỉnh táo, sinh tồn ổn định...'
+                      }
                       value={note}
                       onChange={(e) => setNote(e.target.value)}
                       disabled={lockedByOther || resolving}
                     />
+                    <div className="quick-note-chips">
+                      {(QUICK_CONCLUSION_NOTES[conclusionType] || []).map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          className="quick-note-chip"
+                          disabled={lockedByOther || resolving}
+                          onClick={() => setNote(preset)}
+                        >
+                          + {preset.length > 42 ? `${preset.slice(0, 42)}…` : preset}
+                        </button>
+                      ))}
+                    </div>
                   </label>
                 </div>
 
-                <div className="row">
-                  <Button
-                    variant="primary"
-                    icon="check_circle"
-                    className="lg grow"
-                    disabled={lockedByOther || resolving}
-                    onClick={() => handleResolve('RESOLVED')}
-                  >
-                    Hoàn tất & Đóng sự cố
-                  </Button>
-                  <Button
-                    variant="outline"
-                    icon="flag"
-                    className="lg grow"
-                    disabled={lockedByOther || resolving}
-                    onClick={() => handleResolve('FALSE_ALARM')}
-                  >
-                    Báo động giả
-                  </Button>
-                </div>
+                <Button
+                  variant={
+                    conclusionType === 'DANGEROUS'
+                      ? 'danger'
+                      : conclusionType === 'FALSE_ALARM'
+                        ? 'outline'
+                        : 'primary'
+                  }
+                  icon={
+                    conclusionType === 'DANGEROUS'
+                      ? 'gpp_maybe'
+                      : conclusionType === 'FALSE_ALARM'
+                        ? 'flag'
+                        : 'check_circle'
+                  }
+                  className="lg block alert-action-submit"
+                  disabled={lockedByOther || resolving}
+                  onClick={handleResolve}
+                >
+                  {resolving
+                    ? 'Đang lưu kết luận...'
+                    : conclusionType === 'DANGEROUS'
+                      ? 'Xác nhận Nguy hiểm & Đóng sự cố'
+                      : conclusionType === 'FALSE_ALARM'
+                        ? 'Đánh dấu Báo động giả & Đóng'
+                        : 'Xác nhận An toàn & Đóng sự cố'}
+                </Button>
               </>
             ) : (
-              <div className="info-box">
-                Sự cố đã được đóng với trạng thái <b>{stMeta.label}</b>. Toàn bộ nhật ký xác minh, điều phối và kết luận đã được lưu.
+              <div className={alert.status === 'DANGEROUS_RESOLVED' ? 'alert-banner danger' : 'info-box'}>
+                <span>
+                  Sự cố đã được đóng với kết luận <b>{stMeta.label}</b>. Toàn bộ nhật ký xác minh, điều phối và kết luận đã được đồng bộ tới Người giám hộ.
+                </span>
               </div>
             )}
           </section>
-        </div>
       </div>
+
+      <section className="card">
+        <div className="card-head">
+          <h2><Icon name="history" size={20} />Nhật ký xử lý sự cố (Incident Timeline)</h2>
+          <Badge tone="teal">{alert.timeline.length} sự kiện</Badge>
+        </div>
+        <div className="timeline">
+          {alert.timeline.map((item, idx) => (
+            <div className="timeline-item" key={`${item.at}-${idx}`}>
+              <span className="timeline-dot" />
+              <div className="grow">
+                <div className="row between wrap">
+                  <b>{item.actor}</b>
+                  <small>{formatTimeHHMM(item.at)}</small>
+                </div>
+                <p>{item.text}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
     </>
   );
 }

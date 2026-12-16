@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -7,8 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
-import 'package:carenest_mobile/core/constants/app_text_styles.dart';
 import 'package:carenest_mobile/core/network/api_client.dart';
+import 'package:carenest_mobile/features/camera/camera_stream_helper.dart';
 import 'package:carenest_mobile/features/emergency/emergency_service.dart';
 
 /// Màn hình Camera & Sự cố chuẩn Figma gốc (79:2710) + kết nối API thật (UC-10).
@@ -33,7 +32,6 @@ class _CameraScreenState extends State<CameraScreen> {
   bool _loadingLive = false;
   List<Map<String, dynamic>> _liveCameras = <Map<String, dynamic>>[];
   int _selectedCameraIndex = 0;
-  HttpClient? _frameClient;
   Timer? _cameraListTimer;
   Uint8List? _liveFrameBytes;
   String? _streamHint;
@@ -59,9 +57,6 @@ class _CameraScreenState extends State<CameraScreen> {
   void initState() {
     super.initState();
     if (ApiClient.instance.isAuthenticated) {
-      _frameClient = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 4)
-        ..idleTimeout = const Duration(seconds: 5);
       _streamLoopActive = true;
       _loadLiveCameraData();
       _cameraListTimer = Timer.periodic(
@@ -76,7 +71,6 @@ class _CameraScreenState extends State<CameraScreen> {
   void dispose() {
     _streamLoopActive = false;
     _cameraListTimer?.cancel();
-    _frameClient?.close(force: true);
     _liveFrameNotifier.dispose();
     SystemChrome.setPreferredOrientations(const <DeviceOrientation>[]);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -169,98 +163,34 @@ class _CameraScreenState extends State<CameraScreen> {
       }
 
       final int activeEpoch = _streamEpoch;
-      final HttpClient client = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 4);
-      try {
-        final Uri uri = Uri.parse(
-          '${ApiClient.instance.baseUrl}/camera-streams/${Uri.encodeComponent(serial)}/mjpeg',
-        );
-        final HttpClientRequest req = await client.getUrl(uri);
-        req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-        final HttpClientResponse res =
-            await req.close().timeout(const Duration(seconds: 5));
-
-        if (res.statusCode == 200) {
-          final List<int> buffer = <int>[];
-          int soiIndex = -1;
-          await for (final List<int> chunk in res) {
-            if (!_streamLoopActive ||
-                !mounted ||
-                _streamEpoch != activeEpoch ||
-                _liveSerial != serial) {
-              break;
-            }
-            buffer.addAll(chunk);
-            Uint8List? latestJpeg;
-            while (true) {
-              if (soiIndex < 0) {
-                soiIndex = _findJpegMarker(buffer, 0xD8, 0);
-                if (soiIndex < 0) {
-                  if (buffer.length > 64) {
-                    buffer.removeRange(0, buffer.length - 2);
-                  }
-                  break;
-                }
-                if (soiIndex > 0) {
-                  buffer.removeRange(0, soiIndex);
-                  soiIndex = 0;
-                }
-              }
-              final int eoiIndex = _findJpegMarker(buffer, 0xD9, 2);
-              if (eoiIndex < 0) {
-                if (buffer.length > 400000) {
-                  buffer.clear();
-                  soiIndex = -1;
-                }
-                break;
-              }
-              latestJpeg = Uint8List.fromList(
-                buffer.sublist(0, eoiIndex + 2),
-              );
-              buffer.removeRange(0, eoiIndex + 2);
-              soiIndex = -1;
-            }
-            if (latestJpeg != null &&
-                latestJpeg.isNotEmpty &&
-                mounted &&
-                _streamEpoch == activeEpoch) {
-              _liveFrameNotifier.value = latestJpeg;
-              if (_liveFrameBytes == null || _streamHint != null) {
-                setState(() {
-                  _liveFrameBytes = latestJpeg;
-                  _streamHint = null;
-                });
-              } else {
-                _liveFrameBytes = latestJpeg;
-              }
-            }
+      await consumeLiveCameraStream(
+        baseUrl: ApiClient.instance.baseUrl,
+        serial: serial,
+        token: token,
+        shouldContinue: () =>
+            _streamLoopActive &&
+            mounted &&
+            _streamEpoch == activeEpoch &&
+            _liveSerial == serial,
+        onFrame: (Uint8List latestJpeg) {
+          if (!mounted || _streamEpoch != activeEpoch) return;
+          _liveFrameNotifier.value = latestJpeg;
+          if (_liveFrameBytes == null || _streamHint != null) {
+            setState(() {
+              _liveFrameBytes = latestJpeg;
+              _streamHint = null;
+            });
+          } else {
+            _liveFrameBytes = latestJpeg;
           }
-        } else {
-          await res.drain<void>();
+        },
+        onError: (String hint) {
           if (mounted && _liveFrameBytes == null) {
-            setState(() => _streamHint = 'Lỗi luồng cam HTTP ${res.statusCode}');
+            setState(() => _streamHint = hint);
           }
-          await Future<void>.delayed(const Duration(milliseconds: 400));
-        }
-      } catch (e) {
-        if (mounted && _liveFrameBytes == null) {
-          setState(() => _streamHint = 'Mất kết nối tới máy chủ ($e)');
-        }
-        await Future<void>.delayed(const Duration(milliseconds: 400));
-      } finally {
-        client.close(force: true);
-      }
+        },
+      );
     }
-  }
-
-  static int _findJpegMarker(List<int> bytes, int secondByte, int start) {
-    final int limit = bytes.length - 1;
-    for (int i = start; i < limit; i++) {
-      if (bytes[i] == 0xFF && bytes[i + 1] == secondByte) {
-        return i;
-      }
-    }
-    return -1;
   }
 
   List<dynamic> _extractList(Map<String, dynamic> res) {
@@ -956,7 +886,7 @@ class _RecordedVideoPlayerDialog extends StatefulWidget {
 class _RecordedVideoPlayerDialogState
     extends State<_RecordedVideoPlayerDialog> {
   VideoPlayerController? _controller;
-  File? _tempFile;
+  Future<void> Function()? _videoCleanup;
   bool _loading = true;
   String? _error;
   int _activeIndex = 0;
@@ -1077,40 +1007,27 @@ class _RecordedVideoPlayerDialogState
       });
     }
     await prevCtrl?.dispose();
-    final File? prevFile = _tempFile;
-    _tempFile = null;
-    if (prevFile != null) {
-      unawaited(prevFile.delete().catchError((_) => prevFile));
+    final Future<void> Function()? prevCleanup = _videoCleanup;
+    _videoCleanup = null;
+    if (prevCleanup != null) {
+      unawaited(prevCleanup());
     }
 
     final String recId = (_clips[index]['id'] ?? '').toString();
-    final String url =
-        '${widget.baseUrl}/camera-streams/${Uri.encodeComponent(widget.serial)}/recordings/${Uri.encodeComponent(recId)}/video';
-    final HttpClient client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 8);
     try {
-      final HttpClientRequest req = await client.getUrl(Uri.parse(url));
-      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer ${widget.token}');
-      final HttpClientResponse res =
-          await req.close().timeout(const Duration(seconds: 15));
-      if (res.statusCode != 200) {
-        await res.drain<void>();
-        throw HttpException('HTTP ${res.statusCode}');
-      }
-      final BytesBuilder builder = BytesBuilder(copy: false);
-      await for (final List<int> chunk in res) {
-        builder.add(chunk);
-      }
-      final File temp = File(
-        '${Directory.systemTemp.path}/carenest_rec_${DateTime.now().millisecondsSinceEpoch}.webm',
+      final PreparedVideoSource source = await loadRecordedVideoSource(
+        baseUrl: widget.baseUrl,
+        serial: widget.serial,
+        recId: recId,
+        token: widget.token,
       );
-      await temp.writeAsBytes(builder.takeBytes(), flush: true);
       if (!mounted) {
-        unawaited(temp.delete().catchError((_) => temp));
+        unawaited(source.controller.dispose());
+        unawaited(source.cleanup());
         return;
       }
-      _tempFile = temp;
-      final VideoPlayerController ctrl = VideoPlayerController.file(temp);
+      _videoCleanup = source.cleanup;
+      final VideoPlayerController ctrl = source.controller;
       _controller = ctrl;
       await ctrl.initialize();
       if (seekOffset > 0 && seekOffset < ctrl.value.duration.inSeconds) {
@@ -1144,8 +1061,6 @@ class _RecordedVideoPlayerDialogState
           _error = 'Không phát được video ($e)';
         });
       }
-    } finally {
-      client.close(force: true);
     }
   }
 
@@ -1168,9 +1083,9 @@ class _RecordedVideoPlayerDialogState
   @override
   void dispose() {
     _controller?.dispose();
-    final File? f = _tempFile;
-    if (f != null) {
-      unawaited(f.delete().catchError((_) => f));
+    final Future<void> Function()? cleanup = _videoCleanup;
+    if (cleanup != null) {
+      unawaited(cleanup());
     }
     super.dispose();
   }

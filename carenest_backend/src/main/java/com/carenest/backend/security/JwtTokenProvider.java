@@ -42,8 +42,8 @@ public class JwtTokenProvider {
         } catch (IllegalArgumentException ex) {
             throw new IllegalArgumentException("JWT_SECRET must be Base64 encoded");
         }
-        if (key.length < 32 || expirationMs <= 0) {
-            throw new IllegalArgumentException("JWT requires at least 32 key bytes and a positive expiration");
+        if (key.length < 32 || expirationMs < 0) {
+            throw new IllegalArgumentException("JWT requires at least 32 key bytes and a non-negative expiration");
         }
         this.expirationMs = expirationMs;
         SecretKey secretKey = new SecretKeySpec(key, "HmacSHA256");
@@ -51,7 +51,7 @@ public class JwtTokenProvider {
         decoder = NimbusJwtDecoder.withSecretKey(secretKey).macAlgorithm(MacAlgorithm.HS256).build();
         decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
                 new JwtTimestampValidator(Duration.ZERO), new JwtIssuerValidator(ISSUER),
-                jwt -> jwt.getExpiresAt() != null && jwt.getAudience() != null
+                jwt -> jwt.getAudience() != null
                         && jwt.getAudience().contains(AUDIENCE)
                         ? OAuth2TokenValidatorResult.success()
                         : OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token"))));
@@ -62,17 +62,17 @@ public class JwtTokenProvider {
     }
 
     public String issue(CustomUserDetails account, long customExpirationMs) {
-        long ttlMs = customExpirationMs > 0 ? customExpirationMs : expirationMs;
         Instant now = Instant.now();
-        JwtClaimsSet claims = JwtClaimsSet.builder()
+        JwtClaimsSet.Builder builder = JwtClaimsSet.builder()
                 .issuer(ISSUER)
                 .audience(List.of(AUDIENCE))
                 .subject(account.id())
                 .claim("account_type", account.role().name())
-                .issuedAt(now)
-                .expiresAt(now.plusMillis(ttlMs))
-                .build();
-        return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims))
+                .issuedAt(now);
+        if (customExpirationMs > 0) {
+            builder.expiresAt(now.plusMillis(customExpirationMs));
+        }
+        return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), builder.build()))
                 .getTokenValue();
     }
 

@@ -95,6 +95,7 @@ class ApiSecurityTest {
     @MockitoBean AdminRepository admins;
     @MockitoBean StaffRepository staff;
     @MockitoBean MonitoringShiftRepository monitoringShifts;
+    @MockitoBean com.carenest.backend.service.StaffAttendanceService staffAttendanceService;
     @MockitoBean ShiftHandoverRepository shiftHandovers;
     @MockitoBean VoiceSupportSessionRepository voiceSupportSessions;
     @MockitoBean VoiceSupportMessageRepository voiceSupportMessages;
@@ -173,6 +174,8 @@ class ApiSecurityTest {
                 "/admins/system-updates/{id}/rollback", "/admins/{id}",
                 "/staffs", "/staffs/me/elders", "/staffs/{id}", "/staffs/{id}/duty-status", "/staffs/{id}/account-status",
                 "/shifts", "/shifts/{id}",
+                "/staff-attendance", "/staff-attendance/me/current",
+                "/staff-attendance/check-in", "/staff-attendance/check-out",
                 "/shift-handovers", "/shift-handovers/briefing", "/shift-handovers/{id}/acknowledge",
                 "/verification-templates", "/verification-templates/{id}",
                 "/verification-templates/{id}/reorder", "/verification-templates/{id}/toggle",

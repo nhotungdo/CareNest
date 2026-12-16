@@ -1,11 +1,12 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'package:carenest_mobile/core/network/session_storage.dart';
+
 /// Lưu cache thông tin phiên đăng nhập trên thiết bị Mobile
-/// (Android SharedPreferences qua MethodChannel + fallback file cho Desktop/Test)
+/// (Android SharedPreferences qua MethodChannel, localStorage trên Web, và file cho Desktop/Test)
 /// để sau lần đăng nhập đầu tiên, mở lại ứng dụng không cần đăng nhập lại nếu chưa đăng xuất.
 class MobileSessionCache {
   MobileSessionCache._();
@@ -23,13 +24,15 @@ class MobileSessionCache {
     String? raw;
     if (useInMemoryOnlyForTests) {
       raw = _memoryJson;
+    } else if (kIsWeb) {
+      raw = await readFallbackSession() ?? _memoryJson;
     } else {
       try {
         raw = await _channel.invokeMethod<String>('readSession');
       } on MissingPluginException {
-        raw = await _readFallbackFile();
+        raw = await readFallbackSession() ?? _memoryJson;
       } on PlatformException {
-        raw = await _readFallbackFile();
+        raw = await readFallbackSession() ?? _memoryJson;
       }
     }
 
@@ -50,15 +53,19 @@ class MobileSessionCache {
     if (useInMemoryOnlyForTests) {
       return;
     }
+    if (kIsWeb) {
+      await writeFallbackSession(encoded);
+      return;
+    }
     try {
       await _channel.invokeMethod<bool>(
         'writeSession',
         <String, dynamic>{'json': encoded},
       );
     } on MissingPluginException {
-      await _writeFallbackFile(encoded);
+      await writeFallbackSession(encoded);
     } on PlatformException {
-      await _writeFallbackFile(encoded);
+      await writeFallbackSession(encoded);
     }
   }
 
@@ -67,54 +74,16 @@ class MobileSessionCache {
     if (useInMemoryOnlyForTests) {
       return;
     }
+    if (kIsWeb) {
+      await clearFallbackSession();
+      return;
+    }
     try {
       await _channel.invokeMethod<bool>('clearSession');
     } on MissingPluginException {
-      await _clearFallbackFile();
+      await clearFallbackSession();
     } on PlatformException {
-      await _clearFallbackFile();
-    }
-  }
-
-  File _resolveFallbackFile() {
-    final String baseDir = Platform.environment['USERPROFILE'] ??
-        Platform.environment['HOME'] ??
-        Directory.systemTemp.path;
-    return File('$baseDir${Platform.pathSeparator}.carenest_mobile_cache.json');
-  }
-
-  Future<String?> _readFallbackFile() async {
-    if (kIsWeb) return _memoryJson;
-    try {
-      final File file = _resolveFallbackFile();
-      if (await file.exists()) {
-        return await file.readAsString();
-      }
-    } catch (_) {
-      // Ignore filesystem errors in restricted test sandboxes
-    }
-    return _memoryJson;
-  }
-
-  Future<void> _writeFallbackFile(String content) async {
-    if (kIsWeb) return;
-    try {
-      final File file = _resolveFallbackFile();
-      await file.writeAsString(content, flush: true);
-    } catch (_) {
-      // Ignore filesystem errors
-    }
-  }
-
-  Future<void> _clearFallbackFile() async {
-    if (kIsWeb) return;
-    try {
-      final File file = _resolveFallbackFile();
-      if (await file.exists()) {
-        await file.delete();
-      }
-    } catch (_) {
-      // Ignore filesystem errors
+      await clearFallbackSession();
     }
   }
 }

@@ -239,7 +239,7 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
         item.latestActionTaken == 'FALSE_ALARM') {
       return const Color(0xFF64748B);
     }
-    if (item.isDispatched115) return AppColors.danger;
+    if (item.isDangerousOutcome) return AppColors.danger;
     if (item.alertStatus == 'RESOLVED') return AppColors.success;
     if (item.alertStatus == 'NEW') return AppColors.danger;
     return AppColors.warning;

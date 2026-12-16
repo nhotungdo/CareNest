@@ -56,6 +56,12 @@ public class MonitoringShift {
     @Column(name = "note", length = 255)
     private String note;
 
+    @Column(name = "check_in_at")
+    private LocalDateTime checkInAt;
+
+    @Column(name = "check_out_at")
+    private LocalDateTime checkOutAt;
+
     @OneToMany(mappedBy = "shift", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<MonitoringShiftElder> shiftElders = new ArrayList<>();
 
