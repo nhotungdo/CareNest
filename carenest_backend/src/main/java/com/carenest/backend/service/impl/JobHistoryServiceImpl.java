@@ -66,10 +66,8 @@ public class JobHistoryServiceImpl implements JobHistoryService {
         }
         var request = requests.findFamilyDraftForUpdate(bookingId, actor.id())
                 .orElseThrow(ResourceNotFoundException::new);
-        var family = request.getElder().getFamilyMember();
-        if (family == null || !actor.id().equals(family.getId())) {
-            throw new ResourceNotFoundException();
-        }
+        requests.findByIdAndFamilyMember_IdAndElder_FamilyMember_Id(bookingId, actor.id(), actor.id())
+                .orElseThrow(ResourceNotFoundException::new);
         if (!request.isReviewable()) {
             throw new ConflictException("Chỉ đánh giá được khi ca đã check-out và có báo cáo chăm sóc.");
         }

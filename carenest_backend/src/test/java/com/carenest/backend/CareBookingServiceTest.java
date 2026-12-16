@@ -10,6 +10,8 @@ import com.carenest.backend.entity.ServiceRequest;
 import com.carenest.backend.enums.ServiceRequestStatus;
 import com.carenest.backend.enums.UserRole;
 import com.carenest.backend.exception.ConflictException;
+import com.carenest.backend.exception.BadRequestException;
+import com.carenest.backend.service.CareBookingService.Paid;
 import com.carenest.backend.exception.ForbiddenException;
 import com.carenest.backend.exception.ResourceNotFoundException;
 import com.carenest.backend.repository.BookingPaymentAttemptRepository;
@@ -27,6 +29,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
+import org.springframework.context.ApplicationEventPublisher;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -38,7 +41,9 @@ class CareBookingServiceTest {
     private final BookingPaymentAttemptRepository payments = mock(BookingPaymentAttemptRepository.class);
     private final MockEnvironment environment = new MockEnvironment();
     private final ElderRepository elders = mock(ElderRepository.class);
-    private final CareBookingServiceImpl service = new CareBookingServiceImpl(requests, catalog, payments, environment, elders);
+    private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+    private final CareBookingServiceImpl service =
+            new CareBookingServiceImpl(requests, catalog, payments, environment, elders, events);
     private final CustomUserDetails actor = new CustomUserDetails("family", "000", UserRole.FAMILY_MEMBER, true, false, null);
     private final ServiceRequest request = new ServiceRequest();
     private final CatalogService option = new CatalogService();
@@ -101,6 +106,7 @@ class CareBookingServiceTest {
         assertThat(service.resolveDemo(actor, "request", second.payment().id(), DemoOutcome.FAILURE).paidAt())
                 .isEqualTo(paid.paidAt());
         assertThat(history).hasSize(2);
+        verify(events).publishEvent(new Paid("request"));
     }
 
     @Test
@@ -133,6 +139,17 @@ class CareBookingServiceTest {
         assertThatThrownBy(() -> service.confirm(actor, "request",
                 new Confirmation("catalog", 0, 60000, 30, start.plusHours(1), "Địa chỉ mẫu")))
                 .isInstanceOf(ConflictException.class);
+        assertThat(history).isEmpty();
+    }
+
+    @Test
+    void rejectsABookingLessThanTwoHoursAway() {
+        var soon = LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh")).plusMinutes(119);
+        request.setRequestedTime(soon);
+        var input = new Confirmation("catalog", 0, 60000, 30, soon, "Home address");
+        assertThatThrownBy(() -> service.confirm(actor, "request", input)).isInstanceOf(BadRequestException.class);
+        when(elders.findByIdAndFamilyMember_Id("elder", "family")).thenReturn(Optional.of(request.getElder()));
+        assertThatThrownBy(() -> service.create(actor, "elder", input)).isInstanceOf(BadRequestException.class);
         assertThat(history).isEmpty();
     }
 

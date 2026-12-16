@@ -69,6 +69,7 @@ class _BookingClient extends ApiClient {
       expect(body?['outcome'], 'SUCCESS');
       booking['payment'] = _payment('attempt-2', 'SUCCEEDED');
       booking['paidAt'] = '2029-12-31T08:00:00';
+      booking['matchingState'] = 'INVITING';
     }
     return Map.of(booking);
   }
@@ -132,5 +133,13 @@ void main() {
     await press('Giả lập thành công');
     expect(find.text('Biên nhận'), findsOneWidget);
     expect(find.text('Mã giao dịch demo · attempt-2'), findsOneWidget);
+    expect(find.text('Đang tìm người chăm sóc.'), findsOneWidget);
+
+    client.booking['matchingState'] = 'MATCHING_FAILED';
+    await press('Cập nhật phân công');
+    expect(
+      find.text('Đã hết hạn tìm người chăm sóc cho ca này.'),
+      findsOneWidget,
+    );
   });
 }

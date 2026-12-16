@@ -22,6 +22,8 @@ import java.util.List;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.env.Environment;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,6 +37,16 @@ public class CareBookingServiceImpl implements CareBookingService {
     private final BookingPaymentAttemptRepository payments;
     private final Environment environment;
     private final ElderRepository elders;
+    private final ApplicationEventPublisher events;
+
+    @Override
+    public List<MatchingNotice> matchingNotices(CustomUserDetails actor) {
+        requireFamily(actor);
+        return requests.findMatchingNotices(actor.id(), PageRequest.of(0, 50)).stream()
+                .map(r -> new MatchingNotice(r.getId(), r.getServiceName(), r.getRequestedTime(),
+                        r.getMatchingWarnedAt(), r.getMatchingFailedAt()))
+                .toList();
+    }
 
     @Override
     public List<ServiceOption> catalog(CustomUserDetails actor) {
@@ -107,8 +119,8 @@ public class CareBookingServiceImpl implements CareBookingService {
                 || service.getDurationMinutes() != input.durationMinutes()) {
             throw new ConflictException("Dịch vụ, giá hoặc thời lượng đã thay đổi. Vui lòng tải lại.");
         }
-        if (!input.startsAt().isAfter(time)) {
-            throw new BadRequestException("Giờ bắt đầu phải ở trong tương lai.");
+        if (input.startsAt().isBefore(time.withNano(0).plusHours(2))) {
+            throw new BadRequestException("Vui lòng đặt lịch trước giờ chăm sóc ít nhất 2 giờ.");
         }
         return service;
     }
@@ -119,6 +131,7 @@ public class CareBookingServiceImpl implements CareBookingService {
         if (manager == null) {
             throw new ConflictException("Hồ sơ người cao tuổi chưa có Manager điều phối.");
         }
+        request.setBookingConfirmedAt(time.withNano(0));
         request.setManager(manager);
         request.setCatalogService(service);
         request.setServiceName(service.getName());
@@ -171,6 +184,7 @@ public class CareBookingServiceImpl implements CareBookingService {
         if (outcome == DemoOutcome.SUCCESS) {
             attempt.setStatus(Status.SUCCEEDED);
             request.setPaidAt(time.withNano(0));
+            events.publishEvent(new Paid(request.getId()));
         } else {
             attempt.setStatus(Status.FAILED);
         }
@@ -191,7 +205,7 @@ public class CareBookingServiceImpl implements CareBookingService {
     private void requireApproved(ServiceRequest request) {
         var status = request.getStatus();
         if (status != ServiceRequestStatus.FAMILY_APPROVED && status != ServiceRequestStatus.ASSIGNED
-                && status != ServiceRequestStatus.IN_PROGRESS && status != ServiceRequestStatus.COMPLETED) {
+                && status != ServiceRequestStatus.COMPLETED) {
             throw new ConflictException("Yêu cầu chưa được gia đình duyệt.");
         }
     }
@@ -255,26 +269,6 @@ public class CareBookingServiceImpl implements CareBookingService {
                 ? Status.EXPIRED : attempt.getStatus();
     }
 
-    @Override
-    @Transactional(readOnly = true)
-    public List<CareNotice> careNotices(CustomUserDetails actor) {
-        requireFamily(actor);
-        return requests.recentCareActivity(actor.id(), org.springframework.data.domain.PageRequest.of(0, 30))
-                .stream().flatMap(request -> {
-                    var checkIn = careNotice(request, "CHECKED_IN", request.getCheckedInAt());
-                    return request.getCheckedOutAt() == null ? java.util.stream.Stream.of(checkIn)
-                            : java.util.stream.Stream.of(checkIn,
-                                    careNotice(request, "COMPLETED", request.getCheckedOutAt()));
-                })
-                .sorted(java.util.Comparator.comparing(CareNotice::time).reversed())
-                .limit(30).toList();
-    }
-
-    private CareNotice careNotice(ServiceRequest request, String type, LocalDateTime time) {
-        return new CareNotice(request.getId(), request.getServiceName(), request.getElder().getFullName(),
-                type, time);
-    }
-
     private Booking view(ServiceRequest request, BookingPaymentAttempt attempt, LocalDateTime time) {
         String address = request.getServiceAddress() == null ? request.getElder().getHomeAddress() : request.getServiceAddress();
         var service = requestService(request);
@@ -286,10 +280,7 @@ public class CareBookingServiceImpl implements CareBookingService {
                 request.getRequestedTime(), request.getScheduledEnd(), address, request.getBookedPriceVnd(),
                 request.getPaidAt(), confirmed(request), demoEnabled(),
                 attempt == null ? null : new Payment(attempt.getId(), status(attempt, time), attempt.getAmountVnd(), attempt.getExpiresAt()), option,
-                request.getCheckedInAt(), request.getCheckedOutAt(), request.getCareReport(),
-                request.careStatusAt(time), request.getCareProgress(),
-                request.getCaregiver() == null ? null : request.getCaregiver().getId(),
-                request.getCaregiver() == null ? null : request.getCaregiver().getFullName());
+                request.getMatchingState().name(), request.getMatchingWarnedAt());
     }
 
     private LocalDateTime now() {

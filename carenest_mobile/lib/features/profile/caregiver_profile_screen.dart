@@ -1,15 +1,14 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/network/api_client.dart';
 import 'package:carenest_mobile/core/network/carenest_session.dart';
 import 'package:carenest_mobile/core/routes/app_routes.dart';
 import 'package:carenest_mobile/features/caregiver_work/caregiver_job_labels.dart';
+import 'package:carenest_mobile/features/caregiver_work/caregiver_work_area_fields.dart';
 
 class CaregiverProfileScreen extends StatefulWidget {
   const CaregiverProfileScreen({
@@ -23,6 +22,13 @@ class CaregiverProfileScreen extends StatefulWidget {
   final bool fromRegistration;
   final bool redirectApprovedToHome;
 
+  static const documentLabels = {
+    'CERTIFICATE': 'Chứng chỉ chuyên môn',
+    'CRIMINAL_RECORD': 'Lý lịch tư pháp',
+    'CV': 'CV',
+    'LABOR_CONTRACT': 'Hợp đồng lao động',
+  };
+
   @override
   State<CaregiverProfileScreen> createState() => _CaregiverProfileScreenState();
 }
@@ -30,12 +36,7 @@ class CaregiverProfileScreen extends StatefulWidget {
 class _CaregiverProfileScreenState extends State<CaregiverProfileScreen>
     with WidgetsBindingObserver {
   static const _path = '/caregiver-profiles/me';
-  static const _documents = {
-    'CERTIFICATE': 'Chứng chỉ chuyên môn',
-    'CRIMINAL_RECORD': 'Lý lịch tư pháp',
-    'CV': 'CV',
-    'LABOR_CONTRACT': 'Hợp đồng lao động',
-  };
+  static const _documents = CaregiverProfileScreen.documentLabels;
   final _bio = TextEditingController();
   final _years = TextEditingController();
   final _skills = TextEditingController();
@@ -148,16 +149,11 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen>
     if (!mounted) return;
     final data = _unwrapProfile(result);
     if (await _openHomeIfApproved(data) || !mounted) return;
-    final catalog = await rootBundle.load('assets/vietnam_work_areas.json');
+    final areas = await CaregiverWorkAreaFields.loadAreas();
     if (!mounted) return;
     _bio.text = data['personalBio'] as String? ?? '';
     _years.text = data['experienceYears']?.toString() ?? '';
-    final catalogJson = utf8.decode(
-      catalog.buffer.asUint8List(catalog.offsetInBytes, catalog.lengthInBytes),
-    );
-    _workAreas = (jsonDecode(catalogJson) as Map<String, dynamic>).map(
-      (province, wards) => MapEntry(province, List<String>.from(wards as List)),
-    );
+    _workAreas = areas;
     _previousWorkArea = data['preferredWorkArea'] as String? ?? '';
     final parts = _previousWorkArea.split(', ');
     if (parts.length == 2 &&
@@ -405,53 +401,17 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen>
               Text('Khu vực muốn nhận việc (bắt buộc)', style: heading),
               if (_previousWorkArea.isNotEmpty)
                 Text('Khu vực đã lưu: $_previousWorkArea'),
-              InputDecorator(
-                decoration: _field('Tỉnh/thành phố', Icons.location_city),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    key: const ValueKey('work-area-province'),
-                    value: _province,
-                    hint: const Text('Chọn tỉnh/thành phố'),
-                    isExpanded: true,
-                    items: [
-                      for (final province in _workAreas.keys)
-                        DropdownMenuItem(
-                          value: province,
-                          child: Text(province),
-                        ),
-                    ],
-                    onChanged: canEdit
-                        ? (value) => setState(() {
-                            _province = value;
-                            _ward = null;
-                            _previousWorkArea = '';
-                          })
-                        : null,
-                  ),
-                ),
-              ),
-              InputDecorator(
-                decoration: _field('Phường/xã', Icons.location_on_outlined),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    key: const ValueKey('work-area-ward'),
-                    value: _ward,
-                    hint: Text(
-                      _province == null
-                          ? 'Chọn tỉnh/thành phố trước'
-                          : 'Chọn phường/xã',
-                    ),
-                    isExpanded: true,
-                    items: [
-                      for (final ward
-                          in _workAreas[_province] ?? const <String>[])
-                        DropdownMenuItem(value: ward, child: Text(ward)),
-                    ],
-                    onChanged: canEdit && _province != null
-                        ? (value) => setState(() => _ward = value)
-                        : null,
-                  ),
-                ),
+              CaregiverWorkAreaFields(
+                areas: _workAreas,
+                province: _province,
+                ward: _ward,
+                enabled: canEdit,
+                onProvinceChanged: (value) => setState(() {
+                  _province = value;
+                  _ward = null;
+                  _previousWorkArea = '';
+                }),
+                onWardChanged: (value) => setState(() => _ward = value),
               ),
             ]),
             _section([

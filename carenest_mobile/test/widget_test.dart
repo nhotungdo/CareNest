@@ -18,6 +18,7 @@ import 'package:carenest_mobile/features/elder/elder_form_screen.dart';
 import 'package:carenest_mobile/features/emergency/emergency_alert_popup.dart';
 import 'package:carenest_mobile/features/emergency/emergency_service.dart';
 import 'package:carenest_mobile/features/emergency/incident_report_screen.dart';
+import 'package:carenest_mobile/features/health/health_screen.dart';
 import 'package:carenest_mobile/features/home/caregiver_home_screen.dart';
 import 'package:carenest_mobile/features/home/home_screen.dart';
 import 'package:carenest_mobile/features/home/solo_elder_home_screen.dart';
@@ -422,9 +423,9 @@ void main() {
     expect(find.text('Bà Nguyễn Thị Lan'), findsOneWidget);
     expect(find.text('Xem Camera trực tiếp'), findsOneWidget);
     expect(find.text('Đồng hồ AI của Mẹ'), findsOneWidget);
-    expect(find.text('Yêu cầu từ Bác cần duyệt'), findsOneWidget);
+    expect(find.text('Yêu cầu cần duyệt'), findsOneWidget);
     expect(find.text('Duyệt lịch'), findsOneWidget);
-    expect(find.text('Dịch vụ hỗ trợ thêm'), findsOneWidget);
+    expect(find.text('Dịch vụ hỗ trợ thêm'), findsNothing);
     expect(find.text('Lịch AI tự nhắc'), findsOneWidget);
 
     // 2. Screen 3: Đặt & Duyệt dịch vụ (Figma 77:569)
@@ -439,7 +440,7 @@ void main() {
     // 3. Screen 4 & 5: Chỉ số & Hồ sơ
     await tester.tap(find.text('Chỉ số'));
     await tester.pumpAndSettle();
-    expect(find.text('Chi tiết Đồng hồ'), findsOneWidget);
+    expect(find.byType(HealthScreen), findsOneWidget);
 
     await tester.tap(find.text('Hồ sơ'));
     await tester.pumpAndSettle();
@@ -477,7 +478,7 @@ void main() {
     expect(find.text('Gia đình xác nhận và thanh toán'), findsOneWidget);
 
     // Family approval UI is completely absent for Solo Elder!
-    expect(find.text('Yêu cầu từ Bác cần duyệt'), findsNothing);
+    expect(find.text('Yêu cầu cần duyệt'), findsNothing);
     expect(find.text('Duyệt lịch'), findsNothing);
     expect(find.text('Đồng hồ AI của Mẹ'), findsNothing);
 
@@ -486,9 +487,9 @@ void main() {
     // Health tab in Solo Elder context
     await tester.tap(find.text('Sức khỏe'));
     await tester.pumpAndSettle();
-    expect(find.text('Đồng hồ của tôi'), findsOneWidget);
+    expect(find.byType(HealthScreen), findsOneWidget);
     expect(
-      find.text('14:15 · Đặt dịch vụ trực tiếp bằng giọng nói'),
+      find.text('14:15 · Yêu cầu đặt dịch vụ bằng giọng nói'),
       findsOneWidget,
     );
 

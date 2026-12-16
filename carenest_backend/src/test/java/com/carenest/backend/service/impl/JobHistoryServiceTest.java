@@ -35,6 +35,8 @@ class JobHistoryServiceTest {
     void ratesOnlyOnceAfterCheckoutWithAReportAndRejectsFractionalStars() {
         var request = booking();
         when(requests.findFamilyDraftForUpdate("job", actor.id())).thenReturn(Optional.of(request));
+        when(requests.findByIdAndFamilyMember_IdAndElder_FamilyMember_Id("job", actor.id(), actor.id()))
+                .thenReturn(Optional.of(request));
         var input = new ReviewInput(BigDecimal.valueOf(5), "  Tốt  ");
         assertThatThrownBy(() -> service.rate(actor, "job", input)).isInstanceOf(ConflictException.class);
         request.setCareReport(new ObjectMapper().createObjectNode().put("summary", "Chăm sóc"));

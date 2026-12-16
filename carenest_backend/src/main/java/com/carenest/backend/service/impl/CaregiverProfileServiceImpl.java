@@ -111,6 +111,19 @@ public class CaregiverProfileServiceImpl implements CaregiverProfileService {
 
     @Override
     @Transactional
+    public CaregiverProfileResponse updateWorkArea(CustomUserDetails actor, String workArea) {
+        Caregiver caregiver = lockOwn(actor);
+        if (caregiver.getRecruitmentStatus() != RecruitmentStatus.APPROVED) {
+            throw new ConflictException();
+        }
+        String area = requireWorkArea(workArea);
+        caregiver.setPreferredWorkArea(area);
+        caregiver.setRegistrationWorkAddress(area);
+        return response(caregiver);
+    }
+
+    @Override
+    @Transactional
     public CaregiverProfileResponse submit(CustomUserDetails actor, CaregiverProfileRequest request) {
         Caregiver caregiver = lockOwn(actor);
         if (caregiver.getSubmittedAt() != null && caregiver.getRecruitmentStatus() == RecruitmentStatus.PENDING) {
@@ -203,7 +216,11 @@ public class CaregiverProfileServiceImpl implements CaregiverProfileService {
         if (areaParts.length != 2 || areaParts[0].isBlank() || areaParts[1].isBlank()) {
             throw new BadRequestException("Chọn đủ tỉnh/thành phố và phường/xã muốn nhận việc.");
         }
-        return areaParts[0].strip() + ", " + areaParts[1].strip();
+        String area = areaParts[0].strip() + ", " + areaParts[1].strip();
+        if (area.length() > 255) {
+            throw new BadRequestException("Work area must be at most 255 characters.");
+        }
+        return area;
     }
 
     private void requireEditable(Caregiver caregiver) {

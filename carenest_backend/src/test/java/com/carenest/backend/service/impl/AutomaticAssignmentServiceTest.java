@@ -8,16 +8,20 @@ import com.carenest.backend.repository.*;
 import com.carenest.backend.security.CustomUserDetails;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDateTime;
+import java.sql.ResultSet;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -31,20 +35,26 @@ class AutomaticAssignmentServiceTest {
         assertThat(AutomaticAssignmentServiceImpl.distancePoints(null)).isZero();
     }
 
-    @Test
-    void expiresHighestRankAndConfirmsNextCaregiverWithoutMatchingSkills() {
-        var bookings = mock(ServiceRequestRepository.class);
-        var caregivers = mock(CaregiverRepository.class);
-        var offers = mock(AssignmentOfferRepository.class);
-        var schedule = mock(CaregiverSchedule.class);
-        var service = new AutomaticAssignmentServiceImpl(bookings, caregivers, offers, schedule, mock(JdbcTemplate.class));
+    private final ServiceRequestRepository bookings = mock(ServiceRequestRepository.class);
+    private final CaregiverRepository caregivers = mock(CaregiverRepository.class);
+    private final AssignmentOfferRepository offers = mock(AssignmentOfferRepository.class);
+    private final CaregiverSchedule schedule = mock(CaregiverSchedule.class);
+    private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
+    private final AutomaticAssignmentServiceImpl service =
+            new AutomaticAssignmentServiceImpl(bookings, caregivers, offers, schedule, jdbc);
+    private final ServiceRequest booking = new ServiceRequest();
+    private final List<AssignmentOffer> history = new ArrayList<>();
+    private final LocalDateTime time = LocalDateTime.now(CaregiverSchedule.WORK_ZONE).withNano(0);
+    private final Caregiver first = caregiver("first");
+    private final Caregiver second = caregiver("second");
+    private final Caregiver farther = caregiver("farther");
+
+    @BeforeEach
+    void setUp() {
         var manager = new Manager();
         manager.setId("manager");
         var elder = new Elder();
         elder.setManagedByManager(manager);
-        elder.setFullName("Người cao tuổi mẫu");
-        elder.setLocalEmergencyPhone("0900000030");
-        var booking = new ServiceRequest();
         booking.setId("booking");
         booking.setManager(manager);
         booking.setElder(elder);
@@ -53,70 +63,153 @@ class AutomaticAssignmentServiceTest {
         catalog.setServiceGroup(CaregiverSpecialtyGroup.PERSONAL_CARE);
         booking.setCatalogService(catalog);
         booking.setStatus(ServiceRequestStatus.FAMILY_APPROVED);
-        var start = LocalDateTime.now(CaregiverSchedule.WORK_ZONE).plusHours(1);
-        booking.setRequestedTime(start);
-        booking.setScheduledEnd(start.plusHours(1));
-        booking.setPaidAt(start.minusHours(2));
+        booking.setRequestedTime(time.plusHours(3));
+        booking.setScheduledEnd(time.plusHours(4));
+        booking.setPaidAt(time);
         booking.setBookedPriceVnd(100000L);
-        booking.setServiceAddress("Địa chỉ ca mẫu");
-        var first = caregiver("first");
-        var second = caregiver("second");
+        booking.setServiceAddress("site");
+        first.setRegistrationWorkAddress("site");
+        second.setRegistrationWorkAddress("site");
+        farther.setRegistrationWorkAddress("farther");
         var mapper = new ObjectMapper();
         first.setDesiredJobs(mapper.valueToTree(List.of("BATHING")));
         first.setSpecialtyGroups(mapper.valueToTree(List.of("PERSONAL_CARE")));
         first.setExperienceYears(3);
-        var history = new ArrayList<AssignmentOffer>();
+        coordinates("site", 0);
+        coordinates("farther", 0.036);
         when(bookings.findForAssignment("booking")).thenReturn(Optional.of(booking));
-        when(caregivers.findByRecruitmentStatus(RecruitmentStatus.APPROVED, Pageable.unpaged())).thenReturn(new PageImpl<>(List.of(second, first)));
+        when(caregivers.findByRecruitmentStatus(RecruitmentStatus.APPROVED, Pageable.unpaged()))
+                .thenReturn(new PageImpl<>(List.of(second, first, farther, caregiver("unknown"))));
         when(schedule.available(any(), any(), any())).thenReturn(true);
         when(offers.findByRequest_IdOrderByOfferedAtAscIdAsc("booking")).thenReturn(history);
-        when(offers.findByRequest_IdAndState("booking", State.PENDING)).thenAnswer(i ->
-                history.stream().filter(o -> o.getState() == State.PENDING).findFirst());
+        when(offers.findAllByRequest_IdAndState("booking", State.PENDING)).thenAnswer(i ->
+                history.stream().filter(o -> o.getState() == State.PENDING).toList());
         when(offers.save(any(AssignmentOffer.class))).thenAnswer(i -> {
             AssignmentOffer offer = i.getArgument(0);
             offer.setId("offer-" + history.size());
             history.add(offer);
+            when(offers.ownedBookingId(offer.getId(), offer.getCaregiver().getId())).thenReturn(Optional.of("booking"));
+            when(offers.findByIdAndCaregiver_Id(offer.getId(), offer.getCaregiver().getId())).thenReturn(Optional.of(offer));
             return offer;
         });
+    }
 
-        var managerActor = actor("manager", UserRole.MANAGER);
-        var progress = service.start(managerActor, "booking");
+    @SuppressWarnings("unchecked")
+    private void coordinates(String key, double longitude) {
+        when(jdbc.query(anyString(), any(RowMapper.class), eq(key))).thenAnswer(invocation -> {
+            var row = mock(ResultSet.class);
+            when(row.getDouble(2)).thenReturn(longitude);
+            RowMapper<?> mapper = invocation.getArgument(1);
+            return List.of(mapper.mapRow(row, 0));
+        });
+    }
+
+    @Test
+    void expandsOnlyAfterAllInvitesAreDeclinedAndRetriesAfterTheLastRadius() {
+        var progress = service.start(actor("manager", UserRole.MANAGER), "booking");
         assertThat(progress.state()).isEqualTo(MatchingState.INVITING);
-        assertThat(progress.history().getFirst().caregiverName()).isEqualTo("first");
-        assertThat(progress.history().getFirst().score()).isEqualTo(71);
-        service.start(managerActor, "booking");
-        assertThat(history).hasSize(1);
+        assertThat(progress.history()).extracting(o -> o.caregiverName()).containsExactly("first", "second");
+        assertThat(progress.history().getFirst().score()).isEqualTo(96);
+        assertThat(history.getFirst().getExpiresAt()).isEqualTo(history.getFirst().getOfferedAt().plusMinutes(5));
 
-        history.getFirst().setExpiresAt(start.minusHours(2));
-        service.expire("booking");
-        assertThat(history).extracting(AssignmentOffer::getState).containsExactly(State.EXPIRED, State.PENDING);
-        assertThat(history.getLast().getCaregiver()).isSameAs(second);
+        service.respond(actor("first", UserRole.CAREGIVER), "offer-0", false);
+        assertThat(history).hasSize(2);
+        service.respond(actor("second", UserRole.CAREGIVER), "offer-1", false);
+        assertThat(history.getLast().getCaregiver()).isSameAs(farther);
+        assertThat(history.getLast().getRound()).isEqualTo(2);
 
-        when(offers.ownedBookingId("offer-1", "second")).thenReturn(Optional.of("booking"));
+        service.respond(actor("farther", UserRole.CAREGIVER), "offer-2", false);
+        assertThat(booking.getMatchingStage()).isEqualTo(4);
+        assertThat(booking.getMatchingState()).isEqualTo(MatchingState.RETRY_WAIT);
+        assertThat(booking.getMatchingNextAt()).isEqualTo(booking.getMatchingWarnedAt().plusMinutes(30));
+
+        booking.setMatchingNextAt(time.minusSeconds(1));
+        service.process("booking");
+        assertThat(history).hasSize(5);
+        assertThat(history.getLast().getRound()).isEqualTo(5);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void usesFourRadiusAndWaitPairs(boolean near) {
+        booking.setRequestedTime(time.plusHours(near ? 3 : 13));
+        booking.setScheduledEnd(booking.getRequestedTime().plusHours(1));
+        second.setRegistrationWorkAddress("eight-km");
+        var fourth = caregiver("fourth");
+        fourth.setRegistrationWorkAddress("thirteen-km");
+        coordinates("eight-km", 0.072);
+        coordinates("thirteen-km", 0.117);
+        when(caregivers.findByRecruitmentStatus(RecruitmentStatus.APPROVED, Pageable.unpaged()))
+                .thenReturn(new PageImpl<>(List.of(first, second, farther, fourth)));
+        int[] waits = near ? new int[]{5, 5, 10, 10} : new int[]{10, 15, 20, 30};
+        var expectedOrder = List.of(first, farther, second, fourth);
+
+        service.process("booking");
+        for (int stage = 0; stage < waits.length; stage++) {
+            assertThat(history).hasSize(stage + 1);
+            var offer = history.getLast();
+            assertThat(offer.getCaregiver()).isSameAs(expectedOrder.get(stage));
+            assertThat(offer.getExpiresAt()).isEqualTo(offer.getOfferedAt().plusMinutes(waits[stage]));
+            service.respond(actor(offer.getCaregiver().getId(), UserRole.CAREGIVER), offer.getId(), false);
+        }
+        assertThat(booking.getMatchingState()).isEqualTo(MatchingState.RETRY_WAIT);
+        assertThat(booking.getMatchingWarnedAt() != null).isEqualTo(near);
+    }
+
+    @Test
+    void confirmsFirstValidAcceptanceAndClosesOtherInvites() {
+        service.process("booking");
         when(caregivers.findForUpdate("second")).thenReturn(Optional.of(second));
-        when(caregivers.findByIdAndAccountStatus("first", AccountStatus.ACTIVE)).thenReturn(Optional.of(first));
-        when(caregivers.findByIdAndAccountStatus("second", AccountStatus.ACTIVE)).thenReturn(Optional.of(second));
-        when(offers.findByIdAndCaregiver_Id("offer-0", "first")).thenReturn(Optional.of(history.getFirst()));
-        when(offers.findByIdAndCaregiver_Id("offer-1", "second")).thenReturn(Optional.of(history.getLast()));
-        var firstActor = actor("first", UserRole.CAREGIVER);
-        var secondActor = actor("second", UserRole.CAREGIVER);
-        assertThatThrownBy(() -> service.jobOffer(firstActor, "offer-1"))
-                .isInstanceOf(com.carenest.backend.exception.ResourceNotFoundException.class);
-        var expired = service.jobOffer(firstActor, "offer-0");
-        assertThat(expired.state()).isEqualTo(State.EXPIRED);
-        assertThat(expired.contactPhone()).isNull();
-        assertThat(expired.address()).isNull();
-        var pending = service.jobOffer(secondActor, "offer-1");
-        assertThat(pending.contactPhone()).isEqualTo("0900000030");
-        assertThat(pending.elderName()).isEqualTo("Người cao tuổi mẫu");
-        assertThat(pending.address()).isEqualTo("Địa chỉ ca mẫu");
-        assertThat(pending.priceVnd()).isEqualTo(100000L);
-        assertThat(service.respondToJob(secondActor, "offer-1", true).state())
-                .isEqualTo(State.ACCEPTED);
-        assertThat(service.respondToJob(secondActor, "offer-1", true).state())
-                .isEqualTo(State.ACCEPTED);
+        var actor = actor("second", UserRole.CAREGIVER);
+        assertThat(service.respond(actor, "offer-1", true).state()).isEqualTo(State.ACCEPTED);
+        assertThat(service.respond(actor, "offer-1", true).state()).isEqualTo(State.ACCEPTED);
+        assertThat(history.getFirst().getState()).isEqualTo(State.UNAVAILABLE);
         assertThat(booking.getCaregiver()).isSameAs(second);
         assertThat(booking.getMatchingState()).isEqualTo(MatchingState.CONFIRMED);
+    }
+
+    @Test
+    void advanceBookingWarnsAtTwelveHoursAndCannotAcceptAtDeadline() {
+        booking.setRequestedTime(time.plusHours(12));
+        booking.setScheduledEnd(time.plusHours(13));
+        service.process("booking");
+        assertThat(booking.getMatchingWarnedAt()).isNotNull();
+        assertThat(history.getFirst().getExpiresAt()).isEqualTo(history.getFirst().getOfferedAt().plusMinutes(10));
+
+        booking.setRequestedTime(time.plusHours(1));
+        when(caregivers.findForUpdate("first")).thenReturn(Optional.of(first));
+        assertThat(service.respond(actor("first", UserRole.CAREGIVER), "offer-0", true).state())
+                .isEqualTo(State.EXPIRED);
+        assertThat(history).extracting(AssignmentOffer::getState).containsOnly(State.EXPIRED);
+        assertThat(booking.getMatchingFailedAt()).isNotNull();
+        assertThat(booking.getMatchingState()).isEqualTo(MatchingState.MATCHING_FAILED);
+        assertThat(booking.getCaregiver()).isNull();
+    }
+
+    @Test
+    void waitsTwoHoursForAnAdvanceBookingWithoutCandidates() {
+        booking.setRequestedTime(time.plusHours(14));
+        booking.setScheduledEnd(time.plusHours(15));
+        when(schedule.available(any(), any(), any())).thenReturn(false);
+        service.process("booking");
+        assertThat(booking.getMatchingState()).isEqualTo(MatchingState.RETRY_WAIT);
+        assertThat(booking.getMatchingNextAt()).isBetween(time.plusHours(2), time.plusHours(2).plusSeconds(5));
+        assertThat(booking.getMatchingWarnedAt()).isNull();
+        assertThat(booking.getMatchingWarningDueAt()).isEqualTo(time.plusHours(2));
+    }
+
+    @Test
+    void capsRoundAtDeadlineAndClosesExpiredInvites() {
+        booking.setRequestedTime(time.plusHours(1).plusMinutes(2));
+        service.process("booking");
+        assertThat(history).hasSize(2);
+        assertThat(history.getFirst().getExpiresAt()).isEqualTo(time.plusMinutes(2));
+
+        booking.setMatchingNextAt(time.minusSeconds(1));
+        service.process("booking");
+        assertThat(history).extracting(AssignmentOffer::getState)
+                .containsExactly(State.EXPIRED, State.EXPIRED, State.PENDING);
+        assertThat(history.getLast().getCaregiver()).isSameAs(farther);
     }
 
     private static CustomUserDetails actor(String id, UserRole role) {

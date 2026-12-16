@@ -130,6 +130,7 @@ public class ServiceCoordinationServiceImpl implements ServiceCoordinationServic
         }
         var caregiver = caregivers.findForUpdate(input.caregiverId())
                 .orElseThrow(() -> new ConflictException("Người chăm sóc không còn đủ điều kiện."));
+        requireReady(request);
         if (!eligible(caregiver, request)) {
             throw new ConflictException("Người chăm sóc không còn đủ điều kiện hoặc đã bận.");
         }
@@ -169,8 +170,8 @@ public class ServiceCoordinationServiceImpl implements ServiceCoordinationServic
                 || !request.getScheduledEnd().isAfter(request.getRequestedTime())) {
             return "Booking thiếu dịch vụ, giá hoặc khung giờ hợp lệ.";
         }
-        if (!request.getRequestedTime().isAfter(LocalDateTime.now(CaregiverSchedule.WORK_ZONE))) {
-            return "Ca đã đến giờ bắt đầu.";
+        if (!request.getRequestedTime().minusHours(1).isAfter(LocalDateTime.now(CaregiverSchedule.WORK_ZONE))) {
+            return "Đã hết hạn phân công trước giờ chăm sóc.";
         }
         return null;
     }

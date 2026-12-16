@@ -10,6 +10,7 @@ import com.carenest.backend.enums.RecruitmentStatus;
 import com.carenest.backend.enums.UserRole;
 import com.carenest.backend.exception.BadRequestException;
 import com.carenest.backend.exception.ConflictException;
+import com.carenest.backend.exception.ForbiddenException;
 import com.carenest.backend.repository.CaregiverDocRepository;
 import com.carenest.backend.repository.CaregiverRepository;
 import com.carenest.backend.repository.ManagerRepository;
@@ -65,6 +66,8 @@ class CaregiverReviewTest {
         var resubmission = service.submit(owner, request);
         assertThatThrownBy(() -> service.save(owner, request)).isInstanceOf(ConflictException.class);
         assertThat(resubmission.recruitmentStatus()).isEqualTo(RecruitmentStatus.PENDING);
+        assertThatThrownBy(() -> service.updateWorkArea(owner, "Ward, City"))
+                .isInstanceOf(ConflictException.class);
         assertThat(service.read(reviewer, "caregiver").preferredWorkArea())
                 .isEqualTo("Phường Bến Thành, Thành phố Hồ Chí Minh");
         assertThat(resubmission.submittedAt()).isNotEqualTo(original);
@@ -77,5 +80,15 @@ class CaregiverReviewTest {
                 List.of("PERSONAL_CARE", "DAILY_LIVING")));
         assertThat(approval.recruitmentStatus()).isEqualTo(RecruitmentStatus.APPROVED);
         assertThat(caregiver.getApprovedByManager()).isSameAs(manager);
+
+        assertThatThrownBy(() -> service.updateWorkArea(reviewer, "Ward, City"))
+                .isInstanceOf(ForbiddenException.class);
+        assertThatThrownBy(() -> service.updateWorkArea(owner, "Ward"))
+                .isInstanceOf(BadRequestException.class);
+        var updated = service.updateWorkArea(owner, " New ward, New city ");
+        assertThat(updated.preferredWorkArea()).isEqualTo("New ward, New city");
+        assertThat(caregiver.getRegistrationWorkAddress()).isEqualTo(updated.preferredWorkArea());
+        assertThat(updated.recruitmentStatus()).isEqualTo(RecruitmentStatus.APPROVED);
+        assertThat(updated.reviewedAt()).isEqualTo(approval.reviewedAt());
     }
 }

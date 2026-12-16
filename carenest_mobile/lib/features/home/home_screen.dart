@@ -416,6 +416,81 @@ class _HomeDashboardTab extends StatefulWidget {
 
 class _HomeDashboardTabState extends State<_HomeDashboardTab> {
 
+  late Future<int> _pendingCount = _loadPendingCount();
+  Timer? _pendingTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    if (CareNestSession.instance.isAuthenticated) {
+      _pendingTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+        _refreshPendingCount();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _pendingTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant _HomeDashboardTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.activeElder?.id != widget.activeElder?.id) {
+      _pendingCount = _loadPendingCount();
+    }
+  }
+
+  void _refreshPendingCount() {
+    final count = _loadPendingCount();
+    setState(() {
+      _pendingCount = count;
+    });
+  }
+
+  Future<int> _loadPendingCount() async {
+    final elderId = widget.activeElder?.id;
+    if (elderId == null || !CareNestSession.instance.isAuthenticated) return 0;
+
+    var count = 0;
+    var page = 0;
+    int totalPages;
+    do {
+      final data = await ApiClient.instance.get(
+        '/service-requests?page=$page&size=20',
+      );
+      final items = (data['items'] as List? ?? const [])
+          .whereType<Map<String, dynamic>>();
+      count += items.where((item) =>
+          item['elderId'] == elderId &&
+          item['status'] == 'DRAFT_WAITING_FAMILY').length;
+      totalPages = (data['totalPages'] as num?)?.toInt() ?? 0;
+      page++;
+    } while (page < totalPages);
+    return count;
+  }
+
+  String get _reviewTitle {
+    final elder = widget.activeElder;
+    final relationship = elder?.relationshipWithFamily?.trim().toLowerCase();
+    final sender = switch (relationship) {
+      'bố ruột' => 'bố',
+      'mẹ ruột' => 'mẹ',
+      'con' || 'con trai' || 'con gái' => switch (elder?.gender) {
+        'MALE' => 'bố',
+        'FEMALE' => 'mẹ',
+        _ => elder?.displayName,
+      },
+      'con dâu' => elder?.gender == 'MALE' ? 'bố chồng' : 'mẹ chồng',
+      'con rể' => elder?.gender == 'MALE' ? 'bố vợ' : 'mẹ vợ',
+      null || '' || 'người giám hộ' => elder?.displayName,
+      _ => relationship,
+    };
+    return sender == null ? 'Yêu cầu cần duyệt' : 'Yêu cầu từ $sender cần duyệt';
+  }
+
 
   @override
   Widget build(BuildContext context) {
@@ -724,21 +799,45 @@ class _HomeDashboardTabState extends State<_HomeDashboardTab> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            'Yêu cầu từ Bác cần duyệt',
-                            style: TextStyle(
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFF7C2D12),
-                            ),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  _reviewTitle,
+                                  style: const TextStyle(
+                                    fontSize: 15.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF7C2D12),
+                                  ),
+                                ),
+                              ),
+                              FutureBuilder<int>(
+                                key: ValueKey(widget.activeElder?.id),
+                                future: _pendingCount,
+                                builder: (context, snapshot) {
+                                  final count = snapshot.data;
+                                  if (count == null) return const SizedBox.shrink();
+                                  return Semantics(
+                                    label: '$count yêu cầu cần duyệt',
+                                    excludeSemantics: true,
+                                    child: Badge(label: Text('$count')),
+                                  );
+                                },
+                              ),
+                            ],
                           ),
                           const SizedBox(height: 12),
                           FilledButton(
-                            onPressed: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => const DraftRequestsScreen(),
-                              ),
-                            ),
+                            onPressed: () async {
+                              await Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const DraftRequestsScreen(),
+                                ),
+                              );
+                              if (mounted) {
+                                _refreshPendingCount();
+                              }
+                            },
                             child: const Text('Duyệt lịch'),
                           ),
                         ],
@@ -746,104 +845,7 @@ class _HomeDashboardTabState extends State<_HomeDashboardTab> {
                     ),
                     const SizedBox(height: 16),
 
-                    // 4. Dịch vụ hỗ trợ thêm
-                    Container(
-                      padding: const EdgeInsets.all(17),
-                      decoration: BoxDecoration(
-                        color: AppColors.card,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: AppColors.cardBorder),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                width: 46,
-                                height: 46,
-                                decoration: BoxDecoration(
-                                  color: AppColors.mintBadge,
-                                  borderRadius: BorderRadius.circular(15),
-                                ),
-                                child: const Icon(
-                                  Icons.cleaning_services_outlined,
-                                  color: AppColors.primary,
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              const Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'Dịch vụ hỗ trợ thêm',
-                                      style: TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColors.textPrimary,
-                                      ),
-                                    ),
-                                    SizedBox(height: 3),
-                                    Text(
-                                      'Tắm rửa, dọn dẹp nhà cửa, hỗ trợ ăn uống',
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        color: AppColors.textSecondary,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 14),
-                          InkWell(
-                            onTap: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => const DraftRequestsScreen(),
-                                ),
-                              );
-                            },
-                            borderRadius: BorderRadius.circular(14),
-                            child: Container(
-                              height: 48,
-                              decoration: BoxDecoration(
-                                color: AppColors.mintBadge,
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                              child: const Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(
-                                    Icons.add_circle_outline_rounded,
-                                    size: 20,
-                                    color: AppColors.primary,
-                                  ),
-                                  SizedBox(width: 8),
-                                  Flexible(
-                                    child: Text(
-                                      'Xem yêu cầu chăm sóc',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 14.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColors.primary,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // 5. Lịch AI tự nhắc
+                    // Lịch AI tự nhắc
                     Container(
                       padding: const EdgeInsets.all(17),
                       decoration: BoxDecoration(

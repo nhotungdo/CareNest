@@ -1,8 +1,10 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
 
-import 'package:carenest_mobile/core/constants/app_colors.dart';
+import 'package:flutter/material.dart';
 import 'package:carenest_mobile/core/network/api_client.dart';
 import 'package:carenest_mobile/features/booking/care_booking_screen.dart';
+
+import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/features/camera/camera_screen.dart';
 import 'package:carenest_mobile/features/health/health_screen.dart';
 import 'package:carenest_mobile/shared/widgets/bottom_nav_bar.dart';
@@ -27,58 +29,88 @@ class NotificationScreen extends StatefulWidget {
 class _NotificationScreenState extends State<NotificationScreen> {
   String _filter = 'all'; // all | emergency | vital | payment
   bool _allRead = false;
-  late Future<dynamic> _careNotices;
+
+  List<Map<String, dynamic>> _matchingNotices = [];
+  Timer? _matchingRefresh;
+  bool _loadingNotices = false;
+  bool _matchingLoadFailed = false;
 
   @override
   void initState() {
     super.initState();
-    if (!widget.isSoloElder) _careNotices = _loadCareNotices();
+    _loadMatchingNotices();
+    _matchingRefresh = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => _loadMatchingNotices(),
+    );
   }
 
-  Future<dynamic> _loadCareNotices() =>
-      ApiClient.instance.getResult('/service-requests/care-notices');
+  @override
+  void dispose() {
+    _matchingRefresh?.cancel();
+    super.dispose();
+  }
 
-  Widget _careActivity() => FutureBuilder<dynamic>(
-    future: _careNotices,
-    builder: (context, snapshot) {
-      if (snapshot.hasError) {
-        return TextButton(
-          onPressed: () => setState(() => _careNotices = _loadCareNotices()),
-          child: const Text('Tải lại thông báo chăm sóc'),
-        );
-      }
-      final notices = snapshot.data as List? ?? const [];
-      return Column(
-        children: [
-          for (final item in notices.whereType<Map<String, dynamic>>())
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.volunteer_activism_outlined),
-                title: Text(
-                  item['type'] == 'COMPLETED'
-                      ? 'Đã hoàn thành ca chăm sóc'
-                      : 'Caregiver đã check-in',
-                ),
-                subtitle: Text("${item['elderName']} · ${item['serviceName']}"),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () async {
-                  await Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => CareBookingScreen(
-                        requestId: item['bookingId'] as String,
-                      ),
-                    ),
-                  );
-                  if (mounted) {
-                    setState(() => _careNotices = _loadCareNotices());
-                  }
-                },
-              ),
-            ),
-        ],
+  Future<void> _loadMatchingNotices() async {
+    if (_loadingNotices) return;
+    _loadingNotices = true;
+    try {
+      final result = await ApiClient.instance.getResult(
+        '/service-requests/matching-notices',
       );
-    },
-  );
+      final notices = (result.data as List).whereType<Map<String, dynamic>>();
+      if (!mounted) return;
+      setState(() {
+        _matchingLoadFailed = false;
+        _matchingNotices =
+            [
+              for (final booking in notices)
+                for (final key in ['failedAt', 'warnedAt'])
+                  if (booking[key] != null)
+                    <String, dynamic>{
+                      ...booking,
+                      'failed': key == 'failedAt',
+                      'sentAt': booking[key],
+                    },
+            ]..sort(
+              (a, b) =>
+                  b['sentAt'].toString().compareTo(a['sentAt'].toString()),
+            );
+      });
+    } catch (_) {
+      if (mounted) setState(() => _matchingLoadFailed = true);
+    } finally {
+      _loadingNotices = false;
+    }
+  }
+
+  Widget _matchingNotice(Map<String, dynamic> notice) {
+    final failed = notice['failed'] == true;
+    final start = DateTime.tryParse(notice['startsAt'].toString());
+    final time = start == null
+        ? ''
+        : ' · ${start.hour.toString().padLeft(2, '0')}:${start.minute.toString().padLeft(2, '0')} ${start.day}/${start.month}/${start.year}';
+    return Card(
+      child: ListTile(
+        leading: Icon(
+          failed ? Icons.event_busy : Icons.schedule,
+          color: failed ? AppColors.danger : AppColors.primary,
+        ),
+        title: Text(
+          failed
+              ? 'Đã hết hạn tìm người chăm sóc'
+              : 'Chưa tìm được người chăm sóc',
+        ),
+        subtitle: Text("${notice['serviceName']}$time"),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) =>
+                CareBookingScreen(requestId: notice['bookingId'] as String),
+          ),
+        ),
+      ),
+    );
+  }
 
   void _jumpToTab(int tabIndex) {
     Navigator.of(context).maybePop();
@@ -226,8 +258,15 @@ class _NotificationScreenState extends State<NotificationScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (!widget.isSoloElder && _filter == 'all')
-                          _careActivity(),
+                        if (_filter == 'all') ...[
+                          for (final notice in _matchingNotices)
+                            _matchingNotice(notice),
+                          if (_matchingLoadFailed)
+                            TextButton(
+                              onPressed: _loadMatchingNotices,
+                              child: const Text('Tải lại thông báo đặt lịch'),
+                            ),
+                        ],
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [

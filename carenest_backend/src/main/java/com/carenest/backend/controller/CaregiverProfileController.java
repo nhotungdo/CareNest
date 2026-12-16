@@ -2,6 +2,7 @@ package com.carenest.backend.controller;
 
 import com.carenest.backend.dto.request.CaregiverProfileRequest;
 import com.carenest.backend.dto.request.CaregiverReviewRequest;
+import com.carenest.backend.dto.request.CaregiverWorkAreaRequest;
 import com.carenest.backend.dto.response.ApiResponse;
 import com.carenest.backend.dto.response.CaregiverProfileResponse;
 import com.carenest.backend.enums.CaregiverDocType;
@@ -57,6 +58,13 @@ public class CaregiverProfileController {
     public ApiResponse<CaregiverProfileResponse> save(@AuthenticationPrincipal CustomUserDetails actor,
             @Valid @RequestBody CaregiverProfileRequest request) {
         return ApiResponse.ok(profiles.save(actor, request));
+    }
+
+    @PutMapping("/me/work-area")
+    @Operation(summary = "Update own work area after profile approval")
+    public ApiResponse<CaregiverProfileResponse> updateWorkArea(@AuthenticationPrincipal CustomUserDetails actor,
+            @Valid @RequestBody CaregiverWorkAreaRequest request) {
+        return ApiResponse.ok(profiles.updateWorkArea(actor, request.preferredWorkArea()));
     }
 
     @PutMapping(value = "/me/documents/{type}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
