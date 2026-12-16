@@ -291,6 +291,7 @@ public class SecurityConfig {
                             .requestMatchers(HttpMethod.POST,
                                     "/api/v1/watch/companion/sessions",
                                     "/api/v1/watch/companion/sessions/{sessionId}/turns/voice",
+                                    "/api/v1/watch/companion/transcribe",
                                     "/api/v1/watch/companion/sessions/{sessionId}/end")
                             .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/reminders", "/api/v1/reminders/{id}")

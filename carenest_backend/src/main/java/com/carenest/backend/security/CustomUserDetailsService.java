@@ -78,7 +78,6 @@ public class CustomUserDetailsService implements UserDetailsService {
             case FAMILY_MEMBER -> familyMembers.findByIdAndAccountStatus(id, AccountStatus.ACTIVE)
                     .map(this::principal);
             case ELDER -> elders.findByIdAndAccountStatus(id, AccountStatus.ACTIVE)
-                    .filter(e -> e.getPhone() != null && !e.getPhone().isBlank())
                     .map(this::principal);
             case CAREGIVER -> caregivers.findByIdAndAccountStatus(id, AccountStatus.ACTIVE)
                     .map(this::principal);
@@ -121,7 +120,12 @@ public class CustomUserDetailsService implements UserDetailsService {
     }
 
     private CustomUserDetails principal(Elder account) {
-        return new CustomUserDetails(account.getId(), account.getPhone(), UserRole.ELDER,
+        String identifier = (account.getPhone() != null && !account.getPhone().isBlank())
+                ? account.getPhone()
+                : ((account.getLocalEmergencyPhone() != null && !account.getLocalEmergencyPhone().isBlank())
+                        ? account.getLocalEmergencyPhone()
+                        : account.getId());
+        return new CustomUserDetails(account.getId(), identifier, UserRole.ELDER,
                 account.getAccountStatus() == AccountStatus.ACTIVE,
                 account.getAccountStatus() == AccountStatus.LOCKED, account.getPasswordHash(), account.getFullName());
     }

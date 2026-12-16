@@ -212,7 +212,7 @@ public class CompanionServiceImpl implements CompanionService {
 
         String elderText = (textOverride != null && !textOverride.isBlank())
                 ? textOverride.trim()
-                : speechClient.speechToText(audioBytes, voice.getLanguageCode()).trim();
+                : resolveAudioTranscript(audioBytes, voice.getLanguageCode());
         if (forceSos && elderText.isBlank()) {
             elderText = "Tôi khó chịu";
         }
@@ -313,6 +313,26 @@ public class CompanionServiceImpl implements CompanionService {
                 classification.intent().code(),
                 classification.severity().name(),
                 classification.action().code());
+    }
+
+    @Override
+    public String transcribeWatchAudio(CustomUserDetails actor, byte[] audioBytes) {
+        if (actor == null) {
+            throw new BadRequestException();
+        }
+        return resolveAudioTranscript(audioBytes, "vi-VN");
+    }
+
+    private String resolveAudioTranscript(byte[] audioBytes, String languageCode) {
+        if (audioBytes == null || audioBytes.length == 0) {
+            return "";
+        }
+        String sttText = speechClient.speechToText(audioBytes, languageCode);
+        if (sttText != null && !sttText.isBlank()) {
+            return sttText.trim();
+        }
+        String geminiText = geminiClient.transcribeAudio(audioBytes, "audio/wav", languageCode);
+        return geminiText != null ? geminiText.trim() : "";
     }
 
     @Override

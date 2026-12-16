@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -7,6 +9,7 @@ import 'package:carenest_watch/watch_home_screen.dart';
 
 class _FakeWatchApiClient extends WatchApiClient {
   String? lastTurnText;
+  Uint8List? lastTurnAudio;
   bool? lastForceSos;
   bool sessionStarted = false;
 
@@ -55,13 +58,33 @@ class _FakeWatchApiClient extends WatchApiClient {
   }
 
   @override
+  Future<Map<String, dynamic>> sendWatchAudioTurn({
+    required String sessionId,
+    required Uint8List audioBytes,
+    bool forceSos = false,
+  }) async {
+    lastTurnAudio = audioBytes;
+    lastForceSos = forceSos;
+    return <String, dynamic>{
+      'elderText': 'Hôm nay tôi thấy hơi mệt',
+      'replyText': 'Bố nghỉ ngơi chút nhé, con đang theo dõi ạ.',
+      'safetyEscalated': false,
+      'audioBase64': '',
+    };
+  }
+
+  @override
   Future<void> endWatchSession(String sessionId) async {}
 }
 
 class _FakeWatchAudioBridge extends WatchAudioBridge {
-  _FakeWatchAudioBridge({this.listenResult = 'UNAVAILABLE'});
+  _FakeWatchAudioBridge({
+    this.listenResult = 'UNAVAILABLE',
+    this.recordedWav,
+  });
 
   final String listenResult;
+  final Uint8List? recordedWav;
   final List<String> spokenTexts = <String>[];
   final List<String> chimes = <String>[];
 
@@ -83,6 +106,9 @@ class _FakeWatchAudioBridge extends WatchAudioBridge {
 
   @override
   Future<String> startListening() async => listenResult;
+
+  @override
+  Future<Uint8List?> recordAudioWav() async => recordedWav;
 
   @override
   Future<void> stopAudio() async {}
@@ -151,5 +177,65 @@ void main() {
 
     expect(api.lastTurnText, 'Hôm nay trời đẹp quá');
     expect(audio.spokenTexts, contains('Dạ con nghe rõ rồi ạ!'));
+  });
+
+  testWidgets('Watch falls back to mic WAV audio upload when SpeechRecognizer is unavailable',
+      (WidgetTester tester) async {
+    final _FakeWatchApiClient api = _FakeWatchApiClient();
+    final _FakeWatchAudioBridge audio = _FakeWatchAudioBridge(
+      listenResult: 'UNAVAILABLE',
+      recordedWav: Uint8List.fromList(<int>[1, 2, 3, 4]),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(useMaterial3: true),
+        home: WatchHomeScreen(apiClient: api, audioBridge: audio),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey<String>('watch-heart-button')));
+    await tester.pumpAndSettle();
+
+    expect(api.lastTurnAudio, Uint8List.fromList(<int>[1, 2, 3, 4]));
+    expect(audio.spokenTexts, contains('Bố nghỉ ngơi chút nhé, con đang theo dõi ạ.'));
+  });
+
+  testWidgets('Swiping left-to-right or system back navigates back smoothly inside WatchHomeScreen without exiting',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(450, 450);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final _FakeWatchApiClient api = _FakeWatchApiClient();
+    final _FakeWatchAudioBridge audio = _FakeWatchAudioBridge();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(useMaterial3: true),
+        home: WatchHomeScreen(apiClient: api, audioBridge: audio),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Swipe right-to-left to move from page 0 (Heart) -> page 1 (AI CareNest)
+    await tester.fling(find.byType(PageView), const Offset(-300, 0), 800);
+    await tester.pumpAndSettle();
+    expect(find.text('AI CareNest'), findsOneWidget);
+
+    // System back (e.g. left-edge swipe) should move back to page 0, NOT exit app
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey<String>('watch-heart-button')), findsOneWidget);
+
+    // Swipe right-to-left twice -> page 2 (Sinh hiệu), then swipe left-to-right smoothly back -> page 1
+    await tester.fling(find.byType(PageView), const Offset(-300, 0), 800);
+    await tester.pumpAndSettle();
+    await tester.fling(find.byType(PageView), const Offset(-300, 0), 800);
+    await tester.pumpAndSettle();
+    await tester.fling(find.byType(PageView), const Offset(300, 0), 800);
+    await tester.pumpAndSettle();
+    expect(find.text('AI CareNest'), findsOneWidget);
   });
 }

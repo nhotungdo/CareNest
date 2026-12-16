@@ -249,6 +249,7 @@ class ApiSecurityTest {
                 "/watch/companion/bootstrap",
                 "/watch/companion/sessions",
                 "/watch/companion/sessions/{sessionId}/turns/voice",
+                "/watch/companion/transcribe",
                 "/watch/companion/sessions/{sessionId}/end",
                 "/admin/ai/voices",
                 "/admin/ai/prompts",
@@ -1471,6 +1472,116 @@ class ApiSecurityTest {
         verify(elders).save(elderCaptor.capture());
         assertThat(elderCaptor.getValue().getId()).isEqualTo(ELDER_ID);
         assertThat(elderCaptor.getValue().getGuardians()).hasSize(2);
+    }
+
+    @Test
+    void watchLoginUsesElderPhoneFirstAndFallsBackToGuardianOrEmergencyPhone() throws Exception {
+        Elder directElder = new Elder();
+        directElder.setId(ELDER_ID);
+        directElder.setFullName("Ông Trần Văn Bình");
+        directElder.setPhone("0918800001");
+        directElder.setAccountStatus(AccountStatus.ACTIVE);
+        when(elders.findByPhone("0918800001")).thenReturn(Optional.of(directElder));
+
+        mvc.perform(post("/api/v1/auth/watch-login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"phone":"0918800001"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accountId").value(ELDER_ID))
+                .andExpect(jsonPath("$.data.role").value("ELDER"))
+                .andExpect(jsonPath("$.data.identifier").value("0918800001"));
+
+        // Fallback via guardian.phone when elder.phone is NULL (and subsequent JWT call still works)
+        FamilyMember guardian = activeFamily();
+        guardian.setPhone("0325634701");
+        Elder linkedElderWithoutPhone = new Elder();
+        linkedElderWithoutPhone.setId("e1111111-1111-1111-1111-111111111111");
+        linkedElderWithoutPhone.setFullName("Bà Phạm Thị Hồng Giang");
+        linkedElderWithoutPhone.setLocalEmergencyPhone("0325634701");
+        linkedElderWithoutPhone.setAccountStatus(AccountStatus.ACTIVE);
+
+        when(elders.findByPhone("0325634701")).thenReturn(Optional.empty());
+        when(families.findByPhone("0325634701")).thenReturn(Optional.of(guardian));
+        when(elders.findAllByGuardianId(ACCOUNT_ID)).thenReturn(List.of(linkedElderWithoutPhone));
+        when(elders.findByIdAndAccountStatus(linkedElderWithoutPhone.getId(), AccountStatus.ACTIVE))
+                .thenReturn(Optional.of(linkedElderWithoutPhone));
+
+        String responseBody = mvc.perform(post("/api/v1/auth/watch-login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"phone":"0325634701"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accountId").value(linkedElderWithoutPhone.getId()))
+                .andExpect(jsonPath("$.data.role").value("ELDER"))
+                .andExpect(jsonPath("$.data.identifier").value("0325634701"))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        String watchToken = com.fasterxml.jackson.databind.json.JsonMapper.builder().build()
+                .readTree(responseBody).path("data").path("accessToken").asText();
+        when(vitalRecords.findByElder_IdAndSmartwatch_Elder_IdOrderByMeasuredAtDesc(
+                eq(linkedElderWithoutPhone.getId()), eq(linkedElderWithoutPhone.getId()), any()))
+                .thenReturn(Page.empty());
+
+        mvc.perform(get("/api/v1/vital-records")
+                        .param("elderId", linkedElderWithoutPhone.getId())
+                        .header("Authorization", "Bearer " + watchToken))
+                .andExpect(status().isOk());
+
+        // Fallback via local_emergency_phone when no guardian matches
+        Elder emergencyElder = new Elder();
+        emergencyElder.setId("e2222222-2222-2222-2222-222222222222");
+        emergencyElder.setFullName("Bà Lê Thị Mai");
+        emergencyElder.setLocalEmergencyPhone("0908887777");
+        emergencyElder.setAccountStatus(AccountStatus.ACTIVE);
+        when(elders.findByPhone("0908887777")).thenReturn(Optional.empty());
+        when(families.findByPhone("0908887777")).thenReturn(Optional.empty());
+        when(elders.findAllByLocalEmergencyPhoneOrderByCreatedAtDesc("0908887777"))
+                .thenReturn(List.of(emergencyElder));
+
+        mvc.perform(post("/api/v1/auth/watch-login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"phone":"0908887777"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accountId").value(emergencyElder.getId()));
+    }
+
+    @Test
+    void createElderPersistsOptionalElderPhone() throws Exception {
+        FamilyMember guardian = activeFamily();
+        when(families.findById(ACCOUNT_ID)).thenReturn(Optional.of(guardian));
+        when(elders.findByDateOfBirth(LocalDate.of(1952, 5, 10))).thenReturn(List.of());
+        when(elders.findByPhone("0918800002")).thenReturn(Optional.empty());
+        when(elders.save(any(Elder.class))).thenAnswer(inv -> {
+            Elder e = inv.getArgument(0);
+            if (e.getId() == null) {
+                e.setId(ELDER_ID);
+            }
+            return e;
+        });
+
+        mvc.perform(post("/api/v1/elders")
+                        .header("Authorization", bearer())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName": "Nguyễn Thị Lan",
+                                  "dateOfBirth": "1952-05-10",
+                                  "gender": "FEMALE",
+                                  "relationshipWithFamily": "Mẹ ruột",
+                                  "homeAddress": "128 Võ Văn Tần, Quận 3",
+                                  "localEmergencyPhone": "0912345678",
+                                  "phone": "0918800002"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.phone").value("0918800002"));
     }
 
     private String bearer() {

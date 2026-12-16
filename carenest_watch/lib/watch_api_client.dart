@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 class WatchApiException implements Exception {
   const WatchApiException({required this.message, this.statusCode});
@@ -187,6 +188,42 @@ class WatchApiClient {
     return (res['data'] as Map<String, dynamic>?) ?? <String, dynamic>{};
   }
 
+  /// Gửi đoạn ghi âm WAV từ micro đồng hồ để Backend nhận dạng giọng nói tiếng Việt và trả lời AI.
+  Future<Map<String, dynamic>> sendWatchAudioTurn({
+    required String sessionId,
+    required Uint8List audioBytes,
+    bool forceSos = false,
+  }) async {
+    await ensurePairedSession();
+    final Map<String, dynamic> res = await _postMultipart(
+      '/watch/companion/sessions/$sessionId/turns/voice',
+      fields: <String, String>{
+        'forceSos': forceSos.toString(),
+      },
+      fileField: 'audio',
+      fileName: 'watch_voice.wav',
+      fileMimeType: 'audio/wav',
+      fileBytes: audioBytes,
+    );
+    return (res['data'] as Map<String, dynamic>?) ?? <String, dynamic>{};
+  }
+
+  /// Chuyển audio WAV từ micro đồng hồ thành văn bản tiếng Việt qua Backend.
+  Future<String> transcribeWatchAudio(Uint8List audioBytes) async {
+    await ensurePairedSession();
+    final Map<String, dynamic> res = await _postMultipart(
+      '/watch/companion/transcribe',
+      fields: const <String, String>{},
+      fileField: 'audio',
+      fileName: 'watch_voice.wav',
+      fileMimeType: 'audio/wav',
+      fileBytes: audioBytes,
+    );
+    final Map<String, dynamic> data =
+        (res['data'] as Map<String, dynamic>?) ?? <String, dynamic>{};
+    return ((data['transcript'] as String?) ?? '').trim();
+  }
+
   Future<void> endWatchSession(String sessionId) async {
     if (sessionId.isEmpty || !isPaired) return;
     await _send('POST', '/watch/companion/sessions/$sessionId/end');
@@ -368,6 +405,10 @@ class WatchApiClient {
   Future<Map<String, dynamic>> _postMultipart(
     String path, {
     required Map<String, String> fields,
+    String? fileField,
+    String? fileName,
+    String? fileMimeType,
+    Uint8List? fileBytes,
   }) async {
     final Uri uri = Uri.parse('$baseUrl$path');
     final String boundary =
@@ -382,15 +423,27 @@ class WatchApiClient {
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $_token');
     }
 
-    final StringBuffer buffer = StringBuffer();
+    final BytesBuilder payload = BytesBuilder(copy: false);
     for (final MapEntry<String, String> entry in fields.entries) {
-      buffer
-        ..write('--$boundary\r\n')
-        ..write('Content-Disposition: form-data; name="${entry.key}"\r\n\r\n')
-        ..write('${entry.value}\r\n');
+      payload.add(utf8.encode(
+        '--$boundary\r\n'
+        'Content-Disposition: form-data; name="${entry.key}"\r\n\r\n'
+        '${entry.value}\r\n',
+      ));
     }
-    buffer.write('--$boundary--\r\n');
-    request.add(utf8.encode(buffer.toString()));
+    if (fileField != null && fileBytes != null && fileBytes.isNotEmpty) {
+      final String name = fileName ?? 'audio.wav';
+      final String mime = fileMimeType ?? 'audio/wav';
+      payload.add(utf8.encode(
+        '--$boundary\r\n'
+        'Content-Disposition: form-data; name="$fileField"; filename="$name"\r\n'
+        'Content-Type: $mime\r\n\r\n',
+      ));
+      payload.add(fileBytes);
+      payload.add(utf8.encode('\r\n'));
+    }
+    payload.add(utf8.encode('--$boundary--\r\n'));
+    request.add(payload.takeBytes());
 
     return _decode(await request.close());
   }

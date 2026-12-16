@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
@@ -282,6 +283,31 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
         v == 'NO_SPEECH';
   }
 
+  /// Nghe giọng nói qua SpeechRecognizer; nếu thiết bị không có RecognitionService
+  /// thì ghi âm WAV trực tiếp từ micro đồng hồ và chuyển văn bản qua Backend.
+  Future<String> _listenTextWithAudioFallback() async {
+    final String direct = (await _audio
+            .startListening()
+            .timeout(const Duration(seconds: 12), onTimeout: () => ''))
+        .trim();
+    if (direct != 'UNAVAILABLE') {
+      return direct;
+    }
+    final Uint8List? wavBytes = await _audio.recordAudioWav();
+    if (wavBytes == null) {
+      return 'UNAVAILABLE';
+    }
+    if (wavBytes.isEmpty) {
+      return 'NO_SPEECH';
+    }
+    try {
+      final String transcript = await _api.transcribeWatchAudio(wavBytes);
+      return transcript.isEmpty ? 'NO_SPEECH' : transcript;
+    } catch (_) {
+      return 'NETWORK_ERROR';
+    }
+  }
+
   Future<void> _tapVerificationOutcome(String outcome) async {
     final String? alertId = _activeVerifyAlertId;
     if (alertId == null || alertId.isEmpty) return;
@@ -356,10 +382,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
       await _audio.playChime('listen');
       await Future<void>.delayed(const Duration(milliseconds: 220));
       if (!mounted || _verifyAnsweredByTap) return;
-      final String reply = (await _audio
-              .startListening()
-              .timeout(const Duration(seconds: 12), onTimeout: () => ''))
-          .trim();
+      final String reply = await _listenTextWithAudioFallback();
       if (!mounted || _verifyAnsweredByTap) return;
 
       if (_isSpeechSentinel(reply)) {
@@ -430,10 +453,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
       });
       await _audio.playChime('listen');
       await Future<void>.delayed(const Duration(milliseconds: 220));
-      final String elderReply = (await _audio
-              .startListening()
-              .timeout(const Duration(seconds: 12), onTimeout: () => ''))
-          .trim();
+      final String elderReply = await _listenTextWithAudioFallback();
       if (!mounted) return;
       if (!_isSpeechSentinel(elderReply) && sessionId.isNotEmpty) {
         await _api.sendVoiceSupportMessage(
@@ -714,9 +734,53 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
       if (!mounted) return;
     }
 
-    final String spoken = await _audio.startListening();
+    String spoken = await _audio.startListening();
+    Uint8List? recordedWav;
+    if (spoken == 'UNAVAILABLE') {
+      recordedWav = await _audio.recordAudioWav();
+    }
     if (!mounted) return;
     setState(() => _isListening = false);
+
+    if (spoken == 'UNAVAILABLE' && recordedWav != null) {
+      if (recordedWav.isEmpty) {
+        setState(() => _statusText = 'Chưa nghe rõ, chạm ♥ nói lại');
+        return;
+      }
+      if (_activeStaffVoiceSessionId != null &&
+          _activeStaffVoiceSessionId!.isNotEmpty) {
+        setState(() {
+          _isBusy = true;
+          _statusText = 'Đang gửi tới Staff...';
+        });
+        try {
+          final String transcript =
+              await _api.transcribeWatchAudio(recordedWav);
+          if (!mounted) return;
+          if (transcript.isEmpty) {
+            setState(() => _statusText = 'Chưa nghe rõ, chạm ♥ nói lại');
+            return;
+          }
+          setState(() => _lastElderText = transcript);
+          await _api.sendVoiceSupportMessage(
+            sessionId: _activeStaffVoiceSessionId!,
+            messageText: transcript,
+          );
+          if (mounted) {
+            setState(() => _statusText = 'Đã gửi Staff: "$transcript"');
+          }
+        } catch (_) {
+          if (mounted) {
+            setState(() => _statusText = 'Lỗi gửi tới Staff, thử lại');
+          }
+        } finally {
+          if (mounted) setState(() => _isBusy = false);
+        }
+        return;
+      }
+      await _sendAudioQuestion(recordedWav);
+      return;
+    }
 
     if (spoken == 'PERMISSION_DENIED') {
       setState(() => _statusText = 'Cần cấp quyền Micro để nói');
@@ -773,35 +837,79 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
     await _openQuickAskSheet();
   }
 
+  Future<void> _sendAudioQuestion(Uint8List audioBytes) async {
+    await _executeWatchTurn(
+      busyStatus: 'Đang nhận dạng & trả lời...',
+      runTurn: () => _api.sendWatchAudioTurn(
+        sessionId: _sessionId!,
+        audioBytes: audioBytes,
+      ),
+      handleEmptyTranscript: true,
+    );
+  }
+
   Future<void> _sendQuestion(String text, {bool forceSos = false}) async {
     final String trimmed = text.trim();
     if (trimmed.isEmpty && !forceSos) return;
     final String spoken = trimmed.isNotEmpty ? trimmed : 'Tôi khó chịu';
-
-    setState(() {
-      _isBusy = true;
-      _lastElderText = spoken;
-      _statusText = forceSos ? 'Đang gửi SOS...' : 'AI đang trả lời...';
-    });
-
     if (forceSos) {
       unawaited(_audio.playChime('sos'));
     }
-
-    try {
-      await _ensureSession();
-      final Map<String, dynamic> res = await _api.sendWatchTurn(
+    await _executeWatchTurn(
+      initialElderText: spoken,
+      busyStatus: forceSos ? 'Đang gửi SOS...' : 'AI đang trả lời...',
+      forceSos: forceSos,
+      runTurn: () => _api.sendWatchTurn(
         sessionId: _sessionId!,
         textOverride: spoken,
         forceSos: forceSos,
-      );
+      ),
+    );
+  }
+
+  Future<void> _executeWatchTurn({
+    required String busyStatus,
+    required Future<Map<String, dynamic>> Function() runTurn,
+    String? initialElderText,
+    bool forceSos = false,
+    bool handleEmptyTranscript = false,
+  }) async {
+    setState(() {
+      _isBusy = true;
+      if (initialElderText != null) {
+        _lastElderText = initialElderText;
+      }
+      _statusText = busyStatus;
+    });
+
+    try {
+      await _ensureSession();
+      final Map<String, dynamic> res = await runTurn();
       if (!mounted) return;
+      final String elderText =
+          ((res['elderText'] as String?) ?? initialElderText ?? '').trim();
       final bool escalated = res['safetyEscalated'] == true || forceSos;
       final String reply = (res['replyText'] as String?) ??
           'Dạ $_pronoun đã ghi nhận rồi ạ.';
       final String audioB64 = (res['audioBase64'] as String?) ?? '';
+      if (handleEmptyTranscript && elderText.isEmpty) {
+        setState(() {
+          _connected = true;
+          _statusText = 'Chưa nghe rõ, chạm ♥ nói lại';
+        });
+        await _audio.speak(
+          reply,
+          speechRate: _speechRate,
+          volumeLevel: _volumeLevel,
+          audioBase64: audioB64,
+        );
+        return;
+      }
       setState(() {
         _connected = true;
+        if (elderText.isNotEmpty) {
+          _lastElderText = elderText;
+        }
         _sosTriggered = escalated;
         _lastAiReply = reply;
         _statusText =
@@ -935,8 +1043,20 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
             ? const Color(0xFFF43F5E)
             : const Color(0xFF2D6A62));
 
-    return Scaffold(
-      backgroundColor: const Color(0xFF080C0B),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (bool didPop, Object? result) {
+        if (didPop) return;
+        if (_activeReminder != null) {
+          setState(() => _activeReminder = null);
+          return;
+        }
+        if (_pageIndex > 0) {
+          _goToPage(_pageIndex - 1);
+        }
+      },
+      child: Scaffold(
+        backgroundColor: const Color(0xFF080C0B),
       body: LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) {
           final double side = constraints.biggest.shortestSide;
@@ -956,6 +1076,9 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
                   children: [
                     PageView(
                       controller: _pageController,
+                      physics: const PageScrollPhysics(
+                        parent: BouncingScrollPhysics(),
+                      ),
                       onPageChanged: (int idx) {
                         setState(() => _pageIndex = idx);
                         if (idx == 2) {
@@ -1009,6 +1132,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
             ),
           );
         },
+      ),
       ),
     );
   }

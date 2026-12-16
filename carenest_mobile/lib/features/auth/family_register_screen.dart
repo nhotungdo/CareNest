@@ -46,6 +46,7 @@ class _FamilyRegisterScreenState extends State<FamilyRegisterScreen> {
   );
   final TextEditingController _relationshipCtrl = TextEditingController();
   final TextEditingController _addressCtrl = TextEditingController();
+  final TextEditingController _elderPhoneCtrl = TextEditingController();
   String _elderGender = 'FEMALE';
 
   final GlobalKey<FormFieldState<String>> _genderFieldKey =
@@ -391,6 +392,7 @@ class _FamilyRegisterScreenState extends State<FamilyRegisterScreen> {
     _dobCtrl.dispose();
     _relationshipCtrl.dispose();
     _addressCtrl.dispose();
+    _elderPhoneCtrl.dispose();
     super.dispose();
   }
 
@@ -430,6 +432,8 @@ class _FamilyRegisterScreenState extends State<FamilyRegisterScreen> {
       return;
     }
     final String familyName = _familyMemberNameCtrl.text.trim();
+    final String cleanElderPhone =
+        _elderPhoneCtrl.text.replaceAll(RegExp(r'\s+'), '').trim();
     const String accountType = 'FAMILY_MEMBER';
 
     final Map<String, dynamic> payload = <String, dynamic>{
@@ -442,6 +446,7 @@ class _FamilyRegisterScreenState extends State<FamilyRegisterScreen> {
       'elderAge': computedAge,
       'elderGender': elderGender,
       'elderHomeAddress': _addressCtrl.text.trim(),
+      if (cleanElderPhone.isNotEmpty) 'elderPhone': cleanElderPhone,
       'familyMemberName': familyName,
       'relationshipWithFamily': relationship,
       'familyMemberPhone': activePhone,
@@ -855,6 +860,33 @@ class _FamilyRegisterScreenState extends State<FamilyRegisterScreen> {
                                 (v == null || v.trim().isEmpty)
                                 ? 'Vui lòng nhập địa chỉ nhận dịch vụ'
                                 : null,
+                          ),
+                          const SizedBox(height: 12),
+                          const AuthFieldLabel(
+                            'SĐT Người cao tuổi (đăng nhập đồng hồ — không bắt buộc)',
+                          ),
+                          const SizedBox(height: 6),
+                          TextFormField(
+                            key: const ValueKey<String>('elder-phone-field'),
+                            controller: _elderPhoneCtrl,
+                            keyboardType: TextInputType.phone,
+                            textInputAction: TextInputAction.done,
+                            style: AppTextStyles.inputText,
+                            decoration: buildAuthInputDecoration(
+                              context: context,
+                              hintText: '0918800001 (để trống nếu dùng SĐT người thân)',
+                              prefixIcon: Icons.watch_outlined,
+                              borderRadius: 14,
+                            ),
+                            validator: (String? v) {
+                              final String clean =
+                                  (v ?? '').replaceAll(RegExp(r'\s+'), '').trim();
+                              if (clean.isEmpty) return null;
+                              if (!RegExp(r'^0\d{9}$').hasMatch(clean)) {
+                                return 'SĐT phải gồm 10 chữ số bắt đầu bằng 0';
+                              }
+                              return null;
+                            },
                           ),
                           const SizedBox(height: 14),
                           const AuthFieldLabel(

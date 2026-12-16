@@ -22,7 +22,9 @@ public record ElderUpsertRequest(
         @Pattern(regexp = "^$|^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$") String assignedStaffId,
         @Pattern(regexp = "^$|^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$") String familyMemberId,
         @Size(max = 10) List<@Valid EmergencyContactRequest> emergencyContacts,
-        @Size(max = 10) List<@Pattern(regexp = "^0\\d{9}$", message = "Số điện thoại người giám hộ phải bắt đầu bằng số 0 và gồm 10 chữ số") String> coGuardianPhones) {
+        @Size(max = 10) List<@Pattern(regexp = "^0\\d{9}$", message = "Số điện thoại người giám hộ phải bắt đầu bằng số 0 và gồm 10 chữ số") String> coGuardianPhones,
+        @Pattern(regexp = "^(|0\\d{9})$", message = "Số điện thoại người cao tuổi phải bắt đầu bằng số 0 và gồm 10 chữ số")
+        String phone) {
 
     public ElderUpsertRequest(
             String fullName,
@@ -33,6 +35,6 @@ public record ElderUpsertRequest(
             String medicalHistoryNotes,
             String localEmergencyPhone) {
         this(fullName, dateOfBirth, gender, relationshipWithFamily, homeAddress, medicalHistoryNotes,
-                localEmergencyPhone, null, null, null, null, null);
+                localEmergencyPhone, null, null, null, null, null, null);
     }
 }

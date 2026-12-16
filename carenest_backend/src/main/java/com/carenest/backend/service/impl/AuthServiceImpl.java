@@ -58,6 +58,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
@@ -174,14 +175,16 @@ public class AuthServiceImpl implements AuthService {
         String phone = validateStrictPhone(request.phone());
         String attemptKey = attemptKey("WATCH_ELDER", phone);
         assertNotRateLimited(attemptKey);
-        Elder elder = elders.findByPhone(phone).orElse(null);
+        Optional<Elder> byOwnPhone = elders.findByPhone(phone);
+        Elder elder = byOwnPhone.orElseGet(() -> findWatchFallbackElder(phone));
         if (elder == null || elder.getAccountStatus() != AccountStatus.ACTIVE) {
             recordFailedLogin(attemptKey);
             throw new UnauthorizedException();
         }
+        String identifier = hasText(elder.getPhone()) ? elder.getPhone() : phone;
         CustomUserDetails user = new CustomUserDetails(
                 elder.getId(),
-                elder.getPhone(),
+                identifier,
                 UserRole.ELDER,
                 true,
                 false,
@@ -190,6 +193,34 @@ public class AuthServiceImpl implements AuthService {
         user.eraseCredentials();
         failedLogins.remove(attemptKey);
         return issueAuthResponse(user, PERSISTENT_SESSION_EXPIRATION_MS);
+    }
+
+    /**
+     * Fallback khi đăng nhập đồng hồ: nếu chưa có hồ sơ nào gắn trực tiếp `elders.phone`,
+     * tìm hồ sơ Người cao tuổi đang ACTIVE chưa có `elders.phone` thông qua `guardian.phone`
+     * hoặc `elders.local_emergency_phone`.
+     */
+    private Elder findWatchFallbackElder(String phone) {
+        FamilyMember guardian = familyMembers.findByPhone(phone).orElse(null);
+        if (guardian != null && guardian.getAccountStatus() == AccountStatus.ACTIVE) {
+            List<Elder> guardianElders = elders.findAllByGuardianId(guardian.getId());
+            if (guardianElders != null) {
+                Optional<Elder> matched = guardianElders.stream()
+                        .filter(e -> e.getAccountStatus() == AccountStatus.ACTIVE && !hasText(e.getPhone()))
+                        .findFirst();
+                if (matched.isPresent()) {
+                    return matched.get();
+                }
+            }
+        }
+        List<Elder> byEmergencyPhone = elders.findAllByLocalEmergencyPhoneOrderByCreatedAtDesc(phone);
+        if (byEmergencyPhone != null) {
+            return byEmergencyPhone.stream()
+                    .filter(e -> e.getAccountStatus() == AccountStatus.ACTIVE && !hasText(e.getPhone()))
+                    .findFirst()
+                    .orElse(null);
+        }
+        return null;
     }
 
     @Override
@@ -429,6 +460,16 @@ public class AuthServiceImpl implements AuthService {
                 Elder existingElder = hasText(request.elderFullName())
                         ? ElderServiceImpl.findExistingMatch(elders, rawElderName, dob).orElse(null)
                         : null;
+                String cleanElderPhone = hasText(request.elderPhone())
+                        ? validateStrictPhone(request.elderPhone().replaceAll("\\s+", "").trim())
+                        : null;
+                if (cleanElderPhone != null) {
+                    elders.findByPhone(cleanElderPhone)
+                            .filter(existing -> existingElder == null || !existing.getId().equals(existingElder.getId()))
+                            .ifPresent(existing -> {
+                                throw new ConflictException("Số điện thoại người cao tuổi đã được đăng ký cho hồ sơ khác");
+                            });
+                }
                 Elder targetElder;
                 boolean primaryMissing;
                 if (existingElder != null) {
@@ -438,6 +479,9 @@ public class AuthServiceImpl implements AuthService {
                             request.elderHomeAddress(),
                             request.elderMedicalHistoryNotes(),
                             emergencyPhone);
+                    if (!hasText(targetElder.getPhone()) && cleanElderPhone != null) {
+                        targetElder.setPhone(cleanElderPhone);
+                    }
                     primaryMissing = targetElder.getGuardians() == null
                             || targetElder.getGuardians().stream().noneMatch(link -> link.isPrimary());
                 } else {
@@ -451,6 +495,9 @@ public class AuthServiceImpl implements AuthService {
                         targetElder.setMedicalHistoryNotes(request.elderMedicalHistoryNotes().trim());
                     }
                     targetElder.setLocalEmergencyPhone(emergencyPhone);
+                    if (cleanElderPhone != null) {
+                        targetElder.setPhone(cleanElderPhone);
+                    }
                     targetElder.setProfileStatus(ElderProfileStatus.ACTIVE);
                     primaryMissing = true;
                 }

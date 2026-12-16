@@ -9,6 +9,7 @@ import java.util.List;
 public record ElderResponse(
         String id,
         String fullName,
+        String phone,
         LocalDate dateOfBirth,
         Gender gender,
         String relationshipWithFamily,
@@ -38,7 +39,7 @@ public record ElderResponse(
         List<GuardianLinkResponse> guardians) {
 
     public ElderResponse(String id, String fullName, Gender gender, ElderProfileStatus profileStatus) {
-        this(id, fullName, null, gender, null, null, null, null, profileStatus,
+        this(id, fullName, null, null, gender, null, null, null, null, profileStatus,
                 null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null,
                 List.of(), List.of());

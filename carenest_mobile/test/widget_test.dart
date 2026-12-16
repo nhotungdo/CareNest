@@ -548,7 +548,7 @@ void main() {
     expect(find.text('Người cao tuổi được theo dõi'), findsOneWidget);
     expect(
       find.byKey(const ValueKey<String>('elder-phone-field')),
-      findsNothing,
+      findsOneWidget,
     );
     expect(
       find.byKey(const ValueKey<String>('family-phone-field')),
@@ -603,6 +603,11 @@ void main() {
     await tester.ensureVisible(addressField);
     await tester.enterText(addressField, '128 Võ Văn Tần, Quận 3, TP.HCM');
 
+    final Finder elderPhoneField =
+        find.byKey(const ValueKey<String>('elder-phone-field'));
+    await tester.ensureVisible(elderPhoneField);
+    await tester.enterText(elderPhoneField, '0918800001');
+
     final Finder familySubmitBtn = find.widgetWithText(
       ElevatedButton,
       'Tạo tài khoản Người giám hộ',
@@ -623,6 +628,7 @@ void main() {
     expect(capturedPayload!['familyMemberName'], 'Nguyễn Minh Anh');
     expect(capturedPayload!['phone'], '0905556666');
     expect(capturedPayload!['familyMemberPhone'], '0905556666');
+    expect(capturedPayload!['elderPhone'], '0918800001');
   });
 
   testWidgets('UC-01 Register with optional 2nd Guardian includes secondary fields', (
@@ -817,6 +823,10 @@ void main() {
       find.byType(TextFormField).at(4),
       '0912345678',
     );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('elder-phone-field')),
+      '0918800001',
+    );
 
     final Finder saveBtn =
         find.widgetWithText(ElevatedButton, 'Tạo hồ sơ Người cao tuổi');
@@ -827,6 +837,7 @@ void main() {
     expect(submittedPayload, isNotNull);
     expect(submittedPayload!['fullName'], 'Bà Nguyễn Thị Lan');
     expect(submittedPayload!['localEmergencyPhone'], '0912345678');
+    expect(submittedPayload!['phone'], '0918800001');
   });
 
   testWidgets('Wear OS Small Round (192x192) opens WatchSosScreen without overflow', (

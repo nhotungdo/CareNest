@@ -158,49 +158,20 @@ class _QrPaymentScreenState extends State<QrPaymentScreen> {
         foregroundColor: AppColors.textPrimary,
         elevation: 0,
         title: const Text(
-          'Thanh toán QR giả lập',
+          'Thanh toán QR',
           style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
         ),
       ),
-      body: Column(
-        children: [
-          // Dải cảnh báo cố định ở đầu màn hình (Mục 5.3)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            color: const Color(0xFFFEF3C7),
-            child: const Row(
-              children: [
-                Icon(Icons.info_outline_rounded,
-                    size: 18, color: Color(0xFFB45309)),
-                SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Chế độ giả lập: không có tiền thật được chuyển',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF92400E),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: _stage == _PaymentStage.confirmed && _receipt != null
+                ? _buildReceiptView(_receipt!)
+                : _buildQrPaymentView(),
           ),
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 440),
-                  child: _stage == _PaymentStage.confirmed && _receipt != null
-                      ? _buildReceiptView(_receipt!)
-                      : _buildQrPaymentView(),
-                ),
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

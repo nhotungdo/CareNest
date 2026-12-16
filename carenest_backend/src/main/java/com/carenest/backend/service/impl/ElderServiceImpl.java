@@ -212,6 +212,7 @@ public class ElderServiceImpl implements ElderService {
                         request.homeAddress(),
                         request.medicalHistoryNotes(),
                         request.localEmergencyPhone());
+                assignPhoneIfAbsent(existingElder, request.phone());
                 return toResponse(repository.save(existingElder));
             }
             Elder elder = new Elder();
@@ -246,6 +247,7 @@ public class ElderServiceImpl implements ElderService {
                         request.homeAddress(),
                         request.medicalHistoryNotes(),
                         request.localEmergencyPhone());
+                assignPhoneIfAbsent(existingElder, request.phone());
                 if (existingElder.getAssignedStaff() == null
                         && request.assignedStaffId() != null && !request.assignedStaffId().isBlank()) {
                     Staff staff = staffs.findById(request.assignedStaffId()).orElseThrow(ResourceNotFoundException::new);
@@ -434,6 +436,27 @@ public class ElderServiceImpl implements ElderService {
         }
     }
 
+    private void assignPhoneIfAbsent(Elder elder, String rawPhone) {
+        if ((elder.getPhone() == null || elder.getPhone().isBlank())
+                && rawPhone != null && !rawPhone.isBlank()) {
+            assignUniqueElderPhone(elder, rawPhone);
+        }
+    }
+
+    private void assignUniqueElderPhone(Elder elder, String rawPhone) {
+        String cleanPhone = rawPhone.replaceAll("\\s+", "").trim();
+        if (cleanPhone.isEmpty()) {
+            elder.setPhone(null);
+            return;
+        }
+        repository.findByPhone(cleanPhone)
+                .filter(existing -> elder.getId() == null || !elder.getId().equals(existing.getId()))
+                .ifPresent(existing -> {
+                    throw new ConflictException("Số điện thoại người cao tuổi đã được đăng ký cho hồ sơ khác");
+                });
+        elder.setPhone(cleanPhone);
+    }
+
     private String nonBlankOrDefault(String value, String fallback) {
         return value != null && !value.isBlank() ? value.trim() : fallback;
     }
@@ -456,6 +479,9 @@ public class ElderServiceImpl implements ElderService {
                 request.medicalHistoryNotes() != null && !request.medicalHistoryNotes().isBlank()
                         ? request.medicalHistoryNotes().trim()
                         : null);
+        if (request.phone() != null) {
+            assignUniqueElderPhone(elder, request.phone());
+        }
 
         if (allowManagerFields) {
             if (request.profileStatus() != null) {
@@ -666,6 +692,7 @@ public class ElderServiceImpl implements ElderService {
         return new ElderResponse(
                 entity.getId(),
                 entity.getFullName(),
+                entity.getPhone(),
                 entity.getDateOfBirth(),
                 entity.getGender(),
                 relationship,

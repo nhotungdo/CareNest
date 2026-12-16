@@ -17,6 +17,7 @@ import org.springframework.data.repository.query.Param;
 
 public interface ElderRepository extends JpaRepository<Elder, String> {
     Optional<Elder> findByPhone(String phone);
+    List<Elder> findAllByLocalEmergencyPhoneOrderByCreatedAtDesc(String localEmergencyPhone);
     List<Elder> findByDateOfBirth(LocalDate dateOfBirth);
     Optional<Elder> findByIdAndAccountStatus(String id, AccountStatus status);
     boolean existsByPhone(String phone);
