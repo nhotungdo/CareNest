@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+
+import 'package:carenest_watch/watch_session_store.dart';
 
 class WatchApiException implements Exception {
   const WatchApiException({required this.message, this.statusCode});
@@ -28,7 +31,12 @@ class WatchApiClient {
       defaultValue: '12345678',
     ),
     HttpClient? httpClient,
-  }) : _httpClient = httpClient ?? HttpClient();
+    WatchSessionStore? sessionStore,
+  })  : _httpClient = httpClient ?? HttpClient(),
+        _sessionStore = sessionStore ?? const WatchSessionStore() {
+    _httpClient.connectionTimeout = const Duration(seconds: 5);
+    _httpClient.idleTimeout = const Duration(seconds: 2);
+  }
 
   static const String fallbackElderId = 'e0000000-0000-0000-0000-000000000001';
 
@@ -36,16 +44,38 @@ class WatchApiClient {
   final String pairedIdentifier;
   final String pairedPassword;
   final HttpClient _httpClient;
+  final WatchSessionStore _sessionStore;
 
   String? _token;
   String? _elderId;
   String _elderName = 'Nguyễn Văn An';
   String? _elderPhone;
+  Future<bool>? _reloginInFlight;
 
   bool get isPaired => _token != null && _token!.isNotEmpty;
+  bool get hasSavedPhone => _elderPhone != null && _elderPhone!.isNotEmpty;
   String get elderId => _elderId ?? fallbackElderId;
   String get elderName => _elderName;
   String? get elderPhone => _elderPhone;
+
+  /// Khôi phục phiên đăng nhập đồng hồ đã lưu trên máy.
+  Future<bool> restoreSession() async {
+    final WatchStoredSession? saved = await _sessionStore.load();
+    if (saved == null) return false;
+    if (saved.token.isNotEmpty) {
+      _token = saved.token;
+    }
+    if (saved.elderId.isNotEmpty) {
+      _elderId = saved.elderId;
+    }
+    if (saved.elderName.isNotEmpty) {
+      _elderName = saved.elderName;
+    }
+    if (saved.elderPhone.isNotEmpty) {
+      _elderPhone = saved.elderPhone;
+    }
+    return isPaired || hasSavedPhone;
+  }
 
   /// Đăng nhập đồng hồ Wear OS chỉ bằng số điện thoại của người cao tuổi (`/auth/watch-login`).
   Future<void> loginWithElderPhone(String phone) async {
@@ -61,6 +91,7 @@ class WatchApiClient {
       'POST',
       '/auth/watch-login',
       body: <String, dynamic>{'phone': cleanPhone},
+      allowRelogin: false,
     );
     final Map<String, dynamic> data =
         (loginRes['data'] as Map<String, dynamic>?) ?? loginRes;
@@ -76,13 +107,49 @@ class WatchApiClient {
     final String name = (data['fullName'] as String?)?.trim() ?? '';
     _elderName = name.isNotEmpty ? name : _elderName;
     _elderPhone = (data['identifier'] as String?) ?? cleanPhone;
+    await _sessionStore.save(
+      WatchStoredSession(
+        token: _token!,
+        elderId: _elderId!,
+        elderName: _elderName,
+        elderPhone: _elderPhone!,
+      ),
+    );
+  }
+
+  /// Tự động đăng nhập lại bằng SĐT đã lưu (single-flight để tránh gọi trùng lặp).
+  Future<bool> tryAutoRelogin() async {
+    final Future<bool>? inFlight = _reloginInFlight;
+    if (inFlight != null) return inFlight;
+
+    final String? phone = _elderPhone;
+    if (phone == null || phone.trim().isEmpty) return false;
+
+    final Future<bool> future = _performAutoRelogin(phone);
+    _reloginInFlight = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_reloginInFlight, future)) {
+        _reloginInFlight = null;
+      }
+    }
+  }
+
+  Future<bool> _performAutoRelogin(String phone) async {
+    try {
+      await loginWithElderPhone(phone);
+      return isPaired;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Đăng xuất khỏi đồng hồ và xóa token phiên hiện tại.
   Future<void> logout() async {
     if (isPaired) {
       try {
-        await _send('POST', '/auth/logout');
+        await _send('POST', '/auth/logout', allowRelogin: false);
       } catch (_) {
         // Bỏ qua lỗi mạng khi đăng xuất để người dùng luôn quay lại được màn hình đăng nhập.
       }
@@ -91,11 +158,15 @@ class WatchApiClient {
     _elderId = null;
     _elderPhone = null;
     _elderName = 'Nguyễn Văn An';
+    await _sessionStore.clear();
   }
 
-  /// Kiểm tra phiên đăng nhập đồng hồ; nếu chưa đăng nhập bằng SĐT Elder sẽ báo lỗi 401.
+  /// Kiểm tra phiên đăng nhập đồng hồ; nếu mất token nhưng còn SĐT đã lưu thì tự động đăng nhập lại.
   Future<bool> ensurePairedSession() async {
     if (isPaired) return true;
+    if (hasSavedPhone && await tryAutoRelogin()) {
+      return true;
+    }
     throw const WatchApiException(
       message: 'Chưa đăng nhập đồng hồ.',
       statusCode: 401,
@@ -367,15 +438,24 @@ class WatchApiClient {
   }
 
   /// UC-23: Tải âm thanh giọng nói thật của Staff dưới dạng Base64 để phát qua WatchAudioBridge.
-  Future<String> downloadVoiceAudioBase64(String messageId) async {
+  Future<String> downloadVoiceAudioBase64(
+    String messageId, {
+    bool allowRelogin = true,
+  }) async {
     if (messageId.isEmpty) return '';
     await ensurePairedSession();
     final Uri uri = Uri.parse('$baseUrl/voice-support/messages/$messageId/audio');
-    final HttpClientRequest request = await _httpClient.getUrl(uri);
+    final HttpClientRequest request =
+        await _httpClient.getUrl(uri).timeout(const Duration(seconds: 8));
+    request.persistentConnection = false;
     if (_token != null && _token!.isNotEmpty) {
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $_token');
     }
-    final HttpClientResponse response = await request.close();
+    final HttpClientResponse response =
+        await request.close().timeout(const Duration(seconds: 12));
+    if (response.statusCode == 401 && allowRelogin && await tryAutoRelogin()) {
+      return downloadVoiceAudioBase64(messageId, allowRelogin: false);
+    }
     if (response.statusCode < 200 || response.statusCode >= 300) return '';
     final List<int> bytes = <int>[];
     await for (final List<int> chunk in response) {
@@ -388,9 +468,12 @@ class WatchApiClient {
     String method,
     String path, {
     Map<String, dynamic>? body,
+    bool allowRelogin = true,
   }) async {
     final Uri uri = Uri.parse('$baseUrl$path');
-    final HttpClientRequest request = await _httpClient.openUrl(method, uri);
+    final HttpClientRequest request =
+        await _httpClient.openUrl(method, uri).timeout(const Duration(seconds: 8));
+    request.persistentConnection = false;
     request.headers.contentType = ContentType.json;
     request.headers.set(HttpHeaders.acceptHeader, 'application/json');
     if (_token != null && _token!.isNotEmpty) {
@@ -399,7 +482,16 @@ class WatchApiClient {
     if (body != null) {
       request.write(jsonEncode(body));
     }
-    return _decode(await request.close());
+    try {
+      final HttpClientResponse response =
+          await request.close().timeout(const Duration(seconds: 15));
+      return await _decode(response);
+    } on WatchApiException catch (e) {
+      if (e.statusCode == 401 && allowRelogin && await tryAutoRelogin()) {
+        return _send(method, path, body: body, allowRelogin: false);
+      }
+      rethrow;
+    }
   }
 
   Future<Map<String, dynamic>> _postMultipart(
@@ -409,11 +501,14 @@ class WatchApiClient {
     String? fileName,
     String? fileMimeType,
     Uint8List? fileBytes,
+    bool allowRelogin = true,
   }) async {
     final Uri uri = Uri.parse('$baseUrl$path');
     final String boundary =
         '----CareNestWatch${DateTime.now().millisecondsSinceEpoch}';
-    final HttpClientRequest request = await _httpClient.postUrl(uri);
+    final HttpClientRequest request =
+        await _httpClient.postUrl(uri).timeout(const Duration(seconds: 8));
+    request.persistentConnection = false;
     request.headers.set(
       HttpHeaders.contentTypeHeader,
       'multipart/form-data; boundary=$boundary',
@@ -445,7 +540,24 @@ class WatchApiClient {
     payload.add(utf8.encode('--$boundary--\r\n'));
     request.add(payload.takeBytes());
 
-    return _decode(await request.close());
+    try {
+      final HttpClientResponse response =
+          await request.close().timeout(const Duration(seconds: 30));
+      return await _decode(response);
+    } on WatchApiException catch (e) {
+      if (e.statusCode == 401 && allowRelogin && await tryAutoRelogin()) {
+        return _postMultipart(
+          path,
+          fields: fields,
+          fileField: fileField,
+          fileName: fileName,
+          fileMimeType: fileMimeType,
+          fileBytes: fileBytes,
+          allowRelogin: false,
+        );
+      }
+      rethrow;
+    }
   }
 
   Future<Map<String, dynamic>> _decode(HttpClientResponse response) async {

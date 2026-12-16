@@ -1,12 +1,16 @@
 package com.carenest.backend;
 
 import com.carenest.backend.ai.CompanionIntent;
+import com.carenest.backend.ai.CompanionResponseGuardrail;
 import com.carenest.backend.ai.CompanionSafetyClassifier;
 import com.carenest.backend.ai.FewShotDatasetLoader;
 import com.carenest.backend.ai.VoiceCareRequestParser;
 import com.carenest.backend.entity.Reminder;
+import com.carenest.backend.integration.googlecloud.GoogleCloudSpeechClient;
 import com.carenest.backend.service.impl.WatchReminderDeliveryService;
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -127,5 +131,80 @@ class Iteration2VoiceAndReminderTest {
         String aiReply = loader.findBestReply(aiClass.intent(), aiClass.severity(),
                 "Con nói chậm lại một chút được không?", style).orElse("");
         assertThat(aiReply.toLowerCase()).contains("chậm");
+    }
+
+    @Test
+    void uc29ParserExtractsDurationAndWorkloadWithoutConfusingClockTime() {
+        LocalDateTime now = LocalDateTime.of(2026, 12, 10, 10, 0);
+
+        var missingScope = parser.parse("Đặt người dọn dẹp 9 giờ sáng mai", now);
+        assertThat(missingScope.hasExplicitService()).isTrue();
+        assertThat(missingScope.hasExplicitTime()).isTrue();
+        assertThat(missingScope.hasExplicitDuration()).isFalse();
+        assertThat(missingScope.hasWorkload()).isFalse();
+        assertThat(missingScope.requestedTime()).isEqualTo(LocalDateTime.of(2026, 12, 11, 9, 0));
+
+        var withHoursAndWorkload = parser.parse("Đặt dọn dẹp làm 2 tiếng rưỡi dọn 2 phòng ngủ lúc 8 giờ sáng mai", now);
+        assertThat(withHoursAndWorkload.hasExplicitDuration()).isTrue();
+        assertThat(withHoursAndWorkload.durationMinutes()).isEqualTo(150);
+        assertThat(withHoursAndWorkload.hasWorkload()).isTrue();
+        assertThat(withHoursAndWorkload.workloadSummary()).contains("2 phòng ngủ");
+        assertThat(withHoursAndWorkload.requestedTime()).isEqualTo(LocalDateTime.of(2026, 12, 11, 8, 0));
+
+        var wordHours = parser.parse("Làm hai tiếng lau nhà và bếp", now);
+        assertThat(wordHours.hasExplicitDuration()).isTrue();
+        assertThat(wordHours.durationMinutes()).isEqualTo(120);
+        assertThat(wordHours.hasExplicitTime()).isFalse();
+        assertThat(wordHours.workloadSummary()).contains("lau nhà").contains("bếp");
+
+        assertThat(parser.estimateDurationMinutes("Dọn dẹp không gian sinh hoạt", "1 phòng ngủ", 120))
+                .isEqualTo(60);
+        assertThat(parser.estimateDurationMinutes("Dọn dẹp không gian sinh hoạt", "2 phòng ngủ", 120))
+                .isEqualTo(120);
+        assertThat(parser.estimateDurationMinutes("Dọn dẹp không gian sinh hoạt", "cả nhà 2 tầng", 120))
+                .isEqualTo(180);
+
+        var longPhrase = parser.parse("đặt lịch trong vòng 2 tiếng dọn dẹp phòng khách và phòng vệ sinh", now);
+        assertThat(longPhrase.hasExplicitService()).isTrue();
+        assertThat(longPhrase.hasExplicitDuration()).isTrue();
+        assertThat(longPhrase.durationMinutes()).isEqualTo(120);
+        assertThat(longPhrase.workloadSummary()).contains("phòng khách").contains("phòng vệ sinh");
+
+        var evening6pm = parser.parse("đặt lịch vào 6h tối thời gian làm việc là 2 tiếng", now);
+        assertThat(evening6pm.hasExplicitTime()).isTrue();
+        assertThat(evening6pm.requestedTime()).isEqualTo(LocalDateTime.of(2026, 12, 10, 18, 0));
+        assertThat(evening6pm.hasExplicitDuration()).isTrue();
+        assertThat(evening6pm.durationMinutes()).isEqualTo(120);
+
+        var wordHourAndTrongVong = parser.parse("đặt lịch dọn dẹp trong vòng 2 giờ lúc sáu giờ tối", now);
+        assertThat(wordHourAndTrongVong.hasExplicitService()).isTrue();
+        assertThat(wordHourAndTrongVong.hasExplicitTime()).isTrue();
+        assertThat(wordHourAndTrongVong.requestedTime()).isEqualTo(LocalDateTime.of(2026, 12, 10, 18, 0));
+        assertThat(wordHourAndTrongVong.hasExplicitDuration()).isTrue();
+        assertThat(wordHourAndTrongVong.durationMinutes()).isEqualTo(120);
+
+        assertThat(parser.formatDisplayTime(LocalDateTime.of(2026, 12, 17, 8, 0)))
+                .isEqualTo("8 giờ sáng ngày 17/12");
+        assertThat(parser.formatDisplayTime(LocalDateTime.of(2026, 12, 17, 15, 30)))
+                .isEqualTo("3 giờ rưỡi chiều ngày 17/12");
+        assertThat(parser.formatDisplayTime(LocalDateTime.of(2026, 12, 17, 19, 15)))
+                .isEqualTo("7 giờ 15 phút tối ngày 17/12");
+    }
+
+    @Test
+    void guardrailReplacesAmPmWithPureVietnameseAndSttJoinsAllSegments() {
+        var guardrail = new CompanionResponseGuardrail();
+        assertThat(guardrail.sanitize("Bác muốn đặt 8 giờ AM or PM ạ?", "Bác", "Con"))
+                .isEqualTo("Bác muốn đặt 8 giờ sáng hoặc chiều ạ?");
+        assertThat(guardrail.sanitize("Con đặt lịch lúc 8:00 AM và nhắc lại lúc 2:30 PM nhé.", "Bác", "Con"))
+                .isEqualTo("Con đặt lịch lúc 8 giờ sáng và nhắc lại lúc 2 giờ 30 phút chiều nhé.");
+
+        String transcript = GoogleCloudSpeechClient.extractTranscript(Map.of(
+                "results", List.of(
+                        Map.of("alternatives", List.of(Map.of("transcript", "đặt lịch trong vòng 2 tiếng"))),
+                        Map.of("alternatives", List.of(Map.of("transcript", "dọn dẹp phòng khách và phòng vệ sinh")))
+                )
+        ));
+        assertThat(transcript).isEqualTo("đặt lịch trong vòng 2 tiếng dọn dẹp phòng khách và phòng vệ sinh");
     }
 }

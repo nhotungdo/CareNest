@@ -32,12 +32,15 @@ public interface CatalogServiceRepository extends JpaRepository<CatalogService, 
     default Optional<CatalogService> resolveRequestService(String name) {
         if (name == null) return Optional.empty();
         String code = switch (name) {
-            case "Tắm rửa & vệ sinh cá nhân" -> "BATHING";
-            case "Dọn dẹp nhà cửa", "UC30 - Dọn dẹp nhà cửa" -> "HOUSE_CLEANING";
-            case "Nấu ăn & dinh dưỡng" -> "MEAL_PREPARATION";
-            case "Đưa đi khám bệnh" -> "MEDICAL_ESCORT";
-            case "Xoa bóp & hỗ trợ vận động" -> "MOBILITY_ASSISTANCE";
-            case "UC30 - Hỗ trợ ăn uống" -> "MEAL_ASSISTANCE";
+            case "Tắm rửa & vệ sinh cá nhân", "Hỗ trợ vệ sinh cá nhân" -> "BATHING";
+            case "Dọn dẹp nhà cửa", "Dọn dẹp không gian sinh hoạt", "UC30 - Dọn dẹp nhà cửa" -> "HOUSE_CLEANING";
+            case "Nấu ăn & dinh dưỡng", "Chuẩn bị bữa ăn" -> "MEAL_PREPARATION";
+            case "Đưa đi khám bệnh", "Hỗ trợ đi khám bệnh" -> "MEDICAL_ESCORT";
+            case "Xoa bóp & hỗ trợ vận động", "Hỗ trợ vận động và di chuyển" -> "MOBILITY_ASSISTANCE";
+            case "Hỗ trợ ăn uống", "UC30 - Hỗ trợ ăn uống" -> "MEAL_ASSISTANCE";
+            case "Đi chợ và mua nhu yếu phẩm" -> "GROCERY_SHOPPING";
+            case "Đồng hành và trò chuyện" -> "COMPANIONSHIP";
+            case "Đồng hành đi dạo và đi chơi" -> "TRAVEL_COMPANION";
             default -> null;
         };
         if (code != null) return findByCodeAndActiveTrue(code);

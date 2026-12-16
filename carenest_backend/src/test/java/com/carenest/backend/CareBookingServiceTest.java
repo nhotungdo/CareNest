@@ -164,4 +164,31 @@ class CareBookingServiceTest {
         assertThatThrownBy(() -> service.confirm(actor, "request", input)).isInstanceOf(ForbiddenException.class);
         assertThat(history).isEmpty();
     }
+
+    @Test
+    void confirmsCustomHourVoiceDraftUsingCatalogHourlyRate() {
+        option.setDurationMinutes(60);
+        option.setPriceVnd(100_000);
+        request.setScheduledEnd(start.plusMinutes(120));
+        request.setBookedPriceVnd(200_000L);
+        when(requests.findByIdAndFamilyMember_IdAndElder_FamilyMember_Id("request", "family", "family"))
+                .thenReturn(Optional.of(request));
+
+        var loaded = service.read(actor, "request");
+        assertThat(loaded.service().durationMinutes()).isEqualTo(120);
+        assertThat(loaded.service().priceVnd()).isEqualTo(200_000L);
+
+        // If catalog rate changes before confirmation, mismatched quote must fail
+        option.setPriceVnd(120_000);
+        assertThatThrownBy(() -> service.confirm(actor, "request",
+                new Confirmation("catalog", 0, 200_000, 120, start, "Địa chỉ mẫu")))
+                .isInstanceOf(ConflictException.class);
+
+        option.setPriceVnd(100_000);
+        var confirmed = service.confirm(actor, "request",
+                new Confirmation("catalog", 0, 200_000, 120, start, "Địa chỉ mẫu"));
+        assertThat(confirmed.priceVnd()).isEqualTo(200_000L);
+        assertThat(confirmed.endsAt()).isEqualTo(start.plusMinutes(120));
+        assertThat(confirmed.payment().amountVnd()).isEqualTo(200_000L);
+    }
 }

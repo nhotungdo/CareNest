@@ -8,6 +8,7 @@ import com.carenest.backend.dto.request.UpdateCompanionSettingRequest;
 import com.carenest.backend.entity.*;
 import com.carenest.backend.enums.AlertStatus;
 import com.carenest.backend.enums.AlertTriggerSource;
+import com.carenest.backend.enums.ServiceRequestStatus;
 import com.carenest.backend.enums.UserRole;
 import com.carenest.backend.exception.ForbiddenException;
 import com.carenest.backend.integration.gemini.GeminiClient;
@@ -16,7 +17,10 @@ import com.carenest.backend.repository.*;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.security.UserDataAccess;
 import com.carenest.backend.service.impl.CompanionServiceImpl;
+import com.carenest.backend.service.impl.WatchReminderDeliveryService;
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,6 +34,7 @@ import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -53,6 +58,7 @@ class CompanionServiceTest {
     private VitalRecordRepository vitalRecords;
     private EmergencyAlertRepository alerts;
     private ServiceRequestRepository serviceRequests;
+    private CatalogServiceRepository catalogServices;
     private GeminiClient geminiClient;
     private GoogleCloudSpeechClient speechClient;
     private CompanionServiceImpl service;
@@ -69,6 +75,7 @@ class CompanionServiceTest {
         vitalRecords = mock(VitalRecordRepository.class);
         alerts = mock(EmergencyAlertRepository.class);
         serviceRequests = mock(ServiceRequestRepository.class);
+        catalogServices = mock(CatalogServiceRepository.class);
         geminiClient = mock(GeminiClient.class);
         speechClient = mock(GoogleCloudSpeechClient.class);
 
@@ -76,7 +83,7 @@ class CompanionServiceTest {
         service = new CompanionServiceImpl(
                 settings, templates, voices, sessions, turns,
                 elders, smartwatches, vitalRecords, alerts, serviceRequests,
-                mock(com.carenest.backend.repository.CatalogServiceRepository.class),
+                catalogServices,
                 access, geminiClient, speechClient,
                 new CompanionSafetyClassifier(),
                 new FewShotDatasetLoader(),
@@ -201,6 +208,137 @@ class CompanionServiceTest {
 
         assertThatThrownBy(() -> service.startSession(familyActor(), ELDER_ID, WATCH_ID, "MANUAL_PTT"))
                 .isInstanceOf(ForbiddenException.class);
+    }
+
+    @Test
+    void bookingAsksForHoursAndWorkloadThenCreatesDraftAndAllowsHourRevision() {
+        var setting = defaultSetting();
+        var session = activeSession();
+        var familyMember = new FamilyMember();
+        familyMember.setId(FAMILY_ID);
+        familyMember.setFullName("Nguyễn Văn Minh");
+        var elder = new Elder();
+        elder.setId(ELDER_ID);
+        elder.linkGuardian(familyMember, "Con trai", true);
+
+        var cleaning = new CatalogService();
+        cleaning.setId("cat-clean");
+        cleaning.setCode("HOUSE_CLEANING");
+        cleaning.setName("Dọn dẹp không gian sinh hoạt");
+        cleaning.setDurationMinutes(60);
+        cleaning.setPriceVnd(100_000L);
+        cleaning.setActive(true);
+
+        List<AiConversationTurn> turnHistory = new ArrayList<>();
+        List<ServiceRequest> savedDrafts = new ArrayList<>();
+
+        when(sessions.findById(SESSION_ID)).thenReturn(Optional.of(session));
+        when(settings.findByElderId(ELDER_ID)).thenReturn(Optional.of(setting));
+        when(voices.findById(VOICE_ID)).thenReturn(Optional.of(defaultVoice()));
+        when(templates.findById(TEMPLATE_ID)).thenReturn(Optional.of(defaultTemplate()));
+        when(elders.findById(ELDER_ID)).thenReturn(Optional.of(elder));
+        when(catalogServices.resolveRequestService("Dọn dẹp nhà cửa")).thenReturn(Optional.of(cleaning));
+        when(turns.findBySessionIdOrderByTurnIndexAsc(SESSION_ID))
+                .thenAnswer(inv -> List.copyOf(turnHistory));
+        when(turns.save(any())).thenAnswer(inv -> {
+            AiConversationTurn t = inv.getArgument(0);
+            turnHistory.add(t);
+            return t;
+        });
+        when(serviceRequests.findFirstByElder_IdAndStatusOrderByCreatedAtDesc(
+                ELDER_ID, ServiceRequestStatus.DRAFT_WAITING_FAMILY))
+                .thenAnswer(inv -> savedDrafts.isEmpty() ? Optional.empty() : Optional.of(savedDrafts.getLast()));
+        when(serviceRequests.save(any())).thenAnswer(inv -> {
+            ServiceRequest req = inv.getArgument(0);
+            savedDrafts.add(req);
+            return req;
+        });
+
+        // Turn 1: elder doesn't state hours or workload -> AI quotes 1-hour package price and asks how many hours
+        var firstTurn = service.processVoiceTurn(
+                familyActor(), SESSION_ID, new byte[0], "Thuê người dọn dẹp 9 giờ sáng mai", false);
+        assertThat(firstTurn.replyText())
+                .contains("1 tiếng giá 100.000 đồng")
+                .contains("muốn đặt mấy tiếng");
+        assertThat(savedDrafts).isEmpty();
+        verify(serviceRequests, never()).save(any());
+
+        // Turn 2: elder answers hours + workload -> AI creates draft and states only the booked duration price (no 1-hour quote repeat)
+        var secondTurn = service.processVoiceTurn(
+                familyActor(), SESSION_ID, new byte[0], "Làm 2 tiếng, dọn phòng khách và bếp", false);
+        assertThat(secondTurn.replyText())
+                .contains("đã lên lịch")
+                .contains("đặt 2 tiếng giá là 200.000 đồng")
+                .doesNotContain("1 tiếng")
+                .contains("Đã lên lịch thành công, bố hãy chờ bên con báo lại khi có người nhận lịch ạ.")
+                .doesNotContain("nháp")
+                .doesNotContain("chờ gia đình duyệt");
+        assertThat(savedDrafts).hasSize(1);
+        ServiceRequest draft = savedDrafts.getFirst();
+        assertThat(draft.getBookedPriceVnd()).isEqualTo(200_000L);
+        assertThat(draft.getScheduledEnd()).isEqualTo(draft.getRequestedTime().plusMinutes(120));
+        assertThat(draft.getElderVoiceTranscript()).contains("phòng khách, bếp");
+
+        // Turn 3: elder revises to 3 hours -> states only "đặt 3 tiếng giá là 300.000 đồng"
+        var thirdTurn = service.processVoiceTurn(
+                familyActor(), SESSION_ID, new byte[0], "Đổi thành 3 tiếng nhé", false);
+        assertThat(thirdTurn.replyText())
+                .contains("đặt 3 tiếng giá là 300.000 đồng")
+                .doesNotContain("1 tiếng")
+                .contains("Đã lên lịch thành công, bố hãy chờ bên con báo lại khi có người nhận lịch ạ.")
+                .doesNotContain("nháp")
+                .doesNotContain("chờ gia đình duyệt");
+        assertThat(draft.getBookedPriceVnd()).isEqualTo(300_000L);
+        assertThat(draft.getScheduledEnd()).isEqualTo(draft.getRequestedTime().plusMinutes(180));
+    }
+
+    @Test
+    void bookingEstimatesDurationFromWorkloadWhenHoursAreOmitted() {
+        var setting = defaultSetting();
+        var session = activeSession();
+        var familyMember = new FamilyMember();
+        familyMember.setId(FAMILY_ID);
+        var elder = new Elder();
+        elder.setId(ELDER_ID);
+        elder.linkGuardian(familyMember, "Con trai", true);
+
+        var cleaning = new CatalogService();
+        cleaning.setId("cat-clean");
+        cleaning.setCode("HOUSE_CLEANING");
+        cleaning.setName("Dọn dẹp không gian sinh hoạt");
+        cleaning.setDurationMinutes(60);
+        cleaning.setPriceVnd(100_000L);
+        cleaning.setActive(true);
+
+        List<ServiceRequest> savedDrafts = new ArrayList<>();
+        when(sessions.findById(SESSION_ID)).thenReturn(Optional.of(session));
+        when(settings.findByElderId(ELDER_ID)).thenReturn(Optional.of(setting));
+        when(voices.findById(VOICE_ID)).thenReturn(Optional.of(defaultVoice()));
+        when(templates.findById(TEMPLATE_ID)).thenReturn(Optional.of(defaultTemplate()));
+        when(elders.findById(ELDER_ID)).thenReturn(Optional.of(elder));
+        when(catalogServices.resolveRequestService("Dọn dẹp nhà cửa")).thenReturn(Optional.of(cleaning));
+        when(serviceRequests.save(any())).thenAnswer(inv -> {
+            ServiceRequest req = inv.getArgument(0);
+            savedDrafts.add(req);
+            return req;
+        });
+
+        LocalDateTime tomorrow9Am = LocalDateTime.now(WatchReminderDeliveryService.VN_ZONE)
+                .toLocalDate().plusDays(1).atTime(9, 0);
+        var res = service.processVoiceTurn(
+                familyActor(), SESSION_ID, new byte[0], "Đặt dọn cả nhà lúc 9 giờ sáng mai", false);
+
+        assertThat(res.replyText())
+                .contains("đã lên lịch")
+                .contains("3 tiếng")
+                .contains("300.000")
+                .contains("Đã lên lịch thành công, bố hãy chờ bên con báo lại khi có người nhận lịch ạ.")
+                .doesNotContain("nháp")
+                .doesNotContain("chờ gia đình duyệt");
+        assertThat(savedDrafts).hasSize(1);
+        assertThat(savedDrafts.getFirst().getRequestedTime()).isEqualTo(tomorrow9Am);
+        assertThat(savedDrafts.getFirst().getScheduledEnd()).isEqualTo(tomorrow9Am.plusMinutes(180));
+        assertThat(savedDrafts.getFirst().getBookedPriceVnd()).isEqualTo(300_000L);
     }
 
     private static CustomUserDetails familyActor() {

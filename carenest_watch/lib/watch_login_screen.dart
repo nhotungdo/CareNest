@@ -19,6 +19,7 @@ class WatchLoginScreen extends StatefulWidget {
 class _WatchLoginScreenState extends State<WatchLoginScreen> {
   late final WatchApiClient _api;
   final TextEditingController _phoneController = TextEditingController();
+  bool _restoring = true;
   bool _submitting = false;
   String? _errorText;
 
@@ -26,6 +27,24 @@ class _WatchLoginScreenState extends State<WatchLoginScreen> {
   void initState() {
     super.initState();
     _api = widget.apiClient ?? WatchApiClient();
+    _restoreSavedSession();
+  }
+
+  Future<void> _restoreSavedSession() async {
+    bool restored = _api.isPaired || _api.hasSavedPhone;
+    if (!restored) {
+      restored = await _api.restoreSession();
+    }
+    if (!mounted) return;
+    if (restored) {
+      await Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(
+          builder: (_) => WatchHomeScreen(apiClient: _api),
+        ),
+      );
+      return;
+    }
+    setState(() => _restoring = false);
   }
 
   @override
@@ -102,7 +121,12 @@ class _WatchLoginScreenState extends State<WatchLoginScreen> {
             ),
             child: ClipOval(
               child: Center(
-                child: SingleChildScrollView(
+                child: _restoring
+                    ? const CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        color: Color(0xFF81D4C3),
+                      )
+                    : SingleChildScrollView(
                   padding: EdgeInsets.symmetric(
                     horizontal: compact ? 22 : 30,
                     vertical: compact ? 16 : 22,

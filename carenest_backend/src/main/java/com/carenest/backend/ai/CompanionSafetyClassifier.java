@@ -232,10 +232,13 @@ public class CompanionSafetyClassifier {
                 "không muốn ăn", "không ăn được", "ăn không được", "đói", "nấu gì", "thèm", "nuốt"))) {
             return CompanionIntent.AN_UONG;
         }
-        if (containsAny(text, List.of("gọi người", "đặt lịch", "đặt người", "thuê người", "tắm giúp", "tắm rửa",
-                "vệ sinh cá nhân", "chăm sóc viên", "lịch chăm sóc", "dọn nhà", "dọn dẹp", "nấu ăn", "đi khám",
-                "xoa bóp", "hủy lịch", "huỷ lịch", "bỏ lịch", "không đặt nữa", "đổi lịch", "đổi giờ", "đổi sang",
-                "chuyển sang", "sửa lịch", "dời sang", "giặt chăn", "người đi cùng"))) {
+        if (containsAny(text, List.of("gọi người", "đặt lịch", "đặt người", "đặt dọn", "đặt nấu", "đặt đi khám",
+                "thuê người", "thuê dọn", "thuê giúp việc", "cần người dọn", "cần người nấu", "cần người tắm",
+                "nhờ người dọn", "tắm giúp", "tắm rửa", "vệ sinh cá nhân", "chăm sóc viên", "lịch chăm sóc",
+                "dọn nhà", "dọn dẹp", "dọn cả nhà", "dọn phòng", "dọn bếp", "lau nhà", "lau dọn",
+                "nấu ăn", "nấu cơm", "đi khám", "xoa bóp", "hủy lịch", "huỷ lịch", "bỏ lịch",
+                "không đặt nữa", "đổi lịch", "đổi giờ", "đổi sang", "đổi thành", "chuyển sang", "sửa lịch",
+                "sửa lại", "dời sang", "tăng lên", "giảm xuống", "giảm còn", "giặt chăn", "người đi cùng"))) {
             return CompanionIntent.DAT_DICH_VU;
         }
         if (containsAny(text, List.of("trời lạnh", "trời nóng", "lạnh quá", "nóng quá", "oi quá", "mưa", "nắng",

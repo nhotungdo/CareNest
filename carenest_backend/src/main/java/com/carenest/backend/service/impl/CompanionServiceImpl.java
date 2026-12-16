@@ -1,5 +1,6 @@
 package com.carenest.backend.service.impl;
 
+import com.carenest.backend.ai.CompanionAction;
 import com.carenest.backend.ai.CompanionIntent;
 import com.carenest.backend.ai.CompanionResponseGuardrail;
 import com.carenest.backend.ai.CompanionSafetyClassifier;
@@ -19,6 +20,7 @@ import com.carenest.backend.entity.AiCompanionSetting;
 import com.carenest.backend.entity.AiConversationTurn;
 import com.carenest.backend.entity.AiPromptTemplate;
 import com.carenest.backend.entity.AiVoiceProfile;
+import com.carenest.backend.entity.CatalogService;
 import com.carenest.backend.entity.Elder;
 import com.carenest.backend.entity.EmergencyAlert;
 import com.carenest.backend.entity.FamilyMember;
@@ -50,7 +52,11 @@ import com.carenest.backend.repository.VitalRecordRepository;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.security.UserDataAccess;
 import com.carenest.backend.service.CompanionService;
+import java.text.NumberFormat;
+import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -63,6 +69,10 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class CompanionServiceImpl implements CompanionService {
+    private static final String INTENT_BOOKING_AWAITING = "DAT_DICH_VU_CHO_BO_SUNG";
+    private static final Set<String> FLEXIBLE_WORKLOAD_SERVICE_CODES = Set.of(
+            "HOUSE_CLEANING", "MEAL_PREPARATION", "GROCERY_SHOPPING",
+            "COMPANIONSHIP", "MEDICAL_ESCORT", "TRAVEL_COMPANION", "MOBILITY_ASSISTANCE");
     private static final Set<String> MALE_HONORIFICS = Set.of(
             "bố", "ba", "cha", "ông", "chú", "cậu", "bác trai");
     private static final Set<String> FEMALE_HONORIFICS = Set.of(
@@ -226,6 +236,7 @@ public class CompanionServiceImpl implements CompanionService {
         }
 
         int nextIdx = session.getTurnCount() + 1;
+        List<AiConversationTurn> priorTurns = turns.findBySessionIdOrderByTurnIndexAsc(sessionId);
         VitalRecord latestVital = fetchLatestVital(session.getElderId());
         CompanionSafetyClassifier.ClassificationResult classification = safetyClassifier.classify(
                 elderText,
@@ -236,17 +247,27 @@ public class CompanionServiceImpl implements CompanionService {
                 || (classification.severity() == CompanionSeverity.L3
                         && Boolean.TRUE.equals(setting.getAutoEscalateDistress()));
 
+        LocalDateTime nowVn = LocalDateTime.now(WatchReminderDeliveryService.VN_ZONE);
+        VoiceCareRequestParser.ParsedDraftCommand currentBookingCmd = careRequestParser.parse(elderText, nowVn);
+        boolean awaitingBookingFollowUp = isAwaitingBookingDetails(priorTurns);
+        boolean handleAsBooking = !shouldEscalate && isBookingTurn(
+                classification.intent(), currentBookingCmd, awaitingBookingFollowUp);
+
         AiConversationTurn elderTurn = new AiConversationTurn();
         elderTurn.setSessionId(sessionId);
         elderTurn.setTurnIndex(nextIdx);
         elderTurn.setSpeaker("ELDERLY");
         elderTurn.setTranscriptText(elderText);
+        elderTurn.setDetectedIntent(handleAsBooking
+                ? CompanionIntent.DAT_DICH_VU.code()
+                : classification.intent().code());
         elderTurn.setSafetyFlag(shouldEscalate
                 ? "CRITICAL_SOS"
                 : classification.severity().name() + ":" + classification.intent().code());
         turns.save(elderTurn);
 
         String replyText;
+        String assistantIntentTag = classification.intent().code();
         String alertId = "";
         if (shouldEscalate) {
             if (classification.psychologicalCrisis()) {
@@ -264,10 +285,11 @@ public class CompanionServiceImpl implements CompanionService {
             session.setSafetyEscalated(true);
             session.setEmergencyAlertId(alertId);
             session.setStatus("ESCALATED");
-        } else if (classification.intent() == CompanionIntent.DAT_DICH_VU
-                && careRequestParser.parse(elderText, LocalDateTime.now(WatchReminderDeliveryService.VN_ZONE))
-                        .operation() != VoiceCareRequestParser.Operation.INQUIRY) {
-            replyText = handleVoiceCareRequestDraft(session, setting, elderText);
+        } else if (handleAsBooking) {
+            DraftTurnOutcome outcome = handleVoiceCareRequestDraft(
+                    session, setting, priorTurns, awaitingBookingFollowUp, elderText, nowVn);
+            replyText = outcome.replyText();
+            assistantIntentTag = outcome.intentTag();
         } else {
             FewShotDatasetLoader.ReplyStyle replyStyle = buildReplyStyle(setting, voice, session.getElderId());
             String assembledPrompt = assemblePrompt(template, setting, session.getElderId(),
@@ -295,6 +317,7 @@ public class CompanionServiceImpl implements CompanionService {
         aiTurn.setTurnIndex(nextIdx + 1);
         aiTurn.setSpeaker("ASSISTANT");
         aiTurn.setTranscriptText(replyText);
+        aiTurn.setDetectedIntent(assistantIntentTag);
         aiTurn.setTotalLatencyMs(latency);
         turns.save(aiTurn);
 
@@ -310,9 +333,13 @@ public class CompanionServiceImpl implements CompanionService {
                 shouldEscalate,
                 alertId,
                 latency,
-                classification.intent().code(),
+                handleAsBooking ? CompanionIntent.DAT_DICH_VU.code() : classification.intent().code(),
                 classification.severity().name(),
-                classification.action().code());
+                handleAsBooking
+                        ? (currentBookingCmd.operation() == VoiceCareRequestParser.Operation.CANCEL
+                                ? CompanionAction.CREATE_CANCEL_DRAFT.code()
+                                : CompanionAction.CREATE_BOOKING_DRAFT.code())
+                        : classification.action().code());
     }
 
     @Override
@@ -464,6 +491,7 @@ public class CompanionServiceImpl implements CompanionService {
                 + "- Tối đa 2 câu, khoảng 25 từ mỗi lượt. Mỗi lượt chỉ hỏi 1 câu mở.\n"
                 + "- Đồng cảm trước, hỏi sau. Không giảng đạo, không dùng thuật ngữ y khoa.\n"
                 + "- Không chẩn đoán bệnh, không kê/đổi thuốc. Nếu được hỏi, nói rõ mình là trợ lý AI.\n"
+                + "- Luôn nói giờ bằng tiếng Việt thuần Việt (ví dụ: 8 giờ sáng, 2 giờ chiều, 7 giờ tối), tuyệt đối KHÔNG dùng AM, PM.\n"
                 + "- Intent nhận diện: " + classification.intent().code()
                 + " | Mức độ: " + classification.severity().name() + ".";
 
@@ -503,9 +531,107 @@ public class CompanionServiceImpl implements CompanionService {
         });
     }
 
-    private String handleVoiceCareRequestDraft(
-            AiCompanionSession session, AiCompanionSetting setting, String elderText) {
-        LocalDateTime now = LocalDateTime.now(WatchReminderDeliveryService.VN_ZONE);
+    private record DraftTurnOutcome(String replyText, String intentTag) {}
+
+    private record MergedBookingSlots(
+            String serviceName,
+            LocalDateTime requestedTime,
+            Integer durationMinutes,
+            String workloadSummary,
+            String combinedTranscript) {}
+
+    private static boolean isAwaitingBookingDetails(List<AiConversationTurn> priorTurns) {
+        if (priorTurns == null || priorTurns.isEmpty()) {
+            return false;
+        }
+        for (int i = priorTurns.size() - 1; i >= 0; i--) {
+            AiConversationTurn turn = priorTurns.get(i);
+            if ("ASSISTANT".equals(turn.getSpeaker())) {
+                return INTENT_BOOKING_AWAITING.equals(turn.getDetectedIntent());
+            }
+        }
+        return false;
+    }
+
+    private static boolean isBookingTurn(
+            CompanionIntent intent,
+            VoiceCareRequestParser.ParsedDraftCommand cmd,
+            boolean awaitingBookingFollowUp) {
+        if (intent == CompanionIntent.DAT_DICH_VU) {
+            return cmd.operation() != VoiceCareRequestParser.Operation.INQUIRY;
+        }
+        if (!awaitingBookingFollowUp) {
+            return false;
+        }
+        if (cmd.operation() == VoiceCareRequestParser.Operation.CANCEL) {
+            return true;
+        }
+        return cmd.hasExplicitService()
+                || cmd.hasExplicitTime()
+                || cmd.hasExplicitDuration()
+                || cmd.hasWorkload();
+    }
+
+    private MergedBookingSlots mergeBookingSlots(
+            List<AiConversationTurn> priorTurns,
+            String currentUtterance,
+            LocalDateTime now,
+            boolean includePriorBookingTurns) {
+        List<String> elderUtterances = new ArrayList<>();
+        if (includePriorBookingTurns && priorTurns != null && !priorTurns.isEmpty()) {
+            List<String> reversed = new ArrayList<>();
+            boolean seenPendingAssistant = false;
+            for (int i = priorTurns.size() - 1; i >= 0; i--) {
+                AiConversationTurn turn = priorTurns.get(i);
+                if ("ASSISTANT".equals(turn.getSpeaker())) {
+                    if (INTENT_BOOKING_AWAITING.equals(turn.getDetectedIntent())) {
+                        seenPendingAssistant = true;
+                        continue;
+                    }
+                    break;
+                }
+                if ("ELDERLY".equals(turn.getSpeaker()) && seenPendingAssistant && turn.getTranscriptText() != null) {
+                    reversed.add(turn.getTranscriptText());
+                }
+            }
+            for (int i = reversed.size() - 1; i >= 0; i--) {
+                elderUtterances.add(reversed.get(i));
+            }
+        }
+        elderUtterances.add(currentUtterance);
+
+        String serviceName = null;
+        LocalDateTime requestedTime = null;
+        Integer durationMinutes = null;
+        Set<String> workloads = new LinkedHashSet<>();
+
+        for (String utterance : elderUtterances) {
+            VoiceCareRequestParser.ParsedDraftCommand cmd = careRequestParser.parse(utterance, now);
+            if (cmd.hasExplicitService()) {
+                serviceName = cmd.serviceName();
+            }
+            if (cmd.hasExplicitTime()) {
+                requestedTime = cmd.requestedTime();
+            }
+            if (cmd.hasExplicitDuration()) {
+                durationMinutes = cmd.durationMinutes();
+            }
+            if (cmd.hasWorkload()) {
+                workloads.add(cmd.workloadSummary());
+            }
+        }
+        String mergedWorkload = workloads.isEmpty() ? null : String.join(", ", workloads);
+        String combinedTranscript = String.join(" | ", elderUtterances);
+        return new MergedBookingSlots(serviceName, requestedTime, durationMinutes, mergedWorkload, combinedTranscript);
+    }
+
+    private DraftTurnOutcome handleVoiceCareRequestDraft(
+            AiCompanionSession session,
+            AiCompanionSetting setting,
+            List<AiConversationTurn> priorTurns,
+            boolean awaitingBookingFollowUp,
+            String elderText,
+            LocalDateTime now) {
         VoiceCareRequestParser.ParsedDraftCommand cmd = careRequestParser.parse(elderText, now);
         String aiSelf = setting.getAiSelfPronoun().toLowerCase();
         String elderTitle = setting.getElderHonorific().toLowerCase();
@@ -514,52 +640,90 @@ public class CompanionServiceImpl implements CompanionService {
                 session.getElderId(), ServiceRequestStatus.DRAFT_WAITING_FAMILY);
 
         if (cmd.operation() == VoiceCareRequestParser.Operation.CANCEL) {
+            if (awaitingBookingFollowUp) {
+                return new DraftTurnOutcome(
+                        "Dạ " + aiSelf + " đã dừng đặt lịch giúp " + elderTitle + " rồi ạ.",
+                        CompanionIntent.DAT_DICH_VU.code());
+            }
             if (existingDraft.isPresent()) {
                 ServiceRequest draft = existingDraft.get();
                 String name = draft.getServiceName();
                 serviceRequests.delete(draft);
-                return "Dạ " + aiSelf + " đã hủy lịch nháp " + name + " giúp " + elderTitle + " rồi ạ.";
+                return new DraftTurnOutcome(
+                        "Dạ " + aiSelf + " đã hủy lịch " + name + " giúp " + elderTitle + " rồi ạ.",
+                        CompanionIntent.DAT_DICH_VU.code());
             }
-            return "Dạ hiện chưa có lịch nháp nào đang chờ duyệt, " + elderTitle + " yên tâm nhé.";
+            return new DraftTurnOutcome(
+                    "Dạ hiện chưa có lịch nào đang chờ, " + elderTitle + " yên tâm nhé.",
+                    CompanionIntent.DAT_DICH_VU.code());
         }
 
-        if (cmd.operation() == VoiceCareRequestParser.Operation.REVISE && existingDraft.isPresent()) {
-            ServiceRequest draft = existingDraft.get();
-            if (cmd.hasExplicitTime() && !cmd.requestedTime().isAfter(now)) {
-                return "Dạ " + elderTitle + " chọn giúp " + aiSelf + " một giờ thực hiện trong tương lai nhé.";
-            }
-            if (cmd.hasExplicitService()) {
-                var service = catalog.resolveRequestService(cmd.serviceName()).orElse(null);
-                if (service == null || service.getPriceVnd() <= 0) {
-                    return "Dạ dịch vụ này chưa có trong danh mục đặt lịch. " + elderTitle
-                            + " có thể nói tên dịch vụ khác ạ.";
-                }
-                draft.setCatalogService(service);
-                draft.setServiceName(service.getName());
-            }
-            if (cmd.hasExplicitTime()) {
-                draft.setRequestedTime(cmd.requestedTime());
-            }
-            String prevTranscript = draft.getElderVoiceTranscript() == null ? "" : draft.getElderVoiceTranscript();
-            draft.setElderVoiceTranscript(prevTranscript.isBlank() ? elderText : prevTranscript + " | Sửa: " + elderText);
-            serviceRequests.save(draft);
-            return "Dạ " + aiSelf + " đã sửa lịch nháp thành " + draft.getServiceName()
-                    + " lúc " + careRequestParser.formatDisplayTime(draft.getRequestedTime())
-                    + " rồi ạ. " + setting.getElderHonorific() + " có muốn chỉnh thêm gì không ạ?";
+        if (!awaitingBookingFollowUp && cmd.operation() == VoiceCareRequestParser.Operation.REVISE
+                && existingDraft.isPresent()) {
+            return handleDraftRevision(existingDraft.get(), cmd, setting, elderText, now, aiSelf, elderTitle);
         }
 
-        var service = catalog.resolveRequestService(cmd.serviceName()).orElse(null);
-        if (!cmd.hasExplicitService() || service == null || service.getPriceVnd() <= 0 || !cmd.hasExplicitTime()
-                || !cmd.requestedTime().isAfter(now)) {
-            return "Dạ " + elderTitle + " cho " + aiSelf
-                    + " biết tên dịch vụ đang cung cấp và giờ thực hiện trong tương lai nhé. "
-                    + "Ví dụ: đặt dịch vụ dọn nhà lúc 9 giờ sáng mai.";
+        MergedBookingSlots slots = mergeBookingSlots(priorTurns, elderText, now, awaitingBookingFollowUp);
+        if (slots.serviceName() == null) {
+            return new DraftTurnOutcome(
+                    "Dạ " + elderTitle + " muốn đặt dịch vụ nào ạ? Ví dụ: dọn dẹp nhà cửa, nấu ăn, tắm rửa hoặc đi khám bệnh.",
+                    INTENT_BOOKING_AWAITING);
         }
+
+        CatalogService service = catalog.resolveRequestService(slots.serviceName()).orElse(null);
+        if (service == null || service.getPriceVnd() <= 0) {
+            return new DraftTurnOutcome(
+                    "Dạ dịch vụ " + slots.serviceName() + " hiện chưa sẵn sàng trong danh mục đặt lịch. "
+                            + setting.getElderHonorific() + " chọn giúp " + aiSelf + " dịch vụ khác như dọn dẹp, nấu ăn hoặc tắm rửa nhé.",
+                    INTENT_BOOKING_AWAITING);
+        }
+
+        boolean missingTime = slots.requestedTime() == null || !slots.requestedTime().isAfter(now);
+        boolean needsScope = requiresScopeClarification(service);
+        boolean missingDurationAndWorkload = needsScope && slots.durationMinutes() == null && slots.workloadSummary() == null;
+        String hourlyPriceText = formatHourlyPriceVnd(service);
+
+        if (missingTime && missingDurationAndWorkload) {
+            return new DraftTurnOutcome(
+                    "Dạ gói dịch vụ " + service.getName() + " 1 tiếng giá " + hourlyPriceText + " ạ. "
+                            + setting.getElderHonorific()
+                            + " muốn đặt mấy tiếng và vào lúc mấy giờ sáng hay chiều ạ?",
+                    INTENT_BOOKING_AWAITING);
+        }
+
+        if (missingDurationAndWorkload) {
+            return new DraftTurnOutcome(
+                    "Dạ gói dịch vụ " + service.getName() + " 1 tiếng giá " + hourlyPriceText + " ạ. "
+                            + setting.getElderHonorific()
+                            + " muốn đặt mấy tiếng vào lúc "
+                            + careRequestParser.formatDisplayTime(slots.requestedTime()) + " ạ?",
+                    INTENT_BOOKING_AWAITING);
+        }
+
+        int finalDuration = resolveBookingDurationMinutes(service, slots);
+        long estimatedPrice = CareBookingServiceImpl.calculatePriceForDuration(service, finalDuration);
+
+        if (slots.requestedTime() == null) {
+            return new DraftTurnOutcome(
+                    "Dạ đặt " + formatDurationText(finalDuration)
+                            + " giá là " + formatVnd(estimatedPrice) + " đồng ạ. "
+                            + setting.getElderHonorific() + " muốn người tới lúc mấy giờ sáng hay chiều ngày nào ạ?",
+                    INTENT_BOOKING_AWAITING);
+        }
+
+        if (!slots.requestedTime().isAfter(now)) {
+            return new DraftTurnOutcome(
+                    "Dạ " + elderTitle + " chọn giúp " + aiSelf + " một giờ thực hiện trong tương lai nhé.",
+                    INTENT_BOOKING_AWAITING);
+        }
+
         Elder elder = elders.findById(session.getElderId()).orElseThrow(ResourceNotFoundException::new);
         FamilyMember family = elder.primaryGuardian();
         if (family == null) {
-            return "Dạ " + aiSelf + " đã ghi nhận yêu cầu " + cmd.serviceName()
-                    + " nhưng hồ sơ chưa gắn Người giám hộ để gửi duyệt ạ.";
+            return new DraftTurnOutcome(
+                    "Dạ " + aiSelf + " đã ghi nhận yêu cầu " + service.getName()
+                            + " nhưng hồ sơ chưa gắn Người giám hộ để gửi duyệt ạ.",
+                    CompanionIntent.DAT_DICH_VU.code());
         }
         Smartwatch watch = session.getSmartwatchId() != null
                 ? smartwatches.findById(session.getSmartwatchId()).orElse(null)
@@ -571,14 +735,164 @@ public class CompanionServiceImpl implements CompanionService {
         draft.setFamilyMember(family);
         draft.setCatalogService(service);
         draft.setServiceName(service.getName());
-        draft.setElderVoiceTranscript(elderText);
-        draft.setRequestedTime(cmd.requestedTime());
+        draft.setElderVoiceTranscript(buildDraftTranscriptNote(slots, finalDuration, estimatedPrice));
+        draft.setRequestedTime(slots.requestedTime());
+        draft.setScheduledEnd(slots.requestedTime().plusMinutes(finalDuration));
+        draft.setBookedPriceVnd(estimatedPrice);
         draft.setStatus(ServiceRequestStatus.DRAFT_WAITING_FAMILY);
         serviceRequests.save(draft);
 
-        return "Dạ " + aiSelf + " đã tạo lịch nháp " + draft.getServiceName()
-                + " lúc " + careRequestParser.formatDisplayTime(draft.getRequestedTime())
-                + " chờ gia đình duyệt rồi ạ. " + setting.getElderHonorific() + " có muốn đổi giờ không ạ?";
+        boolean estimatedFromWorkload = slots.durationMinutes() == null && slots.workloadSummary() != null;
+        if (estimatedFromWorkload) {
+            return new DraftTurnOutcome(
+                    "Dạ với khối lượng " + slots.workloadSummary() + ", " + aiSelf
+                            + " đã lên lịch " + draft.getServiceName()
+                            + " lúc " + careRequestParser.formatDisplayTime(draft.getRequestedTime())
+                            + ", đặt " + formatDurationText(finalDuration)
+                            + " giá là " + formatVnd(estimatedPrice) + " đồng. Đã lên lịch thành công, "
+                            + elderTitle + " hãy chờ bên " + aiSelf + " báo lại khi có người nhận lịch ạ.",
+                    CompanionIntent.DAT_DICH_VU.code());
+        }
+
+        String workloadPart = slots.workloadSummary() != null
+                ? " (" + slots.workloadSummary() + ")"
+                : "";
+        return new DraftTurnOutcome(
+                "Dạ " + aiSelf + " đã lên lịch " + draft.getServiceName()
+                        + " lúc " + careRequestParser.formatDisplayTime(draft.getRequestedTime())
+                        + workloadPart + ", đặt " + formatDurationText(finalDuration)
+                        + " giá là " + formatVnd(estimatedPrice) + " đồng"
+                        + ". Đã lên lịch thành công, " + elderTitle
+                        + " hãy chờ bên " + aiSelf + " báo lại khi có người nhận lịch ạ.",
+                CompanionIntent.DAT_DICH_VU.code());
+    }
+
+    private DraftTurnOutcome handleDraftRevision(
+            ServiceRequest draft,
+            VoiceCareRequestParser.ParsedDraftCommand cmd,
+            AiCompanionSetting setting,
+            String elderText,
+            LocalDateTime now,
+            String aiSelf,
+            String elderTitle) {
+        if (cmd.hasExplicitTime() && !cmd.requestedTime().isAfter(now)) {
+            return new DraftTurnOutcome(
+                    "Dạ " + elderTitle + " chọn giúp " + aiSelf + " một giờ thực hiện trong tương lai nhé.",
+                    CompanionIntent.DAT_DICH_VU.code());
+        }
+        CatalogService service = draft.getCatalogService() != null
+                ? draft.getCatalogService()
+                : catalog.resolveRequestService(draft.getServiceName()).orElse(null);
+
+        if (cmd.hasExplicitService()) {
+            var resolved = catalog.resolveRequestService(cmd.serviceName()).orElse(null);
+            if (resolved == null || resolved.getPriceVnd() <= 0) {
+                return new DraftTurnOutcome(
+                        "Dạ dịch vụ này chưa có trong danh mục đặt lịch. " + elderTitle
+                                + " có thể nói tên dịch vụ khác ạ.",
+                        CompanionIntent.DAT_DICH_VU.code());
+            }
+            service = resolved;
+            draft.setCatalogService(service);
+            draft.setServiceName(service.getName());
+        }
+
+        Integer existingDuration = null;
+        if (draft.getScheduledEnd() != null && draft.getRequestedTime() != null) {
+            long mins = Duration.between(draft.getRequestedTime(), draft.getScheduledEnd()).toMinutes();
+            if (mins >= 15 && mins <= 1440) {
+                existingDuration = (int) mins;
+            }
+        }
+
+        if (cmd.hasExplicitTime()) {
+            draft.setRequestedTime(cmd.requestedTime());
+        }
+
+        Integer updatedDuration = existingDuration;
+        if (cmd.hasExplicitDuration()) {
+            updatedDuration = cmd.durationMinutes();
+        } else if (cmd.hasWorkload() && service != null) {
+            updatedDuration = careRequestParser.estimateDurationMinutes(
+                    service.getName(), cmd.workloadSummary(), service.getDurationMinutes());
+        } else if (updatedDuration == null && service != null) {
+            updatedDuration = service.getDurationMinutes();
+        }
+
+        if (updatedDuration != null && draft.getRequestedTime() != null) {
+            draft.setScheduledEnd(draft.getRequestedTime().plusMinutes(updatedDuration));
+            if (service != null && service.getPriceVnd() > 0) {
+                draft.setBookedPriceVnd(CareBookingServiceImpl.calculatePriceForDuration(service, updatedDuration));
+            }
+        }
+
+        String prevTranscript = draft.getElderVoiceTranscript() == null ? "" : draft.getElderVoiceTranscript();
+        draft.setElderVoiceTranscript(prevTranscript.isBlank() ? elderText : prevTranscript + " | Sửa: " + elderText);
+        serviceRequests.save(draft);
+
+        String durationAndPrice = updatedDuration != null && draft.getBookedPriceVnd() != null
+                ? ", đặt " + formatDurationText(updatedDuration)
+                        + " giá là " + formatVnd(draft.getBookedPriceVnd()) + " đồng"
+                : "";
+        return new DraftTurnOutcome(
+                "Dạ " + aiSelf + " đã sửa lịch thành " + draft.getServiceName()
+                        + " lúc " + careRequestParser.formatDisplayTime(draft.getRequestedTime())
+                        + durationAndPrice + ". Đã lên lịch thành công, "
+                        + elderTitle + " hãy chờ bên " + aiSelf + " báo lại khi có người nhận lịch ạ.",
+                CompanionIntent.DAT_DICH_VU.code());
+    }
+
+    private int resolveBookingDurationMinutes(CatalogService service, MergedBookingSlots slots) {
+        if (slots.durationMinutes() != null) {
+            return slots.durationMinutes();
+        }
+        if (slots.workloadSummary() != null) {
+            return careRequestParser.estimateDurationMinutes(
+                    service.getName(), slots.workloadSummary(), service.getDurationMinutes());
+        }
+        return Math.max(30, service.getDurationMinutes());
+    }
+
+    private static boolean requiresScopeClarification(CatalogService service) {
+        String code = service.getCode();
+        if (code != null && FLEXIBLE_WORKLOAD_SERVICE_CODES.contains(code)) {
+            return true;
+        }
+        return !"BATHING".equals(code)
+                && !"MEAL_ASSISTANCE".equals(code)
+                && !"MEDICATION_REMINDER".equals(code)
+                && service.getDurationMinutes() >= 60;
+    }
+
+    private static String formatHourlyPriceVnd(CatalogService service) {
+        long hourlyPrice = CareBookingServiceImpl.calculatePriceForDuration(service, 60);
+        return formatVnd(hourlyPrice) + " đồng";
+    }
+
+    private static String formatDurationText(int minutes) {
+        if (minutes % 60 == 0) {
+            return (minutes / 60) + " tiếng";
+        }
+        if (minutes > 60 && minutes % 60 == 30) {
+            return (minutes / 60) + " tiếng rưỡi";
+        }
+        return minutes + " phút";
+    }
+
+    private static String formatVnd(long amount) {
+        NumberFormat nf = NumberFormat.getIntegerInstance(Locale.forLanguageTag("vi-VN"));
+        return nf.format(amount);
+    }
+
+    private static String buildDraftTranscriptNote(
+            MergedBookingSlots slots, int durationMinutes, long estimatedPrice) {
+        StringBuilder sb = new StringBuilder(slots.combinedTranscript());
+        if (slots.workloadSummary() != null && !slots.workloadSummary().isBlank()) {
+            sb.append(" | Khối lượng: ").append(slots.workloadSummary());
+        }
+        sb.append(" | Thời lượng: ").append(formatDurationText(durationMinutes));
+        sb.append(" | Dự kiến: ").append(formatVnd(estimatedPrice)).append(" đ");
+        return sb.toString();
     }
 
     private String createEmergencyAlert(String elderId, String smartwatchId, String description) {

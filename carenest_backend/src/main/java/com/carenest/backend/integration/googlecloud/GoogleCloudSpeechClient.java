@@ -42,7 +42,7 @@ public class GoogleCloudSpeechClient {
             @Value("${carenest.ai.google-cloud.api-key:}") String apiKey,
             @Value("${carenest.ai.google-cloud.stt-url:https://speech.googleapis.com/v1/speech:recognize}") String sttUrl,
             @Value("${carenest.ai.google-cloud.tts-url:https://texttospeech.googleapis.com/v1/text:synthesize}") String ttsUrl,
-            @Value("${carenest.ai.google-cloud.timeout-seconds:8}") int timeoutSeconds,
+            @Value("${carenest.ai.google-cloud.timeout-seconds:20}") int timeoutSeconds,
             @Nullable ManagedApiKeyResolver keyResolver) {
         var factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(timeoutSeconds));
@@ -110,12 +110,20 @@ public class GoogleCloudSpeechClient {
         if (effectiveKey == null || effectiveKey.isBlank() || audioBytes == null || audioBytes.length == 0) {
             return "";
         }
+        Map<String, Object> config = Map.of(
+                "encoding", "LINEAR16",
+                "languageCode", languageCode != null ? languageCode : "vi-VN",
+                "enableAutomaticPunctuation", true,
+                "speechContexts", List.of(Map.of(
+                        "phrases", List.of(
+                                "đặt lịch", "thuê người", "trong vòng", "tiếng", "giờ sáng", "giờ chiều",
+                                "giờ tối", "dọn dẹp", "phòng khách", "phòng vệ sinh", "phòng ngủ",
+                                "nhà bếp", "tắm rửa", "nấu ăn", "đi khám", "xoa bóp", "ngày mai", "hôm nay"),
+                        "boost", 12.0
+                ))
+        );
         Map<String, Object> body = Map.of(
-                "config", Map.of(
-                        "encoding", "LINEAR16",
-                        "languageCode", languageCode != null ? languageCode : "vi-VN",
-                        "enableAutomaticPunctuation", true
-                ),
+                "config", config,
                 "audio", Map.of("content", Base64.getEncoder().encodeToString(audioBytes))
         );
         try {
@@ -125,22 +133,39 @@ public class GoogleCloudSpeechClient {
                     .body(body)
                     .retrieve()
                     .body(Map.class);
-            if (res == null || !res.containsKey("results")) {
-                return "";
-            }
-            List<Map<String, Object>> results = (List<Map<String, Object>>) res.get("results");
-            if (results == null || results.isEmpty()) {
-                return "";
-            }
-            List<Map<String, Object>> alternatives = (List<Map<String, Object>>) results.getFirst().get("alternatives");
-            if (alternatives == null || alternatives.isEmpty()) {
-                return "";
-            }
-            return String.valueOf(alternatives.getFirst().get("transcript"));
+            return extractTranscript(res);
         } catch (Exception ex) {
             log.warn("Google STT request failed: {}", ex.getMessage());
             return "";
         }
+    }
+
+    public static String extractTranscript(Map<?, ?> res) {
+        if (res == null || !(res.get("results") instanceof List<?> results) || results.isEmpty()) {
+            return "";
+        }
+        StringBuilder transcript = new StringBuilder();
+        for (Object item : results) {
+            if (!(item instanceof Map<?, ?> segment)) {
+                continue;
+            }
+            Object rawAlts = segment.get("alternatives");
+            if (!(rawAlts instanceof List<?> alts) || alts.isEmpty()) {
+                continue;
+            }
+            Object firstAlt = alts.getFirst();
+            if (firstAlt instanceof Map<?, ?> altMap) {
+                Object rawText = altMap.get("transcript");
+                String part = rawText != null ? String.valueOf(rawText).trim() : "";
+                if (!part.isEmpty()) {
+                    if (!transcript.isEmpty()) {
+                        transcript.append(' ');
+                    }
+                    transcript.append(part);
+                }
+            }
+        }
+        return transcript.toString();
     }
 
     @SuppressWarnings("unchecked")

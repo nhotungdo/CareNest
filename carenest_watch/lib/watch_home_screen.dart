@@ -26,7 +26,8 @@ class WatchHomeScreen extends StatefulWidget {
   State<WatchHomeScreen> createState() => _WatchHomeScreenState();
 }
 
-class _WatchHomeScreenState extends State<WatchHomeScreen> {
+class _WatchHomeScreenState extends State<WatchHomeScreen>
+    with WidgetsBindingObserver {
   late final WatchApiClient _api;
   late final WatchAudioBridge _audio;
   late final WatchSensorBridge _sensors;
@@ -35,6 +36,8 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
   int _pageIndex = 0;
   String? _sessionId;
   bool _connected = false;
+  bool _bootstrapped = false;
+  bool _isRefreshingBootstrap = false;
   bool _isHoldingHeart = false;
   bool _isListening = false;
   bool _isBusy = false;
@@ -86,6 +89,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _api = widget.apiClient ?? WatchApiClient();
     _audio = widget.audioBridge ?? const WatchAudioBridge();
     _honorific = _fallbackHonorificFromName(_api.elderName);
@@ -102,7 +106,16 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      unawaited(_pollEmergencyVoice());
+      unawaited(_pollDueReminders());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _reminderTimer?.cancel();
     _emergencyVoiceTimer?.cancel();
     _autoVitalsTimer?.cancel();
@@ -116,6 +129,87 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
     super.dispose();
   }
 
+  String _idleStatusText() {
+    return (_activeStaffVoiceSessionId != null &&
+            _activeStaffVoiceSessionId!.isNotEmpty)
+        ? 'Đang nối Staff · Chạm ♥ để nói với Staff'
+        : 'Chạm hoặc giữ ♥ để nói';
+  }
+
+  void _restoreIdleStatusIfDisconnected() {
+    if (!_isBusy &&
+        !_isListening &&
+        (_statusText == 'Chưa kết nối Backend' ||
+            _statusText == 'Đang chờ kết nối Backend...')) {
+      _statusText = _idleStatusText();
+    }
+  }
+
+  void _applyCompanionSettings(Map<String, dynamic> settings) {
+    final String fallbackHonorific = _fallbackHonorificFromName(_api.elderName);
+    final String pronoun =
+        ((settings['aiSelfPronoun'] as String?) ?? 'Con').trim();
+    final String honorific =
+        ((settings['elderHonorific'] as String?) ?? fallbackHonorific).trim();
+    final double rate = ((settings['speechRate'] as num?) ?? 0.90).toDouble();
+    final int volume = ((settings['volumeLevel'] as num?) ?? 90).round();
+    setState(() {
+      _connected = true;
+      _bootstrapped = true;
+      _pronoun = pronoun.isNotEmpty ? pronoun : 'Con';
+      _honorific = honorific.isNotEmpty ? honorific : fallbackHonorific;
+      _speechRate = rate.clamp(0.75, 1.2);
+      _volumeLevel = volume.clamp(30, 100);
+      _restoreIdleStatusIfDisconnected();
+    });
+  }
+
+  void _markConnectionState(bool connected) {
+    if (!mounted) return;
+    if (connected) {
+      final bool needsUiRestore = !_connected ||
+          _statusText == 'Chưa kết nối Backend' ||
+          _statusText == 'Đang chờ kết nối Backend...';
+      if (needsUiRestore) {
+        setState(() {
+          _connected = true;
+          _restoreIdleStatusIfDisconnected();
+        });
+      }
+      if (!_bootstrapped) {
+        unawaited(_retryBootstrapSilently());
+      }
+      return;
+    }
+
+    if (_connected || _statusText == 'Chạm hoặc giữ ♥ để nói') {
+      setState(() {
+        _connected = false;
+        if (!_isBusy &&
+            !_isListening &&
+            _activeStaffVoiceSessionId == null &&
+            _statusText == 'Chạm hoặc giữ ♥ để nói') {
+          _statusText = 'Chưa kết nối Backend';
+        }
+      });
+    }
+  }
+
+  Future<void> _retryBootstrapSilently() async {
+    if (_isRefreshingBootstrap || !mounted) return;
+    _isRefreshingBootstrap = true;
+    try {
+      final Map<String, dynamic> settings = await _api.getCompanionSettings();
+      if (!mounted) return;
+      _applyCompanionSettings(settings);
+      unawaited(_loadVitals());
+    } catch (_) {
+      // Sẽ thử lại ở chu kỳ polling tiếp theo khi backend ổn định.
+    } finally {
+      _isRefreshingBootstrap = false;
+    }
+  }
+
   Future<void> _pollDueReminders() async {
     if (!mounted ||
         _isEmergencyVoiceActive ||
@@ -127,6 +221,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
     try {
       final List<Map<String, dynamic>> due = await _api.getDueReminders();
       if (!mounted) return;
+      _markConnectionState(true);
       for (final Map<String, dynamic> item in due) {
         final String id = (item['id'] ?? '').toString();
         final bool manual = item['triggeredManually'] == true;
@@ -155,7 +250,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
       }
       await _pollCareRequestRejections();
     } catch (_) {
-      // Bỏ qua lỗi mạng tạm thời trong chu kỳ polling nền.
+      _markConnectionState(false);
     }
   }
 
@@ -199,6 +294,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
 
       final Map<String, dynamic>? session = await _api.getActiveVoiceSupport();
       if (!mounted) return;
+      _markConnectionState(true);
       final List<dynamic> rawMsgs = session != null
           ? ((session['messages'] as List<dynamic>?) ?? const <dynamic>[])
           : const <dynamic>[];
@@ -268,7 +364,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
       _playedStaffVoiceMsgIds.add(msgId);
       await _handleHandsFreeStaffVoiceOnWatch(session, latest);
     } catch (_) {
-      // Bỏ qua lỗi mạng tạm thời trong chu kỳ polling nền
+      _markConnectionState(false);
     }
   }
 
@@ -480,26 +576,9 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
     try {
       final Map<String, dynamic> settings = await _api.getCompanionSettings();
       if (!mounted) return;
-      final String fallbackHonorific =
-          _fallbackHonorificFromName(_api.elderName);
-      final String pronoun =
-          ((settings['aiSelfPronoun'] as String?) ?? 'Con').trim();
-      final String honorific =
-          ((settings['elderHonorific'] as String?) ?? fallbackHonorific).trim();
-      final double rate =
-          ((settings['speechRate'] as num?) ?? 0.90).toDouble();
-      final int volume = ((settings['volumeLevel'] as num?) ?? 90).round();
-      setState(() {
-        _connected = true;
-        _pronoun = pronoun.isNotEmpty ? pronoun : 'Con';
-        _honorific = honorific.isNotEmpty ? honorific : fallbackHonorific;
-        _speechRate = rate.clamp(0.75, 1.2);
-        _volumeLevel = volume.clamp(30, 100);
-      });
+      _applyCompanionSettings(settings);
     } catch (_) {
-      if (mounted) {
-        setState(() => _connected = false);
-      }
+      _markConnectionState(false);
     }
 
     unawaited(_loadVitals());
@@ -840,8 +919,8 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
   Future<void> _sendAudioQuestion(Uint8List audioBytes) async {
     await _executeWatchTurn(
       busyStatus: 'Đang nhận dạng & trả lời...',
-      runTurn: () => _api.sendWatchAudioTurn(
-        sessionId: _sessionId!,
+      runTurn: (String sessionId) => _api.sendWatchAudioTurn(
+        sessionId: sessionId,
         audioBytes: audioBytes,
       ),
       handleEmptyTranscript: true,
@@ -859,8 +938,8 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
       initialElderText: spoken,
       busyStatus: forceSos ? 'Đang gửi SOS...' : 'AI đang trả lời...',
       forceSos: forceSos,
-      runTurn: () => _api.sendWatchTurn(
-        sessionId: _sessionId!,
+      runTurn: (String sessionId) => _api.sendWatchTurn(
+        sessionId: sessionId,
         textOverride: spoken,
         forceSos: forceSos,
       ),
@@ -869,7 +948,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
 
   Future<void> _executeWatchTurn({
     required String busyStatus,
-    required Future<Map<String, dynamic>> Function() runTurn,
+    required Future<Map<String, dynamic>> Function(String sessionId) runTurn,
     String? initialElderText,
     bool forceSos = false,
     bool handleEmptyTranscript = false,
@@ -884,7 +963,18 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
 
     try {
       await _ensureSession();
-      final Map<String, dynamic> res = await runTurn();
+      late Map<String, dynamic> res;
+      try {
+        res = await runTurn(_sessionId!);
+      } on WatchApiException catch (e) {
+        if (e.statusCode == 400 || e.statusCode == 404) {
+          _sessionId = null;
+          await _ensureSession();
+          res = await runTurn(_sessionId!);
+        } else {
+          rethrow;
+        }
+      }
       if (!mounted) return;
       final String elderText =
           ((res['elderText'] as String?) ?? initialElderText ?? '').trim();
@@ -1389,6 +1479,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
 
     _reminderTimer?.cancel();
     _emergencyVoiceTimer?.cancel();
+    _autoVitalsTimer?.cancel();
     await _audio.stopListening();
     await _audio.stopAudio();
     await _api.logout();

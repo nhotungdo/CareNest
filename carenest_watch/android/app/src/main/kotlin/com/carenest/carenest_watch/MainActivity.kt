@@ -1,6 +1,7 @@
 package com.carenest.carenest_watch
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Rect
@@ -37,6 +38,8 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
     companion object {
         private const val TAG = "CareNestWatchVoice"
         private const val CHANNEL = "carenest.watch/audio"
+        private const val STORAGE_CHANNEL = "carenest.watch/storage"
+        private const val PREFS_NAME = "carenest_watch_session"
         private const val REQ_RECORD_AUDIO = 2041
     }
 
@@ -165,6 +168,37 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
                     }
                     "stopAudio" -> {
                         stopAllAudio()
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, STORAGE_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                val prefs = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                when (call.method) {
+                    "loadSession" -> {
+                        result.success(
+                            mapOf(
+                                "token" to (prefs.getString("token", "") ?: ""),
+                                "elderId" to (prefs.getString("elderId", "") ?: ""),
+                                "elderName" to (prefs.getString("elderName", "") ?: ""),
+                                "elderPhone" to (prefs.getString("elderPhone", "") ?: "")
+                            )
+                        )
+                    }
+                    "saveSession" -> {
+                        prefs.edit()
+                            .putString("token", call.argument<String>("token") ?: "")
+                            .putString("elderId", call.argument<String>("elderId") ?: "")
+                            .putString("elderName", call.argument<String>("elderName") ?: "")
+                            .putString("elderPhone", call.argument<String>("elderPhone") ?: "")
+                            .apply()
+                        result.success(true)
+                    }
+                    "clearSession" -> {
+                        prefs.edit().clear().apply()
                         result.success(true)
                     }
                     else -> result.notImplemented()
@@ -386,9 +420,12 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
                 val chunk = ShortArray(1600) // 100ms @ 16kHz
                 val pcmOut = ByteArrayOutputStream()
                 var heardSpeech = false
+                var speechChunks = 0
                 var silentChunks = 0
                 var maxRms = 0.0
-                val maxChunks = 80 // 8s max
+                var noiseFloorSum = 0.0
+                var noiseSamples = 0
+                val maxChunks = 200 // 20s max cho câu nói dài
 
                 for (i in 0 until maxChunks) {
                     if (recordStopRequested) break
@@ -406,25 +443,34 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
 
                     val rms = sqrt(sumSq / read)
                     if (rms > maxRms) maxRms = rms
-                    if (rms > 300.0) {
+                    if (!heardSpeech && noiseSamples < 3 && rms < 350.0) {
+                        noiseFloorSum += rms
+                        noiseSamples++
+                    }
+                    val avgNoise = if (noiseSamples > 0) noiseFloorSum / noiseSamples else 60.0
+                    val threshold = maxOf(140.0, avgNoise * 2.1).coerceAtMost(260.0)
+
+                    if (rms > threshold) {
                         heardSpeech = true
+                        speechChunks++
                         silentChunks = 0
                     } else if (heardSpeech) {
                         silentChunks++
-                        if (silentChunks >= 12) {
+                        val requiredSilence = if (speechChunks < 12) 28 else 22
+                        if (silentChunks >= requiredSilence) {
                             break
                         }
                     }
                 }
 
                 val pcmBytes = pcmOut.toByteArray()
-                val capturedSpeech = heardSpeech || (recordStopRequested && maxRms > 150.0)
+                val capturedSpeech = heardSpeech || maxRms > 130.0
                 if (!capturedSpeech || pcmBytes.size < 3200) {
                     Log.d(TAG, "WAV record finished with silence (maxRms=$maxRms, bytes=${pcmBytes.size})")
                     finishRecord(ByteArray(0))
                 } else {
                     val wavBytes = wrapPcmAsWav(pcmBytes, sampleRate, 1, 16)
-                    Log.d(TAG, "WAV record captured ${wavBytes.size} bytes (maxRms=$maxRms)")
+                    Log.d(TAG, "WAV record captured ${wavBytes.size} bytes (maxRms=$maxRms, speechChunks=$speechChunks)")
                     finishRecord(wavBytes)
                 }
             } catch (ex: Exception) {
@@ -580,21 +626,21 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
                     putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, false)
                     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                     putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1500L)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 2000L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2800L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2800L)
                 }
 
                 recognizer.startListening(intent)
 
                 val timeoutTask = Runnable {
                     if (pendingListenResult != null) {
-                        Log.w(TAG, "SpeechRecognizer timeout after 10s, partial='$latestPartialTranscript'")
+                        Log.w(TAG, "SpeechRecognizer timeout after 20s, partial='$latestPartialTranscript'")
                         finishListen(if (latestPartialTranscript.isNotEmpty()) latestPartialTranscript else "NO_SPEECH")
                     }
                 }
                 listenTimeoutRunnable = timeoutTask
-                mainHandler.postDelayed(timeoutTask, 10000L)
+                mainHandler.postDelayed(timeoutTask, 20000L)
             } catch (ex: Exception) {
                 Log.e(TAG, "Failed to start SpeechRecognizer", ex)
                 finishListen("UNAVAILABLE")

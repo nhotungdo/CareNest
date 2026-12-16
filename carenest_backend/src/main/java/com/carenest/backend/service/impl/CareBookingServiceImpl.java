@@ -16,6 +16,7 @@ import com.carenest.backend.repository.CatalogServiceRepository;
 import com.carenest.backend.repository.ServiceRequestRepository;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.CareBookingService;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -87,7 +88,7 @@ public class CareBookingServiceImpl implements CareBookingService {
                 || !request.getRequestedTime().equals(input.startsAt())) {
             throw new ConflictException("Dịch vụ và giờ thực hiện phải khớp yêu cầu đã duyệt.");
         }
-        var service = validateConfirmation(input, time);
+        var service = validateConfirmation(input, time, request);
         return confirmBooking(request, input, service, time);
     }
 
@@ -99,7 +100,7 @@ public class CareBookingServiceImpl implements CareBookingService {
         var elder = elders.findByIdAndFamilyMember_Id(elderId, actor.id())
                 .orElseThrow(ResourceNotFoundException::new);
         var time = now();
-        var service = validateConfirmation(input, time);
+        var service = validateConfirmation(input, time, null);
         var request = new ServiceRequest();
         request.setElder(elder);
         request.setFamilyMember(elder.getFamilyMember());
@@ -113,9 +114,16 @@ public class CareBookingServiceImpl implements CareBookingService {
                 : catalog.resolveRequestService(request.getServiceName()).orElse(null);
     }
 
-    private CatalogService validateConfirmation(Confirmation input, LocalDateTime time) {
+    private CatalogService validateConfirmation(Confirmation input, LocalDateTime time, ServiceRequest existing) {
         var service = catalog.findForUpdate(input.catalogServiceId()).orElseThrow(ResourceNotFoundException::new);
-        if (!service.isActive() || service.getPriceVnd() != input.priceVnd()
+        Integer agreedMinutes = customDurationMinutes(existing);
+        if (agreedMinutes != null) {
+            long expectedPrice = calculatePriceForDuration(service, agreedMinutes);
+            if (!service.isActive() || agreedMinutes.intValue() != input.durationMinutes()
+                    || expectedPrice != input.priceVnd()) {
+                throw new ConflictException("Dịch vụ, giá hoặc thời lượng đã thay đổi. Vui lòng tải lại.");
+            }
+        } else if (!service.isActive() || service.getPriceVnd() != input.priceVnd()
                 || service.getDurationMinutes() != input.durationMinutes()) {
             throw new ConflictException("Dịch vụ, giá hoặc thời lượng đã thay đổi. Vui lòng tải lại.");
         }
@@ -123,6 +131,27 @@ public class CareBookingServiceImpl implements CareBookingService {
             throw new BadRequestException("Vui lòng đặt lịch trước giờ chăm sóc ít nhất 2 giờ.");
         }
         return service;
+    }
+
+    public static long calculatePriceForDuration(CatalogService service, int durationMinutes) {
+        int baseMinutes = Math.max(1, service.getDurationMinutes());
+        if (durationMinutes == baseMinutes) {
+            return service.getPriceVnd();
+        }
+        double raw = service.getPriceVnd() * (durationMinutes / (double) baseMinutes);
+        return Math.max(1000L, Math.round(raw / 1000.0) * 1000L);
+    }
+
+    private Integer customDurationMinutes(ServiceRequest request) {
+        if (request == null || request.getScheduledEnd() == null || request.getRequestedTime() == null
+                || request.getBookedPriceVnd() == null) {
+            return null;
+        }
+        long mins = Duration.between(request.getRequestedTime(), request.getScheduledEnd()).toMinutes();
+        if (mins < 1 || mins > 1440) {
+            return null;
+        }
+        return (int) mins;
     }
 
     private Booking confirmBooking(ServiceRequest request, Confirmation input, CatalogService service,
@@ -136,8 +165,8 @@ public class CareBookingServiceImpl implements CareBookingService {
         request.setCatalogService(service);
         request.setServiceName(service.getName());
         request.setRequestedTime(input.startsAt());
-        request.setScheduledEnd(input.startsAt().plusMinutes(service.getDurationMinutes()));
-        request.setBookedPriceVnd(service.getPriceVnd());
+        request.setScheduledEnd(input.startsAt().plusMinutes(input.durationMinutes()));
+        request.setBookedPriceVnd(input.priceVnd());
         request.setServiceAddress(input.address().strip());
         requests.saveAndFlush(request);
         var attempt = createAttempt(request, time);
@@ -272,8 +301,14 @@ public class CareBookingServiceImpl implements CareBookingService {
     private Booking view(ServiceRequest request, BookingPaymentAttempt attempt, LocalDateTime time) {
         String address = request.getServiceAddress() == null ? request.getElder().getHomeAddress() : request.getServiceAddress();
         var service = requestService(request);
+        Integer customMinutes = customDurationMinutes(request);
+        int optionMinutes = customMinutes != null ? customMinutes
+                : (service != null ? service.getDurationMinutes() : 0);
+        long optionPrice = customMinutes != null && service != null
+                ? calculatePriceForDuration(service, customMinutes)
+                : (service != null ? service.getPriceVnd() : 0);
         var option = service != null && service.isActive() && service.getPriceVnd() > 0
-                ? new ServiceOption(service.getId(), service.getName(), service.getDurationMinutes(), service.getPriceVnd())
+                ? new ServiceOption(service.getId(), service.getName(), optionMinutes, optionPrice)
                 : null;
         return new Booking(request.getId(), request.getDraftVersion(), request.getServiceName(),
                 request.getElder().getFullName(), service == null ? null : service.getId(),
