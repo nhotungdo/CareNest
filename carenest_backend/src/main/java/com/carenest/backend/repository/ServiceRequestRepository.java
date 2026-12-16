@@ -68,6 +68,28 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, 
     List<String> readyForMatching(ServiceRequestStatus status, ServiceRequest.MatchingState matchingState,
             LocalDateTime now, Pageable page);
 
+    @Query("""
+            select r.id from ServiceRequest r
+            where r.status = :status and r.matchingState in :states and r.caregiver is null
+              and r.paidAt is not null and r.catalogService is not null and r.bookedPriceVnd >= 0
+              and r.scheduledEnd > r.requestedTime
+              and (r.matchingNextAt is null or r.matchingNextAt <= :now
+                   or r.requestedTime <= :cutoff
+                   or (r.matchingWarnedAt is null and r.matchingWarningDueAt <= :now))
+            order by r.requestedTime, r.id
+            """)
+    List<String> dueForMatching(ServiceRequestStatus status, Collection<ServiceRequest.MatchingState> states,
+            LocalDateTime now, LocalDateTime cutoff, Pageable page);
+
+    @Query("""
+            select r from ServiceRequest r
+            where r.familyMember.id = :familyId
+              and (r.matchingWarnedAt is not null or r.matchingFailedAt is not null)
+              and exists (select g from ElderGuardian g where g.elder = r.elder and g.familyMember.id = :familyId)
+            order by coalesce(r.matchingFailedAt, r.matchingWarnedAt) desc, r.id
+            """)
+    List<ServiceRequest> findMatchingNotices(String familyId, Pageable page);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from ServiceRequest r where r.id = :id and r.familyMember.id = :familyId")
     Optional<ServiceRequest> findFamilyDraftForUpdate(String id, String familyId);

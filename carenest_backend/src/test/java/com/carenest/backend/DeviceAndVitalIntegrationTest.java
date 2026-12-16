@@ -101,7 +101,6 @@ class DeviceAndVitalIntegrationTest {
     @MockitoBean com.carenest.backend.service.CareBookingService careBookingService;
     @MockitoBean com.carenest.backend.service.CareJobService careJobService;
     @MockitoBean com.carenest.backend.service.JobHistoryService jobHistoryService;
-    @MockitoBean com.carenest.backend.service.PackagePolicyAndRevenueService packagePolicyAndRevenueService;
     @MockitoBean FeedbackRepository feedbacks;
     @MockitoBean DeviceRequestRepository deviceRequests;
     @MockitoBean ServerMaintenanceRepository serverMaintenances;
