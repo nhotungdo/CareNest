@@ -725,11 +725,13 @@ class _PackagePlanCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 6),
-              Text(
-                plan.isTrial ? 'thanh toán lần đầu (0đ/tháng × 3)' : 'lần đầu (gồm tháng 1)',
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: AppColors.textSecondary,
+              Flexible(
+                child: Text(
+                  plan.isTrial ? 'thanh toán lần đầu (0đ/tháng × 3)' : 'lần đầu (gồm tháng 1)',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondary,
+                  ),
                 ),
               ),
             ],

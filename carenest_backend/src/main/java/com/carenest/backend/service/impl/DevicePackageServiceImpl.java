@@ -32,8 +32,12 @@ import com.carenest.backend.service.PackagePolicyAndRevenueService;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -85,12 +89,57 @@ public class DevicePackageServiceImpl implements DevicePackageService {
     }
 
     @Override
+    public byte[] exportInventoryExcel(CustomUserDetails actor) {
+        return exportInventoryExcel(actor, null, null, null);
+    }
+
+    @Override
+    public byte[] exportInventoryExcel(
+            CustomUserDetails actor,
+            DeviceInventoryType deviceType,
+            DeviceInventoryStatus status,
+            List<String> serials) {
+        requireAdmin(actor);
+        List<DeviceInventory> all = inventoryRepository.findAllByOrderByDeviceTypeAscSerialNumberAsc();
+
+        List<DeviceInventory> selected;
+        if (serials != null && !serials.isEmpty()) {
+            Map<String, DeviceInventory> bySerial = new HashMap<>();
+            for (DeviceInventory item : all) {
+                if (item.getSerialNumber() != null) {
+                    bySerial.put(item.getSerialNumber().trim().toUpperCase(Locale.ROOT), item);
+                }
+            }
+            selected = new ArrayList<>();
+            Set<String> added = new HashSet<>();
+            for (String raw : serials) {
+                if (raw == null || raw.isBlank()) {
+                    continue;
+                }
+                String key = raw.trim().toUpperCase(Locale.ROOT);
+                DeviceInventory match = bySerial.get(key);
+                if (match != null && added.add(key)) {
+                    selected.add(match);
+                }
+            }
+        } else {
+            selected = all;
+        }
+
+        List<DeviceInventory> filtered = selected.stream()
+                .filter(i -> deviceType == null || i.getDeviceType() == deviceType)
+                .filter(i -> status == null || i.getInventoryStatus() == status)
+                .toList();
+        return DeviceInventoryExcelSupport.buildWorkbook(filtered);
+    }
+
+    @Override
     @Transactional
     public DeviceInventoryResponse createInventoryItem(CustomUserDetails actor, DeviceInventoryUpsertRequest request) {
         requireAdmin(actor);
         String serial = request.serialNumber().trim();
-        if (inventoryRepository.findBySerialNumber(serial).isPresent()) {
-            throw new ConflictException("Mã Serial \"" + serial + "\" đã tồn tại trong kho");
+        if (isSerialDuplicateInSystem(serial)) {
+            throw new ConflictException("Mã Serial \"" + serial + "\" đã tồn tại trong kho hoặc đang hoạt động trên hệ thống");
         }
         DeviceInventory item = new DeviceInventory();
         applyUpsert(item, request.deviceType(), serial, request.modelName().trim(),
@@ -133,10 +182,33 @@ public class DevicePackageServiceImpl implements DevicePackageService {
     public DeviceInventoryImportResponse importInventory(
             CustomUserDetails actor, DeviceInventoryImportRequest request) {
         requireAdmin(actor);
-        int created = 0;
-        int updated = 0;
         LocalDateTime now = LocalDateTime.now();
 
+        Set<String> seenInBatch = new HashSet<>();
+        Set<String> existingUpper = new HashSet<>();
+        for (DeviceInventory existingItem : inventoryRepository.findAllByOrderByDeviceTypeAscSerialNumberAsc()) {
+            if (existingItem.getSerialNumber() != null) {
+                existingUpper.add(existingItem.getSerialNumber().trim().toUpperCase(Locale.ROOT));
+            }
+        }
+
+        List<String> duplicateSerials = new ArrayList<>();
+        for (DeviceInventoryImportRequest.Item row : request.items()) {
+            String serial = row.serialNumber().trim();
+            String key = serial.toUpperCase(Locale.ROOT);
+            boolean duplicateInBatch = !seenInBatch.add(key);
+            boolean duplicateInSystem = existingUpper.contains(key) || isSerialDuplicateInSystem(serial);
+            if ((duplicateInBatch || duplicateInSystem) && !duplicateSerials.contains(serial)) {
+                duplicateSerials.add(serial);
+            }
+        }
+        if (!duplicateSerials.isEmpty()) {
+            throw new ConflictException(
+                    "Phát hiện mã Serial bị trùng (đã có trong file hoặc hệ thống): "
+                            + String.join(", ", duplicateSerials));
+        }
+
+        int created = 0;
         for (DeviceInventoryImportRequest.Item row : request.items()) {
             String serial = row.serialNumber().trim();
             String modelName = row.modelName().trim();
@@ -144,27 +216,22 @@ public class DevicePackageServiceImpl implements DevicePackageService {
                     ? row.deviceType()
                     : inferDeviceType(modelName, serial);
 
-            DeviceInventory existing = inventoryRepository.findBySerialNumber(serial).orElse(null);
-            if (existing == null) {
-                DeviceInventory item = new DeviceInventory();
-                item.setDeviceType(type);
-                item.setSerialNumber(serial);
-                item.setModelName(modelName);
-                assignElderToInventory(item, row.assignedElderId(), null, now);
-                inventoryRepository.save(item);
-                created++;
-            } else {
-                existing.setDeviceType(type);
-                existing.setModelName(modelName);
-                if (row.assignedElderId() != null && !row.assignedElderId().isBlank()) {
-                    assignElderToInventory(existing, row.assignedElderId(), existing.getInventoryStatus(), now);
-                }
-                inventoryRepository.save(existing);
-                updated++;
-            }
+            DeviceInventory item = new DeviceInventory();
+            item.setDeviceType(type);
+            item.setSerialNumber(serial);
+            item.setModelName(modelName);
+            assignElderToInventory(item, row.assignedElderId(), null, now);
+            inventoryRepository.save(item);
+            created++;
         }
 
-        return new DeviceInventoryImportResponse(created, updated, getInventorySummary(actor));
+        return new DeviceInventoryImportResponse(created, 0, getInventorySummary(actor));
+    }
+
+    private boolean isSerialDuplicateInSystem(String serial) {
+        return inventoryRepository.findBySerialNumber(serial).isPresent()
+                || cameras.existsBySerialNumber(serial)
+                || smartwatches.existsBySerialNumber(serial);
     }
 
     private void requireAdmin(CustomUserDetails actor) {
@@ -200,7 +267,7 @@ public class DevicePackageServiceImpl implements DevicePackageService {
                     || !cleanElderId.equals(item.getAssignedElder().getId());
             item.setAssignedElder(elder);
             if (elderChanged || item.getAssignedAt() == null) {
-                item.setAssignedAt(now);
+                item.setAssignedAt(resolveAssignedAt(item, now));
             }
             item.setInventoryStatus(requestedStatus == DeviceInventoryStatus.MAINTENANCE
                     ? DeviceInventoryStatus.MAINTENANCE
@@ -244,7 +311,10 @@ public class DevicePackageServiceImpl implements DevicePackageService {
         if (camCount > 0) {
             List<DeviceInventory> availableCams = new ArrayList<>(
                     inventoryRepository.findByDeviceTypeAndInventoryStatusOrderBySerialNumberAsc(
-                            DeviceInventoryType.CAMERA, DeviceInventoryStatus.IN_STOCK));
+                            DeviceInventoryType.CAMERA, DeviceInventoryStatus.IN_STOCK)
+                            .stream()
+                            .filter(item -> !cameras.existsBySerialNumber(item.getSerialNumber()))
+                            .toList());
             if (availableCams.size() < camCount) {
                 throw new ConflictException(
                         "Kho Camera không đủ số lượng (còn " + availableCams.size() + " chiếc sẵn sàng)");
@@ -259,7 +329,7 @@ public class DevicePackageServiceImpl implements DevicePackageService {
                 }
                 picked.setInventoryStatus(DeviceInventoryStatus.ASSIGNED);
                 picked.setAssignedElder(elder);
-                picked.setAssignedAt(now);
+                picked.setAssignedAt(resolveAssignedAt(picked, now));
                 inventoryRepository.save(picked);
 
                 String room = (rooms != null && i < rooms.size() && rooms.get(i) != null && !rooms.get(i).isBlank())
@@ -283,7 +353,10 @@ public class DevicePackageServiceImpl implements DevicePackageService {
         if (withWatch) {
             List<DeviceInventory> availableWatches = new ArrayList<>(
                     inventoryRepository.findByDeviceTypeAndInventoryStatusOrderBySerialNumberAsc(
-                            DeviceInventoryType.SMARTWATCH, DeviceInventoryStatus.IN_STOCK));
+                            DeviceInventoryType.SMARTWATCH, DeviceInventoryStatus.IN_STOCK)
+                            .stream()
+                            .filter(item -> !smartwatches.existsBySerialNumber(item.getSerialNumber()))
+                            .toList());
             if (availableWatches.isEmpty()) {
                 throw new ConflictException("Kho Smartwatch đã hết thiết bị sẵn sàng");
             }
@@ -294,7 +367,7 @@ public class DevicePackageServiceImpl implements DevicePackageService {
             }
             pickedWatch.setInventoryStatus(DeviceInventoryStatus.ASSIGNED);
             pickedWatch.setAssignedElder(elder);
-            pickedWatch.setAssignedAt(now);
+            pickedWatch.setAssignedAt(resolveAssignedAt(pickedWatch, now));
             inventoryRepository.save(pickedWatch);
 
             Smartwatch watch = new Smartwatch();
@@ -365,6 +438,11 @@ public class DevicePackageServiceImpl implements DevicePackageService {
         });
     }
 
+    private LocalDateTime resolveAssignedAt(DeviceInventory item, LocalDateTime now) {
+        LocalDateTime createdAt = item.getCreatedAt();
+        return (createdAt != null && now.isBefore(createdAt)) ? createdAt : now;
+    }
+
     private DeviceInventoryResponse toInventoryResponse(DeviceInventory item) {
         Elder assigned = item.getAssignedElder();
         return new DeviceInventoryResponse(
@@ -375,7 +453,8 @@ public class DevicePackageServiceImpl implements DevicePackageService {
                 item.getInventoryStatus(),
                 assigned == null ? null : assigned.getId(),
                 assigned == null ? null : assigned.getFullName(),
-                item.getAssignedAt());
+                item.getAssignedAt(),
+                item.getCreatedAt());
     }
 
     private CameraResponse toCameraResponse(Camera entity) {

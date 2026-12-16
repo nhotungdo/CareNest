@@ -520,7 +520,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
                                         ),
                                         SizedBox(width: 6),
                                         Text(
-                                          'Xem chi tiết Đồng hồ AI',
+                                          'Xem Chỉ Số Sức Khỏe',
                                           style: TextStyle(
                                             fontSize: 13.5,
                                             fontWeight: FontWeight.w700,

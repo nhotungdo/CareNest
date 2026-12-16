@@ -192,7 +192,7 @@ class ApiSecurityTest {
                 "/camera-streams/{serialNumber}/recordings/{recordingId}/video",
                 "/camera-streams/{serialNumber}/ai-analyze",
                 "/smartwatches", "/smartwatches/{id}", "/smartwatches/{id}/status", "/smartwatches/{id}/thresholds",
-                "/device-inventory", "/device-inventory/import", "/device-inventory/{id}",
+                "/device-inventory", "/device-inventory/export", "/device-inventory/import", "/device-inventory/{id}",
                 "/device-packages/purchase", "/device-packages/{elderId}",
                 "/device-packages/depreciation-preview", "/device-packages/policy",
                 "/manager/revenue", "/manager/revenue/transactions", "/manager/revenue/transactions/{id}/status",

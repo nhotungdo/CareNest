@@ -2,19 +2,23 @@ import { useEffect, useRef, useState } from 'react';
 import { ElderSelectorBar } from '../components/DeviceShared.jsx';
 import { Badge, Button, Icon, PageHead } from '../components/ui.jsx';
 import { useDeviceScope } from '../data/useDeviceScope.js';
-import { getAuthToken } from '../services/apiClient.js';
 
-export default function Thresholds() {
+export default function Thresholds({ elderId = '', hideElderSelector = false, isModal = false, onClose = null } = {}) {
   const {
     isLive, elders, selectedElderId, setSelectedElderId, activeElder, activeWatch,
     latestSheetMetrics, loading, refreshLive, updateThresholds,
   } = useDeviceScope();
 
+  useEffect(() => {
+    if (elderId && selectedElderId !== elderId) {
+      setSelectedElderId(elderId);
+    }
+  }, [elderId, selectedElderId, setSelectedElderId]);
+
   const [minHr, setMinHr] = useState(50);
   const [maxHr, setMaxHr] = useState(100);
   const [minSpo2, setMinSpo2] = useState(94);
   const [error, setError] = useState('');
-  const [downloadingSheet, setDownloadingSheet] = useState(false);
   const [savedBanner, setSavedBanner] = useState('');
   const initializedWatchRef = useRef('');
 
@@ -39,50 +43,6 @@ export default function Thresholds() {
     }, 0);
     return () => clearTimeout(timer);
   }, [activeElder, latestSheetMetrics]);
-
-  const applyDockerMetrics = async () => {
-    if (!latestSheetMetrics) return;
-    const minH = Number(latestSheetMetrics.suggestedMinHeartRate ?? 50);
-    const maxH = Number(latestSheetMetrics.suggestedMaxHeartRate ?? 100);
-    const spo2 = Number(latestSheetMetrics.suggestedMinSpo2 ?? 94);
-    setMinHr(minH);
-    setMaxHr(maxH);
-    setMinSpo2(spo2);
-    if (activeWatch) {
-      try {
-        await updateThresholds(activeWatch.id, minH, maxH, spo2);
-      } catch (err) {
-        setError(err.message);
-      }
-    }
-  };
-
-  const downloadDockerSheet = async () => {
-    if (!latestSheetMetrics || !selectedElderId) return;
-    setDownloadingSheet(true);
-    setError('');
-    try {
-      const token = getAuthToken();
-      const res = await fetch(
-        `/api/v1/elders/${encodeURIComponent(selectedElderId)}/medical-records/${encodeURIComponent(latestSheetMetrics.recordId)}/sheet`,
-        { headers: token ? { Authorization: `Bearer ${token}` } : {} },
-      );
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `chi-so-benh-an-${latestSheetMetrics.recordId}.xlsx`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      setError(err?.message || 'Không thể tải file sheet từ Docker.');
-    } finally {
-      setDownloadingSheet(false);
-    }
-  };
 
   const submit = async (e) => {
     e.preventDefault();
@@ -116,201 +76,213 @@ export default function Thresholds() {
 
   return (
     <>
-      <PageHead
-        title="Cấu hình"
-        sub="Tự động lấy ngưỡng an toàn từ hồ sơ bệnh lý của người cao tuổi và đồng bộ lên đồng hồ"
-      />
-
-      <ElderSelectorBar
-        elders={elders}
-        selectedElderId={selectedElderId}
-        onChangeElder={setSelectedElderId}
-        isLive={isLive}
-        loading={loading}
-        onRefresh={() => refreshLive(selectedElderId)}
-        subtitle="Chọn hồ sơ để xem và chỉnh sửa ngưỡng kích hoạt cảnh báo tự động"
-      />
-
-      {latestSheetMetrics && (
-        <section className="card" style={{ marginBottom: 16 }}>
-          <div className="card-head">
-            <h2><Icon name="description" size={20} />Chỉ số bệnh án đồng bộ từ Docker (fake-gcs-server)</h2>
-            <Badge tone={latestSheetMetrics.smartwatchSynced ? 'green' : 'teal'}>
-              {latestSheetMetrics.smartwatchSynced ? 'Đã tự động đẩy vào Smartwatch' : 'Đọc từ file Sheet (.xlsx)'}
-            </Badge>
-          </div>
-          <div className="row wrap" style={{ gap: 10, marginBottom: 10 }}>
-            <Badge tone="teal">
-              SpO2: {latestSheetMetrics.spo2 != null ? `${latestSheetMetrics.spo2}%` : 'Chưa ghi nhận'}
-            </Badge>
-            <Badge tone="teal">
-              Nhịp tim (Mạch): {(latestSheetMetrics.averageHeartRate ?? latestSheetMetrics.heartRate) != null
-                ? `${latestSheetMetrics.averageHeartRate ?? latestSheetMetrics.heartRate} bpm`
-                : 'Chưa ghi nhận'}
-            </Badge>
-            <Badge tone="purple">
-              Nhịp tim thấp: {latestSheetMetrics.suggestedMinHeartRate ?? 50} bpm
-            </Badge>
-            <Badge tone="purple">
-              Nhịp tim cao: {latestSheetMetrics.suggestedMaxHeartRate ?? 100} bpm
-            </Badge>
-            <Badge tone="purple">
-              Ngưỡng SpO2: &gt;= {latestSheetMetrics.suggestedMinSpo2 ?? 94}%
-            </Badge>
-            {latestSheetMetrics.cardiovascularNote && (
-              <Badge tone={latestSheetMetrics.cardiovascularHistory ? 'orange' : 'teal'}>
-                {latestSheetMetrics.cardiovascularNote}
-              </Badge>
-            )}
-          </div>
-          <small style={{ display: 'block', marginBottom: 10 }}>
-            Tệp gốc: <b>{latestSheetMetrics.originalFileName}</b> · Sheet Docker: <code>{latestSheetMetrics.sheetObjectKey}</code>
-            {latestSheetMetrics.patientName ? ` · Bệnh nhân: ${latestSheetMetrics.patientName}` : ''}
-            {latestSheetMetrics.diagnosis ? ` · Chẩn đoán: ${latestSheetMetrics.diagnosis}` : ''}
-          </small>
-          <div className="row wrap" style={{ gap: 8 }}>
-            <Button variant="primary" onClick={applyDockerMetrics} disabled={!activeWatch}>
-              {activeWatch ? 'Áp dụng ngưỡng từ Sheet Docker' : 'Chưa gắn Smartwatch'}
-            </Button>
-            <Button variant="outline" icon="download" onClick={downloadDockerSheet} disabled={downloadingSheet}>
-              {downloadingSheet ? 'Đang tải...' : 'Tải Sheet (.xlsx)'}
-            </Button>
-          </div>
-        </section>
+      {!isModal && (
+        <PageHead
+          title="Cấu hình ngưỡng sức khỏe"
+          sub="Tự động lấy ngưỡng an toàn từ hồ sơ bệnh lý của người cao tuổi và đồng bộ lên đồng hồ"
+        />
       )}
 
-      <div className="grid-2 start">
-        <section className="card">
-          <div className="card-head">
-            <h2><Icon name="monitor_heart" size={20} />Thiết lập ngưỡng an toàn</h2>
-            {activeWatch
-              ? <Badge tone="teal">{activeElder?.fullName} · {activeWatch.serialNumber}</Badge>
-              : <Badge tone="orange">Chưa gắn đồng hồ</Badge>}
-          </div>
+      {!hideElderSelector && (
+        <ElderSelectorBar
+          elders={elders}
+          selectedElderId={selectedElderId}
+          onChangeElder={setSelectedElderId}
+          isLive={isLive}
+          loading={loading}
+          onRefresh={() => refreshLive(selectedElderId)}
+          subtitle="Chọn hồ sơ để xem và chỉnh sửa ngưỡng kích hoạt cảnh báo tự động"
+        />
+      )}
 
-          <form className="form" onSubmit={submit}>
-            <div className="grid-3">
-              <label>Nhịp tim thấp (bpm)
-                <input type="number" value={minHr} onChange={(e) => setMinHr(e.target.value)} />
-              </label>
-              <label>Nhịp tim cao (bpm)
-                <input type="number" value={maxHr} onChange={(e) => setMaxHr(e.target.value)} />
-              </label>
-              <label>SpO2 (%)
-                <input type="number" value={minSpo2} onChange={(e) => setMinSpo2(e.target.value)} />
-              </label>
-            </div>
+      <div
+        className={!isModal && latestSheetMetrics ? 'grid-2' : ''}
+        style={
+          isModal
+            ? { display: 'grid', gap: 10, minWidth: 0 }
+            : (latestSheetMetrics ? { alignItems: 'stretch', gap: 16 } : undefined)
+        }
+      >
+        {latestSheetMetrics && (
+          <section
+            className="card"
+            style={{
+              height: isModal ? 'auto' : '100%',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              marginBottom: 0,
+              minWidth: 0,
+              boxShadow: isModal ? 'none' : undefined,
+              padding: isModal ? '10px 12px' : undefined,
+            }}
+          >
+            <div style={{ minWidth: 0 }}>
+              <div className="card-head" style={isModal ? { marginBottom: 6 } : undefined}>
+                <h2><Icon name="description" size={20} />Chỉ số bệnh án từ Docker</h2>
+                <Badge tone={latestSheetMetrics.smartwatchSynced ? 'green' : 'teal'}>
+                  {latestSheetMetrics.smartwatchSynced ? 'Đã đồng bộ Smartwatch' : 'Đọc từ Sheet (.xlsx)'}
+                </Badge>
+              </div>
 
-            {error && <div className="form-msg" role="alert">{error}</div>}
-            {savedBanner && (
+              <div className="setting" style={{ paddingTop: 0, paddingBottom: isModal ? 8 : undefined }}>
+                <div style={{ minWidth: 0 }}>
+                  <b style={{ wordBreak: 'break-word' }}>{latestSheetMetrics.originalFileName || 'Hồ sơ bệnh án (.pdf)'}</b>
+                </div>
+              </div>
+
               <div
                 style={{
-                  padding: '10px 12px',
-                  borderRadius: 10,
-                  background: '#f0fdfa',
-                  border: '1px solid #99f6e4',
-                  color: '#0f766e',
-                  fontSize: 13,
-                  fontWeight: 600,
+                  background: '#f8fafc',
+                  border: '1px solid var(--line, #e2e8f0)',
+                  borderRadius: 12,
+                  padding: isModal ? '8px 10px' : 12,
+                  marginTop: isModal ? 8 : 12,
+                  display: 'grid',
+                  gap: 8,
+                  minWidth: 0,
                 }}
               >
-                {savedBanner}
+                <div className="row between wrap" style={{ gap: 8, minWidth: 0 }}>
+                  <b style={{ fontSize: 13 }}>
+                    <Icon name="clinical_notes" size={16} /> Thông tin trích xuất từ bệnh án
+                  </b>
+                  {latestSheetMetrics.cardiovascularNote && (
+                    <span
+                      className={`badge ${latestSheetMetrics.cardiovascularHistory ? 'orange' : 'teal'}`}
+                      style={{
+                        whiteSpace: 'normal',
+                        flexShrink: 1,
+                        maxWidth: '100%',
+                        borderRadius: 10,
+                        padding: '2px 9px',
+                        lineHeight: 1.35,
+                      }}
+                    >
+                      {latestSheetMetrics.cardiovascularNote}
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid-3" style={{ gap: 8, minWidth: 0 }}>
+                  <div style={{ background: '#fff', border: '1px solid var(--line, #e2e8f0)', borderRadius: 8, padding: '6px 10px', minWidth: 0 }}>
+                    <small style={{ color: 'var(--muted)', display: 'block' }}>Nhịp tim (Mạch)</small>
+                    <b style={{ fontSize: 13 }}>
+                      {(latestSheetMetrics.averageHeartRate ?? latestSheetMetrics.heartRate) != null
+                        ? `${latestSheetMetrics.averageHeartRate ?? latestSheetMetrics.heartRate} bpm`
+                        : 'Chưa ghi nhận'}
+                    </b>
+                  </div>
+                  <div style={{ background: '#fff', border: '1px solid var(--line, #e2e8f0)', borderRadius: 8, padding: '6px 10px', minWidth: 0 }}>
+                    <small style={{ color: 'var(--muted)', display: 'block' }}>SpO2 ghi nhận</small>
+                    <b style={{ fontSize: 13 }}>
+                      {latestSheetMetrics.spo2 != null ? `${latestSheetMetrics.spo2}%` : 'Chưa ghi nhận'}
+                    </b>
+                  </div>
+                  <div style={{ background: '#fff', border: '1px solid var(--line, #e2e8f0)', borderRadius: 8, padding: '6px 10px', minWidth: 0 }}>
+                    <small style={{ color: 'var(--muted)', display: 'block' }}>Ngưỡng đề xuất</small>
+                    <b style={{ fontSize: 13, color: '#0f766e' }}>
+                      {latestSheetMetrics.suggestedMinHeartRate ?? 50}–{latestSheetMetrics.suggestedMaxHeartRate ?? 100} · ≥{latestSheetMetrics.suggestedMinSpo2 ?? 94}%
+                    </b>
+                  </div>
+                </div>
               </div>
-            )}
-
-            <div className="row end wrap" style={{ gap: 8 }}>
-              <button type="submit" className="btn primary lg" disabled={!activeWatch}>Lưu & đồng bộ đồng hồ</button>
             </div>
-          </form>
-        </section>
+          </section>
+        )}
 
-        <section className="card">
-          <div className="card-head">
-            <h2><Icon name="badge" size={20} />Hồ sơ lý lịch người cao tuổi</h2>
-            <Badge tone="teal">
-              {activeWatch?.serialNumber || activeElder?.smartwatchSerial || 'Chưa gắn đồng hồ'}
-            </Badge>
+        <section
+          className="card"
+          style={{
+            height: isModal ? 'auto' : '100%',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            marginBottom: 0,
+            minWidth: 0,
+            maxWidth: isModal || latestSheetMetrics ? 'none' : 760,
+            boxShadow: isModal ? 'none' : undefined,
+            padding: isModal ? '10px 12px' : undefined,
+          }}
+        >
+          <div>
+            <div className="card-head">
+              <h2><Icon name="monitor_heart" size={20} />Thiết lập ngưỡng an toàn</h2>
+              <Badge tone={activeWatch ? 'green' : 'orange'}>
+                {activeWatch ? 'Đang kích hoạt' : 'Chưa gắn đồng hồ'}
+              </Badge>
+            </div>
+
+            <div className="setting" style={{ paddingTop: 0 }}>
+              <div>
+                <b>{activeElder?.fullName || 'Chưa chọn người cao tuổi'}</b>
+                <small>Mã đồng hồ: {activeWatch?.serialNumber || 'Chưa gắn Smartwatch'}</small>
+              </div>
+              {activeWatch && (
+                <Badge tone="teal">{activeWatch.serialNumber}</Badge>
+              )}
+            </div>
+
+            <form id="threshold-sync-form" className="form" style={{ marginTop: 12 }} onSubmit={submit}>
+              <div className="grid-3" style={{ gap: 10 }}>
+                <label>
+                  Nhịp tim thấp (bpm)
+                  <input type="number" min={30} max={200} value={minHr} onChange={(e) => setMinHr(e.target.value)} />
+                </label>
+                <label>
+                  Nhịp tim cao (bpm)
+                  <input type="number" min={40} max={250} value={maxHr} onChange={(e) => setMaxHr(e.target.value)} />
+                </label>
+                <label>
+                  SpO2 tối thiểu (%)
+                  <input type="number" min={70} max={100} value={minSpo2} onChange={(e) => setMinSpo2(e.target.value)} />
+                </label>
+              </div>
+
+              {error && <div className="form-msg" role="alert">{error}</div>}
+              {savedBanner && (
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    background: '#f0fdfa',
+                    border: '1px solid #99f6e4',
+                    color: '#0f766e',
+                    fontSize: 13,
+                    fontWeight: 600,
+                  }}
+                >
+                  {savedBanner}
+                </div>
+              )}
+            </form>
           </div>
 
-          {!activeElder ? (
-            <div className="empty">Chưa có hồ sơ người cao tuổi nào.</div>
-          ) : (() => {
-            const autoMinHr = latestSheetMetrics?.suggestedMinHeartRate ?? 50;
-            const autoMaxHr = latestSheetMetrics?.suggestedMaxHeartRate ?? 100;
-            const autoMinSpo2 = latestSheetMetrics?.suggestedMinSpo2 ?? 94;
-            return (
-              <div style={{ display: 'grid', gap: 10 }}>
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
-                    gap: 10,
-                    padding: 12,
-                    borderRadius: 12,
-                    background: '#f8fafc',
-                    border: '1px solid var(--border-subtle)',
-                    fontSize: 13,
-                  }}
-                >
-                  <div>
-                    <small style={{ color: 'var(--text-muted)' }}>Họ tên</small>
-                    <div><b>{activeElder.fullName}</b></div>
-                  </div>
-                  <div>
-                    <small style={{ color: 'var(--text-muted)' }}>ID đồng hồ</small>
-                    <div><b>{activeWatch?.serialNumber || activeElder.smartwatchSerial || 'Chưa gắn'}</b></div>
-                  </div>
-                  <div>
-                    <small style={{ color: 'var(--text-muted)' }}>
-                      {latestSheetMetrics ? 'Mức ngưỡng từ Sheet Docker' : 'Mức ngưỡng mặc định'}
-                    </small>
-                    <div>
-                      <b>
-                        {autoMinHr}–{autoMaxHr} bpm · SpO2 &gt;= {autoMinSpo2}%
-                      </b>
-                    </div>
-                  </div>
-                  <div>
-                    <small style={{ color: 'var(--text-muted)' }}>Người thân gửi hồ sơ</small>
-                    <div>
-                      <b>{activeElder.familyMemberName || activeElder.guardianName || 'Tự đăng ký'}</b>
-                      {(activeElder.familyMemberPhone || activeElder.guardianPhone) && (
-                        <div><small>{activeElder.familyMemberPhone || activeElder.guardianPhone}</small></div>
-                      )}
-                    </div>
-                  </div>
-                  {activeElder.homeAddress && (
-                    <div style={{ gridColumn: '1 / -1' }}>
-                      <small style={{ color: 'var(--text-muted)' }}>Địa chỉ</small>
-                      <div><b>{activeElder.homeAddress}</b></div>
-                    </div>
-                  )}
-                </div>
-
-                <div
-                  style={{
-                    padding: 12,
-                    borderRadius: 12,
-                    background: '#fffbeb',
-                    border: '1px solid #fde68a',
-                    fontSize: 13,
-                  }}
-                >
-                  <small style={{ color: '#92400e', fontWeight: 700 }}>Bệnh lý & tiền sử tim mạch trong hồ sơ</small>
-                  <div style={{ marginTop: 4, color: '#78350f', fontWeight: 600 }}>
-                    {activeElder.medicalHistoryNotes?.trim() || 'Chưa ghi nhận bệnh lý nền trong hồ sơ'}
-                  </div>
-                  {latestSheetMetrics?.cardiovascularNote && (
-                    <div style={{ marginTop: 6, color: '#b45309', fontSize: 12, fontWeight: 600 }}>
-                      Ghi nhận từ Sheet Docker: {latestSheetMetrics.cardiovascularNote}
-                    </div>
-                  )}
-                </div>
-              </div>
-            );
-          })()}
+          {!isModal && (
+            <div className="row wrap" style={{ gap: 8, marginTop: 14, justifyContent: 'flex-end', alignItems: 'center' }}>
+              <button type="submit" form="threshold-sync-form" className="btn primary" disabled={!activeWatch}>
+                <Icon name="save" size={16} />Lưu &amp; đồng bộ đồng hồ
+              </button>
+            </div>
+          )}
         </section>
       </div>
+
+      {isModal && (
+        <div
+          className="row wrap"
+          style={{ gap: 10, marginTop: 14, justifyContent: 'space-between', alignItems: 'center' }}
+        >
+          {onClose ? (
+            <Button variant="outline" onClick={onClose}>
+              Đóng
+            </Button>
+          ) : <span />}
+          <button type="submit" form="threshold-sync-form" className="btn primary" disabled={!activeWatch}>
+            <Icon name="save" size={16} />Lưu &amp; đồng bộ đồng hồ
+          </button>
+        </div>
+      )}
     </>
   );
 }

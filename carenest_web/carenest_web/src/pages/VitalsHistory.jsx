@@ -22,14 +22,82 @@ function formatDateTime(iso) {
   });
 }
 
-function SingleVitalChart({ title, unit, points, valueKey, minScale, maxScale, ticks, color, warnCheck, thresholdLow, thresholdHigh }) {
+function formatDateOnly(date) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`;
+}
+
+function buildAverageBuckets(records, range, hrLow, hrHigh, spo2Min) {
+  const groups = new Map();
+  const pad = (n) => String(n).padStart(2, '0');
+
+  records.forEach((r) => {
+    const d = new Date(r.measuredAt);
+    if (Number.isNaN(d.getTime())) return;
+    const dayKey = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const dayLabel = formatDateOnly(d);
+    let key;
+    let label;
+    let sortTs;
+
+    if (range === 'today') {
+      const h = d.getHours();
+      key = `${dayKey}-${pad(h)}`;
+      label = `${pad(h)}:00–${pad(h + 1)}:00 · ${dayLabel}`;
+      sortTs = new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, 0, 0).getTime();
+    } else if (range === '30d') {
+      key = dayKey;
+      label = `Ngày ${dayLabel}`;
+      sortTs = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0).getTime();
+    } else {
+      const slotStart = Math.floor(d.getHours() / 4) * 4;
+      const slotEnd = slotStart + 4;
+      key = `${dayKey}-${pad(slotStart)}`;
+      label = `${pad(slotStart)}:00–${pad(slotEnd)}:00 · ${dayLabel}`;
+      sortTs = new Date(d.getFullYear(), d.getMonth(), d.getDate(), slotStart, 0, 0).getTime();
+    }
+
+    if (!groups.has(key)) {
+      groups.set(key, { key, label, sortTs, items: [] });
+    }
+    groups.get(key).items.push(r);
+  });
+
+  return Array.from(groups.values())
+    .sort((a, b) => b.sortTs - a.sortTs)
+    .map((g) => {
+      const hrs = g.items.map((x) => Number(x.heartRate)).filter((n) => Number.isFinite(n) && n > 0);
+      const spo2s = g.items.map((x) => Number(x.spo2)).filter((n) => Number.isFinite(n) && n > 0);
+      const avgHr = hrs.length ? Math.round(hrs.reduce((s, v) => s + v, 0) / hrs.length) : null;
+      const avgSpo2 = spo2s.length ? Math.round(spo2s.reduce((s, v) => s + v, 0) / spo2s.length) : null;
+      const warnCount = g.items.filter((x) => {
+        const hr = Number(x.heartRate);
+        const sp = Number(x.spo2);
+        return Boolean(x.isViolated || x.isAbnormal) || (Number.isFinite(hr) && (hr < hrLow || hr > hrHigh)) || (Number.isFinite(sp) && sp < spo2Min);
+      }).length;
+      const simCount = g.items.filter((x) => x.isSimulated).length;
+      const sourceBase = simCount === 0 ? 'Đồng hồ AI' : simCount === g.items.length ? 'Mô phỏng' : 'Hỗn hợp';
+      return {
+        key: g.key,
+        label: g.label,
+        avgHr,
+        avgSpo2,
+        count: g.items.length,
+        warnCount,
+        warn: warnCount > 0 || (avgHr != null && (avgHr < hrLow || avgHr > hrHigh)) || (avgSpo2 != null && avgSpo2 < spo2Min),
+        sourceLabel: `${sourceBase} (${g.items.length} lần)`,
+      };
+    });
+}
+
+function SingleVitalChart({ title, unit, points, valueKey, minScale, maxScale, ticks, color, warnCheck, thresholdLow, thresholdHigh, compact = false }) {
   const ordered = useMemo(() => [...points].reverse(), [points]);
-  const width = 560;
-  const height = 220;
-  const padLeft = 46;
-  const padRight = 18;
-  const padTop = 18;
-  const padBottom = 22;
+  const width = compact ? 430 : 480;
+  const height = compact ? 78 : 105;
+  const padLeft = compact ? 28 : 34;
+  const padRight = compact ? 8 : 12;
+  const padTop = compact ? 8 : 10;
+  const padBottom = compact ? 8 : 14;
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
 
@@ -53,13 +121,13 @@ function SingleVitalChart({ title, unit, points, valueKey, minScale, maxScale, t
   }, [ordered, valueKey, plotW, plotH, minScale, maxScale]);
 
   return (
-    <div className="panel" style={{ marginBottom: 0 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-        <h3 style={{ margin: 0, fontSize: 15 }}>{title}</h3>
-        <span style={{ fontSize: 12, color: 'var(--muted)' }}>{unit}</span>
+    <div className="panel" style={{ marginBottom: 0, padding: compact ? '5px 8px' : '8px 10px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: compact ? 2 : 4 }}>
+        <h3 style={{ margin: 0, fontSize: compact ? 12 : 13 }}>{title}</h3>
+        <span style={{ fontSize: 11, color: 'var(--muted)' }}>{unit}</span>
       </div>
       <div style={{ width: '100%', overflowX: 'auto' }}>
-        <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', minWidth: 320, height: 220, display: 'block' }}>
+        <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height: compact ? 'auto' : 105, maxHeight: compact ? 82 : undefined, display: 'block' }}>
           {ticks.map((t) => {
             const y = yFor(t);
             return (
@@ -118,9 +186,9 @@ function SingleVitalChart({ title, unit, points, valueKey, minScale, maxScale, t
   );
 }
 
-function VitalTrendSvg({ points, hrLow, hrHigh, spo2Min }) {
+function VitalTrendSvg({ points, hrLow, hrHigh, spo2Min, compact = false }) {
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 16 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: compact ? 6 : 10 }}>
       <SingleVitalChart
         title="Biểu đồ Nhịp tim"
         unit="bpm"
@@ -133,6 +201,7 @@ function VitalTrendSvg({ points, hrLow, hrHigh, spo2Min }) {
         warnCheck={(v) => v < hrLow || v > hrHigh}
         thresholdLow={hrLow}
         thresholdHigh={hrHigh}
+        compact={compact}
       />
       <SingleVitalChart
         title="Biểu đồ Oxy máu (SpO2)"
@@ -145,17 +214,25 @@ function VitalTrendSvg({ points, hrLow, hrHigh, spo2Min }) {
         color="#0f766e"
         warnCheck={(v) => v < spo2Min}
         thresholdLow={spo2Min}
+        compact={compact}
       />
     </div>
   );
 }
 
-export default function VitalsHistory() {
+export default function VitalsHistory({ elderId = '', hideElderSelector = false, isModal = false } = {}) {
   const {
     isLive, elders, selectedElderId, setSelectedElderId, activeElder, activeWatch,
   } = useDeviceScope();
 
+  useEffect(() => {
+    if (elderId && selectedElderId !== elderId) {
+      setSelectedElderId(elderId);
+    }
+  }, [elderId, selectedElderId, setSelectedElderId]);
+
   const [range, setRange] = useState('7d');
+  const [detailMode, setDetailMode] = useState('avg');
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -181,11 +258,24 @@ export default function VitalsHistory() {
       } else {
         from.setDate(now.getDate() - 7);
       }
-      const page = await carenestApi.listVitalRecords(selectedElderId, 0, 100, {
-        from: toLocalIso(from),
-        to: toLocalIso(now),
-      });
-      setRecords(Array.isArray(page?.items) ? page.items : []);
+      const queryOpts = { from: toLocalIso(from), to: toLocalIso(now) };
+      const firstPage = await carenestApi.listVitalRecords(selectedElderId, 0, 100, queryOpts);
+      const firstItems = Array.isArray(firstPage?.items) ? firstPage.items : [];
+      const totalPages = Math.min(Number(firstPage?.totalPages || 1), 10);
+      if (totalPages > 1) {
+        const extraPages = await Promise.all(
+          Array.from({ length: totalPages - 1 }, (_, i) =>
+            carenestApi.listVitalRecords(selectedElderId, i + 1, 100, queryOpts)
+          )
+        );
+        const allItems = [...firstItems];
+        extraPages.forEach((p) => {
+          if (Array.isArray(p?.items)) allItems.push(...p.items);
+        });
+        setRecords(allItems);
+      } else {
+        setRecords(firstItems);
+      }
     } catch (err) {
       setError(err?.message || 'Không tải được lịch sử sinh hiệu');
     } finally {
@@ -215,105 +305,160 @@ export default function VitalsHistory() {
     };
   }, [records, hrLow, hrHigh, spo2Min]);
 
+  const bucketRows = useMemo(
+    () => buildAverageBuckets(records, range, hrLow, hrHigh, spo2Min),
+    [records, range, hrLow, hrHigh, spo2Min]
+  );
+
+  const rangeControls = (
+    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      {[
+        ['today', 'Hôm nay'],
+        ['7d', '7 ngày'],
+        ['30d', '30 ngày'],
+      ].map(([val, label]) => (
+        <button
+          key={val}
+          type="button"
+          className={range === val ? 'btn primary' : 'btn soft'}
+          onClick={() => setRange(val)}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+
   return (
     <>
-      <PageHead
-        title="Lịch sử Sinh hiệu & Biểu đồ (UC-14)"
-        sub={`Theo dõi nhịp tim, SpO2 và xu hướng vượt ngưỡng cho ${activeElder?.fullName || 'Người cao tuổi'}`}
-      >
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {[
-            ['today', 'Hôm nay'],
-            ['7d', '7 ngày'],
-            ['30d', '30 ngày'],
-          ].map(([val, label]) => (
-            <button
-              key={val}
-              type="button"
-              className={range === val ? 'btn primary' : 'btn soft'}
-              onClick={() => setRange(val)}
-            >
-              {label}
-            </button>
-          ))}
+      {isModal ? (
+        <div className="row between wrap" style={{ gap: 8, marginBottom: 8 }}>
+          <small style={{ color: 'var(--muted)' }}>
+            Theo dõi nhịp tim, SpO2 và xu hướng vượt ngưỡng · Ngưỡng: {hrLow}–{hrHigh} bpm · SpO2 ≥ {spo2Min}%
+          </small>
+          {rangeControls}
         </div>
-      </PageHead>
+      ) : (
+        <PageHead
+          title="Lịch sử Sinh hiệu"
+          sub={`Theo dõi nhịp tim, SpO2 và xu hướng vượt ngưỡng cho ${activeElder?.fullName || 'Người cao tuổi'}`}
+        >
+          {rangeControls}
+        </PageHead>
+      )}
 
-      <ElderSelectorBar
-        elders={elders}
-        selectedElderId={selectedElderId}
-        onChangeElder={setSelectedElderId}
-        isLive={isLive}
-        loading={loading}
-        onRefresh={loadVitals}
-        subtitle={`Ngưỡng hiện tại: ${hrLow}–${hrHigh} bpm · SpO2 ≥ ${spo2Min}%`}
-      />
+      {!hideElderSelector && (
+        <ElderSelectorBar
+          elders={elders}
+          selectedElderId={selectedElderId}
+          onChangeElder={setSelectedElderId}
+          isLive={isLive}
+          loading={loading}
+          onRefresh={loadVitals}
+          subtitle={`Ngưỡng hiện tại: ${hrLow}–${hrHigh} bpm · SpO2 ≥ ${spo2Min}%`}
+        />
+      )}
 
       {error && (
-        <div className="panel" style={{ borderColor: '#fecaca', background: '#fef2f2', color: '#b91c1c', marginBottom: 14 }}>
+        <div className="card" style={{ padding: 10, borderColor: '#fecaca', background: '#fef2f2', color: '#b91c1c', marginBottom: 8 }}>
           {error}
         </div>
       )}
 
-      <div className="grid-4" style={{ marginBottom: 16 }}>
-        <div className="card stat">
-          <div>
-            <small>Nhịp tim mới nhất</small>
-            <strong>{stats.latest?.heartRate ?? '—'} bpm</strong>
-            <small>Ngưỡng: {hrLow}–{hrHigh} bpm</small>
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: isModal ? 'minmax(190px, 215px) minmax(0, 1fr)' : 'repeat(2, minmax(0, 1fr))',
+          gap: isModal ? 10 : 16,
+          alignItems: 'stretch',
+          marginBottom: isModal ? 6 : 16,
+        }}
+      >
+        {/* Bên trái: 4 thẻ thông số */}
+        <div
+          className={isModal ? '' : 'grid-2'}
+          style={isModal ? { display: 'grid', gridTemplateColumns: '1fr', gap: 5 } : { gap: 12, height: '100%', gridAutoRows: '1fr' }}
+        >
+          <div className="card stat" style={isModal ? { boxShadow: 'none', padding: '5px 8px', gap: 6, borderRadius: 9 } : undefined}>
+            <div>
+              <small style={isModal ? { fontSize: 10, lineHeight: 1.2 } : undefined}>Nhịp tim mới nhất</small>
+              <strong style={isModal ? { fontSize: 14, lineHeight: 1.15 } : undefined}>{stats.latest?.heartRate ?? '—'} bpm</strong>
+              <small style={isModal ? { fontSize: 9.5, lineHeight: 1.2 } : undefined}>Ngưỡng: {hrLow}–{hrHigh} bpm</small>
+            </div>
+            <span className="square red" style={isModal ? { width: 22, height: 22, borderRadius: 6 } : undefined}><Icon name="favorite" size={isModal ? 13 : undefined} /></span>
           </div>
-          <span className="square red"><Icon name="favorite" /></span>
+          <div className="card stat" style={isModal ? { boxShadow: 'none', padding: '5px 8px', gap: 6, borderRadius: 9 } : undefined}>
+            <div>
+              <small style={isModal ? { fontSize: 10, lineHeight: 1.2 } : undefined}>SpO2 mới nhất</small>
+              <strong style={isModal ? { fontSize: 14, lineHeight: 1.15 } : undefined}>{stats.latest?.spo2 != null ? `${stats.latest.spo2}%` : '—'}</strong>
+              <small style={isModal ? { fontSize: 9.5, lineHeight: 1.2 } : undefined}>Ngưỡng tối thiểu: {spo2Min}%</small>
+            </div>
+            <span className="square teal" style={isModal ? { width: 22, height: 22, borderRadius: 6 } : undefined}><Icon name="water_drop" size={isModal ? 13 : undefined} /></span>
+          </div>
+          <div className="card stat" style={isModal ? { boxShadow: 'none', padding: '5px 8px', gap: 6, borderRadius: 9 } : undefined}>
+            <div>
+              <small style={isModal ? { fontSize: 10, lineHeight: 1.2 } : undefined}>Trung bình kỳ</small>
+              <strong style={isModal ? { fontSize: 14, lineHeight: 1.15 } : undefined}>{stats.avgHr} bpm</strong>
+              <small style={{ ...(isModal ? { fontSize: 9.5, lineHeight: 1.2 } : {}), display: 'block' }}>Dao động {stats.minHr}–{stats.maxHr} · TB SpO2 {stats.avgSpo2}</small>
+            </div>
+            <span className="square green" style={isModal ? { width: 22, height: 22, borderRadius: 6 } : undefined}><Icon name="query_stats" size={isModal ? 13 : undefined} /></span>
+          </div>
+          <div className="card stat" style={isModal ? { boxShadow: 'none', padding: '5px 8px', gap: 6, borderRadius: 9 } : undefined}>
+            <div>
+              <small style={isModal ? { fontSize: 10, lineHeight: 1.2 } : undefined}>Lần vượt ngưỡng</small>
+              <strong style={{ ...(isModal ? { fontSize: 14, lineHeight: 1.15 } : {}), color: stats.abnormalCount > 0 ? '#dc2626' : 'var(--text)' }}>{stats.abnormalCount}</strong>
+              <small style={isModal ? { fontSize: 9.5, lineHeight: 1.2 } : undefined}>Trên tổng {records.length} lần đo</small>
+            </div>
+            <span className="square orange" style={isModal ? { width: 22, height: 22, borderRadius: 6 } : undefined}><Icon name="warning" size={isModal ? 13 : undefined} /></span>
+          </div>
         </div>
-        <div className="card stat">
-          <div>
-            <small>SpO2 mới nhất</small>
-            <strong>{stats.latest?.spo2 != null ? `${stats.latest.spo2}%` : '—'}</strong>
-            <small>Ngưỡng tối thiểu: {spo2Min}%</small>
+
+        {/* Bên phải: Biểu đồ xu hướng */}
+        <div className="card" style={{ padding: isModal ? '8px 10px' : 14, height: '100%', display: 'flex', flexDirection: 'column', boxShadow: isModal ? 'none' : undefined }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: isModal ? 4 : 8 }}>
+            <h3 style={{ margin: 0, fontSize: isModal ? 14 : 15 }}>Biểu đồ xu hướng</h3>
+            <Badge tone={isLive ? 'green' : 'orange'}>{isLive ? 'Dữ liệu thực tế' : 'Chưa đăng nhập Live'}</Badge>
           </div>
-          <span className="square teal"><Icon name="water_drop" /></span>
-        </div>
-        <div className="card stat">
-          <div>
-            <small>Trung bình kỳ</small>
-            <strong>{stats.avgHr} bpm</strong>
-            <small>Dao động {stats.minHr}–{stats.maxHr} · TB SpO2 {stats.avgSpo2}</small>
-          </div>
-          <span className="square green"><Icon name="query_stats" /></span>
-        </div>
-        <div className="card stat">
-          <div>
-            <small>Lần vượt ngưỡng</small>
-            <strong style={{ color: stats.abnormalCount > 0 ? '#dc2626' : 'var(--text)' }}>{stats.abnormalCount}</strong>
-            <small>Trên tổng {records.length} lần đo</small>
-          </div>
-          <span className="square orange"><Icon name="warning" /></span>
+          {records.length === 0 ? (
+            <div style={{ padding: isModal ? '14px 0' : '26px 0', textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>
+              Chưa có bản ghi sinh hiệu trong khoảng thời gian đã chọn.
+            </div>
+          ) : (
+            <VitalTrendSvg points={records} hrLow={hrLow} hrHigh={hrHigh} spo2Min={spo2Min} compact={isModal} />
+          )}
         </div>
       </div>
 
-      <div className="card" style={{ padding: 18, marginBottom: 16 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-          <h3 style={{ margin: 0 }}>Biểu đồ xu hướng Nhịp tim & SpO2</h3>
-          <Badge tone={isLive ? 'green' : 'orange'}>{isLive ? 'Dữ liệu thực tế' : 'Chưa đăng nhập Live'}</Badge>
-        </div>
-        {records.length === 0 ? (
-          <div style={{ padding: '24px 0', textAlign: 'center', color: 'var(--muted)' }}>
-            Chưa có bản ghi sinh hiệu trong khoảng thời gian đã chọn.
+      {/* Dưới cùng: Chi tiết các lần đo */}
+      <div className="card" style={{ padding: isModal ? '8px 12px' : 18, boxShadow: isModal ? 'none' : undefined }}>
+        <div className="row between wrap" style={{ gap: 8, marginBottom: isModal ? 4 : 10 }}>
+          <h3 style={{ margin: 0, fontSize: isModal ? 14 : undefined }}>Chi tiết các lần đo</h3>
+          <div style={{ display: 'flex', gap: 4 }}>
+            <button
+              type="button"
+              className={detailMode === 'avg' ? 'btn primary' : 'btn soft'}
+              style={{ padding: '2px 8px', fontSize: 11 }}
+              onClick={() => setDetailMode('avg')}
+            >
+              TB theo quãng
+            </button>
+            <button
+              type="button"
+              className={detailMode === 'raw' ? 'btn primary' : 'btn soft'}
+              style={{ padding: '2px 8px', fontSize: 11 }}
+              onClick={() => setDetailMode('raw')}
+            >
+              Từng lần đo
+            </button>
           </div>
-        ) : (
-          <VitalTrendSvg points={records} hrLow={hrLow} hrHigh={hrHigh} spo2Min={spo2Min} />
-        )}
-      </div>
-
-      <div className="card" style={{ padding: 18 }}>
-        <h3 style={{ marginTop: 0 }}>Chi tiết các lần đo ({records.length})</h3>
+        </div>
         <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <table className={isModal ? 'modal-vitals-table' : undefined} style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr>
-                <th>Thời gian đo</th>
-                <th>Nhịp tim</th>
-                <th>SpO2</th>
-                <th>Huyết áp</th>
+                <th>{detailMode === 'avg' ? 'Khoảng thời gian' : 'Thời gian đo'}</th>
+                <th>{detailMode === 'avg' ? 'Nhịp tim TB' : 'Nhịp tim'}</th>
+                <th>{detailMode === 'avg' ? 'SpO2 TB' : 'SpO2'}</th>
                 <th>Nguồn</th>
                 <th>Trạng thái</th>
               </tr>
@@ -321,12 +466,26 @@ export default function VitalsHistory() {
             <tbody>
               {records.length === 0 ? (
                 <tr>
-                  <td colSpan={6} style={{ textAlign: 'center', color: 'var(--muted)' }}>
+                  <td colSpan={5} style={{ textAlign: 'center', color: 'var(--muted)' }}>
                     Không có dữ liệu.
                   </td>
                 </tr>
+              ) : detailMode === 'avg' ? (
+                bucketRows.slice(0, 10).map((b) => (
+                  <tr key={b.key}>
+                    <td>{b.label}</td>
+                    <td><strong>{b.avgHr ?? '—'}</strong> bpm</td>
+                    <td><strong>{b.avgSpo2 != null ? `${b.avgSpo2}%` : '—'}</strong></td>
+                    <td>{b.sourceLabel}</td>
+                    <td>
+                      <Badge tone={b.warn ? 'red' : 'green'}>
+                        {b.warn ? (b.warnCount > 0 ? `Vượt ngưỡng (${b.warnCount}/${b.count})` : 'Vượt ngưỡng') : 'Bình thường'}
+                      </Badge>
+                    </td>
+                  </tr>
+                ))
               ) : (
-                records.map((r) => {
+                records.slice(0, 10).map((r) => {
                   const hr = Number(r.heartRate);
                   const sp = Number(r.spo2);
                   const warn = Boolean(r.isViolated || r.isAbnormal) || (Number.isFinite(hr) && (hr < hrLow || hr > hrHigh)) || (Number.isFinite(sp) && sp < spo2Min);
@@ -335,7 +494,6 @@ export default function VitalsHistory() {
                       <td>{formatDateTime(r.measuredAt)}</td>
                       <td><strong>{r.heartRate ?? '—'}</strong> bpm</td>
                       <td><strong>{r.spo2 != null ? `${r.spo2}%` : '—'}</strong></td>
-                      <td>{r.bloodPressureSystolic && r.bloodPressureDiastolic ? `${r.bloodPressureSystolic}/${r.bloodPressureDiastolic}` : '—'}</td>
                       <td>{r.isSimulated ? 'Mô phỏng / Test' : 'Đồng hồ AI'}</td>
                       <td>
                         <Badge tone={warn ? 'red' : 'green'}>

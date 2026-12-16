@@ -4,6 +4,7 @@ import { apiRequest, getAuthToken } from '../services/apiClient.js';
 import { useStore } from '../store.jsx';
 import { Overview } from './shared.jsx';
 import { managerRequest } from '../managerApi.js';
+import Thresholds from './Thresholds.jsx';
 
 const VIETNAMESE_NAME_REGEX = /^[\p{L}]+(?:\s+[\p{L}]+)*$/u;
 
@@ -170,12 +171,12 @@ export function ManagerHome() {
       ]}
       panels={[
         {
-          title: 'Người cao tuổi & SĐT Khẩn',
+          title: 'Quản lý hồ sơ người dùng',
           icon: 'elderly',
           badge: `${elders.length} hồ sơ`,
           tone: 'teal',
           to: '/manager/elders',
-          link: 'Quản lý Người cao tuổi & Liên hệ khẩn',
+          link: 'Quản lý hồ sơ người dùng',
           rows: [
             ['Tổng hồ sơ đang theo dõi', `${elders.length} Người cao tuổi`],
             ['Hồ sơ đang hoạt động', `${activeElders} hồ sơ`, 'ok-text'],
@@ -1288,6 +1289,7 @@ export function ElderlyManagement() {
     loading,
     match,
     setModal,
+    setSelectedElderId,
   } = useStore();
   const [tab, setTab] = useState('all');
   const [page, setPage] = useState(1);
@@ -1389,16 +1391,30 @@ export function ElderlyManagement() {
     });
   };
 
+  const openThresholdsModal = (elder) => {
+    setSelectedElderId(elder.id);
+    setModal({
+      title: `Cấu hình ngưỡng sức khỏe · ${elder.fullName}`,
+      className: 'modal-xl',
+      hideFooter: true,
+      content: (
+        <Thresholds
+          key={`thresh-${elder.id}`}
+          elderId={elder.id}
+          hideElderSelector
+          isModal
+          onClose={() => setModal(null)}
+        />
+      ),
+    });
+  };
+
   return (
     <>
       <PageHead
-        title="Quản lý Hồ sơ Người cao tuổi & Liên hệ khẩn cấp"
+        title="Quản lý hồ sơ người dùng"
         sub="Manager quản lý thông tin tài khoản đăng nhập, hồ sơ bệnh lý, phân công Staff trực Camera và danh bạ Liên hệ khẩn cấp của Người cao tuổi"
-      >
-        <Button variant="primary" icon="person_add" className="lg" onClick={() => openCreateOrEdit(null)}>
-          Thêm Người cao tuổi
-        </Button>
-      </PageHead>
+      />
 
       <div className="grid-4">
         <div className="card stat clickable" onClick={() => { setTab('all'); setPage(1); }}>
@@ -1431,7 +1447,7 @@ export function ElderlyManagement() {
 
       <div className="card flush">
         <div className="card-head pad">
-          <h2><Icon name="elderly" size={20} />Danh sách Hồ sơ Người cao tuổi & Liên hệ khẩn cấp</h2>
+          <h2><Icon name="elderly" size={20} />Danh sách Hồ sơ người dùng</h2>
           <Tabs
             value={tab}
             onChange={(next) => {
@@ -1450,7 +1466,6 @@ export function ElderlyManagement() {
           head={[
             'Người cao tuổi & Tài khoản',
             'Địa chỉ & Bệnh lý',
-            'Danh bạ Liên hệ khẩn cấp',
             'Staff & Thiết bị AI',
             'Trạng thái',
             'Thao tác',
@@ -1459,10 +1474,6 @@ export function ElderlyManagement() {
         >
           {pagedList.map((e) => {
             const age = calcAge(e.dateOfBirth);
-            const contacts = Array.isArray(e.emergencyContacts) && e.emergencyContacts.length > 0
-              ? e.emergencyContacts
-              : buildInitialContacts(e).filter((c) => c.phone);
-            const primaryContact = contacts.find((c) => c.isPrimary) || contacts[0];
             const pStatus = profileStatusMeta[e.profileStatus] || profileStatusMeta.ACTIVE;
 
             return (
@@ -1495,26 +1506,6 @@ export function ElderlyManagement() {
                   </div>
                   <small>{e.medicalHistoryNotes || 'Không có ghi chú bệnh lý đặc biệt'}</small>
                 </td>
-                <td style={{ maxWidth: 240 }}>
-                  {primaryContact ? (
-                    <>
-                      <b className="danger-text">
-                        <Icon name="emergency" size={14} /> {primaryContact.phone}
-                      </b>
-                      <small>
-                        {primaryContact.name}
-                        {primaryContact.relationship ? ` (${primaryContact.relationship})` : ''}
-                      </small>
-                      {contacts.length > 1 && (
-                        <span className="mini-chip" style={{ marginTop: 4 }}>
-                          +{contacts.length - 1} liên hệ dự phòng
-                        </span>
-                      )}
-                    </>
-                  ) : (
-                    <small className="warn-text">Chưa cấu hình SĐT khẩn cấp</small>
-                  )}
-                </td>
                 <td>
                   <b>{e.assignedStaffName || 'Chưa gán Staff'}</b>
                   <small>
@@ -1527,6 +1518,9 @@ export function ElderlyManagement() {
                 </td>
                 <td>
                   <div className="row tight right wrap">
+                    <Button variant="outline" icon="monitor_heart" onClick={() => openThresholdsModal(e)}>
+                      Cấu hình ngưỡng sức khỏe
+                    </Button>
                     <Button variant="outline" icon="medical_information" onClick={() => openMedicalRecords(e)}>
                       Bệnh án
                     </Button>

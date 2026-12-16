@@ -38,7 +38,7 @@ async function request(path, { method = 'GET', body, token } = {}) {
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
   }
-  const authToken = token || getStoredSession().token || getAuthToken();
+  const authToken = token || getAuthToken() || getStoredSession().token;
   if (authToken) {
     headers.Authorization = `Bearer ${authToken}`;
   }
@@ -144,6 +144,35 @@ export const carenestApi = {
 
   importDeviceInventory: (payload) =>
     request('/device-inventory/import', { method: 'POST', body: payload }),
+
+  exportDeviceInventoryExcel: async ({ deviceType, status, serials } = {}) => {
+    const authToken = getAuthToken() || getStoredSession().token;
+    const headers = authToken ? { Authorization: `Bearer ${authToken}` } : {};
+    const params = new URLSearchParams();
+    if (deviceType && deviceType !== 'ALL') params.set('deviceType', deviceType);
+    if (status && status !== 'ALL') params.set('status', status);
+    if (Array.isArray(serials)) {
+      serials.forEach((s) => {
+        if (s) params.append('serials', s);
+      });
+    }
+    const qs = params.toString();
+    const res = await fetch(`/api/v1/device-inventory/export${qs ? `?${qs}` : ''}`, {
+      method: 'GET',
+      headers,
+    });
+    if (!res.ok) {
+      let msg = `Không thể xuất Excel (HTTP ${res.status})`;
+      try {
+        const json = await res.json();
+        if (json?.message) msg = json.message;
+      } catch {
+        // ignore non-json error body
+      }
+      throw new ApiError(msg, res.status);
+    }
+    return res.blob();
+  },
 
   getPackagePolicy: () =>
     request('/device-packages/policy'),

@@ -34,16 +34,14 @@ const config = {
     user: ['M', 'Manager điều phối', 'Manager · Duyệt & Phân công'],
     nav: (s) => [
       ['/manager', 'dashboard', 'Trang chính Manager', 0, '', true],
-      ['/manager/elders', 'elderly', 'Người cao tuổi & SĐT Khẩn', s.elders.length, 'teal', true],
+      ['/manager/elders', 'elderly', 'Quản lý hồ sơ người dùng', s.elders.length, 'teal', true],
       ['/manager/staffs', 'badge', 'Quản lý Staff', s.staffs.length, 'teal', false],
       ['/manager/shifts', 'calendar_month', 'Lịch ca trực', s.shifts.length, 'teal', true],
       ['/manager/templates', 'quiz', 'Mẫu câu hỏi xác minh', 0, 'teal', true],
       ['/manager/approvals', 'how_to_reg', 'Phê duyệt hồ sơ', s.caregivers.filter((c) => c.recruitmentStatus === 'PENDING').length, 'orange', true],
       ['/manager/assignments', 'assignment_ind', 'Phân công công việc', s.serviceRequests.length, 'teal', true],
       ['/manager/service-catalog', 'medical_services', 'Quản lý dịch vụ', 0, '', true],
-      ['/manager/devices', 'devices', 'Quản lý thiết bị', 0, '', true],
-      ['/manager/thresholds', 'monitor_heart', 'Cấu hình', 0, '', true],
-      ['/manager/vitals', 'query_stats', 'Lịch sử sinh hiệu', 0, '', true],
+      ['/manager/devices', 'devices', 'Liên kết thiết bị', 0, '', true],
       ['/manager/reports', 'assessment', 'Báo cáo vận hành', 0, '', true],
       ['/manager/revenue', 'payments', 'Quản lý doanh thu', 0, 'green', true],
       ['/manager/profiles', 'folder_shared', 'Hồ sơ chung', s.elders.length + s.staffs.length + s.caregivers.length, 'teal', true],
@@ -268,7 +266,9 @@ export default function Layout({ role }) {
             <h3>{store.modal.title}</h3>
             {store.modal.rows?.map(([k, v]) => <div className="kv" key={k}><span>{k}</span><b>{v || '—'}</b></div>)}
             {store.modal.content}
-            <Button variant="outline" className="block" onClick={() => store.setModal(null)}>Đóng</Button>
+            {!store.modal.hideFooter && (
+              <Button variant="outline" className="block" onClick={() => store.setModal(null)}>Đóng</Button>
+            )}
           </div>
         </div>
       )}

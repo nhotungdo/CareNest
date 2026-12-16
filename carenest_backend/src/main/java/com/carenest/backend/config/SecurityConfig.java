@@ -175,6 +175,8 @@ public class SecurityConfig {
                             .hasRole("MANAGER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/device-inventory")
                             .hasAnyRole("MANAGER", "ADMIN")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/device-inventory/export")
+                            .hasRole("ADMIN")
                             .requestMatchers(HttpMethod.POST, "/api/v1/device-inventory", "/api/v1/device-inventory/import")
                             .hasRole("ADMIN")
                             .requestMatchers(HttpMethod.PUT, "/api/v1/device-inventory/{id}")
