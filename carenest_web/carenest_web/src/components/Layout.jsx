@@ -1,7 +1,8 @@
 import { useEffect } from 'react';
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Button, Icon } from './ui.jsx';
 import { SHIFT_TYPES } from '../data/constants.js';
+import { formatAttendanceTime } from '../services/attendanceService.js';
 import { getAssignedElderlyForStaff } from '../services/shiftService.js';
 import { useStore } from '../store.jsx';
 import { clearManagerSession } from '../managerApi.js';
@@ -17,7 +18,7 @@ const config = {
       ['/staff/voice-support', 'support_agent', 'Hỗ trợ giọng nói', (s.voiceSessions || []).filter((v) => v.sessionStatus === 'REQUESTED' || v.sessionStatus === 'CONNECTED').length, 'orange', true],
       ['/staff/cameras', 'grid_view', 'Camera Wall', 0, 'teal', true],
       ['/staff/briefing', 'groups', 'Họp ca & Bàn giao', 0, 'purple', true],
-      ['/staff/families', 'family_restroom', 'Hộ được phân công', getAssignedElderlyForStaff(s.currentStaff?.id, s.shifts, s.families).length, 'teal', true],
+      ['/staff/families', 'family_restroom', 'Hộ được giao', getAssignedElderlyForStaff(s.currentStaff?.id, s.shifts, s.families, s.currentStaff?.assignedElderIds).length, 'teal', true],
     ],
     search: {
       '': 'Tìm mã cảnh báo, người cao tuổi, nguồn cảnh báo, SĐT người thân...',
@@ -105,6 +106,7 @@ const config = {
 
 export default function Layout({ role }) {
   const store = useStore();
+  const navigate = useNavigate();
   const { pathname } = useLocation();
   const c = config[role];
   const page = pathname.split('/')[2] || '';
@@ -128,6 +130,14 @@ export default function Layout({ role }) {
     ? store.shifts.find((sh) => sh.staffId === activeStaff.id && (sh.status === 'ACTIVE' || sh.status === 'SCHEDULED'))
     : null;
   const shiftMeta = activeShift ? SHIFT_TYPES[activeShift.shiftType] : null;
+  const activeAttendance = role === 'staff' ? store.myAttendance?.activeSession || null : null;
+
+  const handleLogoutClick = async (e) => {
+    e.preventDefault();
+    await store.logout();
+    clearManagerSession();
+    navigate('/');
+  };
 
   const userLetter = activeStaff ? activeStaff.letter : c.user[0];
   const userName = activeStaff
@@ -190,9 +200,39 @@ export default function Layout({ role }) {
                   : 'Chưa có ca đang mở'}
               </b>
               <span>{activeStaff.clusterName}</span>
+              <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid rgba(15,23,42,.08)', display: 'grid', gap: 6 }}>
+                <span style={{ fontSize: 12, fontWeight: 700, color: activeAttendance ? '#15803d' : '#b45309' }}>
+                  {activeAttendance
+                    ? `● Đã Check-in lúc ${formatAttendanceTime(activeAttendance.checkInAt)}`
+                    : '○ Chưa Check-in vào ca'}
+                </span>
+                {activeAttendance ? (
+                  <Button
+                    variant="outline"
+                    icon="logout"
+                    className="block"
+                    disabled={store.attendanceBusy}
+                    onClick={() => store.checkOutMyShift()}
+                  >
+                    {store.attendanceBusy ? 'Đang xử lý...' : 'Check-out kết ca'}
+                  </Button>
+                ) : (
+                  <Button
+                    variant="primary"
+                    icon="login"
+                    className="block"
+                    disabled={store.attendanceBusy}
+                    onClick={() => store.checkInMyShift({ shiftId: activeShift?.id || null })}
+                  >
+                    {store.attendanceBusy ? 'Đang xử lý...' : 'Check-in vào ca'}
+                  </Button>
+                )}
+              </div>
             </div>
           )}
-          <Link to="/" className="nav-item" onClick={() => { store.logout(); clearManagerSession(); }}><Icon name="logout" size={19} />Đăng xuất</Link>
+          <a href="/" className="nav-item" onClick={handleLogoutClick}>
+            <Icon name="logout" size={19} />Đăng xuất
+          </a>
         </div>
       </aside>
 

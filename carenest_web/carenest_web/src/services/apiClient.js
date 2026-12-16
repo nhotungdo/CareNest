@@ -106,15 +106,15 @@ export async function apiRequest(path, { method = 'GET', body, headers = {}, sig
     const currentRoleLabel = String(session?.role || 'chưa đăng nhập').toUpperCase();
     let forbiddenHint = `Không có quyền thực hiện thao tác này (403). Phiên hiện tại: ${currentRoleLabel}.`;
     if (path.includes('/acknowledge') || path.includes('/verify-voice') || path.includes('/dispatch') || path === '/shift-handovers') {
-      forbiddenHint = `Thao tác trực ca này chỉ dành cho vai trò STAFF (403). Phiên hiện tại: ${currentRoleLabel} — vui lòng đăng nhập tài khoản Staff (0902000222 / 12345678).`;
+      forbiddenHint = `Thao tác trực ca này chỉ dành cho vai trò STAFF (403). Phiên hiện tại: ${currentRoleLabel}.`;
     } else if (path.startsWith('/staffs') || path.startsWith('/shifts') || path.startsWith('/verification-templates')) {
-      forbiddenHint = `Thao tác quản trị này chỉ dành cho vai trò MANAGER hoặc ADMIN (403). Phiên hiện tại: ${currentRoleLabel} — vui lòng đăng nhập tài khoản Manager (0903000333 / 12345678).`;
+      forbiddenHint = `Không có quyền thực hiện thao tác quản trị này (403). Phiên hiện tại: ${currentRoleLabel}. Vui lòng kiểm tra quyền truy cập hoặc khởi động lại máy chủ nếu vừa cập nhật API.`;
     }
     const isLoginPath = path.startsWith('/auth/login');
     const message =
       fieldMsg ||
       (res.status === 403
-        ? forbiddenHint
+        ? (rawMsg && rawMsg !== 'Forbidden' ? rawMsg : forbiddenHint)
         : res.status === 401
           ? isLoginPath
             ? 'Sai số điện thoại, mật khẩu hoặc chọn sai vai trò đăng nhập.'
@@ -122,7 +122,7 @@ export async function apiRequest(path, { method = 'GET', body, headers = {}, sig
           : res.status === 429
             ? 'Bạn đã nhập sai quá 5 lần. Tài khoản tạm khóa đăng nhập trong 15 phút.'
             : isLoginPath && res.status === 400
-              ? 'Số điện thoại phải gồm đúng 10 chữ số và bắt đầu bằng số 0 (VD: 0903000333).'
+              ? 'Số điện thoại phải gồm đúng 10 chữ số và bắt đầu bằng số 0.'
               : rawMsg ||
                 (res.status === 409
                   ? 'Xung đột dữ liệu, vui lòng kiểm tra lại.'

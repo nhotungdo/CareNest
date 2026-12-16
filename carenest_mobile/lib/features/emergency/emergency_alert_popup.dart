@@ -12,6 +12,7 @@ enum EmergencyAlertPopupAction {
 }
 
 /// Hiển thị màn hình Popup Cảnh báo Tức thời nổi trên cùng khi mở app hoặc có sự cố mới.
+/// Hiển thị Popup cảnh báo khẩn cấp tức thời ngay khi Người giám hộ mở/quay lại app (UC-20).
 Future<EmergencyAlertPopupAction?> showEmergencyAlertPopup({
   required BuildContext context,
   required EmergencyAlertResult alert,

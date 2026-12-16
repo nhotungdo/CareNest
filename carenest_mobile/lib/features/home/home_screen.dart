@@ -132,8 +132,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return DateTime.tryParse(raw) ?? DateTime.fromMillisecondsSinceEpoch(0);
   }
 
+  /// Chữ ký chống bật lặp popup: chỉ đổi khi có sự cố mới, tăng số lần kích hoạt,
+  /// hoặc leo thang điều phối cấp cứu 115 — KHÔNG bật lại khi Staff chỉ tiếp nhận (NEW -> PROCESSING)
+  /// hay khi một sự cố khác trong cùng danh sách đang mở được đóng.
   String _alertSignature(EmergencyAlertResult alert) =>
-      '${alert.id}:${alert.alertStatus}:${alert.latestActionTaken ?? ''}:${alert.occurrenceCount}';
+      '${alert.id}:${alert.isDispatched115 ? '115' : 'OPEN'}:${alert.occurrenceCount}';
 
   Future<void> _checkOpenAlerts() async {
     if (_isCheckingAlerts) return;
@@ -197,7 +200,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
       if (!mounted || openAlerts.isEmpty || _isAlertPopupOpen) return;
 
-      openAlerts.sort(
+      final List<({EmergencyAlertResult alert, String elderName})> unseenAlerts =
+          openAlerts
+              .where(
+                (({EmergencyAlertResult alert, String elderName}) entry) =>
+                    !_dismissedAlertSignatures.contains(
+                  _alertSignature(entry.alert),
+                ),
+              )
+              .toList();
+      if (unseenAlerts.isEmpty) return;
+
+      unseenAlerts.sort(
         (
           ({EmergencyAlertResult alert, String elderName}) a,
           ({EmergencyAlertResult alert, String elderName}) b,
@@ -210,14 +224,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       );
 
       final ({EmergencyAlertResult alert, String elderName}) top =
-          openAlerts.first;
-      final String sig = _alertSignature(top.alert);
-      if (_dismissedAlertSignatures.contains(sig)) return;
+          unseenAlerts.first;
+      // Khi người nhà đóng popup (đã hiển thị tổng số cảnh báo đang mở), đánh dấu toàn bộ
+      // cảnh báo đang mở trong đợt này là đã xem để tránh việc đóng sự cố A lại làm bật lại sự cố B cũ.
+      final List<String> acknowledgedSignatures = openAlerts
+          .map((({EmergencyAlertResult alert, String elderName}) e) =>
+              _alertSignature(e.alert))
+          .toList();
 
       await _presentAlertPopup(
         alert: top.alert,
         elderName: top.elderName,
-        signature: sig,
+        acknowledgedSignatures: acknowledgedSignatures,
         additionalOpenCount: openAlerts.length - 1,
       );
     } catch (_) {
@@ -230,7 +248,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _presentAlertPopup({
     required EmergencyAlertResult alert,
     required String elderName,
-    required String signature,
+    required List<String> acknowledgedSignatures,
     required int additionalOpenCount,
   }) async {
     if (!mounted || _isAlertPopupOpen) return;
@@ -242,7 +260,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         elderName: elderName,
         additionalOpenCount: additionalOpenCount,
       );
-      _dismissedAlertSignatures.add(signature);
+      _dismissedAlertSignatures.addAll(acknowledgedSignatures);
       if (!mounted) return;
       if (action == EmergencyAlertPopupAction.viewDetails) {
         _switchTab(2);

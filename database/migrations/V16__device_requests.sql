@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS device_requests (
     CONSTRAINT fk_device_requests_elder
         FOREIGN KEY (elder_id) REFERENCES elders(id) ON DELETE CASCADE,
     CONSTRAINT fk_device_requests_family
-        FOREIGN KEY (family_member_id) REFERENCES family_members(id) ON DELETE CASCADE,
+        FOREIGN KEY (family_member_id) REFERENCES guardian(id) ON DELETE CASCADE,
     CONSTRAINT fk_device_requests_admin
         FOREIGN KEY (handled_by_admin_id) REFERENCES admins(id) ON DELETE SET NULL,
     CONSTRAINT chk_device_requests_type CHECK (device_type IN ('CAMERA', 'SMARTWATCH', 'BOTH', 'OTHER')),

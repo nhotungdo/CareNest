@@ -1,8 +1,9 @@
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
+
+import 'package:carenest_mobile/core/network/api_transport.dart';
 
 /// Ngoại lệ chuẩn hóa khi gọi API thất bại.
 class ApiException implements Exception {
@@ -30,12 +31,11 @@ class ApiHttpResult {
 }
 
 /// Client HTTP dùng chung (Singleton) kết nối trực tiếp Spring Boot (:8080/api/v1).
+/// Hỗ trợ cả Android / Desktop (`dart:io`) và Flutter Web (`fetch`).
 class ApiClient {
-  ApiClient({String? baseUrl, HttpClient? httpClient})
+  ApiClient({String? baseUrl, Object? httpClient})
     : baseUrl = baseUrl ?? _resolveDefaultBaseUrl(),
-      _httpClient = httpClient ?? HttpClient() {
-    _httpClient.connectionTimeout = const Duration(seconds: 8);
-  }
+      _transport = createApiTransport(httpClient: httpClient);
 
   /// Phiên bản dùng chung toàn app để giữ JWT token sau khi đăng nhập.
   static final ApiClient instance = ApiClient();
@@ -51,18 +51,13 @@ class ApiClient {
     'CARENEST_API_URL',
   );
 
-  static String _resolveDefaultBaseUrl() {
-    if (_envBaseUrl.isNotEmpty) return _envBaseUrl;
-    if (_careNestApiUrl.isNotEmpty) return _careNestApiUrl;
-    if (Platform.isAndroid) {
-      // 10.0.2.2 trỏ thẳng về localhost:8080 trên máy tính chạy Android / Wear OS Emulator.
-      return 'http://10.0.2.2:8080/api/v1';
-    }
-    return 'http://localhost:8080/api/v1';
-  }
+  static String _resolveDefaultBaseUrl() => resolvePlatformDefaultBaseUrl(
+    envBaseUrl: _envBaseUrl,
+    careNestApiUrl: _careNestApiUrl,
+  );
 
   final String baseUrl;
-  final HttpClient _httpClient;
+  final ApiTransport _transport;
   String? _authToken;
   String? _currentPhone;
   String? currentAccountType;
@@ -92,7 +87,7 @@ class ApiClient {
   }
 
   /// Đóng kết nối HTTP khi hủy client riêng biệt.
-  void close() => _httpClient.close(force: true);
+  void close() => _transport.close();
 
   Future<Map<String, dynamic>> get(String path) async {
     final ApiHttpResult res = await getResult(path);
@@ -158,17 +153,14 @@ class ApiClient {
     List<int>? fileBytes,
     bool includeAuth = true,
   }) async {
-    final Uri uri = Uri.parse('$baseUrl$path');
     final String boundary =
         '----CareNestMultipart${DateTime.now().millisecondsSinceEpoch}';
-    final HttpClientRequest request = await _httpClient.postUrl(uri);
-    request.headers.set(
-      HttpHeaders.contentTypeHeader,
-      'multipart/form-data; boundary=$boundary',
-    );
-    request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+    final Map<String, String> headers = <String, String>{
+      'Content-Type': 'multipart/form-data; boundary=$boundary',
+      'Accept': 'application/json',
+    };
     if (includeAuth) {
-      _applyAuthHeader(request);
+      _applyAuthHeader(headers);
     }
 
     final BytesBuilder builder = BytesBuilder();
@@ -191,18 +183,29 @@ class ApiClient {
       builder.add(utf8.encode('\r\n'));
     }
     builder.add(utf8.encode('--$boundary--\r\n'));
-    request.add(builder.takeBytes());
+    final Uint8List payload = builder.takeBytes();
 
-    final ApiHttpResult result = await _decodeResponse(await request.close());
-    return _asMap(result.data);
+    try {
+      final RawHttpResponse response = await _transport.send(
+        method: 'POST',
+        uri: Uri.parse('$baseUrl$path'),
+        headers: headers,
+        binaryBody: payload,
+      );
+      final ApiHttpResult result = _decodeResponse(response);
+      return _asMap(result.data);
+    } on ApiTransportConnectionException catch (e) {
+      debugPrint('[CareNest API] Loi ket noi ($baseUrl$path): $e');
+      throw const ApiException(
+        message:
+            'Không thể kết nối tới máy chủ CareNest (:8080). Vui lòng kiểm tra Spring Boot Backend đã chạy.',
+      );
+    }
   }
 
-  void _applyAuthHeader(HttpClientRequest request) {
+  void _applyAuthHeader(Map<String, String> headers) {
     if (_authToken != null && _authToken!.isNotEmpty) {
-      request.headers.set(
-        HttpHeaders.authorizationHeader,
-        'Bearer $_authToken',
-      );
+      headers['Authorization'] = 'Bearer $_authToken';
     }
   }
 
@@ -229,9 +232,9 @@ class ApiClient {
         file: file,
         binary: binary,
       );
-    } on SocketException catch (e) {
+    } on ApiTransportConnectionException catch (e) {
       // Dự phòng cho máy thật Android cắm cáp chạy `adb reverse tcp:8080 tcp:8080`
-      if (Platform.isAndroid && baseUrl.contains('10.0.2.2')) {
+      if (isAndroidPlatform && baseUrl.contains('10.0.2.2')) {
         try {
           return await _executeRequest(
             'http://127.0.0.1:8080/api/v1',
@@ -271,56 +274,59 @@ class ApiClient {
     bool binary = false,
   }) async {
     final Uri uri = Uri.parse('$targetBaseUrl$path');
-    final HttpClientRequest request = await _httpClient.openUrl(method, uri);
-    request.headers.contentType = ContentType.json;
-    request.headers.set(
-      HttpHeaders.acceptHeader,
-      binary
+    final Map<String, String> headers = <String, String>{
+      'Accept': binary
           ? 'application/octet-stream, application/json'
           : 'application/json',
-    );
+    };
 
     if (includeAuth) {
-      _applyAuthHeader(request);
+      _applyAuthHeader(headers);
     }
 
-    if (body != null) {
-      request.write(jsonEncode(body));
-    }
+    String? textBody;
+    List<int>? binaryBody;
+
     if (file != null) {
-      final boundary = 'carenest-${DateTime.now().microsecondsSinceEpoch}';
-      request.headers.contentType = ContentType(
-        'multipart',
-        'form-data',
-        parameters: {'boundary': boundary},
-      );
-      request.add(
+      final String boundary = 'carenest-${DateTime.now().microsecondsSinceEpoch}';
+      headers['Content-Type'] = 'multipart/form-data; boundary=$boundary';
+      final BytesBuilder builder = BytesBuilder(copy: false);
+      builder.add(
         ascii.encode(
           '--$boundary\r\n'
           'Content-Disposition: form-data; name="file"; filename="document"\r\n'
           'Content-Type: application/octet-stream\r\n\r\n',
         ),
       );
-      request.add(file);
-      request.add(ascii.encode('\r\n--$boundary--\r\n'));
+      builder.add(file);
+      builder.add(ascii.encode('\r\n--$boundary--\r\n'));
+      binaryBody = builder.takeBytes();
+    } else if (body != null) {
+      headers['Content-Type'] = 'application/json; charset=utf-8';
+      textBody = jsonEncode(body);
+    } else if (method != 'GET' && method != 'HEAD') {
+      headers['Content-Type'] = 'application/json; charset=utf-8';
     }
 
-    final response = await request.close();
+    final RawHttpResponse response = await _transport.send(
+      method: method,
+      uri: uri,
+      headers: headers,
+      textBody: textBody,
+      binaryBody: binaryBody,
+      expectBinary: binary,
+    );
     if (binary && response.statusCode >= 200 && response.statusCode < 300) {
-      final bytes = BytesBuilder(copy: false);
-      await for (final chunk in response) {
-        bytes.add(chunk);
-      }
       return ApiHttpResult(
         statusCode: response.statusCode,
-        data: bytes.takeBytes(),
+        data: response.bodyBytes ?? Uint8List(0),
       );
     }
     return _decodeResponse(response);
   }
 
-  Future<ApiHttpResult> _decodeResponse(HttpClientResponse response) async {
-    final String rawBody = await response.transform(utf8.decoder).join();
+  ApiHttpResult _decodeResponse(RawHttpResponse response) {
+    final String rawBody = response.bodyText;
     Map<String, dynamic>? decodedMap;
     dynamic decoded;
     if (rawBody.isNotEmpty) {

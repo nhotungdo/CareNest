@@ -1,11 +1,16 @@
 package com.carenest.backend.service.impl;
 
+import com.carenest.backend.dto.request.AssignStaffEldersRequest;
 import com.carenest.backend.dto.request.CreateStaffRequest;
 import com.carenest.backend.dto.request.DutyStatusRequest;
 import com.carenest.backend.dto.request.UpdateStaffRequest;
 import com.carenest.backend.dto.response.PageResponse;
 import com.carenest.backend.dto.response.StaffResponse;
+import com.carenest.backend.entity.Elder;
+import com.carenest.backend.entity.Manager;
 import com.carenest.backend.entity.Staff;
+import com.carenest.backend.entity.StaffAttendanceLog;
+import com.carenest.backend.entity.StaffElderAssignment;
 import com.carenest.backend.enums.AccountStatus;
 import com.carenest.backend.enums.UserRole;
 import com.carenest.backend.enums.WorkShift;
@@ -13,11 +18,20 @@ import com.carenest.backend.exception.ConflictException;
 import com.carenest.backend.exception.ForbiddenException;
 import com.carenest.backend.exception.ResourceNotFoundException;
 import com.carenest.backend.repository.AdminRepository;
+import com.carenest.backend.repository.ElderRepository;
+import com.carenest.backend.repository.ManagerRepository;
+import com.carenest.backend.repository.StaffAttendanceLogRepository;
+import com.carenest.backend.repository.StaffElderAssignmentRepository;
 import com.carenest.backend.repository.StaffRepository;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.StaffService;
+import java.time.LocalDateTime;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -33,6 +47,19 @@ public class StaffServiceImpl implements StaffService {
     private final AdminRepository admins;
     private final PasswordEncoder passwordEncoder;
 
+    @Autowired(required = false)
+    private StaffAttendanceLogRepository attendanceLogs;
+
+    @Autowired(required = false)
+    private StaffElderAssignmentRepository staffElderAssignments;
+
+    @Autowired(required = false)
+    private ElderRepository elders;
+
+    @Autowired(required = false)
+    private ManagerRepository managers;
+
+    /** Lấy danh sách Staff trực ca có lọc theo ca làm việc và trạng thái Online/Offline. */
     @Override
     public PageResponse<StaffResponse> list(WorkShift workShift, Boolean onlineOnly, int page, int size) {
         var pageRequest = ApiPage.of(page, size);
@@ -59,6 +86,7 @@ public class StaffServiceImpl implements StaffService {
         return repository.findById(id).map(this::toResponse).orElseThrow(ResourceNotFoundException::new);
     }
 
+    /** Tạo mới tài khoản Staff trực ca: kiểm tra trùng SĐT/mã STF và mã hóa mật khẩu BCrypt. */
     @Override
     @Transactional
     public StaffResponse create(CustomUserDetails actor, CreateStaffRequest request) {
@@ -132,6 +160,7 @@ public class StaffServiceImpl implements StaffService {
         return toResponse(repository.save(staff));
     }
 
+    /** Bật/tắt trạng thái đang trực (ONLINE / OFFLINE) của nhân viên trực ca. */
     @Override
     @Transactional
     public StaffResponse updateDutyStatus(String id, DutyStatusRequest request) {
@@ -143,6 +172,7 @@ public class StaffServiceImpl implements StaffService {
         return toResponse(repository.save(staff));
     }
 
+    /** Khóa hoặc mở khóa tài khoản nhân viên trực ca (ACTIVE <-> LOCKED). */
     @Override
     @Transactional
     public StaffResponse toggleAccountStatus(String id) {
@@ -156,11 +186,89 @@ public class StaffServiceImpl implements StaffService {
         return toResponse(repository.save(staff));
     }
 
+    /** Lấy danh sách ID hộ người cao tuổi đã được phân công giám sát cho một Staff. */
+    @Override
+    public List<String> getAssignedElderIds(CustomUserDetails actor, String staffId) {
+        boolean selfStaff = actor != null && actor.role() == UserRole.STAFF && actor.id().equals(staffId);
+        boolean managerOrAdmin = actor != null && (actor.role() == UserRole.MANAGER || actor.role() == UserRole.ADMIN);
+        if (!selfStaff && !managerOrAdmin) {
+            throw new ForbiddenException();
+        }
+        repository.findById(staffId).orElseThrow(ResourceNotFoundException::new);
+        return resolveAssignedElderIds(staffId);
+    }
+
+    /** Bước 1: Manager phân công danh sách hộ người cao tuổi cần giám sát cho Staff trước khi xếp lịch trực ca. */
+    @Override
+    @Transactional
+    public StaffResponse assignElders(CustomUserDetails actor, String staffId, AssignStaffEldersRequest request) {
+        Staff staff = repository.findById(staffId).orElseThrow(ResourceNotFoundException::new);
+        if (staff.getAccountStatus() == AccountStatus.LOCKED) {
+            throw new ConflictException("Nhân viên " + staff.getFullName() + " đang bị khóa tài khoản, không thể phân công hộ.");
+        }
+
+        Set<String> uniqueElderIds = new LinkedHashSet<>(request.elderIds() == null ? List.of() : request.elderIds());
+        int limit = staff.getMaxConcurrentElders() != null ? staff.getMaxConcurrentElders() : 10;
+        if (uniqueElderIds.size() > limit) {
+            throw new ConflictException("Vượt hạn mức giám sát của " + staff.getFullName()
+                    + " (tối đa " + limit + " hộ, đang chọn " + uniqueElderIds.size() + " hộ).");
+        }
+
+        List<Elder> targetElders = uniqueElderIds.stream()
+                .map(eid -> elders.findById(eid).orElseThrow(ResourceNotFoundException::new))
+                .toList();
+
+        Manager assignedBy = (actor != null && actor.role() == UserRole.MANAGER && managers != null)
+                ? managers.findById(actor.id()).orElse(null)
+                : null;
+
+        if (staffElderAssignments != null) {
+            staffElderAssignments.deleteByStaffId(staffId);
+            staffElderAssignments.flush();
+            String note = normalizeOptional(request.note());
+            for (Elder elder : targetElders) {
+                StaffElderAssignment row = new StaffElderAssignment();
+                row.setStaff(staff);
+                row.setElder(elder);
+                row.setAssignedByManager(assignedBy);
+                row.setNote(note);
+                staffElderAssignments.save(row);
+                if (elder.getAssignedStaff() == null) {
+                    elder.setAssignedStaff(staff);
+                    elders.save(elder);
+                }
+            }
+        }
+        return toResponse(staff, List.copyOf(uniqueElderIds));
+    }
+
+    private List<String> resolveAssignedElderIds(String staffId) {
+        if (staffElderAssignments == null || staffId == null) {
+            return List.of();
+        }
+        return staffElderAssignments.findElderIdsByStaffId(staffId);
+    }
+
     private StaffResponse toResponse(Staff entity) {
+        return toResponse(entity, resolveAssignedElderIds(entity.getId()));
+    }
+
+    private StaffResponse toResponse(Staff entity, List<String> assignedElderIds) {
         String code = entity.getStaffCode();
         if (code == null || code.isBlank()) {
             String raw = entity.getId() != null ? entity.getId().replace("-", "") : "0000";
             code = "STF-" + raw.substring(0, Math.min(4, raw.length())).toUpperCase();
+        }
+        LocalDateTime lastCheckInAt = null;
+        LocalDateTime lastCheckOutAt = null;
+        if (attendanceLogs != null && entity.getId() != null) {
+            StaffAttendanceLog latestLog = attendanceLogs
+                    .findFirstByStaff_IdOrderByCheckInAtDesc(entity.getId())
+                    .orElse(null);
+            if (latestLog != null) {
+                lastCheckInAt = latestLog.getCheckInAt();
+                lastCheckOutAt = latestLog.getCheckOutAt();
+            }
         }
         return new StaffResponse(
                 entity.getId(),
@@ -175,7 +283,10 @@ public class StaffServiceImpl implements StaffService {
                 entity.getDispatchNotes(),
                 entity.getIsOnlineOnDuty(),
                 entity.getAccountStatus(),
-                entity.getCreatedAt());
+                entity.getCreatedAt(),
+                lastCheckInAt,
+                lastCheckOutAt,
+                assignedElderIds != null ? assignedElderIds : List.of());
     }
 
     private String normalizeStaffCode(String raw) {

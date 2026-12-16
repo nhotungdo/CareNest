@@ -1,9 +1,8 @@
-import 'dart:io';
-
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
+import 'package:carenest_mobile/core/utils/local_file_reader.dart';
 import 'package:carenest_mobile/core/constants/app_text_styles.dart';
 import 'package:carenest_mobile/core/network/api_client.dart';
 import 'package:carenest_mobile/core/network/carenest_session.dart';
@@ -96,7 +95,7 @@ class _MedicalRecordScreenState extends State<MedicalRecordScreen> {
     final PlatformFile picked = result.files.first;
     List<int>? bytes = picked.bytes;
     if (bytes == null && picked.path != null) {
-      bytes = await File(picked.path!).readAsBytes();
+      bytes = await readLocalFileBytes(picked.path!);
     }
     if (bytes == null || bytes.isEmpty) {
       if (!mounted) return;

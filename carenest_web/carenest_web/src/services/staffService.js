@@ -29,6 +29,9 @@ export function mapBackendStaff(dto, index = 0) {
     maxConcurrentElders: Number(dto.maxConcurrentElders) || 10,
     notes: dto.dispatchNotes || '',
     joinedAt: dto.createdAt ? String(dto.createdAt).slice(0, 10) : '',
+    lastCheckInAt: dto.lastCheckInAt || null,
+    lastCheckOutAt: dto.lastCheckOutAt || null,
+    assignedElderIds: Array.isArray(dto.assignedElderIds) ? dto.assignedElderIds : [],
   };
 }
 
@@ -148,6 +151,29 @@ export async function updateStaff(id, payload, currentStaffs = []) {
     },
   });
   return mapBackendStaff(dto, currentStaffs.findIndex((s) => s.id === id));
+}
+
+/** Bước 1: Phân công danh sách hộ người cao tuổi cần giám sát cho Staff (PUT /api/v1/staffs/{id}/assigned-elders). */
+export async function assignStaffElders(staffId, elderIds = [], note = null, currentStaffs = []) {
+  const existing = currentStaffs.find((s) => s.id === staffId);
+  if (existing && existing.accountStatus === 'LOCKED') {
+    throw new ApiError(409, `Tài khoản ${existing.fullName} đang bị khóa, không thể phân công hộ.`);
+  }
+  const uniqueIds = [...new Set((elderIds || []).filter(Boolean))];
+  if (existing?.maxConcurrentElders && uniqueIds.length > existing.maxConcurrentElders) {
+    throw new ApiError(
+      409,
+      `Vượt hạn mức giám sát của ${existing.fullName}: tối đa ${existing.maxConcurrentElders} hộ (đang chọn ${uniqueIds.length}).`
+    );
+  }
+  const dto = await apiRequest(`/staffs/${staffId}/assigned-elders`, {
+    method: 'PUT',
+    body: {
+      elderIds: uniqueIds,
+      note: note ? String(note).trim() : null,
+    },
+  });
+  return mapBackendStaff(dto, Math.max(0, currentStaffs.findIndex((s) => s.id === staffId)));
 }
 
 /** Bật/tắt trạng thái đang trực (ONLINE/OFFLINE) trong MySQL (PATCH /api/v1/staffs/{id}/duty-status). */

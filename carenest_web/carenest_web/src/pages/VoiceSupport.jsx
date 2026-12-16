@@ -16,6 +16,7 @@ import { useStore } from '../store.jsx';
 
 const WEEKDAYS_VI = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 
+// Chuyển chuỗi thời gian ISO sang khóa ngày YYYY-MM-DD theo múi giờ máy hiện tại
 function toLocalDateKey(value) {
   if (!value) return 'UNKNOWN';
   const d = value instanceof Date ? value : new Date(value);
@@ -30,12 +31,14 @@ function toLocalDateKey(value) {
   return `${y}-${m}-${day}`;
 }
 
+// Tính khóa ngày lệch offsetDays so với hôm nay (0 = hôm nay, -1 = hôm qua)
 function shiftDateKey(offsetDays) {
   const d = new Date();
   d.setDate(d.getDate() + offsetDays);
   return toLocalDateKey(d);
 }
 
+// Định dạng khóa ngày YYYY-MM-DD sang nhãn tiếng Việt (Hôm nay / Hôm qua / DD/MM/YYYY)
 function formatDateKeyVi(dateKey) {
   if (!dateKey || dateKey === 'UNKNOWN') return 'Chưa rõ ngày';
   const [y, m, d] = dateKey.split('-').map(Number);
@@ -49,6 +52,7 @@ function formatDateKeyVi(dateKey) {
   return `${WEEKDAYS_VI[dt.getDay()]}, ${ddmm}`;
 }
 
+// Định dạng nhanh ngày ngắn DD/MM từ chuỗi ISO để hiển thị gọn trên thẻ phiên
 function formatShortDateVi(iso) {
   const key = toLocalDateKey(iso);
   if (key === 'UNKNOWN') return '';
@@ -56,6 +60,7 @@ function formatShortDateVi(iso) {
   return `${d}/${m}/${y}`;
 }
 
+// Trang Hỗ trợ Giọng nói Trực tiếp 2 chiều giữa Web Staff và Đồng hồ Wear OS (UC-23)
 export function VoiceSupport() {
   const navigate = useNavigate();
   const {
@@ -81,7 +86,7 @@ export function VoiceSupport() {
   const [showElderInfo, setShowElderInfo] = useState(false);
   const [showQuickReplies, setShowQuickReplies] = useState(false);
   const [pendingAction, setPendingAction] = useState(null); // null | 'END' | 'ESCALATE'
-  const [ttsEnabled, setTtsEnabled] = useState(true);
+  const [ttsEnabled, setTtsEnabled] = useState(false);
   const [recording, setRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [liveSubtitle, setLiveSubtitle] = useState('');
@@ -92,6 +97,7 @@ export function VoiceSupport() {
   const liveSubtitleRef = useRef('');
   const spokenIdsRef = useRef(new Set());
 
+  // Tải danh sách tất cả phiên hỗ trợ giọng nói từ Backend (GET /api/v1/voice-support)
   const loadSessions = useCallback(async () => {
     try {
       const list = await listVoiceSupportSessions();
@@ -111,6 +117,7 @@ export function VoiceSupport() {
     }
   }, [notify, setVoiceSessions]);
 
+  // Tải chi tiết nội dung hội thoại text của một phiên cụ thể (GET /api/v1/voice-support/{id})
   const loadDetail = useCallback(async (id) => {
     if (!id) {
       setDetail(null);
@@ -214,6 +221,7 @@ export function VoiceSupport() {
   const lockedByOther =
     detail?.handledByStaffId && currentStaff?.id && detail.handledByStaffId !== currentStaff.id;
 
+  // Tiếp nhận phiên hỗ trợ giọng nói từ đồng hồ người cao tuổi (PATCH /api/v1/voice-support/{id}/accept)
   const handleAccept = async (sessionId) => {
     setBusy(true);
     try {
@@ -228,6 +236,7 @@ export function VoiceSupport() {
     }
   };
 
+  // Gửi nội dung tin nhắn dạng text (lưu MySQL) để đồng hồ Wear OS phát 1 giọng TTS hệ thống (POST /{id}/messages)
   const handleSend = async (textOverride) => {
     const content = (textOverride ?? messageInput).trim();
     if (!content || !detail || busy) return;
@@ -247,6 +256,7 @@ export function VoiceSupport() {
     }
   };
 
+  // Dừng Web Speech Recognition và lấy đoạn text cuối cùng vừa nhận diện được
   const stopRecognitionAndFlush = () =>
     new Promise((resolve) => {
       const speech = recognitionRef.current;
@@ -274,6 +284,7 @@ export function VoiceSupport() {
       }
     });
 
+  // Bật/tắt micro trình duyệt (Web Speech STT) để chuyển giọng nói Staff thành text gửi trực tiếp về đồng hồ
   const handleToggleDirectVoice = async () => {
     if (!detail || busy) return;
 
@@ -354,6 +365,7 @@ export function VoiceSupport() {
     }
   };
 
+  // Hủy bản ghi âm/nhận diện giọng nói đang dở mà không gửi đi
   const handleCancelRecording = async () => {
     setRecording(false);
     clearInterval(recordTimerRef.current);
@@ -370,6 +382,7 @@ export function VoiceSupport() {
     }
   };
 
+  // Kết thúc phiên hỗ trợ giọng nói khi người cao tuổi đã ổn định (PATCH /api/v1/voice-support/{id}/end)
   const handleEndSession = async () => {
     if (!detail || busy) return;
     setBusy(true);
@@ -389,6 +402,7 @@ export function VoiceSupport() {
     }
   };
 
+  // Nâng cấp phiên thoại thành cảnh báo SOS khẩn cấp để điều phối 115 (POST /api/v1/voice-support/{id}/escalate)
   const handleEscalate = async () => {
     if (!detail || busy) return;
     setBusy(true);
@@ -414,6 +428,7 @@ export function VoiceSupport() {
     }
   };
 
+  // Lấy chữ cái đầu tên người cao tuổi để hiển thị trong avatar tròn
   const getInitial = (name) => (name ? name.trim().slice(-1).toUpperCase() : 'N');
 
   const chatMessages = useMemo(

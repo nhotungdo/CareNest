@@ -77,6 +77,7 @@ public class ShiftHandoverServiceImpl implements ShiftHandoverService {
      * Tổng hợp toàn bộ dữ liệu thật từ MySQL phục vụ Dashboard Họp ca & Bàn giao ca:
      * KPI ca, sự cố đang mở, điều phối 115 trong ngày, thiết bị & sinh tồn hộ trực và biên bản bàn giao.
      */
+    /** Tổng hợp dữ liệu họp ca (số hộ trực, sự cố đang mở cần bàn giao, biên bản ca trước chờ ký) theo ngày & ca trực. */
     @Override
     public ShiftBriefingResponse getBriefing(CustomUserDetails actor, LocalDate date, WorkShift workShift) {
         if (actor.role() != UserRole.STAFF) {
@@ -235,6 +236,7 @@ public class ShiftHandoverServiceImpl implements ShiftHandoverService {
     }
 
     /** Nhân viên ca trước tạo biên bản họp ca & bàn giao ca, tự chụp snapshot sự cố tồn đọng từ MySQL. */
+    /** Tạo biên bản họp ca & bàn giao ca mới ở trạng thái chờ ca sau xác nhận (UC-20). */
     @Override
     @Transactional
     public ShiftHandoverResponse create(CustomUserDetails actor, CreateShiftHandoverRequest request) {
@@ -274,6 +276,7 @@ public class ShiftHandoverServiceImpl implements ShiftHandoverService {
     }
 
     /** Nhân viên ca sau xác nhận đã nhận bàn giao ca; chặn tự xác nhận hoặc xác nhận trùng (409 Conflict). */
+    /** Staff ca tiếp theo ký xác nhận đã tiếp nhận biên bản bàn giao từ ca trước. */
     @Override
     @Transactional
     public ShiftHandoverResponse acknowledge(

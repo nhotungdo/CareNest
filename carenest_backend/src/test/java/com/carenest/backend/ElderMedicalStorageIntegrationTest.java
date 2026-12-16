@@ -172,6 +172,7 @@ class ElderMedicalStorageIntegrationTest {
     @MockitoBean AdminRepository admins;
     @MockitoBean StaffRepository staff;
     @MockitoBean MonitoringShiftRepository monitoringShifts;
+    @MockitoBean com.carenest.backend.service.StaffAttendanceService staffAttendanceService;
     @MockitoBean ShiftHandoverRepository shiftHandovers;
     @MockitoBean VoiceSupportSessionRepository voiceSupportSessions;
     @MockitoBean VoiceSupportMessageRepository voiceSupportMessages;

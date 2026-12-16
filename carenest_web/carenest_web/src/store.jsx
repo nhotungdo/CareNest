@@ -4,6 +4,7 @@ import { apiRequest, clearAuthSession, getAuthSession, getAuthToken } from './se
 import * as staffService from './services/staffService.js';
 import * as shiftService from './services/shiftService.js';
 import * as alertService from './services/alertService.js';
+import * as attendanceService from './services/attendanceService.js';
 import * as voiceSupportService from './services/voiceSupportService.js';
 
 const Store = createContext(null);
@@ -27,6 +28,8 @@ export function StoreProvider({ children }) {
   const [maintenances, setMaintenances] = useState([]);
 
   const [currentStaffId, setCurrentStaffId] = useState('');
+  const [myAttendance, setMyAttendance] = useState(null);
+  const [attendanceBusy, setAttendanceBusy] = useState(false);
   const [liveConnected, setLiveConnected] = useState(false);
   const [lastAlertEvent, setLastAlertEvent] = useState(null);
   const [voiceSessions, setVoiceSessions] = useState([]);
@@ -108,7 +111,8 @@ export function StoreProvider({ children }) {
       if (activeRole === 'staff' && currentSession?.userId) {
         tasks.push(
           staffService.getStaffById(currentSession.userId).then((me) => ({ key: 'staffs', data: [me] })),
-          shiftService.listMyAssignedShifts(currentSession.userId).then((data) => ({ key: 'shifts', data }))
+          shiftService.listMyAssignedShifts(currentSession.userId).then((data) => ({ key: 'shifts', data })),
+          attendanceService.getMyCurrentAttendance().then((data) => ({ key: 'myAttendance', data }))
         );
       }
       if (activeRole === 'manager' || activeRole === 'staff' || !activeRole) {
@@ -157,6 +161,8 @@ export function StoreProvider({ children }) {
             setMaintenances(data);
           } else if (key === 'voiceSessions') {
             setVoiceSessions(data);
+          } else if (key === 'myAttendance') {
+            setMyAttendance(data);
           }
         } else if (item.reason?.status === 401) {
           unauthorized = true;
@@ -184,7 +190,15 @@ export function StoreProvider({ children }) {
     return () => clearTimeout(timer);
   }, [refreshFromApi]);
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    const token = getAuthToken();
+    if (token) {
+      try {
+        await apiRequest('/auth/logout', { method: 'POST' });
+      } catch {
+        // Không chặn thao tác đăng xuất phía client nếu backend tạm mất kết nối
+      }
+    }
     clearAuthSession();
     setAuthSessionState(null);
     setSession(null);
@@ -203,9 +217,54 @@ export function StoreProvider({ children }) {
     setMaintenances([]);
     setVoiceSessions([]);
     setLastVoiceEvent(null);
+    setMyAttendance(null);
     setCurrentStaffId('');
     setError('');
   }, [setSession]);
+
+  const checkInMyShift = useCallback(
+    async ({ shiftId = null, note = null } = {}) => {
+      setAttendanceBusy(true);
+      try {
+        await attendanceService.checkInShift({ shiftId, note });
+        const latest = await attendanceService.getMyCurrentAttendance();
+        setMyAttendance(latest);
+        setStaffs((prev) =>
+          prev.map((s) => (s.id === latest?.staffId ? { ...s, dutyStatus: 'ONLINE' } : s))
+        );
+        notify('Đã Check-in vào ca trực thành công.');
+        return latest;
+      } catch (err) {
+        notify(err?.message || 'Không thể Check-in vào ca trực.');
+        throw err;
+      } finally {
+        setAttendanceBusy(false);
+      }
+    },
+    [notify]
+  );
+
+  const checkOutMyShift = useCallback(
+    async ({ note = null } = {}) => {
+      setAttendanceBusy(true);
+      try {
+        await attendanceService.checkOutShift({ note });
+        const latest = await attendanceService.getMyCurrentAttendance();
+        setMyAttendance(latest);
+        setStaffs((prev) =>
+          prev.map((s) => (s.id === latest?.staffId ? { ...s, dutyStatus: 'OFFLINE' } : s))
+        );
+        notify('Đã Check-out kết thúc ca trực.');
+        return latest;
+      } catch (err) {
+        notify(err?.message || 'Không thể Check-out ca trực.');
+        throw err;
+      } finally {
+        setAttendanceBusy(false);
+      }
+    },
+    [notify]
+  );
 
   const match = useCallback(
     (...fields) =>
@@ -324,6 +383,19 @@ export function StoreProvider({ children }) {
     return updated;
   };
 
+  const assignStaffElders = async (staffId, elderIds, note = null) => {
+    const updated = await staffService.assignStaffElders(staffId, elderIds, note, staffs);
+    setStaffs((prev) => prev.map((s) => (s.id === staffId ? updated : s)));
+    try {
+      const freshFamilies = await shiftService.listElders();
+      setFamilies(Array.isArray(freshFamilies) ? freshFamilies : []);
+    } catch {
+      // Không chặn thao tác nếu tải lại danh sách phụ thất bại
+    }
+    notify(`Đã cập nhật ${updated.assignedElderIds.length} hộ giám sát cho ${updated.fullName}.`);
+    return updated;
+  };
+
   // --- Quản lý Ca trực (MySQL) ---
   const loadShiftsForDate = useCallback(async (dateStr) => {
     if (!dateStr) return [];
@@ -373,7 +445,9 @@ export function StoreProvider({ children }) {
     notify(
       nextStatus === 'FALSE_ALARM'
         ? `Đã đánh dấu ${id} là Báo động giả.`
-        : `Đã đóng sự cố ${id} (An toàn).`
+        : nextStatus === 'DANGEROUS_RESOLVED'
+          ? `Đã đóng sự cố ${id} (Trường hợp nguy hiểm).`
+          : `Đã đóng sự cố ${id} (Xác nhận an toàn).`
     );
     return updated;
   };
@@ -645,6 +719,10 @@ export function StoreProvider({ children }) {
     currentStaffId,
     setCurrentStaffId,
     currentStaff,
+    myAttendance,
+    attendanceBusy,
+    checkInMyShift,
+    checkOutMyShift,
     liveConnected: canStreamAlerts && liveConnected,
     lastAlertEvent,
     voiceSessions,
@@ -661,6 +739,7 @@ export function StoreProvider({ children }) {
     updateStaff,
     toggleStaffDuty,
     toggleStaffAccount,
+    assignStaffElders,
     loadShiftsForDate,
     createShift,
     updateShift,

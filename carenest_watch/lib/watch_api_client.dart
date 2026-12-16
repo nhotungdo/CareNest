@@ -39,53 +39,66 @@ class WatchApiClient {
   String? _token;
   String? _elderId;
   String _elderName = 'Nguyễn Văn An';
+  String? _elderPhone;
 
   bool get isPaired => _token != null && _token!.isNotEmpty;
   String get elderId => _elderId ?? fallbackElderId;
   String get elderName => _elderName;
+  String? get elderPhone => _elderPhone;
 
-  /// Đồng hồ tự động xác thực thiết bị ghép đôi với tài khoản gia đình để Elder không cần gõ mật khẩu trên mặt đồng hồ.
-  Future<bool> ensurePairedSession() async {
-    if (isPaired) return true;
+  /// Đăng nhập đồng hồ Wear OS chỉ bằng số điện thoại của người cao tuổi (`/auth/watch-login`).
+  Future<void> loginWithElderPhone(String phone) async {
+    final String cleanPhone = phone.replaceAll(RegExp(r'\s+'), '').trim();
+    if (cleanPhone.isEmpty) {
+      throw const WatchApiException(
+        message: 'Vui lòng nhập số điện thoại người cao tuổi.',
+        statusCode: 400,
+      );
+    }
+
     final Map<String, dynamic> loginRes = await _send(
       'POST',
-      '/auth/login',
-      body: <String, dynamic>{
-        'identifier': pairedIdentifier,
-        'password': pairedPassword,
-        'accountType': 'FAMILY_MEMBER',
-      },
+      '/auth/watch-login',
+      body: <String, dynamic>{'phone': cleanPhone},
     );
     final Map<String, dynamic> data =
         (loginRes['data'] as Map<String, dynamic>?) ?? loginRes;
     final String token = (data['accessToken'] as String?) ?? '';
     if (token.isEmpty) {
-      return false;
+      throw const WatchApiException(
+        message: 'Không nhận được phiên đăng nhập từ hệ thống.',
+        statusCode: 401,
+      );
     }
     _token = token;
+    _elderId = (data['accountId'] as String?) ?? fallbackElderId;
+    final String name = (data['fullName'] as String?)?.trim() ?? '';
+    _elderName = name.isNotEmpty ? name : _elderName;
+    _elderPhone = (data['identifier'] as String?) ?? cleanPhone;
+  }
 
-    try {
-      final Map<String, dynamic> eldersRes =
-          await _send('GET', '/elders?page=0&size=10');
-      final Map<String, dynamic> page =
-          (eldersRes['data'] as Map<String, dynamic>?) ?? <String, dynamic>{};
-      final List<dynamic> items =
-          (page['items'] as List<dynamic>?) ?? const <dynamic>[];
-      if (items.isNotEmpty) {
-        Map<String, dynamic> picked = items.first as Map<String, dynamic>;
-        for (final dynamic item in items) {
-          if (item is Map<String, dynamic> && item['id'] == fallbackElderId) {
-            picked = item;
-            break;
-          }
-        }
-        _elderId = (picked['id'] as String?) ?? fallbackElderId;
-        _elderName = (picked['fullName'] as String?) ?? _elderName;
+  /// Đăng xuất khỏi đồng hồ và xóa token phiên hiện tại.
+  Future<void> logout() async {
+    if (isPaired) {
+      try {
+        await _send('POST', '/auth/logout');
+      } catch (_) {
+        // Bỏ qua lỗi mạng khi đăng xuất để người dùng luôn quay lại được màn hình đăng nhập.
       }
-    } catch (_) {
-      _elderId ??= fallbackElderId;
     }
-    return true;
+    _token = null;
+    _elderId = null;
+    _elderPhone = null;
+    _elderName = 'Nguyễn Văn An';
+  }
+
+  /// Kiểm tra phiên đăng nhập đồng hồ; nếu chưa đăng nhập bằng SĐT Elder sẽ báo lỗi 401.
+  Future<bool> ensurePairedSession() async {
+    if (isPaired) return true;
+    throw const WatchApiException(
+      message: 'Chưa đăng nhập đồng hồ.',
+      statusCode: 401,
+    );
   }
 
   Future<Map<String, dynamic>> getCompanionSettings() async {
@@ -251,7 +264,7 @@ class WatchApiClient {
         'triggerSource': 'WATCH_SOS',
         'isSimulated': false,
         'watchVoiceAsked': false,
-        'elderRespondedOnWatch': true,
+        'elderRespondedOnWatch': false,
         'description': 'Người cao tuổi kêu cứu bằng giọng nói: "$spokenText"',
       },
     );

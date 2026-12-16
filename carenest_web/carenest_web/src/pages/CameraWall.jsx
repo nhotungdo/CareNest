@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Avatar, Badge, Button, Icon, PageHead, Tabs } from '../components/ui.jsx';
 import { carenestApi, getStoredSession } from '../data/api.js';
 import { getAuthToken } from '../services/apiClient.js';
@@ -1160,17 +1160,25 @@ export default function CameraWall() {
     }
   }, []);
 
+  const [searchParams, setSearchParams] = useSearchParams();
+  const focusedElderId = searchParams.get('elderId') || '';
+
   const assignedElders = useMemo(() => {
     if (!currentStaff) return [];
-    const list = getAssignedElderlyForStaff(shifts, families, currentStaff.id);
+    const list = getAssignedElderlyForStaff(currentStaff.id, shifts, families, currentStaff.assignedElderIds);
     if (list.length > 0) return list;
     return families.filter((f) => f.assignedStaffId === currentStaff.id);
   }, [shifts, families, currentStaff]);
 
-  const visibleElders = useMemo(
-    () => (scopeTab === 'mine' && assignedElders.length > 0 ? assignedElders : families),
-    [scopeTab, assignedElders, families]
+  const focusedElder = useMemo(
+    () => (focusedElderId ? families.find((f) => f.id === focusedElderId) || null : null),
+    [focusedElderId, families]
   );
+
+  const visibleElders = useMemo(() => {
+    if (focusedElder) return [focusedElder];
+    return scopeTab === 'mine' && assignedElders.length > 0 ? assignedElders : families;
+  }, [focusedElder, scopeTab, assignedElders, families]);
 
   const loadCameras = useCallback(async () => {
     if (!families.length) return;
@@ -1273,9 +1281,29 @@ export default function CameraWall() {
         sub="Theo dõi luồng Camera các hộ gia đình theo lưới 2 cột và tự động đồng bộ sang App Gia đình"
       >
         <div className="row tight wrap">
+          {focusedElder && (
+            <Button
+              variant="outline"
+              icon="close"
+              onClick={() => {
+                const next = new URLSearchParams(searchParams);
+                next.delete('elderId');
+                setSearchParams(next);
+              }}
+            >
+              Đang lọc: {focusedElder.name} · Xem tất cả
+            </Button>
+          )}
           <Tabs
             value={scopeTab}
-            onChange={setScopeTab}
+            onChange={(val) => {
+              setScopeTab(val);
+              if (focusedElderId) {
+                const next = new URLSearchParams(searchParams);
+                next.delete('elderId');
+                setSearchParams(next);
+              }
+            }}
             items={[
               ['mine', `Hộ trong ca (${assignedElders.length})`],
               ['all', `Toàn bộ (${families.length})`],

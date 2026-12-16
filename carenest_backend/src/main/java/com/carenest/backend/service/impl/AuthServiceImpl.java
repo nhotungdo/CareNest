@@ -43,6 +43,7 @@ import com.carenest.backend.security.CustomUserDetailsService;
 import com.carenest.backend.security.JwtTokenProvider;
 import com.carenest.backend.security.VietnameseNameValidator;
 import com.carenest.backend.service.AuthService;
+import com.carenest.backend.service.StaffAttendanceService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
@@ -57,6 +58,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.AuthenticationException;
@@ -72,7 +74,7 @@ public class AuthServiceImpl implements AuthService {
     private static final int OTP_TTL_SECONDS = 300;
     private static final int MAX_FAILED_LOGIN_ATTEMPTS = 5;
     private static final Duration LOGIN_LOCKOUT_DURATION = Duration.ofMinutes(15);
-    private static final long PERSISTENT_SESSION_EXPIRATION_MS = Duration.ofDays(30).toMillis();
+    private static final long PERSISTENT_SESSION_EXPIRATION_MS = 0L;
     private static final SecureRandom OTP_RANDOM = new SecureRandom();
     private static final Pattern PHONE_PATTERN = Pattern.compile("^0\\d{9}$");
 
@@ -95,9 +97,14 @@ public class AuthServiceImpl implements AuthService {
     private final ElderRepository elders;
     private final AdminServiceImpl adminService;
 
-    private record ResolvedIdentifier(LoginMethod method, String value) {}
+    @Autowired(required = false)
+    private StaffAttendanceService staffAttendanceService;
 
-    private record OtpRecord(String code, UserRole accountType, Instant expiresAt, boolean verified) {}
+    private record ResolvedIdentifier(LoginMethod method, String value) {
+    }
+
+    private record OtpRecord(String code, UserRole accountType, Instant expiresAt, boolean verified) {
+    }
 
     private record LoginOtpRecord(
             String code,
@@ -105,11 +112,14 @@ public class AuthServiceImpl implements AuthService {
             UserRole role,
             LoginMethod method,
             String identifier,
-            Instant expiresAt) {}
+            Instant expiresAt) {
+    }
 
-    private record FailedLoginAttempt(int failures, Instant windowEndsAt) {}
+    private record FailedLoginAttempt(int failures, Instant windowEndsAt) {
+    }
 
     @Override
+    @Transactional
     public AuthResponse login(LoginRequest request) {
         ResolvedIdentifier resolved = resolveAndValidateIdentifier(request.identifier(), request.loginMethod());
         String attemptKey = attemptKey(request.accountType().name(), resolved.value());
@@ -117,6 +127,7 @@ public class AuthServiceImpl implements AuthService {
 
         CustomUserDetails principal = authenticateForRole(
                 request.accountType(), resolved, request.password(), attemptKey);
+        recordStaffLoginCheckIn(principal);
         long ttl = Boolean.TRUE.equals(request.rememberMe())
                 ? PERSISTENT_SESSION_EXPIRATION_MS
                 : tokens.expirationMs();
@@ -124,7 +135,7 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional
     public AuthResponse autoLogin(AutoLoginRequest request) {
         ResolvedIdentifier resolved = resolveAndValidateIdentifier(request.identifier(), request.loginMethod());
         String scope = normalizeScope(request.channel());
@@ -135,6 +146,7 @@ public class AuthServiceImpl implements AuthService {
             CustomUserDetails principal = authenticateAcrossCandidates(
                     resolved, request.password(), request.channel());
             failedLogins.remove(attemptKey);
+            recordStaffLoginCheckIn(principal);
             long ttl = shouldIssuePersistentToken(request.rememberMe(), request.channel())
                     ? PERSISTENT_SESSION_EXPIRATION_MS
                     : tokens.expirationMs();
@@ -145,7 +157,10 @@ public class AuthServiceImpl implements AuthService {
         }
     }
 
-    /** Đăng nhập nhanh trên đồng hồ Wear OS chỉ bằng SĐT Người cao tuổi (chỉ chấp nhận vai trò ELDER). */
+    /**
+     * Đăng nhập nhanh trên đồng hồ Wear OS chỉ bằng SĐT Người cao tuổi (chỉ chấp
+     * nhận vai trò ELDER).
+     */
     @Override
     @Transactional(readOnly = true)
     public AuthResponse watchLogin(WatchLoginRequest request) {
@@ -220,7 +235,7 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional
     public AuthResponse verifyLoginOtp(LoginOtpVerifyRequest request) {
         ResolvedIdentifier resolved = resolveAndValidateIdentifier(request.identifier(), request.loginMethod());
         String scope = request.accountType() != null
@@ -245,6 +260,7 @@ public class AuthServiceImpl implements AuthService {
 
         CustomUserDetails principal = userDetailsService.findActiveUser(record.accountId(), record.role())
                 .orElseThrow(UnauthorizedException::new);
+        recordStaffLoginCheckIn(principal);
 
         long ttl = shouldIssuePersistentToken(request.rememberMe(), request.channel())
                 ? PERSISTENT_SESSION_EXPIRATION_MS
@@ -385,7 +401,8 @@ public class AuthServiceImpl implements AuthService {
                     || (request.elderHomeAddress() != null && !request.elderHomeAddress().isBlank())) {
                 Gender elderGender = request.elderGender() != null ? request.elderGender() : Gender.FEMALE;
                 String rawElderName = request.elderFullName() != null && !request.elderFullName().isBlank()
-                        ? VietnameseNameValidator.normalizeAndValidate(request.elderFullName(), "Họ và tên Người cao tuổi")
+                        ? VietnameseNameValidator.normalizeAndValidate(request.elderFullName(),
+                                "Họ và tên Người cao tuổi")
                         : "Người cao tuổi";
                 String formattedElderName = ElderServiceImpl.formatElderHonorificName(rawElderName, elderGender);
 
@@ -526,9 +543,27 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
+    @Transactional
     public void logout(CustomUserDetails actor) {
         if (actor == null) {
             throw new UnauthorizedException();
+        }
+        if (actor.role() == UserRole.STAFF && staffAttendanceService != null) {
+            try {
+                staffAttendanceService.recordLogoutCheckOut(actor.id());
+            } catch (Exception ex) {
+                log.warn("Không ghi nhận được giờ check-out khi Staff {} đăng xuất: {}", actor.id(), ex.getMessage());
+            }
+        }
+    }
+
+    private void recordStaffLoginCheckIn(CustomUserDetails principal) {
+        if (principal != null && principal.role() == UserRole.STAFF && staffAttendanceService != null) {
+            try {
+                staffAttendanceService.recordLoginCheckIn(principal.id());
+            } catch (Exception ex) {
+                log.warn("Không ghi nhận được giờ check-in khi Staff {} đăng nhập: {}", principal.id(), ex.getMessage());
+            }
         }
     }
 
@@ -800,11 +835,16 @@ public class AuthServiceImpl implements AuthService {
     }
 
     private UserRole findExistingPhoneRole(String phone) {
-        if (familyMembers.existsByPhone(phone)) return UserRole.FAMILY_MEMBER;
-        if (caregivers.existsByPhone(phone)) return UserRole.CAREGIVER;
-        if (staffs.existsByPhone(phone)) return UserRole.STAFF;
-        if (managers.existsByPhone(phone)) return UserRole.MANAGER;
-        if (admins.existsByPhone(phone)) return UserRole.ADMIN;
+        if (familyMembers.existsByPhone(phone))
+            return UserRole.FAMILY_MEMBER;
+        if (caregivers.existsByPhone(phone))
+            return UserRole.CAREGIVER;
+        if (staffs.existsByPhone(phone))
+            return UserRole.STAFF;
+        if (managers.existsByPhone(phone))
+            return UserRole.MANAGER;
+        if (admins.existsByPhone(phone))
+            return UserRole.ADMIN;
         return null;
     }
 

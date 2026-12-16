@@ -40,6 +40,7 @@ const QUICK_ACK_CHIPS = [
   'Đã kiểm tra thiết bị & sẵn sàng trực ca.',
 ];
 
+// Xác định ca trực hiện tại (MORNING / AFTERNOON / NIGHT) dựa theo giờ hệ thống
 function detectCurrentWorkShift() {
   const hr = new Date().getHours();
   if (hr >= 7 && hr < 15) return 'MORNING';
@@ -47,6 +48,7 @@ function detectCurrentWorkShift() {
   return 'NIGHT';
 }
 
+// Trích xuất các nhãn cảnh báo nhanh của hộ người cao tuổi (có sự cố mở, thiết bị offline...)
 function getElderFlags(e) {
   const flags = [];
   if (e.hasOpenAlert) flags.push(['red', 'Đang có sự cố mở']);
@@ -60,6 +62,7 @@ function getElderFlags(e) {
   return flags;
 }
 
+// Khối hiển thị ghi chú bàn giao có hỗ trợ thu gọn/mở rộng khi nội dung dài
 function CollapsibleNoteBlock({ label, text, variant = 'note', maxLines = 3 }) {
   const [expanded, setExpanded] = useState(false);
   const lines = useMemo(
@@ -92,6 +95,7 @@ function CollapsibleNoteBlock({ label, text, variant = 'note', maxLines = 3 }) {
   );
 }
 
+// Trang Họp ca & Bàn giao ca trực (UC-20)
 export function StaffBriefing() {
   const { currentStaff, shifts, match, notify } = useStore();
   const yesterday = addDays(TODAY, -1);
@@ -127,6 +131,7 @@ export function StaffBriefing() {
   const [ackNotes, setAckNotes] = useState({});
   const [ackingId, setAckingId] = useState('');
 
+  // Tải dữ liệu tổng hợp họp ca theo ngày và ca trực đang chọn (GET /api/v1/shift-handovers/briefing)
   const loadBriefing = useCallback(async () => {
     setLoading(true);
     setErrMsg('');
@@ -329,6 +334,7 @@ export function StaffBriefing() {
     [selectedDate, kpi, openAlerts, allElders]
   );
 
+  // Mở Drawer lập biên bản bàn giao ca mới và điền sẵn ca trực hiện tại
   const openCreateDrawer = (presetWorkShift, extraNote) => {
     const targetShift =
       presetWorkShift || (shiftFilter !== 'ALL' ? shiftFilter : currentShiftCode);
@@ -351,6 +357,7 @@ export function StaffBriefing() {
     setDrawerOpen(true);
   };
 
+  // Tự động tổng hợp các sự cố đang mở và thiết bị cần lưu ý trong ca vào form biên bản
   const handleAutoFillInDrawer = () => {
     const auto = buildAutoFillNotes(form.workShift);
     setForm((prev) => ({
@@ -362,6 +369,7 @@ export function StaffBriefing() {
     notify('Đã tự động tổng hợp dữ liệu thật của ca vào biên bản!');
   };
 
+  // Bật/tắt từng mục trong danh sách kiểm tra (checklist) bàn giao ca
   const toggleChecklistItem = (idx) => {
     setForm((prev) => ({
       ...prev,
@@ -374,6 +382,7 @@ export function StaffBriefing() {
   const allChecked = form.checklist.length > 0 && form.checklist.every((c) => c.checked);
   const checkedCount = form.checklist.filter((c) => c.checked).length;
 
+  // Đánh dấu hoặc bỏ chọn toàn bộ checklist bàn giao ca trong 1 chạm
   const toggleAllChecklist = () => {
     const nextVal = !allChecked;
     setForm((prev) => ({
@@ -382,6 +391,7 @@ export function StaffBriefing() {
     }));
   };
 
+  // Lưu biên bản họp ca & bàn giao ca mới ở trạng thái chờ ca sau xác nhận (POST /api/v1/shift-handovers)
   const handleSubmitHandover = async (e) => {
     e.preventDefault();
     setFormErr('');
@@ -398,6 +408,7 @@ export function StaffBriefing() {
     }
   };
 
+  // Staff ca sau ký xác nhận đã tiếp nhận biên bản bàn giao từ ca trước (PATCH /api/v1/shift-handovers/{id}/acknowledge)
   const handleAcknowledge = async (handoverId, quickNote) => {
     setAckingId(handoverId);
     try {
@@ -413,6 +424,7 @@ export function StaffBriefing() {
     }
   };
 
+  // Sao chép nhanh nội dung tóm tắt biên bản bàn giao ca vào clipboard
   const handleCopyHandover = async (h) => {
     const shMeta = SHIFT_TYPES[h.workShift] || SHIFT_TYPES.AFTERNOON;
     const text = [

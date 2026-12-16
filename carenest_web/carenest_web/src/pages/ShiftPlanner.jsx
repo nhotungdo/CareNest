@@ -1,7 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Avatar, Badge, Button, GoogleMapLink, Icon, PageHead, Pagination, Table, Tabs } from '../components/ui.jsx';
 import { SHIFT_TYPES, TODAY, addDays, formatDateVi } from '../data/constants.js';
+import {
+  formatAttendanceTime,
+  formatDurationMinutes,
+  listStaffAttendance,
+  sourceLabelVi,
+} from '../services/attendanceService.js';
 import { intervalsOverlap } from '../services/shiftService.js';
 import { useStore } from '../store.jsx';
 
@@ -22,6 +28,7 @@ const SHIFT_STATUS_META = {
 const MAX_INLINE_CHIPS = 2;
 
 // Kiểm tra một ca trực có khớp với tab bộ lọc đang chọn hay không (Ca sáng / Ca chiều / Ca đêm / Tất cả)
+// Kiểm tra một ca trực có khớp bộ lọc ca đang chọn (Sáng/Chiều/Đêm/Tất cả) hay không
 function matchesShiftFilter(shift, activeFilter) {
   switch (activeFilter) {
     case SHIFT_TYPES.MORNING.code:
@@ -36,6 +43,7 @@ function matchesShiftFilter(shift, activeFilter) {
   }
 }
 
+// Tạo dữ liệu mặc định cho form tạo ca trực mới theo ngày và loại ca
 function defaultForm(staffs, date, presetType = SHIFT_TYPES.AFTERNOON.code, initialElderlyIds = []) {
   const preset = SHIFT_TYPES[presetType] || SHIFT_TYPES.AFTERNOON;
   return {
@@ -50,6 +58,7 @@ function defaultForm(staffs, date, presetType = SHIFT_TYPES.AFTERNOON.code, init
   };
 }
 
+// Trang lập lịch ca trực và kiểm tra độ phủ 24/7 theo hộ người cao tuổi (UC-37)
 export function ShiftPlanner() {
   const {
     staffs,
@@ -64,13 +73,23 @@ export function ShiftPlanner() {
     notify,
   } = useStore();
 
+  const [searchParams, setSearchParams] = useSearchParams();
+  const preselectedStaffIdParam = searchParams.get('staffId') || '';
+
   const yesterday = addDays(TODAY, -1);
   const tomorrow = addDays(TODAY, 1);
 
-  // Chế độ xem toàn chiều rộng: 'shifts' (Lịch ca trực) | 'coverage' (Độ phủ người cao tuổi)
+  // Chế độ xem toàn chiều rộng: 'shifts' (Lịch ca trực) | 'attendance' (Chấm công vào/ra ca) | 'coverage' (Độ phủ người cao tuổi)
   const [mainView, setMainView] = useState('shifts');
   const [selectedDate, setSelectedDate] = useState(TODAY);
   const [dateLoading, setDateLoading] = useState(false);
+
+  // Nhật ký Check-in / Check-out của Staff theo ngày đang chọn
+  const [attendanceLogs, setAttendanceLogs] = useState([]);
+  const [attendanceLoading, setAttendanceLoading] = useState(false);
+  const [attendanceFilter, setAttendanceFilter] = useState('ALL'); // ALL | CHECKED_IN | CHECKED_OUT
+  const [attendancePage, setAttendancePage] = useState(1);
+  const [attendancePageSize, setAttendancePageSize] = useState(10);
 
   const isPastDate = selectedDate < TODAY;
   const isFutureDate = selectedDate > TODAY;
@@ -97,14 +116,29 @@ export function ShiftPlanner() {
   const [staffOpen, setStaffOpen] = useState(false);
   const [staffFilter, setStaffFilter] = useState('free'); // free | online | all
 
-  // Tự động tải ca trực trực tiếp từ MySQL mỗi khi chuyển ngày (hôm trước / hôm nay / tương lai)
+  const loadAttendanceForDate = useCallback(async (dateStr) => {
+    setAttendanceLoading(true);
+    try {
+      const rows = await listStaffAttendance({ date: dateStr, size: 100 });
+      setAttendanceLogs(rows);
+    } catch {
+      setAttendanceLogs([]);
+    } finally {
+      setAttendanceLoading(false);
+    }
+  }, []);
+
+  // Tự động tải ca trực và lịch sử chấm công trực tiếp từ MySQL mỗi khi chuyển ngày
   useEffect(() => {
     let cancelled = false;
     const timer = setTimeout(async () => {
       if (cancelled) return;
       setDateLoading(true);
       try {
-        await loadShiftsForDate(selectedDate);
+        await Promise.all([
+          loadShiftsForDate(selectedDate),
+          loadAttendanceForDate(selectedDate),
+        ]);
       } catch (err) {
         if (!cancelled) notify(err.message || 'Không tải được lịch ca trực cho ngày đã chọn.');
       } finally {
@@ -115,7 +149,7 @@ export function ShiftPlanner() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [selectedDate, loadShiftsForDate, notify]);
+  }, [selectedDate, loadShiftsForDate, loadAttendanceForDate, notify]);
 
   // Khi mở ngăn đặt lịch và đổi ngày trực sang ngày tương lai khác, tải sẵn ca trực ngày đó để kiểm tra trùng giờ chính xác
   useEffect(() => {
@@ -135,11 +169,13 @@ export function ShiftPlanner() {
     };
   }, [drawerOpen, form.shiftDate, selectedDate, loadShiftsForDate]);
 
+  // Đổi ngày trực đang xem và đưa trang danh sách ca về trang 1
   const selectDate = (nextDate) => {
     if (!nextDate) return;
     setSelectedDate(nextDate);
     setShiftPage(1);
     setCoveragePage(1);
+    setAttendancePage(1);
     if (!editingId && nextDate >= TODAY) {
       setForm((prev) => ({
         ...prev,
@@ -153,6 +189,16 @@ export function ShiftPlanner() {
   const effectiveStaffId = staffs.some((s) => s.id === form.staffId) ? form.staffId : (staffs[0]?.id || '');
   const selectedStaff = staffs.find((s) => s.id === effectiveStaffId) || null;
   const maxEldersForStaff = selectedStaff?.maxConcurrentElders || 10;
+
+  // Danh sách hộ đã được phân công cho Staff đang chọn (Bước 1 -> Bước 2)
+  const selectedStaffAssignedIds = useMemo(
+    () => (Array.isArray(selectedStaff?.assignedElderIds) ? selectedStaff.assignedElderIds : []),
+    [selectedStaff]
+  );
+  const selectedStaffElders = useMemo(() => {
+    const idSet = new Set(selectedStaffAssignedIds);
+    return families.filter((f) => idSet.has(f.id));
+  }, [families, selectedStaffAssignedIds]);
 
   const dayShifts = useMemo(
     () => shifts.filter((s) => s.shiftDate === selectedDate),
@@ -173,6 +219,7 @@ export function ShiftPlanner() {
   );
 
   // Xử lý chuyển tab lọc ca (Tất cả / Ca sáng / Ca chiều / Ca đêm) và đồng bộ khung giờ mặc định trên form
+  // Lọc danh sách ca trực và ma trận độ phủ theo nút bấm chọn ca (Tất cả / Sáng / Chiều / Đêm)
   const handleShiftFilterChange = (nextFilter) => {
     setShiftTab(nextFilter);
     setShiftPage(1);
@@ -213,6 +260,25 @@ export function ShiftPlanner() {
   const shiftTotalPages = Math.max(1, Math.ceil(visibleShifts.length / shiftPageSize));
   const safeShiftPage = Math.min(shiftPage, shiftTotalPages);
   const pagedShifts = visibleShifts.slice((safeShiftPage - 1) * shiftPageSize, safeShiftPage * shiftPageSize);
+
+  const filteredAttendance = useMemo(
+    () =>
+      attendanceLogs.filter((row) => {
+        if (attendanceFilter !== 'ALL' && row.attendanceStatus !== attendanceFilter) return false;
+        return match(row.staffName, row.staffCode, row.staffPhone, row.workShift, row.note);
+      }),
+    [attendanceLogs, attendanceFilter, match]
+  );
+  const checkedInCount = useMemo(
+    () => attendanceLogs.filter((r) => r.attendanceStatus === 'CHECKED_IN').length,
+    [attendanceLogs]
+  );
+  const attendanceTotalPages = Math.max(1, Math.ceil(filteredAttendance.length / attendancePageSize));
+  const safeAttendancePage = Math.min(attendancePage, attendanceTotalPages);
+  const pagedAttendance = filteredAttendance.slice(
+    (safeAttendancePage - 1) * attendancePageSize,
+    safeAttendancePage * attendancePageSize
+  );
 
   // Tính độ phủ giám sát cho toàn bộ người cao tuổi (tự động đưa hộ CHƯA CÓ CA lên đầu)
   const coverageByElderly = useMemo(
@@ -287,7 +353,7 @@ export function ShiftPlanner() {
 
   const pickerElders = useMemo(() => {
     const q = elderQuery.trim().toLowerCase();
-    return families.filter((f) => {
+    return selectedStaffElders.filter((f) => {
       const isChecked = form.elderlyIds.includes(f.id);
       const hasStaff = sharedElderMap.has(f.id);
       if (elderPickerTab === 'available' && hasStaff && !isChecked) return false;
@@ -299,7 +365,7 @@ export function ShiftPlanner() {
         .toLowerCase()
         .includes(q);
     });
-  }, [families, elderQuery, elderPickerTab, form.elderlyIds, sharedElderMap]);
+  }, [selectedStaffElders, elderQuery, elderPickerTab, form.elderlyIds, sharedElderMap]);
 
   // Số ca mà mỗi Staff đã có trong ngày đang đặt lịch (để Manager chọn người còn rảnh)
   const staffDayLoad = useMemo(() => {
@@ -343,24 +409,64 @@ export function ShiftPlanner() {
   );
 
   const availableEldersCount = useMemo(
-    () => families.filter((f) => !sharedElderMap.has(f.id)).length,
-    [families, sharedElderMap]
+    () => selectedStaffElders.filter((f) => !sharedElderMap.has(f.id)).length,
+    [selectedStaffElders, sharedElderMap]
   );
 
-  // Mở Drawer tạo ca trực mới (nếu đang xem ngày quá khứ sẽ tự gợi ý đặt lịch cho hôm nay / ngày mai)
-  const openCreateDrawer = (preselectedElderId = null, targetDateOverride = null) => {
+  // Mở Drawer tạo ca trực mới — tự động nạp sẵn danh sách hộ đã được phân công cho Staff (Bước 1 -> Bước 2)
+  const openCreateDrawer = useCallback((preselectedElderId = null, targetDateOverride = null, preferredStaffId = null) => {
     const presetType = shiftTab !== SHIFT_FILTER.ALL ? shiftTab : SHIFT_TYPES.AFTERNOON.code;
     const defaultScheduleDate =
       targetDateOverride || (selectedDate < TODAY ? tomorrow : selectedDate);
+
+    let chosenStaff = null;
+    if (preferredStaffId) {
+      chosenStaff = staffs.find((s) => s.id === preferredStaffId) || null;
+    }
+    if (!chosenStaff && preselectedElderId) {
+      chosenStaff = staffs.find(
+        (s) => s.accountStatus !== 'LOCKED' && (s.assignedElderIds || []).includes(preselectedElderId)
+      ) || null;
+    }
+    if (!chosenStaff) {
+      chosenStaff =
+        staffs.find((s) => s.accountStatus !== 'LOCKED' && (s.assignedElderIds || []).length > 0) ||
+        staffs[0] ||
+        null;
+    }
+
+    const assignedForChosen = chosenStaff?.assignedElderIds || [];
+    const initialIds = preselectedElderId
+      ? (assignedForChosen.includes(preselectedElderId) ? [preselectedElderId] : assignedForChosen)
+      : [...assignedForChosen];
+
     setEditingId(null);
     setConflictError('');
     setElderQuery('');
     setElderPickerTab('all');
-    setForm(defaultForm(staffs, defaultScheduleDate, presetType, preselectedElderId ? [preselectedElderId] : []));
+    const base = defaultForm(staffs, defaultScheduleDate, presetType, initialIds);
+    setForm({
+      ...base,
+      staffId: chosenStaff?.id || base.staffId,
+    });
     setDrawerOpen(true);
-  };
+  }, [shiftTab, selectedDate, tomorrow, staffs]);
+
+  // Nếu đi từ trang Hồ sơ Staff (?staffId=...) thì tự mở Drawer xếp ca cho đúng Staff đó
+  useEffect(() => {
+    if (!preselectedStaffIdParam || staffs.length === 0) return;
+    if (!staffs.some((s) => s.id === preselectedStaffIdParam)) return;
+    const timer = setTimeout(() => {
+      openCreateDrawer(null, null, preselectedStaffIdParam);
+      const next = new URLSearchParams(searchParams);
+      next.delete('staffId');
+      setSearchParams(next, { replace: true });
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [preselectedStaffIdParam, staffs, openCreateDrawer, searchParams, setSearchParams]);
 
   // Mở Drawer chỉnh sửa một ca trực có sẵn
+  // Mở Drawer ở chế độ chỉnh sửa một ca trực hiện có
   const startEdit = (shift) => {
     setEditingId(shift.id);
     setConflictError('');
@@ -379,6 +485,7 @@ export function ShiftPlanner() {
     setDrawerOpen(true);
   };
 
+  // Đóng Drawer tạo/sửa ca và reset lỗi form
   const closeDrawer = () => {
     setDrawerOpen(false);
     setEditingId(null);
@@ -386,6 +493,7 @@ export function ShiftPlanner() {
   };
 
   // Tự động điền khung giờ bắt đầu/kết thúc mặc định khi Manager chọn loại ca (Sáng/Chiều/Đêm)
+  // Chọn loại ca trong form tạo/sửa ca và tự động điền khung giờ tương ứng (07:00-15:00 / 15:00-23:00 / 23:00-07:00)
   const handleShiftTypeChange = (type) => {
     const preset = SHIFT_TYPES[type];
     setForm((prev) => ({
@@ -397,6 +505,7 @@ export function ShiftPlanner() {
   };
 
   // Chọn hoặc bỏ chọn một người cao tuổi trong danh sách gán cho ca trực
+  // Tích chọn hoặc bỏ chọn một hộ người cao tuổi trong ca trực
   const toggleElderly = (eid) => {
     setForm((prev) => {
       const exists = prev.elderlyIds.includes(eid);
@@ -407,16 +516,16 @@ export function ShiftPlanner() {
     });
   };
 
-  // Chọn nhanh các hộ chưa có ca trong khung giờ này cho đến tối đa hạn mức của Staff
+  // Chọn nhanh tất cả các hộ đã phân công cho Staff hiện tại (trong giới hạn hạn mức)
   const autoPickAvailableElders = () => {
-    const freeIds = families
-      .filter((f) => !sharedElderMap.has(f.id))
+    const freeIds = selectedStaffElders
       .map((f) => f.id)
       .slice(0, maxEldersForStaff);
     setForm((prev) => ({ ...prev, elderlyIds: freeIds }));
   };
 
   // Mở Modal xem đầy đủ danh sách Người cao tuổi được gán cho 1 ca trực (bảng rộng, có cuộn, dễ quan sát)
+  // Mở modal xem đầy đủ danh sách hộ người cao tuổi thuộc một ca trực
   const openShiftEldersModal = (shift, staffObj) => {
     const shMeta = SHIFT_TYPES[shift.shiftType] || SHIFT_TYPES.AFTERNOON;
     const maxCap = staffObj?.maxConcurrentElders || 10;
@@ -492,6 +601,7 @@ export function ShiftPlanner() {
   };
 
   // Lưu ca trực mới hoặc cập nhật ca trực; nếu đặt cho ngày tương lai khác thì tự động chuyển tới ngày đó để quan sát ngay
+  // Tạo mới hoặc cập nhật ca trực sau khi validate trùng giờ qua shiftService (POST / PUT /api/v1/shifts)
   const handleSubmit = async (e) => {
     e.preventDefault();
     setConflictError('');
@@ -515,6 +625,7 @@ export function ShiftPlanner() {
   };
 
   // Xác nhận và xóa một ca trực khỏi lịch phân công
+  // Xóa ca trực khỏi lịch và cập nhật lại trạng thái độ phủ hộ gia đình (DELETE /api/v1/shifts/{id})
   const handleDelete = async (shift) => {
     const st = staffs.find((x) => x.id === shift.staffId);
     if (!window.confirm(`Xóa ca trực ${shift.shiftStart}–${shift.shiftEnd} của ${st?.fullName || 'nhân viên'}?`)) return;
@@ -681,20 +792,23 @@ export function ShiftPlanner() {
         </div>
       </div>
 
-      {/* Thanh chuyển 2 góc nhìn toàn chiều rộng */}
+      {/* Thanh chuyển 3 góc nhìn toàn chiều rộng */}
       <div className="view-bar">
         <Tabs
           value={mainView}
           onChange={setMainView}
           items={[
             ['shifts', `Lịch ca trực (${dayShifts.length})`],
+            ['attendance', `Chấm công Vào / Ra (${attendanceLogs.length})`],
             ['coverage', `Độ phủ người cao tuổi (${uncoveredCount ? `${uncoveredCount} chưa có ca` : `${families.length} hộ`})`],
           ]}
         />
         <small>
           {mainView === 'shifts'
             ? 'Bấm "Tạo ca trực mới" hoặc "Sửa" để mở ngăn phân ca bên phải.'
-            : 'Các hộ chưa có ca trực được ưu tiên xếp trên cùng để tránh bỏ sót SOS.'}
+            : mainView === 'attendance'
+              ? 'Ghi nhận tự động giờ đăng nhập (Check-in) và đăng xuất (Check-out) của Staff trực ca.'
+              : 'Các hộ chưa có ca trực được ưu tiên xếp trên cùng để tránh bỏ sót SOS.'}
         </small>
       </div>
 
@@ -719,7 +833,7 @@ export function ShiftPlanner() {
           </div>
 
           <Table
-            head={['Nhân viên trực', 'Khung giờ ca', 'Người cao tuổi được gán', 'Trạng thái', 'Thao tác']}
+            head={['Nhân viên trực', 'Khung giờ ca', 'Check-in / Check-out', 'Người cao tuổi được gán', 'Trạng thái', 'Thao tác']}
             empty={`Chưa có ca trực nào cho ngày ${selectedDate}.`}
           >
             {pagedShifts.map((sh) => {
@@ -729,6 +843,10 @@ export function ShiftPlanner() {
               const maxCap = st?.maxConcurrentElders || 10;
               const previewIds = sh.elderlyIds.slice(0, MAX_INLINE_CHIPS);
               const extraCount = sh.elderlyIds.length - previewIds.length;
+              const matchedLog = attendanceLogs.find((r) => r.shiftId === sh.id)
+                || attendanceLogs.find((r) => r.staffId === sh.staffId && r.workShift === sh.shiftType);
+              const effectiveIn = sh.checkInAt || matchedLog?.checkInAt || null;
+              const effectiveOut = sh.checkOutAt || matchedLog?.checkOutAt || null;
 
               return (
                 <tr key={sh.id} className={editingId === sh.id ? 'row-editing' : ''}>
@@ -744,6 +862,18 @@ export function ShiftPlanner() {
                   <td>
                     <Badge tone={shMeta.tone}>{shMeta.label}</Badge>
                     <small className="strong dark">{sh.shiftStart} – {sh.shiftEnd}</small>
+                  </td>
+                  <td>
+                    {effectiveIn ? (
+                      <>
+                        <b className="ok-text">Vào: {formatAttendanceTime(effectiveIn)}</b>
+                        <small>
+                          {effectiveOut ? `Ra: ${formatAttendanceTime(effectiveOut)}` : 'Đang trong ca trực'}
+                        </small>
+                      </>
+                    ) : (
+                      <small style={{ color: 'var(--muted)' }}>Chưa Check-in</small>
+                    )}
                   </td>
                   <td>
                     <div className="chip-list">
@@ -804,6 +934,120 @@ export function ShiftPlanner() {
             onPageChange={setShiftPage}
             onPageSizeChange={setShiftPageSize}
             label="ca trực"
+          />
+        </section>
+      )}
+
+      {/* TAB 2: Bảng Chấm công Check-in / Check-out của Staff */}
+      {mainView === 'attendance' && (
+        <section className="card flush">
+          <div className="card-head pad">
+            <h2>
+              <Icon name="schedule" size={20} />
+              Nhật ký Đăng nhập (Check-in) &amp; Đăng xuất (Check-out) ngày {selectedDate}
+            </h2>
+            <div className="row tight wrap">
+              <Tabs
+                value={attendanceFilter}
+                onChange={(next) => {
+                  setAttendanceFilter(next);
+                  setAttendancePage(1);
+                }}
+                items={[
+                  ['ALL', `Tất cả (${attendanceLogs.length})`],
+                  ['CHECKED_IN', `Đang trực (${checkedInCount})`],
+                  ['CHECKED_OUT', `Đã ra ca (${attendanceLogs.length - checkedInCount})`],
+                ]}
+              />
+              <Button
+                variant="outline"
+                icon="refresh"
+                disabled={attendanceLoading}
+                onClick={() => loadAttendanceForDate(selectedDate)}
+              >
+                {attendanceLoading ? 'Đang tải...' : 'Làm mới'}
+              </Button>
+            </div>
+          </div>
+
+          <Table
+            head={[
+              'Nhân viên trực',
+              'Ca làm việc',
+              'Giờ đăng nhập (Check-in)',
+              'Giờ đăng xuất (Check-out)',
+              'Thời lượng trực',
+              'Trạng thái',
+            ]}
+            empty={
+              attendanceLoading
+                ? 'Đang tải nhật ký chấm công...'
+                : `Chưa có lượt đăng nhập / Check-in nào của Staff trong ngày ${selectedDate}.`
+            }
+          >
+            {pagedAttendance.map((row) => {
+              const shMeta = SHIFT_TYPES[row.workShift] || null;
+              const isIn = row.attendanceStatus === 'CHECKED_IN';
+              const letter = (row.staffName || 'S').trim().split(/\s+/).pop().charAt(0).toUpperCase();
+              return (
+                <tr key={row.id}>
+                  <td>
+                    <div className="row">
+                      <Avatar letter={letter} tone={isIn ? 'green' : 'teal'} size={34} />
+                      <div>
+                        <b>
+                          <Link to={`/manager/staffs/${row.staffId}`} className="link">
+                            {row.staffName}
+                          </Link>{' '}
+                          <span className="muted-code">({row.staffCode})</span>
+                        </b>
+                        <small>{row.staffPhone || '—'}</small>
+                      </div>
+                    </div>
+                  </td>
+                  <td>
+                    {shMeta ? <Badge tone={shMeta.tone}>{shMeta.label}</Badge> : <Badge tone="blue">Ca trực</Badge>}
+                    <small>
+                      {row.shiftStart && row.shiftEnd
+                        ? `${String(row.shiftStart).slice(0, 5)} – ${String(row.shiftEnd).slice(0, 5)}`
+                        : 'Không gắn ca định sẵn'}
+                    </small>
+                  </td>
+                  <td>
+                    <b className="ok-text">{formatAttendanceTime(row.checkInAt)}</b>
+                    <small>{sourceLabelVi(row.checkInSource)}</small>
+                  </td>
+                  <td>
+                    {row.checkOutAt ? (
+                      <>
+                        <b>{formatAttendanceTime(row.checkOutAt)}</b>
+                        <small>{sourceLabelVi(row.checkOutSource)}</small>
+                      </>
+                    ) : (
+                      <small style={{ color: '#15803d', fontWeight: 600 }}>Chưa đăng xuất</small>
+                    )}
+                  </td>
+                  <td>
+                    <b>{formatDurationMinutes(row.durationMinutes)}</b>
+                    {row.note ? <small>{row.note}</small> : null}
+                  </td>
+                  <td>
+                    <Badge tone={isIn ? 'green' : 'teal'}>
+                      {isIn ? 'Đang trực ca' : 'Đã kết ca'}
+                    </Badge>
+                  </td>
+                </tr>
+              );
+            })}
+          </Table>
+
+          <Pagination
+            page={safeAttendancePage}
+            pageSize={attendancePageSize}
+            totalItems={filteredAttendance.length}
+            onPageChange={setAttendancePage}
+            onPageSizeChange={setAttendancePageSize}
+            label="lượt chấm công"
           />
         </section>
       )}
@@ -1007,7 +1251,12 @@ export function ShiftPlanner() {
                             disabled={locked}
                             className={`staff-row ${selected ? 'picked' : ''}`}
                             onClick={() => {
-                              setForm((prev) => ({ ...prev, staffId: s.id }));
+                              setForm((prev) => ({
+                                ...prev,
+                                staffId: s.id,
+                                elderlyIds: [...(s.assignedElderIds || [])],
+                              }));
+                              setConflictError('');
                               setStaffOpen(false);
                               setStaffQuery('');
                             }}
@@ -1119,11 +1368,16 @@ export function ShiftPlanner() {
               <div className="picker-box">
                 <div className="row between">
                   <span className="field-label">
-                    Chọn người cao tuổi * ({form.elderlyIds.length}/{maxEldersForStaff})
+                    Hộ được giao cho nhân viên * ({form.elderlyIds.length}/{selectedStaffElders.length})
                   </span>
                   <div className="row tight">
-                    <button type="button" className="link" onClick={autoPickAvailableElders}>
-                      Chọn hộ trống
+                    <button
+                      type="button"
+                      className="link"
+                      disabled={selectedStaffElders.length === 0}
+                      onClick={autoPickAvailableElders}
+                    >
+                      Chọn tất cả hộ được giao
                     </button>
                     <span className="muted">·</span>
                     <button
@@ -1156,7 +1410,7 @@ export function ShiftPlanner() {
                   value={elderPickerTab}
                   onChange={setElderPickerTab}
                   items={[
-                    ['all', `Tất cả (${families.length})`],
+                    ['all', `Hộ được giao (${selectedStaffElders.length})`],
                     ['available', `Chưa có ca (${availableEldersCount})`],
                     ['selected', `Đã chọn (${form.elderlyIds.length})`],
                   ]}
@@ -1184,7 +1438,21 @@ export function ShiftPlanner() {
                 )}
 
                 <div className="elder-card-grid">
-                  {pickerElders.length === 0 ? (
+                  {selectedStaffElders.length === 0 ? (
+                    <div className="alert-banner warn" style={{ gridColumn: '1 / -1', flexDirection: 'column', alignItems: 'flex-start', gap: 10 }}>
+                      <div className="row tight">
+                        <Icon name="warning" size={18} />
+                        <b>Nhân viên {selectedStaff?.fullName || ''} chưa có hộ được giao nào (Bước 1).</b>
+                      </div>
+                      <small>Vui lòng giao hộ cần giám sát cho nhân viên này trước khi lên lịch trực ca.</small>
+                      {selectedStaff && (
+                        <Link to={`/manager/staffs/${selectedStaff.id}`} className="btn primary" onClick={closeDrawer}>
+                          <Icon name="family_restroom" size={16} />
+                          Giao hộ cho nhân viên này ngay
+                        </Link>
+                      )}
+                    </div>
+                  ) : pickerElders.length === 0 ? (
                     <small style={{ padding: '12px 4px', textAlign: 'center' }}>
                       Không có người cao tuổi phù hợp bộ lọc.
                     </small>
@@ -1255,6 +1523,7 @@ export function ShiftPlanner() {
                 variant="primary"
                 icon={editingId ? 'save' : 'add_circle'}
                 className="lg"
+                disabled={selectedStaffElders.length === 0}
               >
                 {editingId ? 'Cập nhật ca trực' : 'Lưu ca trực mới'}
               </Button>

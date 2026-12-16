@@ -1,5 +1,6 @@
 package com.carenest.backend.controller;
 
+import com.carenest.backend.dto.request.AssignStaffEldersRequest;
 import com.carenest.backend.dto.request.CreateStaffRequest;
 import com.carenest.backend.dto.request.DutyStatusRequest;
 import com.carenest.backend.dto.request.UpdateStaffRequest;
@@ -62,6 +63,25 @@ public class StaffController {
     public ApiResponse<List<AssignedElderResponse>> myAssignedElders(
             @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor) {
         return ApiResponse.ok(shiftService.listMyAssignedElders(actor));
+    }
+
+    /** Xem danh sách ID hộ người cao tuổi đã được phân công cho một nhân viên trực. */
+    @GetMapping("/{id}/assigned-elders")
+    @Operation(summary = "List assigned elder IDs for a staff member")
+    public ApiResponse<List<String>> getAssignedElders(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable @Pattern(regexp = UUID_REGEX) String id) {
+        return ApiResponse.ok(service.getAssignedElderIds(actor, id));
+    }
+
+    /** Bước 1: Manager phân công danh sách hộ người cao tuổi cần giám sát cho nhân viên trực. */
+    @PutMapping("/{id}/assigned-elders")
+    @Operation(summary = "Assign monitoring households to a staff member")
+    public ApiResponse<StaffResponse> assignElders(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable @Pattern(regexp = UUID_REGEX) String id,
+            @Valid @RequestBody AssignStaffEldersRequest request) {
+        return ApiResponse.ok(service.assignElders(actor, id, request));
     }
 
     /** Xem chi tiết hồ sơ một nhân viên trực theo UUID. */

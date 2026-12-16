@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Avatar, Badge, Button, Icon, PageHead, Table, Tabs } from '../components/ui.jsx';
 import {
@@ -13,47 +13,187 @@ import { getAssignedElderlyForStaff } from '../services/shiftService.js';
 import { useStore } from '../store.jsx';
 import camera from '../assets/camera.jpg';
 
+// Hook cung cấp các thao tác nhanh trên từng hộ người cao tuổi (xem hồ sơ, gọi người thân, mở Camera)
 function useFamilyActions() {
-  const { families, setModal, notify } = useStore();
+  const { families, shifts, alerts, currentStaff, setModal, notify } = useStore();
+  const navigate = useNavigate();
+
+  // Mở modal xem chi tiết hồ sơ y tế, thiết bị, ca trực và cảnh báo đang mở của người cao tuổi
   const detail = (id) => {
     const f = families.find((x) => x.id === id);
     if (!f) return;
-    setModal({
-      title: f.name,
-      rows: [
-        ['Địa chỉ', f.address],
-        ['Người thân', `${f.relative} (${f.relation})`],
-        ['Số điện thoại', f.phone],
-        ['Camera', `${f.cam} · ${f.room}`],
-        ['Đồng hồ', `${f.bpm} bpm · SpO2 ${f.spo2}% · Pin ${f.watchBattery}%`],
-        ['Tiền sử y tế', f.medicalHistory],
-        ['Trạng thái', f.status],
-      ],
-    });
-  };
+    const activeShift = shifts.find(
+      (s) =>
+        s.staffId === currentStaff?.id &&
+        (s.status === 'ACTIVE' || s.status === 'SCHEDULED') &&
+        (s.elderlyIds || []).includes(f.id)
+    );
+    const shMeta = activeShift ? SHIFT_TYPES[activeShift.shiftType] : null;
+    const openAlert = alerts.find(
+      (a) => a.elderId === f.id && (a.status === 'NEW' || a.status === 'ACKNOWLEDGED')
+    );
 
-  const call = (id) => {
-    const f = families.find((x) => x.id === id);
-    if (f) notify(`Đang gọi ${f.relative} · ${f.phone}`);
-  };
-
-  const watch = (id) => {
-    const f = families.find((x) => x.id === id);
-    if (!f) return;
     setModal({
-      title: `${f.cam} · ${f.room}`,
+      title: `Hồ sơ · ${f.name}`,
       content: (
-        <div className="cam-view">
-          <img src={camera} alt="Xem trực tiếp Camera" />
-          <small>Hình ảnh Camera giám sát ({f.cam || 'N/A'}) đọc trực tiếp từ hệ thống.</small>
+        <div className="stack" style={{ gap: 10 }}>
+          {openAlert && (
+            <div className="alert-banner danger">
+              <Icon name="warning" size={18} />
+              <span>
+                Đang có cảnh báo chưa đóng: <b>{openAlert.title || openAlert.source}</b>
+              </span>
+            </div>
+          )}
+          <div className="kv"><span>Địa chỉ</span><b>{f.address}</b></div>
+          <div className="kv"><span>Người giám hộ</span><b>{f.relative} ({f.relation})</b></div>
+          <div className="kv"><span>SĐT người giám hộ</span><b>{f.phone}</b></div>
+          <div className="kv"><span>Đầu số cấp cứu khu vực</span><b>{f.localEmergencyPhone || '115'}</b></div>
+          <div className="kv"><span>Camera</span><b>{f.cam} · {f.room}</b></div>
+          <div className="kv">
+            <span>Đồng hồ</span>
+            <b>
+              {f.watchOnline ? 'Trực tuyến' : 'Ngoại tuyến'} · {f.bpm} bpm · SpO2 {f.spo2}% · Pin {f.watchBattery}%
+            </b>
+          </div>
+          <div className="kv">
+            <span>Ca trực phụ trách</span>
+            <b>
+              {activeShift
+                ? `${shMeta?.label || activeShift.shiftType} (${activeShift.shiftStart}–${activeShift.shiftEnd} · ${activeShift.shiftDate || ''})`
+                : f.assignedStaffId === currentStaff?.id
+                  ? 'Gán trực tiếp trên hồ sơ'
+                  : 'Chưa xếp ca'}
+            </b>
+          </div>
+          <div className="info-box">
+            <b>Tiền sử & Lưu ý y tế:</b>
+            <div style={{ marginTop: 4 }}>{f.medicalHistory}</div>
+          </div>
+          <div className="row tight wrap" style={{ justifyContent: 'flex-end', marginTop: 4 }}>
+            <Button
+              variant="tint"
+              icon="videocam"
+              onClick={() => {
+                setModal(null);
+                navigate(`/staff/cameras?elderId=${encodeURIComponent(f.id)}`);
+              }}
+            >
+              Mở Camera Wall
+            </Button>
+            {openAlert && (
+              <Button
+                variant="danger"
+                icon="notifications_active"
+                onClick={() => {
+                  setModal(null);
+                  navigate(`/staff/alerts/${openAlert.id}`);
+                }}
+              >
+                Xử lý cảnh báo ngay
+              </Button>
+            )}
+          </div>
         </div>
       ),
     });
   };
 
+  // Mở modal danh bạ khẩn cấp (Người giám hộ, liên hệ khẩn cấp, đầu số 115) với nút gọi tel: & sao chép
+  const call = (id) => {
+    const f = families.find((x) => x.id === id);
+    if (!f) return;
+
+    const copyPhone = async (label, phone) => {
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(phone);
+          notify(`Đã sao chép SĐT ${label}: ${phone}`);
+          return;
+        }
+      } catch {
+        // Fallback below
+      }
+      notify(`SĐT ${label}: ${phone}`);
+    };
+
+    const contacts = [
+      {
+        key: 'primary',
+        name: f.relative,
+        relation: f.relation || 'Người giám hộ chính',
+        phone: f.phone,
+        primary: true,
+      },
+      ...(f.emergencyContacts || [])
+        .filter((c) => c?.phone && c.phone !== f.phone)
+        .map((c, idx) => ({
+          key: `ec-${idx}`,
+          name: c.name || 'Liên hệ khẩn cấp',
+          relation: c.relationship || 'Người thân',
+          phone: c.phone,
+          primary: false,
+        })),
+      {
+        key: 'hotline',
+        name: 'Cấp cứu khu vực',
+        relation: 'Đầu số khẩn cấp',
+        phone: f.localEmergencyPhone || '115',
+        primary: false,
+      },
+    ];
+
+    setModal({
+      title: `Liên hệ khẩn cấp · ${f.name}`,
+      content: (
+        <div className="stack" style={{ gap: 10 }}>
+          {contacts.map((c) => (
+            <div
+              key={c.key}
+              className="row between wrap"
+              style={{
+                padding: '10px 12px',
+                borderRadius: 12,
+                border: '1px solid var(--line)',
+                background: c.primary ? '#f0fdfa' : 'var(--soft)',
+                gap: 10,
+              }}
+            >
+              <div>
+                <b>{c.name}</b>
+                <small style={{ display: 'block' }}>{c.relation} · {c.phone}</small>
+              </div>
+              <div className="row tight">
+                <Button variant="outline" icon="content_copy" onClick={() => copyPhone(c.name, c.phone)}>
+                  Sao chép
+                </Button>
+                <a
+                  href={`tel:${String(c.phone || '').replace(/\s+/g, '')}`}
+                  className="btn primary"
+                  onClick={() => notify(`Đang mở cuộc gọi tới ${c.name} (${c.phone})`)}
+                >
+                  <Icon name="call" size={16} />
+                  Gọi ngay
+                </a>
+              </div>
+            </div>
+          ))}
+        </div>
+      ),
+    });
+  };
+
+  // Chuyển hướng sang Camera Wall để xem trực tiếp đúng hộ người cao tuổi
+  const watch = (id) => {
+    const f = families.find((x) => x.id === id);
+    if (!f) return;
+    navigate(`/staff/cameras?elderId=${encodeURIComponent(f.id)}`);
+  };
+
   return { detail, call, watch };
 }
 
+// Trang Cảnh báo & SOS Thời gian thực dành cho Nhân viên trực ca (UC-16)
 export function StaffAlerts() {
   const {
     alerts,
@@ -89,7 +229,7 @@ export function StaffAlerts() {
   );
 
   const myElderly = useMemo(
-    () => getAssignedElderlyForStaff(currentStaff?.id, shifts, families),
+    () => getAssignedElderlyForStaff(currentStaff?.id, shifts, families, currentStaff?.assignedElderIds),
     [currentStaff, shifts, families]
   );
 
@@ -114,7 +254,7 @@ export function StaffAlerts() {
     [alerts, isMyActiveAlert]
   );
   const closedCount = useMemo(
-    () => alerts.filter((a) => a.status === 'RESOLVED' || a.status === 'FALSE_ALARM').length,
+    () => alerts.filter((a) => ['RESOLVED', 'DANGEROUS_RESOLVED', 'FALSE_ALARM'].includes(a.status)).length,
     [alerts]
   );
 
@@ -125,7 +265,7 @@ export function StaffAlerts() {
         if (statusFilter === 'NEW' && a.status !== 'NEW') return false;
         if (statusFilter === 'MINE' && !isMyActiveAlert(a)) return false;
         if (statusFilter === 'ACKNOWLEDGED' && a.status !== 'ACKNOWLEDGED') return false;
-        if (statusFilter === 'CLOSED' && !(a.status === 'RESOLVED' || a.status === 'FALSE_ALARM')) return false;
+        if (statusFilter === 'CLOSED' && !['RESOLVED', 'DANGEROUS_RESOLVED', 'FALSE_ALARM'].includes(a.status)) return false;
 
         const f = families.find((x) => x.id === a.elderlyId);
         const assigned = staffs.find((s) => s.id === a.assignedStaffId);
@@ -195,16 +335,19 @@ export function StaffAlerts() {
   const topUrgentElder = topUrgent ? families.find((x) => x.id === topUrgent.elderlyId) : null;
   const topUrgentSrc = topUrgent ? ALERT_SOURCES[topUrgent.sourceType] || ALERT_SOURCES.WATCH_SOS : null;
 
+  // Đổi bộ lọc trạng thái (NEW / MINE / OPEN / CLOSED) từ 4 thẻ KPI và đưa về trang 1
   const changeStatusFilter = (next) => {
     setStatusFilter(next);
     setPage(1);
   };
 
+  // Đổi tab lọc theo nguồn cảnh báo (SOS Đồng hồ / Sinh tồn / Camera / Không phản hồi)
   const changeSourceTab = (next) => {
     setSourceTab(next);
     setPage(1);
   };
 
+  // Tiếp nhận xử lý cảnh báo (PATCH /api/v1/emergency-alerts/{id}/acknowledge) để khóa ca về Staff hiện tại và mở màn chi tiết
   const handleAck = async (alertId) => {
     if (ackingId) return;
     setAckingId(alertId);
@@ -389,7 +532,7 @@ export function StaffAlerts() {
             const srcMeta = ALERT_SOURCES[a.sourceType] || ALERT_SOURCES.WATCH_SOS;
             const sevMeta = SEVERITY_META[a.severity] || SEVERITY_META.HIGH;
             const stMeta = ALERT_STATUS_META[a.status] || ALERT_STATUS_META.NEW;
-            const isClosed = a.status === 'RESOLVED' || a.status === 'FALSE_ALARM';
+            const isClosed = ['RESOLVED', 'DANGEROUS_RESOLVED', 'FALSE_ALARM'].includes(a.status);
             const isCriticalOpen = a.severity === 'CRITICAL' && a.status === 'NEW';
             const lockedByOther =
               a.status === 'ACKNOWLEDGED' &&
@@ -650,7 +793,7 @@ export function StaffAlerts() {
                   <b>{currentStaff?.fullName}</b> hiện chưa có hộ nào trong ca trực đang mở.
                 </small>
                 <div className="stack" style={{ gap: 8 }}>
-                  <Link to="/staff/camera-wall" className="btn tint" style={{ justifyContent: 'center' }}>
+                  <Link to="/staff/cameras" className="btn tint" style={{ justifyContent: 'center' }}>
                     <Icon name="grid_view" size={15} />
                     Mở Camera Wall
                   </Link>
@@ -696,55 +839,141 @@ export function StaffAlerts() {
   );
 }
 
+// Trang danh sách Hộ được giao cho Staff quản lý
 export function StaffFamilies() {
-  const { families, shifts, currentStaff, match } = useStore();
+  const { families, shifts, alerts, currentStaff, refreshFromApi, match } = useStore();
   const { detail, call, watch } = useFamilyActions();
+  const navigate = useNavigate();
   const [scopeTab, setScopeTab] = useState('mine');
+  const [refreshing, setRefreshing] = useState(false);
+
+  // Tự động đồng bộ danh sách hộ mới nhất từ Backend mỗi khi mở màn hình Hộ được giao
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      refreshFromApi();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [refreshFromApi]);
 
   const assignedList = useMemo(
-    () => getAssignedElderlyForStaff(currentStaff?.id, shifts, families),
+    () => getAssignedElderlyForStaff(currentStaff?.id, shifts, families, currentStaff?.assignedElderIds),
     [currentStaff, shifts, families]
   );
 
-  const sourceList = scopeTab === 'mine' ? assignedList : families;
+  const openAlertByElder = useMemo(() => {
+    const map = new Map();
+    for (const a of alerts) {
+      if ((a.status === 'NEW' || a.status === 'ACKNOWLEDGED') && a.elderId && !map.has(a.elderId)) {
+        map.set(a.elderId, a);
+      }
+    }
+    return map;
+  }, [alerts]);
+
+  const alertList = useMemo(
+    () => assignedList.filter((f) => openAlertByElder.has(f.id)),
+    [assignedList, openAlertByElder]
+  );
+
+  const onlineWatchCount = useMemo(
+    () => assignedList.filter((f) => f.watchOnline).length,
+    [assignedList]
+  );
+
+  const sourceList = scopeTab === 'mine' ? assignedList : scopeTab === 'alert' ? alertList : families;
   const list = sourceList.filter((f) => match(f.name, f.cam, f.phone, f.relative, f.address));
   const vital = { red: 'danger-text', orange: 'warn-text', blue: 'ok-text', green: 'ok-text' };
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await refreshFromApi();
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   return (
     <>
       <PageHead
-        title="Danh sách Người cao tuổi được phân công"
-        sub={`Hiển thị các hộ gia đình theo lịch ca trực của ${currentStaff?.fullName} (${currentStaff?.staffCode}).`}
+        title="Hộ được giao"
+        sub={
+          currentStaff
+            ? `Hiển thị thông tin các hộ gia đình được giao cho ${currentStaff.fullName} (${currentStaff.staffCode}) quản lý.`
+            : 'Hiển thị thông tin các hộ gia đình được giao cho bạn quản lý.'
+        }
       >
-        <Tabs
-          value={scopeTab}
-          onChange={setScopeTab}
-          items={[
-            ['mine', `Được giao cho tôi (${assignedList.length})`],
-            ['all', `Toàn bộ hệ thống (${families.length})`],
-          ]}
-        />
+        <div className="row tight wrap">
+          <Tabs
+            value={scopeTab}
+            onChange={setScopeTab}
+            items={[
+              ['mine', `Hộ được giao (${assignedList.length})`],
+              ['alert', `Đang có cảnh báo (${alertList.length})`],
+              ['all', `Tất cả phạm vi (${families.length})`],
+            ]}
+          />
+          <Button variant="outline" icon="refresh" disabled={refreshing} onClick={handleRefresh}>
+            {refreshing ? 'Đang đồng bộ...' : 'Làm mới'}
+          </Button>
+        </div>
       </PageHead>
+
+      <div className="grid-3">
+        <div className="card">
+          <small>Hộ được giao</small>
+          <strong style={{ display: 'block', fontSize: 24, marginTop: 4 }}>{assignedList.length}</strong>
+          <small>Do Manager giao quản lý & theo ca trực</small>
+        </div>
+        <div className="card">
+          <small>Hộ đang có cảnh báo mở</small>
+          <strong
+            className={alertList.length > 0 ? 'danger-text' : 'ok-text'}
+            style={{ display: 'block', fontSize: 24, marginTop: 4 }}
+          >
+            {alertList.length}
+          </strong>
+          <small>{alertList.length > 0 ? 'Cần ưu tiên kiểm tra & xử lý' : 'Tất cả hộ đang ổn định'}</small>
+        </div>
+        <div className="card">
+          <small>Đồng hồ đang trực tuyến</small>
+          <strong style={{ display: 'block', fontSize: 24, marginTop: 4 }}>
+            {onlineWatchCount} / {assignedList.length}
+          </strong>
+          <small>Cập nhật sinh tồn thời gian thực</small>
+        </div>
+      </div>
 
       <div className="card flush">
         <Table
           head={['Người cao tuổi & Địa chỉ', 'Người thân khẩn cấp', 'Camera & Đồng hồ', 'Ca trực phụ trách', 'Trạng thái', 'Thao tác']}
           empty={
             scopeTab === 'mine'
-              ? `${currentStaff?.fullName} hiện chưa được phân công hộ gia đình nào trong ca đang mở.`
-              : 'Không có hồ sơ phù hợp.'
+              ? `${currentStaff?.fullName || 'Bạn'} hiện chưa có hộ gia đình nào được giao quản lý.`
+              : scopeTab === 'alert'
+                ? 'Không có hộ nào đang phát sinh cảnh báo mở.'
+                : 'Không có hồ sơ phù hợp.'
           }
         >
           {list.map((f) => {
-            const activeShift = f.activeShift || shifts.find((s) => (s.status === 'ACTIVE' || s.status === 'SCHEDULED') && s.elderlyIds.includes(f.id));
+            const activeShift =
+              f.activeShift ||
+              shifts.find((s) => (s.status === 'ACTIVE' || s.status === 'SCHEDULED') && (s.elderlyIds || []).includes(f.id));
             const shMeta = activeShift ? SHIFT_TYPES[activeShift.shiftType] : null;
+            const openAlert = openAlertByElder.get(f.id);
+            const rowTone = openAlert ? 'red' : statusTone[f.status] || 'teal';
+            const isAssignedToMe =
+              (currentStaff?.assignedElderIds || []).includes(f.id) || f.assignedStaffId === currentStaff?.id;
             return (
               <tr key={f.id}>
                 <td>
                   <div className="row">
                     <Avatar src={f.avatar} letter={f.letter} tone={f.tone} />
                     <div>
-                      <b>{f.name}</b>
+                      <b>
+                        {f.name}
+                        {f.age != null ? ` (${f.age}t)` : ''}
+                      </b>
                       <small>{f.address}</small>
                     </div>
                   </div>
@@ -755,23 +984,46 @@ export function StaffFamilies() {
                 </td>
                 <td>
                   {f.cam} · {f.room}
-                  <small className={vital[statusTone[f.status]]}>
-                    {f.bpm} bpm · SpO2 {f.spo2}% · Pin {f.watchBattery}%
+                  <small className={vital[rowTone]}>
+                    {f.watchOnline ? 'Online' : 'Offline'} · {f.bpm} bpm · SpO2 {f.spo2}% · Pin {f.watchBattery}%
                   </small>
                 </td>
                 <td>
                   {activeShift ? (
                     <>
-                      <Badge tone={shMeta?.tone || 'teal'}>{shMeta?.label || activeShift.shiftType}</Badge>
-                      <small>{activeShift.shiftStart} – {activeShift.shiftEnd}</small>
+                      <div className="row tight wrap">
+                        <Badge tone={shMeta?.tone || 'teal'}>{shMeta?.label || activeShift.shiftType}</Badge>
+                        <Badge tone={activeShift.status === 'ACTIVE' ? 'green' : 'blue'}>
+                          {activeShift.status === 'ACTIVE' ? 'Đang trực' : 'Đã lên lịch'}
+                        </Badge>
+                      </div>
+                      <small>
+                        {activeShift.shiftDate ? `${activeShift.shiftDate} · ` : ''}
+                        {activeShift.shiftStart} – {activeShift.shiftEnd}
+                      </small>
                     </>
+                  ) : isAssignedToMe ? (
+                    <Badge tone="teal">Đã giao · Chưa xếp ca</Badge>
                   ) : (
-                    <Badge tone="orange">Chưa phân ca</Badge>
+                    <Badge tone="orange">Chưa xếp ca</Badge>
                   )}
                 </td>
-                <td><Badge tone={statusTone[f.status]}>{f.status}</Badge></td>
                 <td>
-                  <div className="row tight right">
+                  {openAlert ? (
+                    <Badge tone="red">
+                      {openAlert.status === 'NEW' ? 'SOS mới chưa nhận' : 'Đang xử lý sự cố'}
+                    </Badge>
+                  ) : (
+                    <Badge tone={statusTone[f.status] || 'teal'}>{f.status}</Badge>
+                  )}
+                </td>
+                <td>
+                  <div className="row tight right wrap">
+                    {openAlert && (
+                      <Button variant="danger" onClick={() => navigate(`/staff/alerts/${openAlert.id}`)}>
+                        Xử lý
+                      </Button>
+                    )}
                     <Button variant="outline" onClick={() => detail(f.id)}>Hồ sơ</Button>
                     <Button variant="tint" onClick={() => watch(f.id)}>Camera</Button>
                     <Button variant="primary" onClick={() => call(f.id)}>Gọi người thân</Button>
