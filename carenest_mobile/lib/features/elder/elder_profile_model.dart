@@ -71,6 +71,7 @@ class ElderProfileModel {
     this.dateOfBirth,
     this.relationshipWithFamily,
     this.homeAddress,
+    this.homePoint,
     this.medicalHistoryNotes,
     this.localEmergencyPhone,
     this.selfRegistered = false,
@@ -90,6 +91,7 @@ class ElderProfileModel {
   final String gender;
   final String? relationshipWithFamily;
   final String? homeAddress;
+  final Map<String, dynamic>? homePoint;
   final String? medicalHistoryNotes;
   final String? localEmergencyPhone;
   final String profileStatus;
@@ -159,6 +161,7 @@ class ElderProfileModel {
       gender: rawGender,
       relationshipWithFamily: json['relationshipWithFamily'] as String?,
       homeAddress: json['homeAddress'] as String?,
+      homePoint: json['homePoint'] as Map<String, dynamic>?,
       medicalHistoryNotes: json['medicalHistoryNotes'] as String?,
       localEmergencyPhone: json['localEmergencyPhone'] as String?,
       profileStatus: (json['profileStatus'] ?? 'ACTIVE').toString(),

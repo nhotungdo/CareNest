@@ -40,7 +40,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "carenest.jwt.expiration-ms=900000"
 })
 @Import({SecurityConfig.class, JwtTokenProvider.class, ApiAuthenticationEntryPoint.class, ApiAccessDeniedHandler.class,
-        CustomUserDetailsService.class, UserDataAccess.class, AuthServiceImpl.class, AdminServiceImpl.class,
+        CustomUserDetailsService.class, UserDataAccess.class, AuthServiceImpl.class, AdminServiceImpl.class, CareLocationStore.class,
         StaffServiceImpl.class, MonitoringShiftServiceImpl.class, ManagerServiceImpl.class, FamilyMemberServiceImpl.class,
         ElderServiceImpl.class, ElderMedicalDocumentStorage.class, MedicalRecordParserService.class,
         MedicalSheetExportService.class, ElderMedicalRecordServiceImpl.class,

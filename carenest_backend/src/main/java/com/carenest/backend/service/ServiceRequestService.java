@@ -1,5 +1,6 @@
 package com.carenest.backend.service;
 
+import java.time.LocalDateTime;
 import com.carenest.backend.dto.response.PageResponse;
 import com.carenest.backend.dto.response.ServiceRequestResponse;
 import com.carenest.backend.security.CustomUserDetails;
@@ -14,7 +15,12 @@ public interface ServiceRequestService {
     record RejectionNotice(String id, String serviceName, String reason) {}
 
     Draft detail(CustomUserDetails actor, String id);
-    Draft decide(CustomUserDetails actor, String id, long version, Decision decision, String reason);
+    default Draft decide(CustomUserDetails actor, String id, long version, Decision decision, String reason) {
+        return decide(actor, id, version, decision, reason, null);
+    }
+
+    Draft decide(CustomUserDetails actor, String id, long version, Decision decision, String reason,
+            LocalDateTime startsAt);
     java.util.List<RejectionNotice> rejections(CustomUserDetails actor);
     void acknowledgeRejection(CustomUserDetails actor, String id);
 

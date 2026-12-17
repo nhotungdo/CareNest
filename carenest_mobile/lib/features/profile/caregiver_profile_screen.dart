@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:carenest_mobile/shared/widgets/care_location_picker.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/network/api_client.dart';
@@ -43,6 +45,8 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen>
   Map<String, List<String>> _workAreas = const {};
   String? _province;
   String? _ward;
+  final _workAddress = TextEditingController();
+  LatLng? _workPoint;
   String _previousWorkArea = '';
   final _specialtyGroups = <String>{};
   Map<String, dynamic>? _profile;
@@ -70,6 +74,7 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen>
     _bio.dispose();
     _years.dispose();
     _skills.dispose();
+    _workAddress.dispose();
     super.dispose();
   }
 
@@ -162,6 +167,8 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen>
       _ward = parts.first;
       _previousWorkArea = '';
     }
+    _workAddress.text = data['workAddressDetail'] as String? ?? '';
+    _workPoint = carePointFromJson(data['workPoint']);
     final skills = data['skills'];
     _skills.text = skills is List ? skills.whereType<String>().join('\n') : '';
     final groups = data['specialtyGroups'];
@@ -174,6 +181,12 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen>
   Future<void> _submit() => _run(() async {
     if (_province == null || _ward == null) {
       _message = 'Chọn đủ tỉnh/thành phố và phường/xã muốn nhận việc.';
+      return;
+    }
+    final detail = _workAddress.text.trim();
+    final point = _workPoint;
+    if (detail.isEmpty || point == null) {
+      _message = 'Nhập địa chỉ chi tiết và xác nhận vị trí trên bản đồ.';
       return;
     }
     final years = int.tryParse(_years.text.trim());
@@ -207,6 +220,8 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen>
         'skills': skills,
         'specialtyGroups': _specialtyGroups.toList(),
         'preferredWorkArea': '$_ward, $_province',
+        'workAddressDetail': detail,
+        'workPoint': carePointJson(point),
       },
     );
     if (!mounted) return;
@@ -410,9 +425,35 @@ class _CaregiverProfileScreenState extends State<CaregiverProfileScreen>
                   _province = value;
                   _ward = null;
                   _previousWorkArea = '';
+                  _workPoint = null;
                 }),
-                onWardChanged: (value) => setState(() => _ward = value),
+                onWardChanged: (value) => setState(() {
+                  if (_ward != value) _workPoint = null;
+                  _ward = value;
+                }),
               ),
+              if (_ward != null && _province != null) ...[
+                const SizedBox(height: 12),
+                TextField(
+                  key: const ValueKey('caregiver-work-address'),
+                  controller: _workAddress,
+                  enabled: canEdit,
+                  maxLength: 255,
+                  decoration: _field('Địa chỉ chi tiết', Icons.home_outlined),
+                  onChanged: (_) {
+                    if (_workPoint != null) setState(() => _workPoint = null);
+                  },
+                ),
+                CareLocationButton(
+                  address: _workAddress,
+                  lookupAddress: () =>
+                      '${_workAddress.text.trim()}, $_ward, $_province',
+                  point: _workPoint,
+                  onConfirmed: canEdit
+                      ? (point) => setState(() => _workPoint = point)
+                      : null,
+                ),
+              ],
             ]),
             _section([
               Text('Giấy tờ xác minh bắt buộc', style: heading),

@@ -39,6 +39,7 @@ import com.carenest.backend.repository.StaffElderAssignmentRepository;
 import com.carenest.backend.repository.StaffRepository;
 import com.carenest.backend.repository.VitalRecordRepository;
 import com.carenest.backend.security.CustomUserDetails;
+import com.carenest.backend.service.impl.CareLocationStore;
 import com.carenest.backend.service.impl.ElderServiceImpl;
 import com.carenest.backend.service.impl.MonitoringShiftServiceImpl;
 import com.carenest.backend.service.impl.StaffAttendanceServiceImpl;
@@ -101,7 +102,7 @@ class StaffAssignedEldersScopeTest {
         VitalRecordRepository vitalRepo = mock(VitalRecordRepository.class);
 
         ElderServiceImpl service = new ElderServiceImpl(
-                elderRepo, guardianRepo, familyRepo, managerRepo, staffRepo,
+                elderRepo, mock(CareLocationStore.class), guardianRepo, familyRepo, managerRepo, staffRepo,
                 cameraRepo, watchRepo, vitalRepo, new ObjectMapper());
 
         String staffId = "10000000-0000-0000-0000-000000000011";

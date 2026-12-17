@@ -1,5 +1,6 @@
 package com.carenest.backend.service.impl;
 
+import com.carenest.backend.dto.LocationPoint;
 import com.carenest.backend.entity.*;
 import com.carenest.backend.entity.AssignmentOffer.State;
 import com.carenest.backend.entity.ServiceRequest.MatchingState;
@@ -40,8 +41,9 @@ class AutomaticAssignmentServiceTest {
     private final AssignmentOfferRepository offers = mock(AssignmentOfferRepository.class);
     private final CaregiverSchedule schedule = mock(CaregiverSchedule.class);
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
+    private final CareLocationStore careLocations = mock(CareLocationStore.class);
     private final AutomaticAssignmentServiceImpl service =
-            new AutomaticAssignmentServiceImpl(bookings, caregivers, offers, schedule, jdbc);
+            new AutomaticAssignmentServiceImpl(bookings, caregivers, offers, schedule, jdbc, careLocations);
     private final ServiceRequest booking = new ServiceRequest();
     private final List<AssignmentOffer> history = new ArrayList<>();
     private final LocalDateTime time = LocalDateTime.now(CaregiverSchedule.WORK_ZONE).withNano(0);
@@ -115,6 +117,20 @@ class AutomaticAssignmentServiceTest {
             RowMapper<?> mapper = invocation.getArgument(1);
             return List.of(mapper.mapRow(row, 0));
         });
+    }
+
+    @Test
+    void usesConfirmedBookingAndCaregiverPinsInsteadOfApproximateAddresses() {
+        farther.setRegistrationWorkAddress("site");
+        when(careLocations.read(CareLocationStore.CAREGIVER_WORK, farther.getId(), "site"))
+                .thenReturn(new LocationPoint(0d, 0.036));
+        when(careLocations.read(CareLocationStore.BOOKING, "booking", "site"))
+                .thenReturn(new LocationPoint(0d, 0.036));
+
+        var progress = service.start(actor("manager", UserRole.MANAGER), "booking");
+
+        assertThat(progress.history()).extracting(offer -> offer.caregiverName()).containsExactly("farther");
+        assertThat(history.getFirst().getDistanceKm()).isZero();
     }
 
     @Test

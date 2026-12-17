@@ -60,6 +60,7 @@ public class ElderServiceImpl implements ElderService {
             List.of(ShiftStatus.ACTIVE, ShiftStatus.SCHEDULED);
 
     private final ElderRepository repository;
+    private final CareLocationStore careLocations;
     private final ElderGuardianRepository elderGuardians;
     private final FamilyMemberRepository familyMembers;
     private final ManagerRepository managers;
@@ -220,7 +221,9 @@ public class ElderServiceImpl implements ElderService {
             linkAdditionalGuardiansByPhone(elder, request.coGuardianPhones(), guardian.getPhone());
             applyElderFields(elder, request, guardian.getPhone(), false);
             elder.setProfileStatus(ElderProfileStatus.ACTIVE);
-            return toResponse(repository.save(elder));
+            repository.save(elder);
+            saveHomePoint(elder, request);
+            return toResponse(elder);
         }
 
         if (actor.role() == UserRole.MANAGER) {
@@ -291,7 +294,17 @@ public class ElderServiceImpl implements ElderService {
         FamilyMember primary = elder.primaryGuardian();
         String fallbackPhone = primary != null ? primary.getPhone() : elder.getLocalEmergencyPhone();
         applyElderFields(elder, request, fallbackPhone, isManager);
-        return toResponse(repository.save(elder));
+        repository.save(elder);
+        if (isFamilyOwner) {
+            saveHomePoint(elder, request);
+        }
+        return toResponse(elder);
+    }
+
+    private void saveHomePoint(Elder elder, ElderUpsertRequest request) {
+        if (request.homePoint() != null) {
+            careLocations.save(CareLocationStore.HOME, elder.getId(), elder.getHomeAddress(), request.homePoint());
+        }
     }
 
     @Override
@@ -697,6 +710,7 @@ public class ElderServiceImpl implements ElderService {
                 entity.getGender(),
                 relationship,
                 entity.getHomeAddress(),
+                careLocations.read(CareLocationStore.HOME, entity.getId(), entity.getHomeAddress()),
                 entity.getMedicalHistoryNotes(),
                 entity.getLocalEmergencyPhone(),
                 entity.getProfileStatus(),

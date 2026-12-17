@@ -23,7 +23,7 @@ public class CareJobController {
 
     @PutMapping("/check-in")
     @Operation(summary = "Check in to an assigned care job",
-            description = "First check-in requires a fresh device location within 50 m of the confirmed booking point. "
+            description = "First check-in requires a fresh device location within 100 m of the confirmed booking point. "
                     + "Location verification failures return HTTP 409.")
     public ApiResponse<CareJobService.Job> checkIn(@AuthenticationPrincipal CustomUserDetails actor,
             @PathVariable String id, @Valid @RequestBody CareJobService.CheckIn input) {

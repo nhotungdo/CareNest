@@ -7,6 +7,7 @@ class _BookingClient extends ApiClient {
   static const _reviewPath = '/service-requests/request-1/booking/review';
   Map<String, dynamic>? review;
 
+  static const _point = {'latitude': 21.0, 'longitude': 105.8};
   static const _service = {
     'id': 'meal',
     'name': 'Hỗ trợ ăn uống',
@@ -24,6 +25,7 @@ class _BookingClient extends ApiClient {
     'demoEnabled': true,
     'confirmed': false,
     'service': _service,
+    'servicePoint': _point,
   };
 
   @override
@@ -36,6 +38,7 @@ class _BookingClient extends ApiClient {
             'id': 'elder-1',
             'fullName': 'Người cao tuổi mẫu',
             'homeAddress': 'Địa chỉ mẫu',
+            'homePoint': _point,
           },
           {
             'id': 'elder-2',
@@ -67,6 +70,7 @@ class _BookingClient extends ApiClient {
     if (path.endsWith('/booking')) {
       expect(body?['catalogServiceId'], 'meal');
       expect(body?['priceVnd'], 60000);
+      expect(body?.containsKey('servicePoint'), isFalse);
       booking['confirmed'] = true;
       booking['priceVnd'] = 60000;
       booking['payment'] = _payment('attempt-1', 'PENDING');
@@ -139,7 +143,10 @@ void main() {
     expect(find.text('Check-out thực tế · 09:32 · 01/01/2030'), findsOneWidget);
     expect(find.text('Báo cáo chăm sóc'), findsOneWidget);
     expect(find.text('Tổng kết · Đã hỗ trợ sinh hoạt.'), findsOneWidget);
-    expect(find.text('Lý do check-out · Đã hoàn thành công việc.'), findsOneWidget);
+    expect(
+      find.text('Lý do check-out · Đã hoàn thành công việc.'),
+      findsOneWidget,
+    );
 
     final stars = find.byTooltip('5 sao');
     await tester.drag(find.byType(ListView), const Offset(0, -400));
@@ -174,7 +181,10 @@ void main() {
     expect(find.text('Chưa chọn'), findsOneWidget);
     final address = find.byType(TextFormField);
     expect(find.text('Địa chỉ mẫu'), findsOneWidget);
+    expect(find.text('Đã xác nhận vị trí · Chỉnh ghim'), findsOneWidget);
     await tester.enterText(address, 'Địa chỉ thực hiện mới');
+    await tester.pump();
+    expect(find.text('Xác nhận vị trí trên bản đồ'), findsOneWidget);
     expect(find.text('Địa chỉ thực hiện mới'), findsOneWidget);
 
     await tester.tap(find.byType(DropdownButtonFormField<String>).first);
@@ -205,6 +215,7 @@ void main() {
 
     expect(find.byType(DropdownButtonFormField<String>), findsNothing);
     expect(find.text('Giờ thực hiện · 09:00 · 01/01/2030'), findsOneWidget);
+    expect(find.text('Dùng vị trí nhà đã xác nhận.'), findsOneWidget);
     await press('Xác nhận booking');
     expect(find.text('QR demo — không chuyển tiền'), findsOneWidget);
     await press('Giả lập thất bại');

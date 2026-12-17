@@ -14,6 +14,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -35,6 +36,7 @@ public class CaregiverProfileServiceImpl implements CaregiverProfileService {
     private final ManagerRepository managers;
     private final ObjectMapper mapper;
     private final CaregiverDocumentStorage storage;
+    private final CareLocationStore careLocations;
 
     @Override
     public org.springframework.data.domain.Page<CaregiverProfileResponse> pending(
@@ -73,7 +75,20 @@ public class CaregiverProfileServiceImpl implements CaregiverProfileService {
         }
         if (request.preferredWorkArea() != null) {
             String area = request.preferredWorkArea().strip();
-            caregiver.setPreferredWorkArea(area.isEmpty() ? null : area);
+            updateArea(caregiver, area.isEmpty() ? null : area);
+        }
+        if (request.workAddressDetail() != null || request.workPoint() != null) {
+            var area = caregiver.getPreferredWorkArea();
+            var detail = request.workAddressDetail();
+            if (area == null || detail == null || detail.isBlank() || request.workPoint() == null) {
+                throw new BadRequestException("Nhập địa chỉ chi tiết và xác nhận vị trí trên bản đồ.");
+            }
+            String address = detail.strip() + ", " + area;
+            if (address.length() > 255) {
+                throw new BadRequestException("Địa chỉ nhận việc quá dài.");
+            }
+            careLocations.save(CareLocationStore.CAREGIVER_WORK, caregiver.getId(), address, request.workPoint());
+            caregiver.setRegistrationWorkAddress(address);
         }
     }
 
@@ -117,9 +132,18 @@ public class CaregiverProfileServiceImpl implements CaregiverProfileService {
             throw new ConflictException();
         }
         String area = requireWorkArea(workArea);
-        caregiver.setPreferredWorkArea(area);
-        caregiver.setRegistrationWorkAddress(area);
+        updateArea(caregiver, area);
+        if (caregiver.getRegistrationWorkAddress() == null) {
+            caregiver.setRegistrationWorkAddress(area);
+        }
         return response(caregiver);
+    }
+
+    private void updateArea(Caregiver caregiver, String area) {
+        if (!Objects.equals(caregiver.getPreferredWorkArea(), area)) {
+            caregiver.setRegistrationWorkAddress(area);
+        }
+        caregiver.setPreferredWorkArea(area);
     }
 
     @Override
@@ -233,13 +257,19 @@ public class CaregiverProfileServiceImpl implements CaregiverProfileService {
     }
 
     private CaregiverProfileResponse response(Caregiver caregiver) {
+        var address = caregiver.getRegistrationWorkAddress();
+        var point = careLocations.read(CareLocationStore.CAREGIVER_WORK, caregiver.getId(), address);
+        var areaSuffix = ", " + caregiver.getPreferredWorkArea();
+        var detail = point != null && address.endsWith(areaSuffix)
+                ? address.substring(0, address.length() - areaSuffix.length()) : null;
         return new CaregiverProfileResponse(caregiver.getId(), caregiver.getFullName(), caregiver.getPersonalBio(),
                 caregiver.getExperienceYears(), caregiver.getSkills(),
                 caregiver.getDesiredJobs() == null ? mapper.createArrayNode() : caregiver.getDesiredJobs(),
                 caregiver.getRecruitmentStatus(),
                 caregiver.getSubmittedAt(), caregiver.getReviewedAt(), caregiver.getRejectionReason(),
                 documents.uploadedTypes(caregiver.getId()), caregiver.getPhone(), caregiver.getPreferredWorkArea(),
-                caregiver.getSpecialtyGroups() == null ? mapper.createArrayNode() : caregiver.getSpecialtyGroups());
+                caregiver.getSpecialtyGroups() == null ? mapper.createArrayNode() : caregiver.getSpecialtyGroups(),
+                detail, detail == null ? null : point);
     }
 
     private byte[] validFile(MultipartFile file) {

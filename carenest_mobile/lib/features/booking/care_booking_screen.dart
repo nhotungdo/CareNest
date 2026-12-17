@@ -3,13 +3,22 @@ import 'package:carenest_mobile/core/constants/app_text_styles.dart';
 import 'package:carenest_mobile/core/network/api_client.dart';
 import 'package:carenest_mobile/shared/widgets/auth_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:carenest_mobile/shared/widgets/care_location_picker.dart';
 
+import 'booking_time.dart';
 import 'job_history_screen.dart';
 
 class CareBookingScreen extends StatefulWidget {
-  const CareBookingScreen({super.key, this.requestId, this.client});
+  const CareBookingScreen({
+    super.key,
+    this.requestId,
+    this.client,
+    this.initialElderId,
+  });
 
   final String? requestId;
+  final String? initialElderId;
   final ApiClient? client;
 
   @override
@@ -19,6 +28,7 @@ class CareBookingScreen extends StatefulWidget {
 class _CareBookingScreenState extends State<CareBookingScreen> {
   final _formKey = GlobalKey<FormState>();
   final _address = TextEditingController();
+  LatLng? _servicePoint;
   final _money = RegExp(r'\B(?=(\d{3})+(?!\d))');
   Map<String, dynamic>? _booking;
   List<Map<String, dynamic>> _catalog = [];
@@ -34,6 +44,8 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
   String get _path =>
       '/service-requests/${Uri.encodeComponent(_requestId!)}/booking';
   bool get _creating => _requestId == null;
+  bool get _usesDraftHomePoint =>
+      !_creating && _booking?['servicePoint'] != null;
 
   @override
   void initState() {
@@ -67,7 +79,12 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
           .whereType<Map<String, dynamic>>()
           .toList();
       _elders = elders;
-      if (elders.isNotEmpty) _selectElder(elders.first['id'] as String);
+      if (elders.isNotEmpty) {
+        final initial = elders
+            .where((elder) => elder['id'] == widget.initialElderId)
+            .firstOrNull;
+        _selectElder((initial ?? elders.first)['id'] as String);
+      }
       return {};
     }
     final booking = await _api.get(_path);
@@ -77,6 +94,7 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
       _serviceId = service?['id'] as String?;
       _starts = DateTime.tryParse(booking['startsAt']?.toString() ?? '');
       _address.text = booking['address']?.toString() ?? '';
+      _servicePoint = carePointFromJson(booking['servicePoint']);
     }
     return booking;
   });
@@ -112,36 +130,8 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
   }
 
   Future<void> _pickTime() async {
-    final now = DateTime.now();
-    final earliest = now.add(const Duration(hours: 2));
-    final first = DateTime(earliest.year, earliest.month, earliest.day);
-    final selected = _starts;
-    final last = first.add(const Duration(days: 365));
-    final initial =
-        selected != null && !selected.isBefore(first) && !selected.isAfter(last)
-        ? selected
-        : first;
-    final day = await showDatePicker(
-      context: context,
-      firstDate: first,
-      lastDate: last,
-      initialDate: initial,
-    );
-    if (day == null || !mounted) return;
-    final time = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(selected ?? earliest),
-    );
-    if (time == null || !mounted) return;
-    setState(
-      () => _starts = DateTime(
-        day.year,
-        day.month,
-        day.day,
-        time.hour,
-        time.minute,
-      ),
-    );
+    final value = await pickBookingTime(context, _starts);
+    if (value != null && mounted) setState(() => _starts = value);
   }
 
   Map<String, dynamic>? get _service =>
@@ -152,6 +142,7 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
     _elderId = id;
     final elder = _elders.where((item) => item['id'] == id).firstOrNull;
     _address.text = elder?['homeAddress']?.toString() ?? '';
+    _servicePoint = carePointFromJson(elder?['homePoint']);
   }
 
   void _confirm(Map<String, dynamic> booking) {
@@ -162,10 +153,15 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
       setState(() => _error = 'Chọn thời gian thực hiện.');
       return;
     }
-    if (starts.isBefore(DateTime.now().add(const Duration(hours: 2)))) {
+    if (!canConfirmBookingAt(starts)) {
       setState(
         () => _error = 'Vui lòng đặt lịch trước giờ chăm sóc ít nhất 2 giờ.',
       );
+      return;
+    }
+    final point = _servicePoint;
+    if (point == null) {
+      setState(() => _error = 'Xác nhận vị trí thực hiện trên bản đồ.');
       return;
     }
     final body = <String, dynamic>{
@@ -175,6 +171,7 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
       'durationMinutes': service['durationMinutes'],
       'startsAt': starts.toIso8601String(),
       'address': _address.text.trim(),
+      if (!_usesDraftHomePoint) 'servicePoint': carePointJson(point),
     };
     _request(() async {
       if (!_creating) return _api.put(_path, body: body);
@@ -314,6 +311,9 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
           const SizedBox(height: 12),
           TextFormField(
             controller: _address,
+            onChanged: (_) {
+              if (_servicePoint != null) setState(() => _servicePoint = null);
+            },
             enabled: !_busy,
             readOnly: !_creating,
             maxLength: 500,
@@ -322,6 +322,16 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
             validator: (value) =>
                 (value ?? '').trim().isEmpty ? 'Nhập địa chỉ thực hiện.' : null,
           ),
+          if (_usesDraftHomePoint)
+            const Text('Dùng vị trí nhà đã xác nhận.')
+          else
+            CareLocationButton(
+              address: _address,
+              point: _servicePoint,
+              onConfirmed: _busy
+                  ? null
+                  : (point) => setState(() => _servicePoint = point),
+            ),
           if (_creating)
             OutlinedButton.icon(
               onPressed: _busy ? null : _pickTime,

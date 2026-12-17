@@ -1,5 +1,6 @@
 package com.carenest.backend.controller;
 
+import com.carenest.backend.dto.LocationPoint;
 import com.carenest.backend.dto.response.ApiResponse;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.CareBookingService;
@@ -21,7 +22,7 @@ public class CareBookingController {
     public record ConfirmInput(@NotBlank @Size(max = 36) String catalogServiceId,
             @NotNull @PositiveOrZero Long version, @NotNull @Positive Long priceVnd,
             @NotNull @Min(1) @Max(1440) Integer durationMinutes, @NotNull LocalDateTime startsAt,
-            @NotBlank @Size(max = 500) String address) {}
+            @NotBlank @Size(max = 500) String address, LocationPoint servicePoint) {}
 
     public record DemoResult(@NotNull DemoOutcome outcome) {}
 
@@ -44,14 +45,16 @@ public class CareBookingController {
     public ApiResponse<Booking> confirm(@AuthenticationPrincipal CustomUserDetails actor, @PathVariable String id,
             @Valid @RequestBody ConfirmInput input) {
         return ApiResponse.ok(service.confirm(actor, id, new Confirmation(input.catalogServiceId(),
-                input.version(), input.priceVnd(), input.durationMinutes(), input.startsAt().withNano(0), input.address())));
+                input.version(), input.priceVnd(), input.durationMinutes(), input.startsAt().withNano(0),
+                input.address(), input.servicePoint())));
     }
 
     @PostMapping("/booking")
     public ApiResponse<Booking> create(@AuthenticationPrincipal CustomUserDetails actor,
             @RequestParam @NotBlank @Size(max = 36) String elderId, @Valid @RequestBody ConfirmInput input) {
         return ApiResponse.ok(service.create(actor, elderId, new Confirmation(input.catalogServiceId(),
-                input.version(), input.priceVnd(), input.durationMinutes(), input.startsAt().withNano(0), input.address())));
+                input.version(), input.priceVnd(), input.durationMinutes(), input.startsAt().withNano(0),
+                input.address(), input.servicePoint())));
     }
 
     @PostMapping("/{id}/booking/payment-attempts")

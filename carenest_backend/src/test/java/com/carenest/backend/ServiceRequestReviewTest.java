@@ -12,6 +12,8 @@ import com.carenest.backend.repository.ServiceRequestRepository;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.ServiceRequestService.Decision;
 import com.carenest.backend.service.impl.ServiceRequestServiceImpl;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -84,6 +86,35 @@ class ServiceRequestReviewTest {
         assertThat(draft.getCaregiver()).isNull();
     }
 
+    @Test
+    void shortNoticeDraftStaysPendingUntilFamilyApprovesWithAnEligibleTime() {
+        var draft = draft();
+        var now = LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh")).withNano(0);
+        var originalStart = now.plusHours(1);
+        draft.setRequestedTime(originalStart);
+        when(repository.findFamilyDraftForUpdate("draft", "family")).thenReturn(Optional.of(draft));
+
+        assertThatThrownBy(() -> service.decide(family, "draft", 0, Decision.APPROVE, null))
+                .isInstanceOf(BadRequestException.class).hasMessageContaining("ít nhất 2 giờ");
+        assertThat(draft.getStatus()).isEqualTo(ServiceRequestStatus.DRAFT_WAITING_FAMILY);
+        assertThat(draft.getRequestedTime()).isEqualTo(originalStart);
+        verify(repository, never()).flush();
+
+        doAnswer(invocation -> {
+            draft.setDraftVersion(1);
+            return null;
+        }).when(repository).flush();
+        var newStart = now.plusHours(3);
+        assertThat(service.decide(family, "draft", 0, Decision.APPROVE, null, newStart).requestedTime())
+                .isEqualTo(newStart);
+        assertThat(draft.getStatus()).isEqualTo(ServiceRequestStatus.FAMILY_APPROVED);
+        assertThat(service.decide(family, "draft", 0, Decision.APPROVE, null, newStart).requestedTime())
+                .isEqualTo(newStart);
+        assertThatThrownBy(() -> service.decide(family, "draft", 0, Decision.APPROVE, null, newStart.plusHours(1)))
+                .isInstanceOf(ConflictException.class);
+        verify(repository, times(1)).flush();
+    }
+
     private ServiceRequest draft() {
         var relation = new FamilyMember();
         relation.setId("family");
@@ -98,6 +129,7 @@ class ServiceRequestReviewTest {
         option.setActive(true);
         option.setPriceVnd(150000);
         request.setCatalogService(option);
+        request.setRequestedTime(LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(1));
         return request;
     }
 

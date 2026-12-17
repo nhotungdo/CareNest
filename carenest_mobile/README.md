@@ -2,6 +2,10 @@
 
 A new Flutter project.
 
+## Chọn điểm chăm sóc
+
+Màn hình chọn ghim dùng tra cứu địa chỉ của hệ điều hành trên Android và iOS. Khi không có kết quả, người dùng có thể phóng to bản đồ và tự chọn ghim. Có thể đổi dịch vụ hiển thị bản đồ bằng `--dart-define=CARE_MAP_TILE_URL=https://example.com/{z}/{x}/{y}.png`. URL mặc định lấy dữ liệu từ OpenStreetMap.
+
 ## Getting Started
 
 This project is a starting point for a Flutter application.

@@ -3,6 +3,8 @@ import 'package:carenest_mobile/core/routes/app_routes.dart';
 import 'package:carenest_mobile/features/profile/caregiver_profile_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:carenest_mobile/shared/widgets/care_location_picker.dart';
 
 class _ProfileClient extends ApiClient {
   _ProfileClient({this.firstSubmission = false, this.awaitingReview = false});
@@ -42,6 +44,21 @@ class _ProfileClient extends ApiClient {
     submittedPath = path;
     return get(path);
   }
+}
+
+Future<void> _selectWorkPin(WidgetTester tester, Finder scrollable) async {
+  final address = find.byKey(const ValueKey('caregiver-work-address'));
+  await tester.scrollUntilVisible(address, 110, scrollable: scrollable);
+  await tester.enterText(address, '12 Lê Lợi');
+  final map = find.byType(CareLocationButton);
+  await tester.scrollUntilVisible(map, 90, scrollable: scrollable);
+  final button = tester.widget<CareLocationButton>(map);
+  expect(
+    button.lookupAddress?.call(),
+    '12 Lê Lợi, Phường Bến Thành, Thành phố Hồ Chí Minh',
+  );
+  button.onConfirmed!(const LatLng(10.77, 106.69));
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -105,6 +122,7 @@ void main() {
         'Phường Bến Thành',
       );
       await tester.pumpAndSettle();
+      await _selectWorkPin(tester, scrollable);
       await tester.scrollUntilVisible(save, 220, scrollable: scrollable);
       await tester.ensureVisible(save);
       await tester.pumpAndSettle();
@@ -120,6 +138,8 @@ void main() {
           'skills',
           'specialtyGroups',
           'preferredWorkArea',
+          'workAddressDetail',
+          'workPoint',
         ]),
       );
       expect(client.saved?['experienceYears'], 2);
@@ -197,6 +217,7 @@ void main() {
     await tester.scrollUntilVisible(ward, 100, scrollable: scrollable);
     tester.widget<DropdownButton<String>>(ward).onChanged!('Phường Bến Thành');
     await tester.pumpAndSettle();
+    await _selectWorkPin(tester, scrollable);
     final send = find.text('Gửi hồ sơ đăng ký');
     await tester.scrollUntilVisible(
       send,
@@ -208,6 +229,11 @@ void main() {
     await tester.tap(send);
     await tester.pumpAndSettle();
     expect(client.saved?['fullName'], 'Caregiver Test');
+    expect(client.saved?['workAddressDetail'], '12 Lê Lợi');
+    expect(client.saved?['workPoint'], {
+      'latitude': 10.77,
+      'longitude': 106.69,
+    });
     expect(client.saved?['specialtyGroups'], [
       'EMOTIONAL_SUPPORT',
       'OUTSIDE_SUPPORT',

@@ -19,6 +19,7 @@ import com.carenest.backend.entity.CatalogService;
 import java.time.Duration;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.ServiceRequestService;
+import static com.carenest.backend.service.CareBookingService.MINIMUM_BOOKING_NOTICE;
 import java.util.EnumSet;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -55,7 +56,8 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
 
     @Override
     @Transactional
-    public Draft decide(CustomUserDetails actor, String id, long version, Decision decision, String reason) {
+    public Draft decide(CustomUserDetails actor, String id, long version, Decision decision, String reason,
+            LocalDateTime startsAt) {
         requireRole(actor, UserRole.FAMILY_MEMBER);
         var request = repository.findFamilyDraftForUpdate(id, actor.id())
                 .orElseThrow(ResourceNotFoundException::new);
@@ -69,26 +71,36 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
         if (decision == Decision.REJECT && (rejection == null || rejection.isEmpty() || rejection.length() > 500)) {
             throw new BadRequestException("Vui lòng nhập lý do từ chối, tối đa 500 ký tự.");
         }
+        if (decision == Decision.REJECT && startsAt != null) {
+            throw new BadRequestException("Chỉ có thể đổi giờ khi duyệt yêu cầu.");
+        }
+        var selectedStart = startsAt == null ? request.getRequestedTime() : startsAt.withNano(0);
         if (request.getStatus() == target && request.getFamilyDecidedAt() != null
                 && version == request.getDraftVersion() - 1
-                && Objects.equals(rejection, request.getFamilyRejectionReason())) {
+                && Objects.equals(rejection, request.getFamilyRejectionReason())
+                && (startsAt == null || Objects.equals(selectedStart, request.getRequestedTime()))) {
             return draft(request);
         }
         if (request.getStatus() != ServiceRequestStatus.DRAFT_WAITING_FAMILY
                 || request.getDraftVersion() != version) {
             throw new ConflictException("Yêu cầu đã thay đổi. Vui lòng tải lại trước khi quyết định.");
         }
+        var decisionTime = now();
         if (decision == Decision.APPROVE) {
+            if (selectedStart == null || selectedStart.isBefore(decisionTime.withNano(0).plus(MINIMUM_BOOKING_NOTICE))) {
+                throw new BadRequestException("Vui lòng chọn giờ bắt đầu cách hiện tại ít nhất 2 giờ để tiếp tục thanh toán.");
+            }
             var service = requestService(request);
             if (service == null || !service.isActive() || service.getPriceVnd() <= 0) {
                 throw new ConflictException("Dịch vụ chưa xác định hoặc không còn cung cấp. Vui lòng từ chối và tạo yêu cầu mới.");
             }
+            request.setRequestedTime(selectedStart);
             request.setCatalogService(service);
             request.setServiceName(service.getName());
         }
         request.setStatus(target);
         request.setFamilyRejectionReason(rejection);
-        request.setFamilyDecidedAt(now());
+        request.setFamilyDecidedAt(decisionTime);
         repository.flush();
         return draft(request);
     }

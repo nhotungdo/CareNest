@@ -1,5 +1,7 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:carenest_mobile/shared/widgets/care_location_picker.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/utils/local_file_reader.dart';
@@ -46,6 +48,7 @@ class _FamilyRegisterScreenState extends State<FamilyRegisterScreen> {
   );
   final TextEditingController _relationshipCtrl = TextEditingController();
   final TextEditingController _addressCtrl = TextEditingController();
+  LatLng? _homePoint;
   final TextEditingController _elderPhoneCtrl = TextEditingController();
   String _elderGender = 'FEMALE';
 
@@ -209,6 +212,7 @@ class _FamilyRegisterScreenState extends State<FamilyRegisterScreen> {
           anyFilled = true;
         }
         if (rawAddress.isNotEmpty) {
+          if (_addressCtrl.text.trim() != rawAddress) _homePoint = null;
           _addressCtrl.text = rawAddress;
           anyFilled = true;
         }
@@ -446,6 +450,7 @@ class _FamilyRegisterScreenState extends State<FamilyRegisterScreen> {
       'elderAge': computedAge,
       'elderGender': elderGender,
       'elderHomeAddress': _addressCtrl.text.trim(),
+      if (_homePoint case final point?) 'elderHomePoint': carePointJson(point),
       if (cleanElderPhone.isNotEmpty) 'elderPhone': cleanElderPhone,
       'familyMemberName': familyName,
       'relationshipWithFamily': relationship,
@@ -849,6 +854,11 @@ class _FamilyRegisterScreenState extends State<FamilyRegisterScreen> {
                           TextFormField(
                             key: const ValueKey<String>('elder-address-field'),
                             controller: _addressCtrl,
+                            onChanged: (_) {
+                              if (_homePoint != null) {
+                                setState(() => _homePoint = null);
+                              }
+                            },
                             textInputAction: TextInputAction.done,
                             style: AppTextStyles.inputText,
                             decoration: buildAuthInputDecoration(
@@ -860,6 +870,12 @@ class _FamilyRegisterScreenState extends State<FamilyRegisterScreen> {
                                 (v == null || v.trim().isEmpty)
                                 ? 'Vui lòng nhập địa chỉ nhận dịch vụ'
                                 : null,
+                          ),
+                          CareLocationButton(
+                            address: _addressCtrl,
+                            point: _homePoint,
+                            onConfirmed: (point) =>
+                                setState(() => _homePoint = point),
                           ),
                           const SizedBox(height: 12),
                           const AuthFieldLabel(

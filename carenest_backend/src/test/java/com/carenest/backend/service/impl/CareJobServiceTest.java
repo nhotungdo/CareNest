@@ -121,10 +121,10 @@ class CareJobServiceTest {
     void checkInEnforcesRadiusAndKeepsSuccessfulRetriesIdempotent() {
         at(START);
         var capturedAt = START.atZone(CaregiverSchedule.WORK_ZONE).toInstant();
-        double edge = Math.toDegrees(0.05 / 6371);
+        double edge = Math.toDegrees(0.1 / 6371);
         var outside = new CheckIn(null, new CheckInLocation(0d, edge * 1.001, 35d, capturedAt));
         assertThatThrownBy(() -> service.checkIn(ACTOR, "booking", outside))
-                .isInstanceOf(ConflictException.class).hasMessageContaining("50 m");
+                .isInstanceOf(ConflictException.class).hasMessageContaining("100 m");
         assertThat(booking.getStatus()).isEqualTo(ServiceRequestStatus.ASSIGNED);
         assertThat(booking.getCheckedInAt()).isNull();
 

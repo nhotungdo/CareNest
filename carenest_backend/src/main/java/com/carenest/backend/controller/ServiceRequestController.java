@@ -19,6 +19,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
+import java.time.LocalDateTime;
 import java.util.List;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -33,7 +34,7 @@ public class ServiceRequestController {
     private final ServiceRequestService service;
 
     public record ReviewInput(@NotNull @PositiveOrZero Long version, @NotNull ServiceRequestService.Decision decision,
-            @Size(max = 500) String reason) {}
+            @Size(max = 500) String reason, LocalDateTime startsAt) {}
 
     @GetMapping("/{id}")
     public ApiResponse<ServiceRequestService.Draft> detail(@AuthenticationPrincipal CustomUserDetails actor,
@@ -44,7 +45,8 @@ public class ServiceRequestController {
     @PutMapping("/{id}/decision")
     public ApiResponse<ServiceRequestService.Draft> decide(@AuthenticationPrincipal CustomUserDetails actor,
             @PathVariable String id, @Valid @RequestBody ReviewInput input) {
-        return ApiResponse.ok(service.decide(actor, id, input.version(), input.decision(), input.reason()));
+        return ApiResponse.ok(service.decide(actor, id, input.version(), input.decision(), input.reason(),
+                input.startsAt()));
     }
 
     @GetMapping("/watch/rejections")

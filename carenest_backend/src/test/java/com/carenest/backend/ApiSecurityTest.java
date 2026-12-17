@@ -48,6 +48,7 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -62,7 +63,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "carenest.jwt.expiration-ms=1800000"
 })
 @Import({SecurityConfig.class, JwtTokenProvider.class, ApiAuthenticationEntryPoint.class, ApiAccessDeniedHandler.class,
-        CustomUserDetailsService.class, UserDataAccess.class, AuthServiceImpl.class, AdminServiceImpl.class,
+        CustomUserDetailsService.class, UserDataAccess.class, AuthServiceImpl.class, AdminServiceImpl.class, CareLocationStore.class,
         com.carenest.backend.integration.ManagedApiKeyResolver.class,
         StaffServiceImpl.class, MonitoringShiftServiceImpl.class, ManagerServiceImpl.class, FamilyMemberServiceImpl.class,
         ElderServiceImpl.class, ElderMedicalDocumentStorage.class, MedicalRecordParserService.class,
@@ -1097,6 +1098,7 @@ class ApiSecurityTest {
                                   "elderAge":74,
                                   "elderGender":"FEMALE",
                                   "elderHomeAddress":"128 Võ Văn Tần, Quận 3",
+                                  "elderHomePoint":{"latitude":10.77,"longitude":106.69},
                                   "relationshipWithFamily":"Con gái",
                                   "secondaryGuardianName":"Nguyễn Minh Tuấn",
                                   "secondaryGuardianPhone":"%s",
@@ -1110,6 +1112,10 @@ class ApiSecurityTest {
         ArgumentCaptor<Elder> elderCaptor = ArgumentCaptor.forClass(Elder.class);
         verify(elders).save(elderCaptor.capture());
         Elder savedElder = elderCaptor.getValue();
+        verify(systemConfigs).save(argThat(config ->
+                CareLocationStore.HOME.equals(config.getConfigGroup())
+                        && ELDER_ID.equals(config.getConfigKey())
+                        && config.getPayloadJson().contains("\"latitude\":10.77")));
         assertThat(savedElder.getGuardians()).hasSize(2);
         assertThat(savedElder.getGuardians().get(0).getFamilyMember().getPhone()).isEqualTo(primaryPhone);
         assertThat(savedElder.getGuardians().get(0).isPrimary()).isTrue();

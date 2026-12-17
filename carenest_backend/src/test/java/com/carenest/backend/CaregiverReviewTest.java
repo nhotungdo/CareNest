@@ -1,6 +1,8 @@
 package com.carenest.backend;
 
+import com.carenest.backend.dto.LocationPoint;
 import com.carenest.backend.dto.request.CaregiverProfileRequest;
+import com.carenest.backend.service.impl.CareLocationStore;
 import com.carenest.backend.dto.request.CaregiverReviewRequest;
 import com.carenest.backend.entity.Caregiver;
 import com.carenest.backend.entity.Manager;
@@ -26,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class CaregiverReviewTest {
@@ -36,7 +39,8 @@ class CaregiverReviewTest {
         var managers = mock(ManagerRepository.class);
         var mapper = new ObjectMapper();
         var storage = mock(CaregiverDocumentStorage.class);
-        var service = new CaregiverProfileServiceImpl(caregivers, docs, managers, mapper, storage);
+        var careLocations = mock(CareLocationStore.class);
+        var service = new CaregiverProfileServiceImpl(caregivers, docs, managers, mapper, storage, careLocations);
         var caregiver = new Caregiver();
         caregiver.setId("caregiver");
         caregiver.setExperienceYears(2);
@@ -60,10 +64,16 @@ class CaregiverReviewTest {
         assertThat(rejection.recruitmentStatus()).isEqualTo(RecruitmentStatus.REJECTED);
 
         assertThatThrownBy(() -> service.submit(owner, null)).isInstanceOf(BadRequestException.class);
+        var point = new LocationPoint(10.77, 106.69);
+        var address = "12 Lê Lợi, Phường Bến Thành, Thành phố Hồ Chí Minh";
+        when(careLocations.read(CareLocationStore.CAREGIVER_WORK, "caregiver", address)).thenReturn(point);
         var request = new CaregiverProfileRequest("Caregiver", null, 2,
                 List.of("Personal care"), null, " Phường Bến Thành, Thành phố Hồ Chí Minh ",
-                List.of(CaregiverSpecialtyGroup.PERSONAL_CARE, CaregiverSpecialtyGroup.DAILY_LIVING));
+                List.of(CaregiverSpecialtyGroup.PERSONAL_CARE, CaregiverSpecialtyGroup.DAILY_LIVING), "12 Lê Lợi", point);
         var resubmission = service.submit(owner, request);
+        verify(careLocations).save(CareLocationStore.CAREGIVER_WORK, "caregiver", address, point);
+        assertThat(resubmission.workAddressDetail()).isEqualTo("12 Lê Lợi");
+        assertThat(resubmission.workPoint()).isEqualTo(point);
         assertThatThrownBy(() -> service.save(owner, request)).isInstanceOf(ConflictException.class);
         assertThat(resubmission.recruitmentStatus()).isEqualTo(RecruitmentStatus.PENDING);
         assertThatThrownBy(() -> service.updateWorkArea(owner, "Ward, City"))

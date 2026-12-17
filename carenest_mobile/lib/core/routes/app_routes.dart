@@ -11,7 +11,7 @@ import 'package:carenest_mobile/features/auth/login_screen.dart';
 import 'package:carenest_mobile/features/auth/new_password_screen.dart';
 import 'package:carenest_mobile/features/auth/register_role_screen.dart';
 import 'package:carenest_mobile/features/auth/security_pin_screen.dart';
-import 'package:carenest_mobile/features/booking/booking_screen.dart';
+import 'package:carenest_mobile/features/booking/draft_requests_screen.dart';
 import 'package:carenest_mobile/features/camera/camera_screen.dart';
 import 'package:carenest_mobile/features/elder/elder_list_screen.dart';
 import 'package:carenest_mobile/features/elder/medical_record_screen.dart';
@@ -157,7 +157,7 @@ abstract final class AppRoutes {
         );
       case booking:
         return MaterialPageRoute<void>(
-          builder: (_) => const BookingScreen(),
+          builder: (_) => const DraftRequestsScreen(),
           settings: settings,
         );
       case medication:

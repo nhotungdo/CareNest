@@ -1,5 +1,6 @@
 package com.carenest.backend.service.impl;
 
+import com.carenest.backend.dto.LocationPoint;
 import com.carenest.backend.entity.BookingPaymentAttempt;
 import com.carenest.backend.entity.BookingPaymentAttempt.Status;
 import com.carenest.backend.entity.ServiceRequest;
@@ -39,6 +40,7 @@ public class CareBookingServiceImpl implements CareBookingService {
     private final Environment environment;
     private final ElderRepository elders;
     private final ApplicationEventPublisher events;
+    private final CareLocationStore careLocations;
 
     @Override
     public List<MatchingNotice> matchingNotices(CustomUserDetails actor) {
@@ -129,7 +131,7 @@ public class CareBookingServiceImpl implements CareBookingService {
                 || service.getDurationMinutes() != input.durationMinutes()) {
             throw new ConflictException("Dịch vụ, giá hoặc thời lượng đã thay đổi. Vui lòng tải lại.");
         }
-        if (input.startsAt().isBefore(time.withNano(0).plusHours(2))) {
+        if (input.startsAt().isBefore(time.withNano(0).plus(MINIMUM_BOOKING_NOTICE))) {
             throw new BadRequestException("Vui lòng đặt lịch trước giờ chăm sóc ít nhất 2 giờ.");
         }
         return service;
@@ -171,8 +173,20 @@ public class CareBookingServiceImpl implements CareBookingService {
         long price = input.priceVnd() > 0 ? input.priceVnd() : service.getPriceVnd();
         request.setScheduledEnd(input.startsAt().plusMinutes(duration));
         request.setBookedPriceVnd(price);
-        request.setServiceAddress(confirmationAddress(request, input));
+        var address = confirmationAddress(request, input);
+        if (input.servicePoint() != null && !Objects.equals(address, input.address().strip())) {
+            throw new ConflictException("Địa chỉ thực hiện đã thay đổi. Vui lòng tải lại và xác nhận vị trí.");
+        }
+        request.setServiceAddress(address);
+        var point = input.servicePoint() == null ? homePoint(request, address) : input.servicePoint();
+        if (point == null) {
+            throw new BadRequestException("Vui lòng xác nhận vị trí thực hiện ca trên bản đồ.");
+        }
+        if (!point.valid()) {
+            throw new BadRequestException("Tọa độ địa điểm chăm sóc không hợp lệ.");
+        }
         requests.saveAndFlush(request);
+        careLocations.save(CareLocationStore.BOOKING, request.getId(), request.getServiceAddress(), point);
         var attempt = createAttempt(request, time);
         return view(request, attempt, time);
     }
@@ -275,6 +289,8 @@ public class CareBookingServiceImpl implements CareBookingService {
                 && request.getRequestedTime().equals(input.startsAt())
                 && Objects.equals(request.getBookedPriceVnd(), input.priceVnd())
                 && Objects.equals(request.getServiceAddress(), confirmationAddress(request, input))
+                && (input.servicePoint() == null || input.servicePoint().equals(
+                        careLocations.read(CareLocationStore.BOOKING, request.getId(), request.getServiceAddress())))
                 && request.getScheduledEnd() != null
                 && request.getScheduledEnd().equals(input.startsAt().plusMinutes(input.durationMinutes()));
     }
@@ -284,6 +300,12 @@ public class CareBookingServiceImpl implements CareBookingService {
             return draftAddress(request);
         }
         return input.address().strip();
+    }
+
+    private LocationPoint homePoint(ServiceRequest request, String address) {
+        var elder = request.getElder();
+        return Objects.equals(address, elder.getHomeAddress())
+                ? careLocations.read(CareLocationStore.HOME, elder.getId(), address) : null;
     }
 
     private String draftAddress(ServiceRequest request) {
@@ -333,7 +355,9 @@ public class CareBookingServiceImpl implements CareBookingService {
                 attempt == null ? null : new Payment(attempt.getId(), status(attempt, time), attempt.getAmountVnd(), attempt.getExpiresAt()), option,
                 request.getMatchingState().name(), request.getMatchingWarnedAt(),
                 request.getCheckedInAt(), request.getCheckedOutAt(), request.isReviewable(),
-                request.getCheckedOutAt() == null ? null : request.getCareReport());
+                request.getCheckedOutAt() == null ? null : request.getCareReport(),
+                confirmed(request) ? careLocations.read(CareLocationStore.BOOKING, request.getId(), address)
+                        : homePoint(request, address));
     }
 
     private LocalDateTime now() {

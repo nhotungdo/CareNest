@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/network/carenest_session.dart';
 import 'package:carenest_mobile/features/booking/booking_screen.dart';
+import 'package:carenest_mobile/features/booking/draft_requests_screen.dart';
 import 'package:carenest_mobile/features/elder/elder_profile_model.dart';
 
 class _VitalPoint {
@@ -728,9 +729,11 @@ class _HealthScreenState extends State<HealthScreen> {
                             onTap: () {
                               Navigator.of(context).push(
                                 MaterialPageRoute<void>(
-                                  builder: (_) => BookingScreen(
-                                    elderName: elderName,
-                                  ),
+                                  builder: (_) => widget.isSoloElder
+                                      ? BookingScreen(elderName: elderName)
+                                      : DraftRequestsScreen(
+                                          initialElderId: widget.elderId,
+                                        ),
                                 ),
                               );
                             },

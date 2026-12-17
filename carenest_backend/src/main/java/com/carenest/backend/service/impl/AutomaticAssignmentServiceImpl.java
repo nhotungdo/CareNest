@@ -44,6 +44,7 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
     private final AssignmentOfferRepository offers;
     private final CaregiverSchedule schedule;
     private final JdbcTemplate jdbc;
+    private final CareLocationStore careLocations;
 
     private record Coordinates(double latitude, double longitude, boolean approximate) {}
 
@@ -260,7 +261,9 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
             }
         }
         Map<String, Coordinates> coordinates = new HashMap<>();
-        var destination = locate(request.getServiceAddress(), coordinates);
+        var point = careLocations.read(CareLocationStore.BOOKING, request.getId(), request.getServiceAddress());
+        var destination = point == null ? locate(request.getServiceAddress(), coordinates)
+                : new Coordinates(point.latitude(), point.longitude(), false);
         List<Ranked> candidates = destination == null ? List.of()
                 : caregivers.findByRecruitmentStatus(RecruitmentStatus.APPROVED, Pageable.unpaged()).stream()
                     .filter(c -> !attempted.contains(c.getId()) && eligible(c, request))
@@ -360,7 +363,10 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
     private Ranked rank(Caregiver caregiver, ServiceRequest request, Coordinates destination,
             Map<String, Coordinates> locations) {
         var service = request.getCatalogService();
-        var origin = locate(caregiver.getRegistrationWorkAddress(), locations);
+        var originAddress = caregiver.getRegistrationWorkAddress();
+        var point = careLocations.read(CareLocationStore.CAREGIVER_WORK, caregiver.getId(), originAddress);
+        var origin = point == null ? locate(originAddress, locations)
+                : new Coordinates(point.latitude(), point.longitude(), false);
         Double km = origin == null || destination == null ? null
                 : distanceKm(origin.latitude(), origin.longitude(), destination.latitude(), destination.longitude());
         boolean preference = contains(caregiver.getDesiredJobs(), service.getCode())

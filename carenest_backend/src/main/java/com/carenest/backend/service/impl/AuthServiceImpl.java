@@ -100,6 +100,7 @@ public class AuthServiceImpl implements AuthService {
     private final FamilyMemberRepository familyMembers;
     private final CaregiverRepository caregivers;
     private final ElderRepository elders;
+    private final CareLocationStore careLocations;
     private final AdminServiceImpl adminService;
 
     @Autowired(required = false)
@@ -508,6 +509,12 @@ public class AuthServiceImpl implements AuthService {
                     targetElder.linkGuardian(savedSecondary, secondaryRel, false);
                 }
                 elders.save(targetElder);
+                if (request.elderHomePoint() != null && hasText(request.elderHomeAddress())
+                        && (existingElder == null || primaryMissing)
+                        && targetElder.getHomeAddress().equals(request.elderHomeAddress().trim())) {
+                    careLocations.save(CareLocationStore.HOME, targetElder.getId(),
+                            targetElder.getHomeAddress(), request.elderHomePoint());
+                }
             }
 
             CustomUserDetails principal = new CustomUserDetails(
