@@ -123,9 +123,7 @@ public class AdminServiceImpl implements AdminService {
             new PagePermissionItemResponse("MANAGER_PROFILES", UserRole.MANAGER, "/manager/profiles",
                     "Hồ sơ chung", "Xem tổng hợp hồ sơ Người cao tuổi, Staff và Người chăm sóc", 9),
             new PagePermissionItemResponse("MANAGER_FEEDBACK", UserRole.MANAGER, "/manager/feedback",
-                    "Feedback Caregiver", "Tiếp nhận & xử lý phản hồi về chất lượng Người chăm sóc", 10),
-            new PagePermissionItemResponse("MANAGER_IMPORT", UserRole.MANAGER, "/manager/import",
-                    "Nhập Excel", "Nhập dữ liệu danh sách từ tệp Excel", 11)
+                    "Feedback Caregiver", "Tiếp nhận & xử lý phản hồi về chất lượng Người chăm sóc", 10)
     );
 
     private static final List<PagePermissionItemResponse> DEFAULT_STAFF_PAGES = List.of(
