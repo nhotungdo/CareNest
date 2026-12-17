@@ -5,7 +5,7 @@ import { carenestApi, getStoredSession } from '../data/api.js';
 import { getAuthToken } from '../services/apiClient.js';
 import { getAssignedElderlyForStaff } from '../services/shiftService.js';
 import {
-  detectPoseAnomaly,
+  createPoseFallTracker,
   drawPoseSkeleton,
   getPoseLandmarker,
 } from '../services/poseAiService.js';
@@ -104,6 +104,13 @@ function CameraTile({
   const lastAiAlertAtRef = useRef(0);
   const onTriggerAnomalyRef = useRef(onTriggerAnomaly);
   const tileRef = useRef(tile);
+  const lastGeminiCallAtRef = useRef(0);
+  const geminiEnabledRef = useRef(false);
+  const openAlertRef = useRef(openAlert);
+
+  useEffect(() => {
+    openAlertRef.current = openAlert;
+  }, [openAlert]);
 
   useEffect(() => {
     refreshDevicesRef.current = onRefreshDevices;
@@ -556,7 +563,7 @@ function CameraTile({
 
     let cancelled = false;
     let poseTimer = null;
-    let anomalyStreak = 0;
+    const tracker = createPoseFallTracker();
 
     async function runPoseLoop() {
       setAiStatusText('Đang tải mô hình MediaPipe Pose AI...');
@@ -584,27 +591,25 @@ function CameraTile({
           try {
             const result = landmarker.detectForVideo(vid, performance.now());
             const landmarks = result?.landmarks?.[0] || null;
-            const anomaly = detectPoseAnomaly(landmarks);
-            if (anomaly.detected) {
-              anomalyStreak += 1;
-            } else {
-              anomalyStreak = 0;
-            }
-            const confirmedAlert = anomalyStreak >= 5;
-            drawPoseSkeleton(canvas, landmarks, confirmedAlert);
+            const analysis = tracker.update(landmarks, Date.now());
+            const confirmedAlert = analysis.detected;
+            drawPoseSkeleton(canvas, landmarks, confirmedAlert, analysis.pending);
 
             if (confirmedAlert) {
-              setAiStatusText(anomaly.reason);
-              if (Date.now() - lastAiAlertAtRef.current > 20000) {
+              if (openAlertRef.current) {
+                setAiStatusText('Đang chờ xử lý cảnh báo hiện tại...');
+              } else {
+                setAiStatusText(analysis.reason);
+              }
+              if (!openAlertRef.current && Date.now() - lastAiAlertAtRef.current > 20000) {
                 lastAiAlertAtRef.current = Date.now();
-                triggerNextClipRef.current = 'ALERT';
-                flushRecorderRef.current?.();
                 const snapCanvas = document.createElement('canvas');
                 snapCanvas.width = 480;
                 snapCanvas.height = 270;
                 snapCanvas.getContext('2d')?.drawImage(vid, 0, 0, 480, 270);
                 snapCanvas.toBlob(async (snapBlob) => {
-                  let finalReason = anomaly.reason;
+                  let finalReason = analysis.reason;
+                  let blockedByGemini = false;
                   const token = getStoredSession()?.token || getAuthToken();
                   if (snapBlob && token && tile.serialNumber) {
                     try {
@@ -622,16 +627,36 @@ function CameraTile({
                       if (aiRes.ok) {
                         const aiJson = await aiRes.json();
                         const r = aiJson?.data;
-                        if (r?.geminiEnabled && r.reason && !String(r.reason).includes('429')) {
-                          finalReason = `${anomaly.reason} · Gemini AI: ${r.reason}`;
-                          if (!cancelled) setAiStatusText(finalReason);
+                        const reasonText = String(r?.reason || '');
+                        const reasonLower = reasonText.toLowerCase();
+                        const geminiTransientError =
+                          reasonText.includes('429') ||
+                          reasonText.includes('503') ||
+                          reasonLower.includes('tạm bận') ||
+                          reasonLower.includes('không phân tích được');
+                        const geminiValid = r?.geminiEnabled && !geminiTransientError;
+                        if (geminiValid) {
+                          if (r.emergency === false && (Number(r.confidence) || 0) >= 55) {
+                            blockedByGemini = true;
+                            tracker.reset();
+                            if (!cancelled) {
+                              setAiStatusText(
+                                `Gemini AI xác nhận an toàn: ${r.reason || 'Sinh hoạt bình thường'}`
+                              );
+                            }
+                          } else if (reasonText) {
+                            finalReason = `${analysis.reason} · Gemini AI: ${reasonText}`;
+                            if (!cancelled) setAiStatusText(finalReason);
+                          }
                         }
                       }
                     } catch {
-                      // Fallback to MediaPipe reason if Gemini is busy
+                      // Fallback dùng kết quả MediaPipe + vận tốc khi Gemini bận
                     }
                   }
-                  if (!cancelled) {
+                  if (!cancelled && !blockedByGemini) {
+                    triggerNextClipRef.current = 'ALERT';
+                    flushRecorderRef.current?.();
                     onTriggerAnomalyRef.current?.(tileRef.current, {
                       isSimulated: false,
                       reason: finalReason,
@@ -639,8 +664,14 @@ function CameraTile({
                   }
                 }, 'image/jpeg', 0.65);
               }
+            } else if (analysis.pending) {
+              setAiStatusText(analysis.reason);
             } else if (landmarks) {
-              setAiStatusText('MediaPipe Pose AI: Tư thế bình thường');
+              setAiStatusText(
+                analysis.posture === 'SQUAT'
+                  ? 'MediaPipe Pose AI: Đang ngồi xổm (Bình thường)'
+                  : 'MediaPipe Pose AI: Tư thế bình thường'
+              );
             } else {
               setAiStatusText('MediaPipe Pose AI: Đang tìm người trong khung hình...');
             }
@@ -1276,7 +1307,6 @@ export default function CameraWall() {
     <>
       <PageHead
         title="Camera Wall — Giám sát Trực tiếp"
-        sub="Theo dõi luồng Camera các hộ gia đình theo lưới 2 cột và tự động đồng bộ sang App Gia đình"
       >
         <div className="row tight wrap">
           {focusedElder && (

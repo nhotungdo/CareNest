@@ -56,7 +56,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         ElderServiceImpl.class, ElderMedicalDocumentStorage.class, MedicalRecordParserService.class,
         MedicalSheetExportService.class, ElderMedicalRecordServiceImpl.class,
         CameraServiceImpl.class, com.carenest.backend.service.CameraStreamService.class, SmartwatchServiceImpl.class,
-        DevicePackageServiceImpl.class, VitalRecordServiceImpl.class,
+        DevicePackageServiceImpl.class, DeviceReturnInspectionServiceImpl.class, VitalRecordServiceImpl.class,
         AlertStreamServiceImpl.class, EmergencyAlertServiceImpl.class, ProblemSolvingServiceImpl.class,
         VerificationTemplateServiceImpl.class, ShiftHandoverServiceImpl.class, VoiceSupportServiceImpl.class,
         ReminderServiceImpl.class, CaregiverServiceImpl.class, CaregiverProfileServiceImpl.class,

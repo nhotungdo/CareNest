@@ -258,8 +258,12 @@ public class PackagePolicyAndRevenueServiceImpl implements PackagePolicyAndReven
 
         if (actor.role() == UserRole.FAMILY_MEMBER) {
             result.addAll(queryFinancialTransactions(
-                    "WHERE family_member_id = ? OR elder_id IN (SELECT elder_id FROM elder_guardians WHERE family_member_id = ?)",
-                    actor.id(), actor.id()));
+                    """
+                    WHERE family_member_id = ?
+                       OR elder_id IN (SELECT id FROM elders WHERE family_member_id = ?)
+                       OR elder_id IN (SELECT elder_id FROM elder_guardians WHERE family_member_id = ?)
+                    """,
+                    actor.id(), actor.id(), actor.id()));
         } else {
             result.addAll(queryFinancialTransactions("WHERE elder_id = ?", actor.id()));
         }
@@ -282,6 +286,9 @@ public class PackagePolicyAndRevenueServiceImpl implements PackagePolicyAndReven
 
         long totalGross = 0;
         long totalRefunds = 0;
+        long totalOperatingOutflow = 0;
+        long pendingInflow = 0;
+        long pendingOutflow = 0;
         long totalUpgradeFund = 0;
         long totalDepreciation = 0;
         int completed = 0;
@@ -294,9 +301,16 @@ public class PackagePolicyAndRevenueServiceImpl implements PackagePolicyAndReven
                 if ("INFLOW".equals(tx.direction())) {
                     totalGross += tx.netAmountVnd();
                     totalUpgradeFund += tx.upgradeFundVnd();
+                } else if ("OUTFLOW".equals(tx.direction())) {
+                    totalOperatingOutflow += tx.netAmountVnd();
                 }
             } else if ("PENDING".equals(tx.status())) {
                 pending++;
+                if ("INFLOW".equals(tx.direction())) {
+                    pendingInflow += tx.netAmountVnd();
+                } else {
+                    pendingOutflow += tx.netAmountVnd();
+                }
             } else if ("REFUNDED".equals(tx.status())) {
                 refunded++;
                 totalRefunds += tx.netAmountVnd();
@@ -305,11 +319,16 @@ public class PackagePolicyAndRevenueServiceImpl implements PackagePolicyAndReven
             }
         }
 
-        long netRevenue = totalGross - totalRefunds;
+        long totalOutflow = totalRefunds + totalOperatingOutflow;
+        long netRevenue = totalGross - totalOutflow;
         return new RevenueSummaryResponse(
                 totalGross,
                 totalRefunds,
+                totalOperatingOutflow,
+                totalOutflow,
                 netRevenue,
+                pendingInflow,
+                pendingOutflow,
                 totalUpgradeFund,
                 totalDepreciation,
                 all.size(),
@@ -338,8 +357,13 @@ public class PackagePolicyAndRevenueServiceImpl implements PackagePolicyAndReven
         String category = (req.category() == null || req.category().isBlank())
                 ? "DEVICE_PACKAGE"
                 : req.category().trim().toUpperCase(Locale.ROOT);
+        boolean defaultOutflowCategory = "SUPPLIER_PURCHASE".equals(category)
+                || "CAREGIVER_PAYOUT".equals(category)
+                || "OPERATIONAL_EXPENSE".equals(category);
         String direction = (req.direction() == null || req.direction().isBlank())
-                ? ("TRIAL_RETURN_REFUND".equals(category) ? "REFUND" : "INFLOW")
+                ? ("TRIAL_RETURN_REFUND".equals(category)
+                        ? "REFUND"
+                        : defaultOutflowCategory ? "OUTFLOW" : "INFLOW")
                 : req.direction().trim().toUpperCase(Locale.ROOT);
         String status = (req.status() == null || req.status().isBlank())
                 ? ("REFUND".equals(direction) ? "REFUNDED" : "COMPLETED")
@@ -370,12 +394,13 @@ public class PackagePolicyAndRevenueServiceImpl implements PackagePolicyAndReven
             accessoryDeduction = calc.accessoryDeductionVnd();
             upgradeFund = cfg.trialReturnFundShareVnd();
             net = calc.netRefundVnd();
-        } else if ("DEVICE_PACKAGE".equals(category) || "MONTHLY_SUBSCRIPTION".equals(category)) {
+        } else if ("INFLOW".equals(direction)
+                && ("DEVICE_PACKAGE".equals(category) || "MONTHLY_SUBSCRIPTION".equals(category))) {
             upgradeFund = Math.round(cfg.monthlyFeeVnd() * (cfg.upgradeFundRatePercent() / 100.0));
         }
 
         String id = UUID.randomUUID().toString();
-        String txCode = ("REFUND".equals(direction) ? "RET-" : "TX-")
+        String txCode = ("REFUND".equals(direction) ? "RET-" : "OUTFLOW".equals(direction) ? "CHI-" : "THU-")
                 + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
 
         jdbc.update("""

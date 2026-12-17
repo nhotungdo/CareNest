@@ -10,6 +10,7 @@ import { VoiceSupport } from './pages/VoiceSupport.jsx';
 import { ManagerHome, Approvals, Assignments, ElderlyManagement, Profiles, CaregiverFeedback } from './pages/Manager.jsx';
 import { ServiceCatalog } from './pages/ServiceCoordination.jsx';
 import Devices from './pages/Devices.jsx';
+import DeviceConditionManagement from './pages/DeviceConditionManagement.jsx';
 import Thresholds from './pages/Thresholds.jsx';
 import VitalsHistory from './pages/VitalsHistory.jsx';
 import OperationalReports from './pages/OperationalReports.jsx';
@@ -19,7 +20,6 @@ import { ShiftPlanner } from './pages/ShiftPlanner.jsx';
 import { VerificationTemplates } from './pages/VerificationTemplates.jsx';
 import { AdminHome, Accounts, RolesPermissions, ApiKeyManagement, SystemAuditLogs, Maintenance, AdminDeviceRequests, AiFeedback, Settings } from './pages/Admin.jsx';
 import AdminServicePackages from './pages/AdminServicePackages.jsx';
-import AdminDeviceManagement from './pages/AdminDeviceManagement.jsx';
 
 export default function App() {
   return (
@@ -44,6 +44,8 @@ export default function App() {
         <Route path="assignments" element={<Assignments />} />
         <Route path="service-catalog" element={<ServiceCatalog />} />
         <Route path="devices" element={<Devices />} />
+        <Route path="device-condition" element={<DeviceConditionManagement />} />
+        <Route path="device-inventory" element={<Navigate to="/manager/devices" replace />} />
         <Route path="thresholds" element={<Thresholds />} />
         <Route path="vitals" element={<VitalsHistory />} />
         <Route path="reports" element={<OperationalReports />} />
@@ -57,7 +59,7 @@ export default function App() {
         <Route path="accounts" element={<Accounts />} />
         <Route path="roles" element={<RolesPermissions />} />
         <Route path="packages" element={<AdminServicePackages />} />
-        <Route path="devices" element={<AdminDeviceManagement />} />
+        <Route path="devices" element={<Navigate to="/admin" replace />} />
         <Route path="api-keys" element={<ApiKeyManagement />} />
         <Route path="audit-logs" element={<SystemAuditLogs />} />
         <Route path="maintenance" element={<Maintenance />} />

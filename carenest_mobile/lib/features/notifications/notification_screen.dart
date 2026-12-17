@@ -7,6 +7,7 @@ import 'package:carenest_mobile/features/booking/care_booking_screen.dart';
 import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/features/camera/camera_screen.dart';
 import 'package:carenest_mobile/features/health/health_screen.dart';
+import 'package:carenest_mobile/features/package/transaction_history_screen.dart';
 import 'package:carenest_mobile/shared/widgets/bottom_nav_bar.dart';
 
 /// Màn hình Thông báo chuẩn Figma gốc (79:2191).
@@ -29,11 +30,12 @@ class NotificationScreen extends StatefulWidget {
 class _NotificationScreenState extends State<NotificationScreen> {
   String _filter = 'all'; // all | emergency | vital | payment
   bool _allRead = false;
-
   List<Map<String, dynamic>> _matchingNotices = [];
   Timer? _matchingRefresh;
   bool _loadingNotices = false;
   bool _matchingLoadFailed = false;
+  late Future<List<Map<String, dynamic>>> _careNotices;
+  late Future<List<Map<String, dynamic>>> _myNotifications;
 
   @override
   void initState() {
@@ -43,6 +45,10 @@ class _NotificationScreenState extends State<NotificationScreen> {
       const Duration(seconds: 15),
       (_) => _loadMatchingNotices(),
     );
+    _careNotices = widget.isSoloElder
+        ? Future<List<Map<String, dynamic>>>.value(const <Map<String, dynamic>>[])
+        : _loadCareNotices();
+    _myNotifications = _loadMyNotifications();
   }
 
   @override
@@ -50,6 +56,112 @@ class _NotificationScreenState extends State<NotificationScreen> {
     _matchingRefresh?.cancel();
     super.dispose();
   }
+
+  Future<List<Map<String, dynamic>>> _loadCareNotices() async {
+    final Map<String, dynamic> body =
+        await ApiClient.instance.get('/service-requests/care-notices');
+    final dynamic data = body['data'];
+    if (data is List) {
+      return data.whereType<Map<String, dynamic>>().toList();
+    }
+    return const <Map<String, dynamic>>[];
+  }
+
+  Future<List<Map<String, dynamic>>> _loadMyNotifications() async {
+    final Map<String, dynamic> body =
+        await ApiClient.instance.get('/notifications/my');
+    final dynamic data = body['data'];
+    if (data is List) {
+      return data.whereType<Map<String, dynamic>>().toList();
+    }
+    return const <Map<String, dynamic>>[];
+  }
+
+  Future<void> _refreshAll() async {
+    setState(() {
+      _careNotices = widget.isSoloElder
+          ? Future<List<Map<String, dynamic>>>.value(const <Map<String, dynamic>>[])
+          : _loadCareNotices();
+      _myNotifications = _loadMyNotifications();
+    });
+    await Future.wait<void>([
+      _loadMatchingNotices(),
+      _careNotices.then((_) {}, onError: (_) {}),
+      _myNotifications.then((_) {}, onError: (_) {}),
+    ]);
+  }
+
+  Future<void> _markAllRead() async {
+    setState(() => _allRead = true);
+    try {
+      await ApiClient.instance.post('/notifications/read-all');
+      if (mounted) {
+        setState(() => _myNotifications = _loadMyNotifications());
+      }
+    } catch (_) {
+      // Giữ trạng thái đã đọc trên UI ngay cả khi mạng chậm.
+    }
+  }
+
+  String _formatNoticeTime(dynamic raw) {
+    if (raw == null) return 'Mới cập nhật';
+    final DateTime? dt = DateTime.tryParse(raw.toString());
+    if (dt == null) return raw.toString();
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${two(dt.hour)}:${two(dt.minute)} · ${two(dt.day)}/${two(dt.month)}/${dt.year}';
+  }
+
+  Widget _careActivity() => FutureBuilder<List<Map<String, dynamic>>>(
+    future: _careNotices,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return TextButton(
+          onPressed: () => setState(() => _careNotices = _loadCareNotices()),
+          child: const Text('Tải lại thông báo chăm sóc'),
+        );
+      }
+      final List<Map<String, dynamic>> notices =
+          snapshot.data ?? const <Map<String, dynamic>>[];
+      if (notices.isEmpty) {
+        return const SizedBox.shrink();
+      }
+      return Column(
+        children: [
+          for (final item in notices)
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.volunteer_activism_outlined),
+                title: Text(
+                  item['type'] == 'COMPLETED'
+                      ? 'Đã hoàn thành ca chăm sóc'
+                      : 'Caregiver đã check-in',
+                ),
+                subtitle: Text(
+                  "${item['elderName'] ?? ''} · ${item['serviceName'] ?? ''}",
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () async {
+                  final String bookingId =
+                      item['bookingId']?.toString() ?? '';
+                  if (bookingId.isEmpty) return;
+                  await Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => CareBookingScreen(
+                        requestId: bookingId,
+                      ),
+                    ),
+                  );
+                  if (mounted) {
+                    setState(() => _careNotices = _loadCareNotices());
+                  }
+                },
+              ),
+            ),
+          const SizedBox(height: 8),
+        ],
+      );
+    },
+  );
 
   Future<void> _loadMatchingNotices() async {
     if (_loadingNotices) return;
@@ -111,6 +223,64 @@ class _NotificationScreenState extends State<NotificationScreen> {
       ),
     );
   }
+
+  Widget _refundAndPaymentNotices() =>
+      FutureBuilder<List<Map<String, dynamic>>>(
+        future: _myNotifications,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting &&
+              !snapshot.hasData) {
+            return const SizedBox.shrink();
+          }
+          if (snapshot.hasError) {
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: TextButton.icon(
+                onPressed: () =>
+                    setState(() => _myNotifications = _loadMyNotifications()),
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: const Text('Tải lại thông báo hoàn tiền'),
+              ),
+            );
+          }
+          final List<Map<String, dynamic>> items =
+              snapshot.data ?? const <Map<String, dynamic>>[];
+          if (items.isEmpty) {
+            return const SizedBox.shrink();
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final Map<String, dynamic> item in items) ...[
+                InkWell(
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const TransactionHistoryScreen(),
+                      ),
+                    );
+                  },
+                  borderRadius: BorderRadius.circular(20),
+                  child: _SimpleNoticeCard(
+                    icon: Icons.payments_outlined,
+                    iconBg: const Color(0xFFDCFCE7),
+                    iconColor: const Color(0xFF15803D),
+                    meta:
+                        '${_formatNoticeTime(item['createdAt'])} · Hoàn tiền thiết bị',
+                    metaColor: const Color(0xFF15803D),
+                    badgeText: item['isRead'] == true || _allRead
+                        ? 'Hoàn tiền thành công'
+                        : 'Mới · Đã hoàn tiền',
+                    title: item['title']?.toString() ?? 'Hoàn tiền thành công',
+                    body: item['body']?.toString() ?? '',
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+            ],
+          );
+        },
+      );
 
   void _jumpToTab(int tabIndex) {
     Navigator.of(context).maybePop();
@@ -180,7 +350,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
                         ),
                       ),
                       InkWell(
-                        onTap: () => setState(() => _allRead = true),
+                        onTap: _markAllRead,
                         borderRadius: BorderRadius.circular(99),
                         child: Container(
                           padding: const EdgeInsets.symmetric(
@@ -250,23 +420,29 @@ class _NotificationScreenState extends State<NotificationScreen> {
               ),
             ),
             Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 440),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (_filter == 'all') ...[
-                          for (final notice in _matchingNotices)
-                            _matchingNotice(notice),
-                          if (_matchingLoadFailed)
-                            TextButton(
-                              onPressed: _loadMatchingNotices,
-                              child: const Text('Tải lại thông báo đặt lịch'),
-                            ),
-                        ],
+              child: RefreshIndicator(
+                onRefresh: _refreshAll,
+                child: SingleChildScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.all(16),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 440),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (showPayment) _refundAndPaymentNotices(),
+                          if (!widget.isSoloElder && _filter == 'all')
+                            _careActivity(),
+                          if (_filter == 'all') ...[
+                            for (final notice in _matchingNotices)
+                              _matchingNotice(notice),
+                            if (_matchingLoadFailed)
+                              TextButton(
+                                onPressed: _loadMatchingNotices,
+                                child: const Text('Tải lại thông báo đặt lịch'),
+                              ),
+                          ],
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
@@ -629,6 +805,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
                     ),
                   ),
                 ),
+              ),
               ),
             ),
           ],

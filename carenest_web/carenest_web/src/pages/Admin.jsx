@@ -1843,7 +1843,7 @@ export function ApiKeyManagement() {
   return (
     <>
       <PageHead
-        title="Quản lý API Key (UC45)"
+        title="Quản lý API Key"
         sub="Quản lý khóa gọi dịch vụ ngoài của CareNest (GEMINI_API_KEY, GOOGLE_CLOUD_API_KEY): thêm khóa, thay khóa, kiểm tra kết nối và thu hồi khóa bị lộ"
       />
 
@@ -1902,7 +1902,7 @@ export function ApiKeyManagement() {
       >
         <Icon name="shield" size={20} />
         <div style={{ fontSize: 13 }}>
-          <b>Quy trình thay khóa an toàn khi khóa bị lộ (UC45):</b>{' '}
+          <b>Quy trình thay khóa an toàn khi khóa bị lộ:</b>{' '}
           (1) Tạo khóa mới trên Google AI Studio / Google Cloud Console rồi dán vào form bên dưới hoặc bấm <b>Thay khóa</b> {' '}
           (2) Bấm <b>Kiểm tra</b> để xác nhận Backend CareNest vẫn gọi được Gemini / Speech API {' '}
           (3) Bấm <b>Thu hồi</b> khóa cũ để vô hiệu hóa hoàn toàn khóa cũ.

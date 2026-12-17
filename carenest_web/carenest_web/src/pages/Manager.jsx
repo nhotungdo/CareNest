@@ -729,94 +729,6 @@ function EmergencyContactsEditor({ contacts, onChange }) {
   );
 }
 
-function QuickEmergencyModal({ elder, staffs, onSave }) {
-  const [contacts, setContacts] = useState(() => buildInitialContacts(elder));
-  const [assignedStaffId, setAssignedStaffId] = useState(elder.assignedStaffId || '');
-  const [profileStatus, setProfileStatus] = useState(elder.profileStatus || 'ACTIVE');
-  const [accountStatus, setAccountStatus] = useState(elder.accountStatus || 'ACTIVE');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-
-  const submit = async (e) => {
-    e.preventDefault();
-    setError('');
-    const valid = contacts
-      .map((c) => ({
-        name: c.name.trim(),
-        relationship: c.relationship.trim(),
-        phone: c.phone.replace(/\s+/g, '').trim(),
-        isPrimary: Boolean(c.isPrimary),
-        note: c.note.trim() || null,
-      }))
-      .filter((c) => c.name && c.phone);
-
-    if (valid.length === 0) {
-      return setError('Vui lòng nhập ít nhất 1 người liên hệ khẩn cấp có đủ Họ tên và Số điện thoại.');
-    }
-
-    const primary = valid.find((c) => c.isPrimary) || valid[0];
-    setBusy(true);
-    try {
-      await onSave(elder.id, {
-        localEmergencyPhone: primary.phone,
-        assignedStaffId,
-        profileStatus,
-        accountStatus,
-        emergencyContacts: valid,
-      });
-    } catch (err) {
-      setError(err?.message || 'Không thể lưu danh bạ liên hệ khẩn cấp.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <form className="form" onSubmit={submit}>
-      {error && <div className="alert-banner danger" role="alert"><Icon name="error" size={18} />{error}</div>}
-      <div className="info-box row between wrap">
-        <span>
-          Hồ sơ: <b>{elder.fullName}</b> · Địa chỉ cấp cứu: <b>{elder.homeAddress || 'Chưa cập nhật'}</b>
-        </span>
-        {elder.homeAddress && <GoogleMapLink address={elder.homeAddress} label="Google Map" />}
-      </div>
-      <EmergencyContactsEditor contacts={contacts} onChange={setContacts} />
-      <div className="section-divider">Phân công trực Camera & Trạng thái tài khoản</div>
-      <div className="grid-3">
-        <label>
-          Staff trực Camera phụ trách
-          <select value={assignedStaffId} onChange={(e) => setAssignedStaffId(e.target.value)}>
-            <option value="">— Chưa gán cố định —</option>
-            {staffs.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.fullName} ({s.staffCode})
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Trạng thái hồ sơ theo dõi
-          <select value={profileStatus} onChange={(e) => setProfileStatus(e.target.value)}>
-            <option value="ACTIVE">Đang theo dõi (ACTIVE)</option>
-            <option value="PENDING_VERIFY">Chờ xác minh</option>
-            <option value="INACTIVE">Tạm ngưng theo dõi</option>
-          </select>
-        </label>
-        <label>
-          Trạng thái tài khoản đăng nhập
-          <select value={accountStatus} onChange={(e) => setAccountStatus(e.target.value)}>
-            <option value="ACTIVE">Hoạt động (ACTIVE)</option>
-            <option value="LOCKED">Tạm khóa (LOCKED)</option>
-          </select>
-        </label>
-      </div>
-      <Button type="submit" variant="primary" icon="save" className="block big" disabled={busy}>
-        {busy ? 'Đang lưu...' : 'Lưu Liên hệ khẩn cấp & Trạng thái'}
-      </Button>
-    </form>
-  );
-}
-
 function ElderProfileModal({ existing, elders, staffs, onSave, onAddGuardian, onRemoveGuardian }) {
   const isEditing = Boolean(existing);
   const familyOptions = useMemo(() => {
@@ -1283,7 +1195,6 @@ export function ElderlyManagement() {
     staffs,
     createElderProfile,
     updateElderProfile,
-    patchElderManagement,
     addElderGuardian,
     removeElderGuardian,
     loading,
@@ -1352,24 +1263,6 @@ export function ElderlyManagement() {
             } else {
               await createElderProfile(payload);
             }
-            setModal(null);
-          }}
-        />
-      ),
-    });
-  };
-
-  const openQuickContacts = (elder) => {
-    setModal({
-      title: `Quản lý Liên hệ khẩn cấp: ${elder.fullName}`,
-      className: 'modal-wide',
-      content: (
-        <QuickEmergencyModal
-          key={`contacts-${elder.id}`}
-          elder={elder}
-          staffs={staffs}
-          onSave={async (id, payload) => {
-            await patchElderManagement(id, payload);
             setModal(null);
           }}
         />
@@ -1523,9 +1416,6 @@ export function ElderlyManagement() {
                     </Button>
                     <Button variant="outline" icon="medical_information" onClick={() => openMedicalRecords(e)}>
                       Bệnh án
-                    </Button>
-                    <Button variant="outline" icon="contact_phone" onClick={() => openQuickContacts(e)}>
-                      SĐT Khẩn
                     </Button>
                     <Button variant="primary" icon="edit" onClick={() => openCreateOrEdit(e)}>
                       Sửa hồ sơ

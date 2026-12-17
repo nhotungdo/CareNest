@@ -45,7 +45,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         ElderServiceImpl.class, ElderMedicalDocumentStorage.class, MedicalRecordParserService.class,
         MedicalSheetExportService.class, ElderMedicalRecordServiceImpl.class,
         CameraServiceImpl.class, com.carenest.backend.service.CameraStreamService.class,
-        SmartwatchServiceImpl.class, DevicePackageServiceImpl.class, VitalRecordServiceImpl.class,
+        SmartwatchServiceImpl.class, DevicePackageServiceImpl.class, DeviceReturnInspectionServiceImpl.class, VitalRecordServiceImpl.class,
         AlertStreamServiceImpl.class, EmergencyAlertServiceImpl.class, ProblemSolvingServiceImpl.class,
         VerificationTemplateServiceImpl.class, ShiftHandoverServiceImpl.class, VoiceSupportServiceImpl.class,
         ReminderServiceImpl.class, CaregiverServiceImpl.class, CaregiverProfileServiceImpl.class,
@@ -330,6 +330,10 @@ class DeviceAndVitalIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.inStockCameras").value(1))
                 .andExpect(jsonPath("$.data.inStockSmartwatches").value(1));
+
+        mvc.perform(get("/api/v1/device-inventory/export")
+                        .header("Authorization", bearer(MANAGER_ID, UserRole.MANAGER)))
+                .andExpect(status().isOk());
 
         mvc.perform(post("/api/v1/device-packages/purchase")
                         .header("Authorization", bearer(MANAGER_ID, UserRole.MANAGER))

@@ -6,6 +6,29 @@ import { useStore } from '../store.jsx';
 
 const MAX_EXCEL_SIZE = 5 * 1024 * 1024;
 
+function javaHashCode(str) {
+  let h = 0;
+  for (let i = 0; i < str.length; i += 1) {
+    h = (Math.imul(31, h) + str.charCodeAt(i)) | 0;
+  }
+  return h;
+}
+
+function formatShortUserId(id) {
+  const clean = String(id || '').trim();
+  if (!clean) return '';
+  const seqMatch = clean.match(/^e0{7}-0{4}-0{4}-0{4}-0*(\d+)$/i);
+  if (seqMatch) {
+    return `u${String(Number(seqMatch[1])).padStart(3, '0')}`;
+  }
+  const shortMatch = clean.match(/^u(\d+)$/i);
+  if (shortMatch) {
+    return `u${String(Number(shortMatch[1])).padStart(3, '0')}`;
+  }
+  const mod = (((javaHashCode(clean.toLowerCase()) % 900) + 900) % 900) + 100;
+  return `u${mod}`;
+}
+
 function downloadBlob(blob, filename) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -58,7 +81,7 @@ function inferDeviceType(rawType, modelName, serial) {
 
 const NAME_ALIASES = ['ten', 'ten thiet bi', 'model', 'model name', 'name', 'device name', 'thiet bi'];
 const SERIAL_ALIASES = ['seri', 'serial', 'ma serial', 'ma seri', 'serial number', 'serial_number', 'so seri'];
-const ID_ALIASES = ['id', 'id ho so', 'ma ho so', 'elder id', 'elder_id', 'ho so', 'ho so nguoi dung', 'user id', 'id nguoi dung'];
+const ID_ALIASES = ['id', 'id ho so', 'id ho so nguoi dung', 'ma ho so', 'elder id', 'elder_id', 'ho so', 'ho so nguoi dung', 'user id', 'id nguoi dung'];
 const TYPE_ALIASES = ['loai', 'loai thiet bi', 'type', 'device type', 'device_type'];
 
 function parseCsvRows(text) {
@@ -96,19 +119,27 @@ function DeviceEditModal({ item, elders, onSave, onClose }) {
   const [deviceType, setDeviceType] = useState(item?.deviceType || 'CAMERA');
   const [serialNumber, setSerialNumber] = useState(item?.serialNumber || '');
   const [modelName, setModelName] = useState(item?.modelName || '');
-  const [assignedElderId, setAssignedElderId] = useState(item?.assignedElderId || '');
+  const [assignedElderId, setAssignedElderId] = useState(() =>
+    item?.assignedElderId ? formatShortUserId(item.assignedElderId) : ''
+  );
   const [inventoryStatus, setInventoryStatus] = useState(item?.inventoryStatus || 'IN_STOCK');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  const matchedElder = useMemo(
-    () => elders.find((e) => e.id === assignedElderId.trim()),
-    [elders, assignedElderId]
-  );
+  const matchedElder = useMemo(() => {
+    const raw = assignedElderId.trim().toLowerCase();
+    if (!raw) return undefined;
+    const shortNorm = /^u\d+$/i.test(raw) ? formatShortUserId(raw).toLowerCase() : '';
+    return elders.find(
+      (e) =>
+        String(e.id).toLowerCase() === raw ||
+        (shortNorm && formatShortUserId(e.id).toLowerCase() === shortNorm)
+    );
+  }, [elders, assignedElderId]);
 
   const handleElderSelect = (nextId) => {
     setAssignedElderId(nextId);
-    if (nextId) {
+    if (nextId.trim()) {
       if (inventoryStatus === 'IN_STOCK') setInventoryStatus('ASSIGNED');
     } else if (inventoryStatus === 'ASSIGNED') {
       setInventoryStatus('IN_STOCK');
@@ -119,7 +150,7 @@ function DeviceEditModal({ item, elders, onSave, onClose }) {
     e.preventDefault();
     const cleanSerial = serialNumber.trim();
     const cleanModel = modelName.trim();
-    const cleanElderId = assignedElderId.trim();
+    const cleanElderId = matchedElder ? matchedElder.id : assignedElderId.trim();
     if (!cleanSerial) {
       setError('Vui lòng nhập mã Serial.');
       return;
@@ -191,19 +222,22 @@ function DeviceEditModal({ item, elders, onSave, onClose }) {
             onChange={(e) => handleElderSelect(e.target.value)}
           >
             <option value="">-- Chưa gán hồ sơ (Trong kho) --</option>
-            {elders.map((elder) => (
-              <option key={elder.id} value={elder.id}>
-                {elder.fullName} · {elder.phone || 'Chưa có SĐT'} ({elder.id})
-              </option>
-            ))}
+            {elders.map((elder) => {
+              const shortId = formatShortUserId(elder.id);
+              return (
+                <option key={elder.id} value={shortId}>
+                  {elder.fullName} · {elder.phone || 'Chưa có SĐT'} ({shortId})
+                </option>
+              );
+            })}
           </select>
         </label>
         <label>
-          ID hồ sơ người dùng (Elder ID)
+          ID hồ sơ người dùng (VD: u001)
           <input
             value={assignedElderId}
             onChange={(e) => handleElderSelect(e.target.value)}
-            placeholder="Nhập hoặc chọn UUID hồ sơ người dùng (để trống nếu chưa gán)"
+            placeholder="Nhập u001 hoặc chọn hồ sơ (để trống nếu chưa gán)"
           />
         </label>
         {assignedElderId.trim() && (
@@ -239,10 +273,15 @@ function DeviceExcelImportModal({ elders, existingItems = [], onImported }) {
   const [rows, setRows] = useState([]);
   const [parseError, setParseError] = useState('');
   const [importing, setImporting] = useState(false);
+  const [totalCostVnd, setTotalCostVnd] = useState('');
+  const [supplierNote, setSupplierNote] = useState('');
 
   const elderMap = useMemo(() => {
     const map = new Map();
-    elders.forEach((e) => map.set(String(e.id).toLowerCase(), e));
+    elders.forEach((e) => {
+      map.set(String(e.id).toLowerCase(), e);
+      map.set(formatShortUserId(e.id).toLowerCase(), e);
+    });
     return map;
   }, [elders]);
 
@@ -337,7 +376,10 @@ function DeviceExcelImportModal({ elders, existingItems = [], onImported }) {
 
         let matchedElder = null;
         if (rawId) {
-          matchedElder = elderMap.get(rawId.toLowerCase()) || null;
+          const lookupKey = /^u\d+$/i.test(rawId)
+            ? formatShortUserId(rawId).toLowerCase()
+            : rawId.toLowerCase();
+          matchedElder = elderMap.get(lookupKey) || elderMap.get(rawId.toLowerCase()) || null;
           if (!matchedElder) {
             errors.push(`Không tìm thấy hồ sơ người dùng ứng với ID "${rawId}"`);
           }
@@ -374,6 +416,7 @@ function DeviceExcelImportModal({ elders, existingItems = [], onImported }) {
     setImporting(true);
     setParseError('');
     try {
+      const parsedCost = Number(String(totalCostVnd || '').replace(/[^\d]/g, '')) || 0;
       const payload = {
         items: validRows.map((r) => ({
           deviceType: r.deviceType,
@@ -381,9 +424,11 @@ function DeviceExcelImportModal({ elders, existingItems = [], onImported }) {
           modelName: r.modelName,
           assignedElderId: r.assignedElderId || null,
         })),
+        totalCostVnd: parsedCost > 0 ? parsedCost : null,
+        supplierNote: supplierNote.trim() || null,
       };
       const res = await carenestApi.importDeviceInventory(payload);
-      onImported(res);
+      onImported(res, parsedCost > 0);
     } catch (err) {
       setParseError(err?.message || 'Lỗi khi nhập danh sách thiết bị lên máy chủ.');
       setImporting(false);
@@ -472,7 +517,7 @@ function DeviceExcelImportModal({ elders, existingItems = [], onImported }) {
                     {r.matchedElder ? (
                       <div>
                         <b>{r.matchedElder.fullName}</b>
-                        <small style={{ display: 'block', opacity: 0.7 }}>{r.matchedElder.id}</small>
+                        <small style={{ display: 'block', opacity: 0.7 }}>{formatShortUserId(r.matchedElder.id)}</small>
                       </div>
                     ) : r.assignedElderId ? (
                       <small className="danger-text">{r.assignedElderId}</small>
@@ -495,6 +540,28 @@ function DeviceExcelImportModal({ elders, existingItems = [], onImported }) {
               ))}
             </Table>
           </div>
+
+          <div className="grid-2 form" style={{ marginTop: 4 }}>
+            <label>
+              Tổng tiền chi nhập lô thiết bị (VNĐ - tùy chọn)
+              <input
+                type="number"
+                min={0}
+                step={100000}
+                value={totalCostVnd}
+                onChange={(e) => setTotalCostVnd(e.target.value)}
+                placeholder="VD: 15000000 (tự ghi nhận vào Dòng tiền đi)"
+              />
+            </label>
+            <label>
+              Ghi chú hóa đơn nhà cung cấp (tùy chọn)
+              <input
+                value={supplierNote}
+                onChange={(e) => setSupplierNote(e.target.value)}
+                placeholder="VD: Nhập lô Cam + Watch đợt tháng 12"
+              />
+            </label>
+          </div>
         </>
       )}
 
@@ -512,7 +579,7 @@ function DeviceExcelImportModal({ elders, existingItems = [], onImported }) {
   );
 }
 
-export default function AdminDeviceManagement() {
+export default function AdminDeviceManagement({ tabBar = null }) {
   const { match, notify, setModal } = useStore();
   const [inventory, setInventory] = useState(null);
   const [elders, setElders] = useState([]);
@@ -562,7 +629,8 @@ export default function AdminDeviceManagement() {
         item.deviceType,
         item.inventoryStatus,
         item.assignedElderName || '',
-        item.assignedElderId || ''
+        item.assignedElderId || '',
+        formatShortUserId(item.assignedElderId)
       );
     });
   }, [inventory, typeFilter, statusFilter, match]);
@@ -600,10 +668,14 @@ export default function AdminDeviceManagement() {
         <DeviceExcelImportModal
           elders={elders}
           existingItems={inventory?.items || []}
-          onImported={(res) => {
+          onImported={(res, recordedCost) => {
             if (res?.summary) setInventory(res.summary);
             setModal(null);
-            notify(`Import thành công ${res?.createdCount ?? 0} thiết bị mới vào kho.`);
+            notify(
+              recordedCost
+                ? `Import thành công ${res?.createdCount ?? 0} thiết bị mới, đã sinh ID & ghi nhận dòng tiền chi.`
+                : `Import thành công ${res?.createdCount ?? 0} thiết bị mới và tự động sinh ID.`
+            );
           }}
         />
       ),
@@ -644,9 +716,6 @@ export default function AdminDeviceManagement() {
         sub="Quản lý kho Camera AI, Smartwatch AI, import danh sách Excel từ nhà cung cấp và gắn Serial với ID hồ sơ người dùng"
       >
         <div className="row wrap" style={{ gap: 8 }}>
-          <Button variant="outline" icon="add" onClick={() => openEditModal(null)}>
-            Thêm thiết bị
-          </Button>
           <Button
             variant="primary"
             icon="download"
@@ -661,6 +730,8 @@ export default function AdminDeviceManagement() {
           </Button>
         </div>
       </PageHead>
+
+      {tabBar}
 
       <div className="stack">
         <div className="grid-2 start">
@@ -715,9 +786,6 @@ export default function AdminDeviceManagement() {
                 <option value="ASSIGNED">Đã cấp phát (ASSIGNED)</option>
                 <option value="MAINTENANCE">Bảo trì (MAINTENANCE)</option>
               </select>
-              <Button variant="soft" icon="refresh" disabled={invLoading} onClick={loadData}>
-                {invLoading ? 'Đang tải...' : 'Làm mới'}
-              </Button>
             </div>
           </div>
 
@@ -773,7 +841,9 @@ export default function AdminDeviceManagement() {
                     {item.assignedElderName ? (
                       <div>
                         <b>{item.assignedElderName}</b>
-                        <small style={{ display: 'block', opacity: 0.7 }}>{item.assignedElderId}</small>
+                        <small style={{ display: 'block', opacity: 0.7 }} title={item.assignedElderId}>
+                          {formatShortUserId(item.assignedElderId)}
+                        </small>
                       </div>
                     ) : (
                       <small>Chưa gán</small>
