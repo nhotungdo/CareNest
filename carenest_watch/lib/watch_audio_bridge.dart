@@ -47,6 +47,16 @@ class WatchAudioBridge {
     }
   }
 
+  /// Ghi âm WAV 16kHz trực tiếp từ micro đồng hồ khi thiết bị không có RecognitionService.
+  /// Trả về `null` nếu thiết bị/test không hỗ trợ ghi âm, mảng rỗng nếu im lặng.
+  Future<Uint8List?> recordAudioWav() async {
+    try {
+      return await _channel.invokeMethod<Uint8List>('recordAudio');
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> stopListening() async {
     try {
       await _channel.invokeMethod<void>('stopListening');

@@ -13,10 +13,6 @@ import lombok.Setter;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
-@Entity
-@Table(name = "permissions", uniqueConstraints = {
-        @UniqueConstraint(name = "uk_permissions_role_path", columnNames = {"role_code", "page_path"})
-})
 @Getter
 @Setter
 public class Permission {

@@ -611,10 +611,10 @@ export default function AdminDeviceManagement({ tabBar = null }) {
   }, []);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
+    const timer = window.setTimeout(() => {
       loadData();
     }, 0);
-    return () => clearTimeout(timer);
+    return () => window.clearTimeout(timer);
   }, [loadData]);
 
   const filteredInventory = useMemo(() => {

@@ -18,8 +18,6 @@ import lombok.Setter;
 
 @Getter
 @Setter
-@Entity
-@Table(name = "voice_support_messages")
 public class VoiceSupportMessage {
     @Id
     @Column(columnDefinition = "CHAR(36)")

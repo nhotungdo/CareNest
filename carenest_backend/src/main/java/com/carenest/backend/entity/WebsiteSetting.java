@@ -8,8 +8,6 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UuidGenerator;
 import org.hibernate.type.SqlTypes;
 
-@Entity
-@Table(name = "website_settings")
 @Getter
 @Setter
 public class WebsiteSetting {

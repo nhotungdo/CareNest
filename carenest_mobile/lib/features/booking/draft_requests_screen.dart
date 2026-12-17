@@ -1,10 +1,7 @@
 import 'package:carenest_mobile/core/constants/app_colors.dart';
-import 'package:carenest_mobile/core/constants/app_text_styles.dart';
 import 'package:carenest_mobile/core/network/api_client.dart';
 import 'package:carenest_mobile/features/booking/care_booking_screen.dart';
 import 'package:flutter/material.dart';
-
-import 'job_history_screen.dart';
 
 const _path = '/service-requests';
 const _pending = 'DRAFT_WAITING_FAMILY';
@@ -68,17 +65,6 @@ class _DraftRequestsScreenState extends State<DraftRequestsScreen> {
       appBar: AppBar(
         title: const Text('Yêu cầu chăm sóc'),
         backgroundColor: AppColors.card,
-        actions: [
-          IconButton(
-            tooltip: 'Lịch sử chăm sóc',
-            icon: const Icon(Icons.history),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => JobHistoryScreen(client: _client, family: true),
-              ),
-            ),
-          ),
-        ],
       ),
       bottomNavigationBar: SafeArea(
         minimum: const EdgeInsets.all(16),
@@ -227,8 +213,9 @@ class _DraftDetailState extends State<_DraftDetail> {
             ),
             FilledButton(
               onPressed: () {
-                if (formKey.currentState!.validate())
+                if (formKey.currentState!.validate()) {
                   Navigator.pop(context, input.trim());
+                }
               },
               child: const Text('Xác nhận từ chối'),
             ),
@@ -247,7 +234,7 @@ class _DraftDetailState extends State<_DraftDetail> {
         body: {
           'version': draft['version'],
           'decision': approve ? 'APPROVE' : 'REJECT',
-          if (reason != null) 'reason': reason,
+          'reason': ?reason,
         },
       );
       if (!mounted) return;
@@ -279,10 +266,11 @@ class _DraftDetailState extends State<_DraftDetail> {
         setState(() => _message = error.message);
       }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(
           () => _message = 'Không lưu được quyết định. Vui lòng thử lại.',
         );
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -319,31 +307,12 @@ class _DraftDetailState extends State<_DraftDetail> {
             );
           }
           final draft = snapshot.requireData;
-          final status = draft['status'];
-          final reviewable = draft['reviewable'] == true;
-          final bookingAction = switch (status) {
-            'COMPLETED' when reviewable => (
-              Icons.star_outline,
-              'Đánh giá dịch vụ',
-            ),
-            'IN_PROGRESS' => (Icons.timeline, 'Theo dõi tiến độ'),
-            'FAMILY_APPROVED' || 'ASSIGNED' || 'COMPLETED' => (
-              Icons.receipt_long_outlined,
-              'Xem chi tiết booking',
-            ),
-            _ => null,
-          };
           return Column(
             children: [
               Expanded(
                 child: ListView(
                   padding: const EdgeInsets.all(16),
                   children: [
-                    const Text(
-                      'Thông tin yêu cầu',
-                      style: AppTextStyles.heading2,
-                    ),
-                    const SizedBox(height: 8),
                     _RequestCard(request: draft),
                     if (draft['rejectionReason'] != null)
                       Padding(
@@ -366,32 +335,25 @@ class _DraftDetailState extends State<_DraftDetail> {
                   ],
                 ),
               ),
-              if (bookingAction != null)
-                Material(
-                  color: AppColors.card,
-                  child: SafeArea(
-                    top: false,
-                    minimum: const EdgeInsets.all(16),
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          minimumSize: const Size.fromHeight(48),
+              if ([
+                'FAMILY_APPROVED',
+                'ASSIGNED',
+                'IN_PROGRESS',
+                'COMPLETED',
+              ].contains(draft['status']))
+                SafeArea(
+                  top: false,
+                  minimum: const EdgeInsets.all(16),
+                  child: FilledButton(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => CareBookingScreen(
+                          requestId: widget.id,
+                          client: widget.client,
                         ),
-                        onPressed: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => CareBookingScreen(
-                              requestId: widget.id,
-                              client: widget.client,
-                              focusRating: reviewable,
-                            ),
-                          ),
-                        ),
-                        icon: Icon(bookingAction.$1),
-                        label: Text(bookingAction.$2),
                       ),
                     ),
+                    child: const Text('Mở booking'),
                   ),
                 ),
               if (draft['status'] == _pending)

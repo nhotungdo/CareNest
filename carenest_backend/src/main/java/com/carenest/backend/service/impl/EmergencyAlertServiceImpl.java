@@ -134,6 +134,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
      * Xem chi tiết một cảnh báo: tổng hợp thông tin người cao tuổi, SĐT người thân, thiết bị Camera (ẩn RTSP bí mật),
      * chỉ số sinh tồn Đồng hồ AI mới nhất và lịch sử xử lý ProblemSolving.
      */
+    /** Lấy chi tiết đầy đủ một sự cố (hồ sơ người cao tuổi, sinh tồn, xác minh 1 lần, log điều phối 115) cho Staff & Guardian. */
     @Override
     public EmergencyAlertDetailResponse getDetail(CustomUserDetails actor, String id) {
         EmergencyAlert alert = repository.findById(id).orElseThrow(ResourceNotFoundException::new);
@@ -213,6 +214,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
 
         Staff assigned = alert.getAssignedStaff();
         Staff ackStaff = latestLock == null ? null : latestLock.getStaff();
+        ProblemSolvingAction latestAction = latestLock == null ? null : latestLock.getActionTaken();
         return new EmergencyAlertDetailResponse(
                 alert.getId(),
                 alert.getTriggerSource(),
@@ -234,7 +236,8 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
                 vitalSummary,
                 solvingResponses,
                 activeVerification,
-                dispatchLogResponses);
+                dispatchLogResponses,
+                latestAction);
     }
 
     /**
@@ -245,7 +248,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
     @Override
     @Transactional
     public EmergencyAlertResponse triggerSos(CustomUserDetails actor, SosTriggerRequest request) {
-        if (actor.role() == UserRole.FAMILY_MEMBER) {
+        if (actor.role() == UserRole.FAMILY_MEMBER || actor.role() == UserRole.ELDER) {
             access.requireElderAccess(actor, request.elderId());
         } else if (actor.role() != UserRole.STAFF && actor.role() != UserRole.MANAGER) {
             throw new ForbiddenException();
@@ -280,7 +283,8 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
         alert.setAlertStatus(AlertStatus.NEW);
         alert.setWatchVoiceAsked(Boolean.TRUE.equals(request.watchVoiceAsked())
                 || source == AlertTriggerSource.NO_RESPONSE);
-        alert.setElderRespondedOnWatch(Boolean.TRUE.equals(request.elderRespondedOnWatch()));
+        // Cờ elderRespondedOnWatch chỉ chuyển sang true sau khi người cao tuổi thực sự phản hồi xác minh (verify-reply).
+        alert.setElderRespondedOnWatch(false);
         alert.setOccurrenceCount(1);
         alert.setLastTriggeredAt(now);
         alert.setIsSimulated(Boolean.TRUE.equals(request.isSimulated()));
@@ -304,6 +308,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
      * Nhân viên trực tiếp nhận xử lý cảnh báo (Acknowledge): chuyển trạng thái NEW → PROCESSING và tạo bản ghi
      * khóa trong bảng problem_solvings; từ chối (409) nếu đã có nhân viên khác tiếp nhận trước đó.
      */
+    /** Staff tiếp nhận xử lý cảnh báo (khóa quyền sở hữu chống 2 Staff tranh nhau) và bắn SSE cập nhật thời gian thực. */
     @Override
     @Transactional
     public EmergencyAlertResponse acknowledge(CustomUserDetails actor, String id) {
@@ -363,6 +368,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
      * Tự động tiếp nhận khóa nếu chưa khóa, chặn trùng lặp (409) nếu đã gửi xác minh trước đó,
      * lưu bộ câu hỏi vào problem_solvings và phát sự kiện SSE alert.verification_sent.
      */
+    /** Gửi mẫu câu hỏi xác minh 1 lần (UC-17) xuống đồng hồ Wear OS để phát TTS tiếng Việt. */
     @Override
     @Transactional
     public PendingVerificationResponse sendVoiceVerification(
@@ -405,7 +411,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
         if (elderId == null || elderId.isBlank()) {
             throw new BadRequestException("elderId is required");
         }
-        if (actor.role() == UserRole.FAMILY_MEMBER) {
+        if (actor.role() == UserRole.FAMILY_MEMBER || actor.role() == UserRole.ELDER) {
             access.requireElderAccess(actor, elderId);
         } else if (actor.role() != UserRole.STAFF && actor.role() != UserRole.MANAGER) {
             throw new ForbiddenException();
@@ -424,12 +430,13 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
      * Ghi nhận phản hồi xác minh từ đồng hồ (SAFE / NEED_HELP / NO_REPLY),
      * cập nhật trạng thái xác minh và phát sự kiện SSE alert.verified tức thời về màn hình Staff.
      */
+    /** Ghi nhận phản hồi giọng nói từ đồng hồ người cao tuổi (hoặc trạng thái NO_REPLY) và bắn SSE về Web Staff. */
     @Override
     @Transactional
     public PendingVerificationResponse replyVoiceVerification(
             CustomUserDetails actor, String alertId, VoiceVerificationReplyRequest request) {
         EmergencyAlert alert = repository.findById(alertId).orElseThrow(ResourceNotFoundException::new);
-        if (actor.role() == UserRole.FAMILY_MEMBER) {
+        if (actor.role() == UserRole.FAMILY_MEMBER || actor.role() == UserRole.ELDER) {
             access.requireElderAccess(actor, alert.getElder().getId());
         } else if (actor.role() != UserRole.STAFF && actor.role() != UserRole.MANAGER) {
             throw new ForbiddenException();
@@ -475,6 +482,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
      * Điều phối cấp cứu 115 & thông báo người giám hộ: ghi nhật ký vào emergency_dispatch_logs,
      * đánh dấu đã điều phối/liên hệ người giám hộ trong problem_solvings và phát SSE alert.dispatched.
      */
+    /** Ghi nhận điều phối cấp cứu 115 (UC-18), lưu log vào emergency_dispatch_logs & kích hoạt cảnh báo tới Mobile Guardian. */
     @Override
     @Transactional
     public EmergencyDispatchLogResponse dispatchEmergency(
@@ -537,6 +545,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
      * Đóng sự cố (RESOLVED hoặc đánh dấu FALSE_ALARM): kiểm tra quyền khóa của Staff đang xử lý,
      * bắt buộc lý do/ghi chú khi đánh dấu báo động giả, lưu vào problem_solvings và phát SSE.
      */
+    /** Chốt kết luận và đóng cảnh báo (RESOLVED hoặc FALSE_ALARM — UC-19), bắn SSE rời khỏi hàng đợi đang mở. */
     @Override
     @Transactional
     public EmergencyAlertResponse resolve(CustomUserDetails actor, String id, ResolveAlertRequest request) {
@@ -562,6 +571,12 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
             String note = trimOrNull(request == null ? null : request.resolutionNote());
             if (reason == null && note == null) {
                 throw new BadRequestException("False alarm reason or resolution note is required");
+            }
+        } else if (resolvedAction == ProblemSolvingAction.DANGEROUS_CONFIRMED
+                || resolvedAction == ProblemSolvingAction.FIRST_AID_GUIDE) {
+            String note = trimOrNull(request == null ? null : request.resolutionNote());
+            if (note == null) {
+                throw new BadRequestException("Vui lòng nhập ghi chú chi tiết khi kết luận trường hợp nguy hiểm");
             }
         }
 
@@ -713,13 +728,16 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
      * Ánh xạ thông tin kết quả xử lý (hành động, đã gọi gia đình/115, lý do báo động giả, đo lại thiết bị, ghi chú).
      */
     private void applyResolution(ProblemSolving ps, ResolveAlertRequest request) {
-        ps.setActionTaken(request == null || request.actionTaken() == null
-                ? ProblemSolvingAction.VERIFYING : request.actionTaken());
+        ProblemSolvingAction nextAction = request == null || request.actionTaken() == null
+                ? ProblemSolvingAction.VERIFYING : request.actionTaken();
+        ps.setActionTaken(nextAction);
         if (request != null && request.familyContacted() != null) {
-            ps.setFamilyContacted(request.familyContacted());
+            ps.setFamilyContacted(Boolean.TRUE.equals(ps.getFamilyContacted()) || Boolean.TRUE.equals(request.familyContacted()));
         }
-        if (request != null && request.emergencyDispatched() != null) {
-            ps.setEmergencyDispatched(request.emergencyDispatched());
+        if (nextAction == ProblemSolvingAction.DISPATCH_AMBULANCE) {
+            ps.setEmergencyDispatched(true);
+        } else if (request != null && request.emergencyDispatched() != null) {
+            ps.setEmergencyDispatched(Boolean.TRUE.equals(ps.getEmergencyDispatched()) || Boolean.TRUE.equals(request.emergencyDispatched()));
         }
         if (request != null && request.resolutionNote() != null) {
             ps.setResolutionNote(trimOrNull(request.resolutionNote()));

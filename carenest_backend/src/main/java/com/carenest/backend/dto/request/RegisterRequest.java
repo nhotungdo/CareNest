@@ -41,12 +41,14 @@ public record RegisterRequest(
         @Pattern(regexp = "^(|0\\d{9})$", message = "Số điện thoại người giám hộ thứ 2 phải bắt đầu bằng số 0 và gồm 10 chữ số")
         String secondaryGuardianPhone,
         @Size(max = 72) String secondaryGuardianPassword,
-        @Size(max = 50) String secondaryGuardianRelationship) {
+        @Size(max = 50) String secondaryGuardianRelationship,
+        @Pattern(regexp = "^(|0\\d{9})$", message = "Số điện thoại người cao tuổi phải bắt đầu bằng số 0 và gồm 10 chữ số")
+        String elderPhone) {
 
     public RegisterRequest(String fullName, String phone, String password, UserRole accountType, String otpCode) {
         this(fullName, phone, password, accountType, otpCode,
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null);
+                null, null, null, null, null);
     }
 
     @Override

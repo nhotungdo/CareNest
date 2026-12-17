@@ -11,10 +11,6 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UuidGenerator;
 import org.hibernate.type.SqlTypes;
 
-@Entity
-@Table(name = "verification_question_templates", indexes = {
-        @Index(name = "idx_vqt_source_order", columnList = "trigger_source, sort_order")
-})
 @Getter
 @Setter
 @DynamicInsert

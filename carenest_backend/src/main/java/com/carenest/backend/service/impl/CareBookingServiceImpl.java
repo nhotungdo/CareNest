@@ -16,12 +16,15 @@ import com.carenest.backend.repository.CatalogServiceRepository;
 import com.carenest.backend.repository.ServiceRequestRepository;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.CareBookingService;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.env.Environment;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,6 +38,16 @@ public class CareBookingServiceImpl implements CareBookingService {
     private final BookingPaymentAttemptRepository payments;
     private final Environment environment;
     private final ElderRepository elders;
+    private final ApplicationEventPublisher events;
+
+    @Override
+    public List<MatchingNotice> matchingNotices(CustomUserDetails actor) {
+        requireFamily(actor);
+        return requests.findMatchingNotices(actor.id(), PageRequest.of(0, 50)).stream()
+                .map(r -> new MatchingNotice(r.getId(), r.getServiceName(), r.getRequestedTime(),
+                        r.getMatchingWarnedAt(), r.getMatchingFailedAt()))
+                .toList();
+    }
 
     @Override
     public List<ServiceOption> catalog(CustomUserDetails actor) {
@@ -50,7 +63,9 @@ public class CareBookingServiceImpl implements CareBookingService {
         requireFamily(actor);
         var request = requests.findByIdAndFamilyMember_IdAndElder_FamilyMember_Id(id, actor.id(), actor.id())
                 .orElseThrow(ResourceNotFoundException::new);
-        requireApproved(request);
+        if (request.getStatus() != ServiceRequestStatus.IN_PROGRESS || request.getPaidAt() == null) {
+            requireApproved(request);
+        }
         return view(request, latest(id), now());
     }
 
@@ -75,7 +90,7 @@ public class CareBookingServiceImpl implements CareBookingService {
                 || !request.getRequestedTime().equals(input.startsAt())) {
             throw new ConflictException("Dịch vụ và giờ thực hiện phải khớp yêu cầu đã duyệt.");
         }
-        var service = validateConfirmation(input, time);
+        var service = validateConfirmation(input, time, request);
         return confirmBooking(request, input, service, time);
     }
 
@@ -87,7 +102,7 @@ public class CareBookingServiceImpl implements CareBookingService {
         var elder = elders.findByIdAndFamilyMember_Id(elderId, actor.id())
                 .orElseThrow(ResourceNotFoundException::new);
         var time = now();
-        var service = validateConfirmation(input, time);
+        var service = validateConfirmation(input, time, null);
         var request = new ServiceRequest();
         request.setElder(elder);
         request.setFamilyMember(elder.getFamilyMember());
@@ -101,16 +116,44 @@ public class CareBookingServiceImpl implements CareBookingService {
                 : catalog.resolveRequestService(request.getServiceName()).orElse(null);
     }
 
-    private CatalogService validateConfirmation(Confirmation input, LocalDateTime time) {
+    private CatalogService validateConfirmation(Confirmation input, LocalDateTime time, ServiceRequest existing) {
         var service = catalog.findForUpdate(input.catalogServiceId()).orElseThrow(ResourceNotFoundException::new);
-        if (!service.isActive() || service.getPriceVnd() != input.priceVnd()
+        Integer agreedMinutes = customDurationMinutes(existing);
+        if (agreedMinutes != null) {
+            long expectedPrice = calculatePriceForDuration(service, agreedMinutes);
+            if (!service.isActive() || agreedMinutes.intValue() != input.durationMinutes()
+                    || expectedPrice != input.priceVnd()) {
+                throw new ConflictException("Dịch vụ, giá hoặc thời lượng đã thay đổi. Vui lòng tải lại.");
+            }
+        } else if (!service.isActive() || service.getPriceVnd() != input.priceVnd()
                 || service.getDurationMinutes() != input.durationMinutes()) {
             throw new ConflictException("Dịch vụ, giá hoặc thời lượng đã thay đổi. Vui lòng tải lại.");
         }
-        if (!input.startsAt().isAfter(time)) {
-            throw new BadRequestException("Giờ bắt đầu phải ở trong tương lai.");
+        if (input.startsAt().isBefore(time.withNano(0).plusHours(2))) {
+            throw new BadRequestException("Vui lòng đặt lịch trước giờ chăm sóc ít nhất 2 giờ.");
         }
         return service;
+    }
+
+    public static long calculatePriceForDuration(CatalogService service, int durationMinutes) {
+        int baseMinutes = Math.max(1, service.getDurationMinutes());
+        if (durationMinutes == baseMinutes) {
+            return service.getPriceVnd();
+        }
+        double raw = service.getPriceVnd() * (durationMinutes / (double) baseMinutes);
+        return Math.max(1000L, Math.round(raw / 1000.0) * 1000L);
+    }
+
+    private Integer customDurationMinutes(ServiceRequest request) {
+        if (request == null || request.getScheduledEnd() == null || request.getRequestedTime() == null
+                || request.getBookedPriceVnd() == null) {
+            return null;
+        }
+        long mins = Duration.between(request.getRequestedTime(), request.getScheduledEnd()).toMinutes();
+        if (mins < 1 || mins > 1440) {
+            return null;
+        }
+        return (int) mins;
     }
 
     private Booking confirmBooking(ServiceRequest request, Confirmation input, CatalogService service,
@@ -119,13 +162,16 @@ public class CareBookingServiceImpl implements CareBookingService {
         if (manager == null) {
             throw new ConflictException("Hồ sơ người cao tuổi chưa có Manager điều phối.");
         }
+        request.setBookingConfirmedAt(time.withNano(0));
         request.setManager(manager);
         request.setCatalogService(service);
         request.setServiceName(service.getName());
         request.setRequestedTime(input.startsAt());
-        request.setScheduledEnd(input.startsAt().plusMinutes(service.getDurationMinutes()));
-        request.setBookedPriceVnd(service.getPriceVnd());
-        request.setServiceAddress(input.address().strip());
+        int duration = input.durationMinutes() > 0 ? input.durationMinutes() : service.getDurationMinutes();
+        long price = input.priceVnd() > 0 ? input.priceVnd() : service.getPriceVnd();
+        request.setScheduledEnd(input.startsAt().plusMinutes(duration));
+        request.setBookedPriceVnd(price);
+        request.setServiceAddress(confirmationAddress(request, input));
         requests.saveAndFlush(request);
         var attempt = createAttempt(request, time);
         return view(request, attempt, time);
@@ -171,6 +217,7 @@ public class CareBookingServiceImpl implements CareBookingService {
         if (outcome == DemoOutcome.SUCCESS) {
             attempt.setStatus(Status.SUCCEEDED);
             request.setPaidAt(time.withNano(0));
+            events.publishEvent(new Paid(request.getId()));
         } else {
             attempt.setStatus(Status.FAILED);
         }
@@ -191,7 +238,7 @@ public class CareBookingServiceImpl implements CareBookingService {
     private void requireApproved(ServiceRequest request) {
         var status = request.getStatus();
         if (status != ServiceRequestStatus.FAMILY_APPROVED && status != ServiceRequestStatus.ASSIGNED
-                && status != ServiceRequestStatus.IN_PROGRESS && status != ServiceRequestStatus.COMPLETED) {
+                && status != ServiceRequestStatus.COMPLETED) {
             throw new ConflictException("Yêu cầu chưa được gia đình duyệt.");
         }
     }
@@ -227,9 +274,21 @@ public class CareBookingServiceImpl implements CareBookingService {
                 && request.getCatalogService().getId().equals(input.catalogServiceId())
                 && request.getRequestedTime().equals(input.startsAt())
                 && Objects.equals(request.getBookedPriceVnd(), input.priceVnd())
-                && Objects.equals(request.getServiceAddress(), input.address().strip())
+                && Objects.equals(request.getServiceAddress(), confirmationAddress(request, input))
                 && request.getScheduledEnd() != null
                 && request.getScheduledEnd().equals(input.startsAt().plusMinutes(input.durationMinutes()));
+    }
+
+    private String confirmationAddress(ServiceRequest request, Confirmation input) {
+        if (request.getSmartwatch() != null || request.getElderVoiceTranscript() != null) {
+            return draftAddress(request);
+        }
+        return input.address().strip();
+    }
+
+    private String draftAddress(ServiceRequest request) {
+        var address = request.getServiceAddress();
+        return address == null || address.isBlank() ? request.getElder().getHomeAddress() : address;
     }
 
     private BookingPaymentAttempt createAttempt(ServiceRequest request, LocalDateTime time) {
@@ -255,41 +314,26 @@ public class CareBookingServiceImpl implements CareBookingService {
                 ? Status.EXPIRED : attempt.getStatus();
     }
 
-    @Override
-    @Transactional(readOnly = true)
-    public List<CareNotice> careNotices(CustomUserDetails actor) {
-        requireFamily(actor);
-        return requests.recentCareActivity(actor.id(), org.springframework.data.domain.PageRequest.of(0, 30))
-                .stream().flatMap(request -> {
-                    var checkIn = careNotice(request, "CHECKED_IN", request.getCheckedInAt());
-                    return request.getCheckedOutAt() == null ? java.util.stream.Stream.of(checkIn)
-                            : java.util.stream.Stream.of(checkIn,
-                                    careNotice(request, "COMPLETED", request.getCheckedOutAt()));
-                })
-                .sorted(java.util.Comparator.comparing(CareNotice::time).reversed())
-                .limit(30).toList();
-    }
-
-    private CareNotice careNotice(ServiceRequest request, String type, LocalDateTime time) {
-        return new CareNotice(request.getId(), request.getServiceName(), request.getElder().getFullName(),
-                type, time);
-    }
-
     private Booking view(ServiceRequest request, BookingPaymentAttempt attempt, LocalDateTime time) {
-        String address = request.getServiceAddress() == null ? request.getElder().getHomeAddress() : request.getServiceAddress();
+        String address = draftAddress(request);
         var service = requestService(request);
+        Integer customMinutes = customDurationMinutes(request);
+        int optionMinutes = customMinutes != null ? customMinutes
+                : (service != null ? service.getDurationMinutes() : 0);
+        long optionPrice = customMinutes != null && service != null
+                ? calculatePriceForDuration(service, customMinutes)
+                : (service != null ? service.getPriceVnd() : 0);
         var option = service != null && service.isActive() && service.getPriceVnd() > 0
-                ? new ServiceOption(service.getId(), service.getName(), service.getDurationMinutes(), service.getPriceVnd())
+                ? new ServiceOption(service.getId(), service.getName(), optionMinutes, optionPrice)
                 : null;
         return new Booking(request.getId(), request.getDraftVersion(), request.getServiceName(),
                 request.getElder().getFullName(), service == null ? null : service.getId(),
                 request.getRequestedTime(), request.getScheduledEnd(), address, request.getBookedPriceVnd(),
                 request.getPaidAt(), confirmed(request), demoEnabled(),
                 attempt == null ? null : new Payment(attempt.getId(), status(attempt, time), attempt.getAmountVnd(), attempt.getExpiresAt()), option,
-                request.getCheckedInAt(), request.getCheckedOutAt(), request.getCareReport(),
-                request.careStatusAt(time), request.getCareProgress(),
-                request.getCaregiver() == null ? null : request.getCaregiver().getId(),
-                request.getCaregiver() == null ? null : request.getCaregiver().getFullName());
+                request.getMatchingState().name(), request.getMatchingWarnedAt(),
+                request.getCheckedInAt(), request.getCheckedOutAt(), request.isReviewable(),
+                request.getCheckedOutAt() == null ? null : request.getCareReport());
     }
 
     private LocalDateTime now() {

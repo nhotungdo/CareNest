@@ -11,12 +11,6 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UuidGenerator;
 import org.hibernate.type.SqlTypes;
 
-@Entity
-@Table(name = "device_requests", indexes = {
-        @Index(name = "idx_device_requests_status_created", columnList = "status, created_at"),
-        @Index(name = "idx_device_requests_elder", columnList = "elder_id"),
-        @Index(name = "idx_device_requests_family", columnList = "family_member_id")
-})
 @Getter
 @Setter
 public class DeviceRequest {

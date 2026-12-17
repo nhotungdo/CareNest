@@ -2,8 +2,10 @@ package com.carenest.backend.integration.gemini;
 
 import com.carenest.backend.integration.ManagedApiKeyResolver;
 import java.time.Duration;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -21,6 +23,7 @@ public class GeminiClient {
             "Dạ con nghe rõ rồi ạ. Bác cứ yên tâm nghỉ ngơi, cần gì bác cứ gọi con nhé!";
     public static final String FALLBACK_UNAVAILABLE =
             "Dạ con đang lắng nghe bác đây ạ.";
+    private static final Pattern TIMESTAMP_ONLY_PATTERN = Pattern.compile("^\\d{1,2}:\\d{2}$");
 
     public static boolean isFallbackReply(String reply) {
         return FALLBACK_MISSING_KEY.equals(reply) || FALLBACK_UNAVAILABLE.equals(reply);
@@ -155,26 +158,81 @@ public class GeminiClient {
                     .body(body)
                     .retrieve()
                     .body(Map.class);
-            if (response == null) {
-                return FALLBACK_UNAVAILABLE;
-            }
-            List<Map<String, Object>> candidates = (List<Map<String, Object>>) response.get("candidates");
-            if (candidates == null || candidates.isEmpty()) {
-                return FALLBACK_UNAVAILABLE;
-            }
-            Map<String, Object> content = (Map<String, Object>) candidates.getFirst().get("content");
-            if (content == null) {
-                return FALLBACK_UNAVAILABLE;
-            }
-            List<Map<String, Object>> parts = (List<Map<String, Object>>) content.get("parts");
-            if (parts == null || parts.isEmpty()) {
-                return FALLBACK_UNAVAILABLE;
-            }
-            return String.valueOf(parts.getFirst().get("text"));
+            String text = extractCandidateText(response);
+            return text != null && !text.isBlank() ? text : FALLBACK_UNAVAILABLE;
         } catch (Exception ex) {
             log.warn("Gemini request failed, using fallback reply: {}", ex.getMessage());
             return FALLBACK_UNAVAILABLE;
         }
+    }
+
+    /** Chép lại lời nói tiếng Việt từ audio WAV/PCM bằng Gemini multimodal khi Google Cloud STT chưa cấu hình. */
+    @SuppressWarnings("unchecked")
+    public String transcribeAudio(byte[] audioBytes, String mimeType, String languageCode) {
+        String effectiveKey = resolveEffectiveApiKey();
+        if (effectiveKey == null || effectiveKey.isBlank() || audioBytes == null || audioBytes.length == 0) {
+            return "";
+        }
+        String resolvedMime = (mimeType != null && !mimeType.isBlank()) ? mimeType : "audio/wav";
+        String lang = (languageCode != null && !languageCode.isBlank()) ? languageCode : "vi-VN";
+        String base64Audio = Base64.getEncoder().encodeToString(audioBytes);
+        Map<String, Object> body = Map.of(
+                "system_instruction", Map.of("parts", List.of(Map.of(
+                        "text",
+                        "Bạn là bộ nhận dạng giọng nói (" + lang + "). Chỉ trả về chính xác nội dung lời nói thành văn bản thuần có dấu đầy đủ, không thêm giải thích hay dấu thời gian. Nếu âm thanh im lặng hoặc không nghe rõ lời người nói, trả về đúng: [SILENT]"))),
+                "contents", List.of(Map.of(
+                        "role", "user",
+                        "parts", List.of(
+                                Map.of("inline_data", Map.of("mime_type", resolvedMime, "data", base64Audio)),
+                                Map.of("text", "Hãy chép lại lời nói trong đoạn âm thanh này.")))),
+                "generationConfig", Map.of("temperature", 0.0, "maxOutputTokens", 120)
+        );
+        try {
+            Map<String, Object> response = restClient.post()
+                    .uri(uriBuilder -> uriBuilder
+                            .path("/models/{model}:generateContent")
+                            .queryParam("key", effectiveKey)
+                            .build(defaultModel))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(body)
+                    .retrieve()
+                    .body(Map.class);
+            String raw = extractCandidateText(response);
+            if (raw == null) {
+                return "";
+            }
+            String cleaned = raw.trim();
+            if (cleaned.isEmpty()
+                    || cleaned.contains("[SILENT]")
+                    || TIMESTAMP_ONLY_PATTERN.matcher(cleaned).matches()) {
+                return "";
+            }
+            return cleaned;
+        } catch (Exception ex) {
+            log.warn("Gemini audio transcription failed: {}", ex.getMessage());
+            return "";
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private String extractCandidateText(Map<String, Object> response) {
+        if (response == null) {
+            return null;
+        }
+        List<Map<String, Object>> candidates = (List<Map<String, Object>>) response.get("candidates");
+        if (candidates == null || candidates.isEmpty()) {
+            return null;
+        }
+        Map<String, Object> content = (Map<String, Object>) candidates.getFirst().get("content");
+        if (content == null) {
+            return null;
+        }
+        List<Map<String, Object>> parts = (List<Map<String, Object>>) content.get("parts");
+        if (parts == null || parts.isEmpty()) {
+            return null;
+        }
+        Object text = parts.getFirst().get("text");
+        return text != null ? String.valueOf(text) : null;
     }
 
     private String resolveModel(String modelOverride) {

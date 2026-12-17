@@ -23,13 +23,18 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentService {
-    private static final int OFFER_MINUTES = 5;
+    private static final int[] RADII_KM = {3, 5, 10, 15};
+    private static final int[] NEAR_MINUTES = {5, 5, 10, 10};
+    private static final int[] ADVANCE_MINUTES = {10, 15, 20, 30};
+    private static final List<MatchingState> ACTIVE_STATES = List.of(MatchingState.NOT_STARTED,
+            MatchingState.INVITING, MatchingState.RETRY_WAIT, MatchingState.NEEDS_MANAGER);
     private static final String NO_CANDIDATES = "NO_ELIGIBLE_CAREGIVERS";
     private static final String EXHAUSTED = "CANDIDATES_EXHAUSTED";
     private static final String CLOSED = "BOOKING_NO_LONGER_READY";
@@ -61,48 +66,57 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
     public Progress start(CustomUserDetails actor, String id) {
         var request = lock(id);
         requireManager(actor, request);
-        if (request.getMatchingState() == MatchingState.INVITING) {
+        if (request.getMatchingState() == MatchingState.MATCHING_FAILED) {
             return progress(request);
         }
         var time = now();
-        if (!ready(request, time)) {
+        if (!ready(request)) {
             throw new ConflictException("Booking chưa đủ điều kiện phân công.");
         }
-        begin(request, time);
+        process(request, time);
         return progress(request);
     }
 
     @Override
     public List<String> due() {
-        return offers.due(State.PENDING, now(), PageRequest.of(0, 50));
-    }
-
-    @Override
-    public List<String> readyIds() {
-        return requests.readyForMatching(ServiceRequestStatus.FAMILY_APPROVED, MatchingState.NOT_STARTED,
-                now(), PageRequest.of(0, 50));
-    }
-
-    @Transactional(isolation = Isolation.READ_COMMITTED)
-    @Override
-    public void startAutomatically(String id) {
-        var request = lock(id);
         var time = now();
-        if (request.getMatchingState() == MatchingState.NOT_STARTED && ready(request, time)) {
-            begin(request, time);
-        }
+        return requests.dueForMatching(ServiceRequestStatus.FAMILY_APPROVED, ACTIVE_STATES,
+                time, time.plusHours(1), PageRequest.of(0, 50));
     }
 
-    @Transactional(isolation = Isolation.READ_COMMITTED)
+    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
     @Override
-    public void expire(String id) {
-        var request = lock(id);
-        var pending = offers.findByRequest_IdAndState(id, State.PENDING);
-        var time = now();
-        if (pending.isPresent() && !pending.get().getExpiresAt().isAfter(time)) {
-            complete(pending.get(), State.EXPIRED, time);
-            advance(request, time);
+    public void process(String id) {
+        process(lock(id), now());
+    }
+
+    private void process(ServiceRequest request, LocalDateTime time) {
+        if (!ACTIVE_STATES.contains(request.getMatchingState()) || request.getCaregiver() != null
+                || request.getStatus() != ServiceRequestStatus.FAMILY_APPROVED) {
+            return;
         }
+        if (!time.isBefore(deadline(request))) {
+            fail(request, time);
+            return;
+        }
+        if (!nearBooking(request)) {
+            request.setMatchingWarningDueAt(request.getRequestedTime().minusHours(12));
+            if (!time.isBefore(request.getMatchingWarningDueAt())) {
+                warnFamily(request, time);
+            }
+        }
+        if (request.getMatchingNextAt() != null && time.isBefore(request.getMatchingNextAt())) {
+            return;
+        }
+        if (!ready(request)) {
+            pauseForManager(request, time, CLOSED);
+            return;
+        }
+        closePending(request, State.EXPIRED, time);
+        if (request.getMatchingState() != MatchingState.INVITING) {
+            request.setMatchingStage(0);
+        }
+        advance(request, time);
     }
 
     @Override
@@ -117,14 +131,12 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
         requireApprovedCaregiver(actor);
         var time = now();
         var pending = offers.findByCaregiver_IdAndStateAndExpiresAtAfterOrderByExpiresAt(actor.id(), State.PENDING, time)
-                .stream().filter(offer -> ready(offer.getRequest(), time))
+                .stream().filter(offer -> ready(offer.getRequest()))
                 .map(offer -> caregiverJob(offer.getId(), offer.getRequest(), State.PENDING, offer.getExpiresAt(), false))
                 .toList();
         var scheduled = requests.findByCaregiver_IdAndStatusIn(actor.id(), List.of(ServiceRequestStatus.ASSIGNED, ServiceRequestStatus.IN_PROGRESS),
                 Pageable.unpaged(org.springframework.data.domain.Sort.by("requestedTime", "id")))
                 .stream().filter(request -> request.getPaidAt() != null)
-                .filter(request -> request.getStatus() == ServiceRequestStatus.IN_PROGRESS
-                        || request.getScheduledEnd() == null || request.getScheduledEnd().isAfter(time))
                 .map(request -> caregiverJob(request.getId(), request, State.ACCEPTED, null, true))
                 .toList();
         return new CaregiverJobs(pending, scheduled);
@@ -151,7 +163,7 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
         var state = offer.getState();
         if (state == State.PENDING && !offer.getExpiresAt().isAfter(time)) {
             state = State.EXPIRED;
-        } else if (state == State.PENDING && !ready(request, time)) {
+        } else if (state == State.PENDING && !ready(request)) {
             state = State.UNAVAILABLE;
         }
         boolean disclose = state == State.PENDING || (state == State.ACCEPTED
@@ -164,7 +176,7 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
             boolean disclose) {
         var elder = request.getElder();
         var address = request.getServiceAddress();
-        var family = elder.getFamilyMember();
+        var family = request.getFamilyMember();
         String contact = family == null ? null : family.getPhone();
         if (contact == null || contact.isBlank()) contact = elder.getLocalEmergencyPhone();
         return new CaregiverJob(id, request.getServiceName(), request.getRequestedTime(), request.getScheduledEnd(),
@@ -186,102 +198,163 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
         requireCaregiver(actor);
         var request = lock(offers.ownedBookingId(offerId, actor.id())
                 .orElseThrow(ResourceNotFoundException::new));
-        // Recheck the offer after locking the booking. A scheduler or another response can have finished it.
-        var pending = offers.findByRequest_IdAndState(request.getId(), State.PENDING);
-        if (pending.isEmpty() || !pending.get().getId().equals(offerId)) {
-            return response(offers.findByIdAndCaregiver_Id(offerId, actor.id())
-                    .orElseThrow(ResourceNotFoundException::new));
+        var offer = offers.findByIdAndCaregiver_Id(offerId, actor.id()).orElseThrow(ResourceNotFoundException::new);
+        if (offer.getState() != State.PENDING) {
+            return response(offer);
         }
-        var offer = pending.get();
-        var caregiver = caregivers.findForUpdate(actor.id()).orElseThrow(ForbiddenException::new);
+        // Reading the time after taking the caregiver lock prevents acceptance after the deadline.
+        var caregiver = accept ? caregivers.findForUpdate(actor.id()).orElseThrow(ForbiddenException::new) : null;
         var time = now();
-        if (!offer.getExpiresAt().isAfter(time)) {
-            complete(offer, State.EXPIRED, time);
-        } else if (!accept) {
-            complete(offer, State.REJECTED, time);
-        } else if (ready(request, time) && eligible(caregiver, request)) {
+        if (!time.isBefore(deadline(request))) {
+            fail(request, time);
+        } else if (!time.isBefore(offer.getExpiresAt())) {
+            process(request, time);
+        } else if (accept && ready(request) && eligible(caregiver, request)) {
             complete(offer, State.ACCEPTED, time);
+            closePending(request, State.UNAVAILABLE, time);
             request.setCaregiver(caregiver);
             request.setStatus(ServiceRequestStatus.ASSIGNED);
             request.setAssignedAt(time);
             request.setMatchingState(MatchingState.CONFIRMED);
             request.setMatchingReason(null);
-            return response(offer);
+            request.setMatchingNextAt(null);
         } else {
-            complete(offer, State.UNAVAILABLE, time);
+            complete(offer, accept ? State.UNAVAILABLE : State.REJECTED, time);
+            if (pending(request).isEmpty()) {
+                request.setMatchingNextAt(time);
+                process(request, time);
+            }
         }
-        advance(request, time);
         return response(offer);
     }
 
-    @Transactional(isolation = Isolation.READ_COMMITTED)
+    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
     @Override
     public void recordFailure(String id) {
         var request = lock(id);
-        if (request.getMatchingState() != MatchingState.NOT_STARTED
-                && request.getMatchingState() != MatchingState.INVITING) {
+        if (!ACTIVE_STATES.contains(request.getMatchingState())
+                || request.getStatus() != ServiceRequestStatus.FAMILY_APPROVED || request.getCaregiver() != null) {
+            return;
+        }
+        var time = now();
+        if (!time.isBefore(deadline(request))) {
+            fail(request, time);
             return;
         }
         request.setMatchingFailures(request.getMatchingFailures() + 1);
         request.setMatchingReason("TECHNICAL_ERROR");
         if (request.getMatchingFailures() >= 3) {
-            offers.findByRequest_IdAndState(id, State.PENDING)
-                    .ifPresent(offer -> complete(offer, State.UNAVAILABLE, now()));
-            needsManager(request, "TECHNICAL_ERROR");
+            pauseForManager(request, time, "TECHNICAL_ERROR");
         }
-    }
-
-    private void begin(ServiceRequest request, LocalDateTime time) {
-        request.setMatchingFailures(0);
-        if (request.getServiceAddress() == null || request.getServiceAddress().isBlank()) {
-            request.setServiceAddress(request.getElder().getHomeAddress());
-        }
-        request.setMatchingRound(request.getMatchingRound() + 1);
-        advance(request, time);
     }
 
     private void advance(ServiceRequest request, LocalDateTime time) {
-        if (!ready(request, time)) {
-            needsManager(request, CLOSED);
-            return;
+        if (request.getServiceAddress() == null || request.getServiceAddress().isBlank()) {
+            request.setServiceAddress(request.getElder().getHomeAddress());
         }
         var attempted = new HashSet<String>();
+        int firstRound = request.getMatchingRound() - request.getMatchingStage() + 1;
         for (var offer : offers.findByRequest_IdOrderByOfferedAtAscIdAsc(request.getId())) {
-            if (offer.getRound() == request.getMatchingRound()) {
+            if (offer.getRound() >= firstRound) {
                 attempted.add(offer.getCaregiver().getId());
             }
         }
         Map<String, Coordinates> coordinates = new HashMap<>();
         var destination = locate(request.getServiceAddress(), coordinates);
-        var best = caregivers.findByRecruitmentStatus(RecruitmentStatus.APPROVED, Pageable.unpaged()).stream()
-                .filter(c -> !attempted.contains(c.getId()) && eligible(c, request))
-                .map(c -> rank(c, request, destination, coordinates))
-                .min(Comparator.comparingDouble(Ranked::score).reversed()
-                        .thenComparing(Ranked::distanceKm, Comparator.nullsLast(Comparator.naturalOrder()))
-                        .thenComparing(r -> r.caregiver().getId()));
-        if (best.isEmpty()) {
-            needsManager(request, attempted.isEmpty() ? NO_CANDIDATES : EXHAUSTED);
-            return;
+        List<Ranked> candidates = destination == null ? List.of()
+                : caregivers.findByRecruitmentStatus(RecruitmentStatus.APPROVED, Pageable.unpaged()).stream()
+                    .filter(c -> !attempted.contains(c.getId()) && eligible(c, request))
+                    .map(c -> rank(c, request, destination, coordinates))
+                    .filter(c -> c.distanceKm() != null && c.distanceKm() <= RADII_KM[RADII_KM.length - 1])
+                    .sorted(Comparator.comparingDouble(Ranked::score).reversed()
+                            .thenComparing(Ranked::distanceKm).thenComparing(c -> c.caregiver().getId()))
+                    .toList();
+        for (int stage = request.getMatchingStage(); stage < RADII_KM.length; stage++) {
+            int radius = RADII_KM[stage];
+            var inRange = candidates.stream().filter(c -> c.distanceKm() <= radius).toList();
+            request.setMatchingRound(request.getMatchingRound() + 1);
+            request.setMatchingStage(stage + 1);
+            if (!inRange.isEmpty()) {
+                int minutes = (nearBooking(request) ? NEAR_MINUTES : ADVANCE_MINUTES)[stage];
+                var expiration = capAtDeadline(request, time.plusMinutes(minutes));
+                for (var candidate : inRange) {
+                    invite(request, candidate, time, expiration);
+                }
+                request.setMatchingState(MatchingState.INVITING);
+                request.setMatchingNextAt(expiration);
+                request.setMatchingFailures(0);
+                request.setMatchingReason(null);
+                return;
+            }
         }
-        var winner = best.get();
+        boolean near = nearBooking(request);
+        if (near) {
+            request.setMatchingWarnedAt(time);
+        }
+        request.setMatchingState(MatchingState.RETRY_WAIT);
+        request.setMatchingReason(attempted.isEmpty() ? NO_CANDIDATES : EXHAUSTED);
+        request.setMatchingNextAt(capAtDeadline(request, time.plusMinutes(near ? 30 : 120)));
+        request.setMatchingFailures(0);
+    }
+
+    private void invite(ServiceRequest request, Ranked candidate, LocalDateTime time, LocalDateTime expiration) {
         var offer = new AssignmentOffer();
         offer.setRequest(request);
-        offer.setCaregiver(winner.caregiver());
+        offer.setCaregiver(candidate.caregiver());
         offer.setRound(request.getMatchingRound());
         offer.setState(State.PENDING);
         offer.setOfferedAt(time);
-        var expiration = time.plusMinutes(OFFER_MINUTES);
-        offer.setExpiresAt(expiration.isBefore(request.getRequestedTime()) ? expiration : request.getRequestedTime());
-        offer.setPreferencePoints(winner.preference());
-        offer.setSpecialtyPoints(winner.specialty());
-        offer.setExperiencePoints(winner.experience());
-        offer.setDistancePoints(winner.distancePoints());
-        offer.setDistanceKm(winner.distanceKm());
-        offer.setEstimatedDistance(winner.approximate());
+        offer.setExpiresAt(expiration);
+        offer.setPreferencePoints(candidate.preference());
+        offer.setSpecialtyPoints(candidate.specialty());
+        offer.setExperiencePoints(candidate.experience());
+        offer.setDistancePoints(candidate.distancePoints());
+        offer.setDistanceKm(candidate.distanceKm());
+        offer.setEstimatedDistance(candidate.approximate());
         offers.save(offer);
-        request.setMatchingState(MatchingState.INVITING);
-        request.setMatchingFailures(0);
-        request.setMatchingReason(null);
+    }
+
+    private boolean nearBooking(ServiceRequest request) {
+        var confirmedAt = request.getBookingConfirmedAt() != null ? request.getBookingConfirmedAt() : request.getPaidAt();
+        return request.getRequestedTime().isBefore(confirmedAt.plusHours(12));
+    }
+
+    private LocalDateTime deadline(ServiceRequest request) {
+        return request.getRequestedTime().minusHours(1);
+    }
+
+    private LocalDateTime capAtDeadline(ServiceRequest request, LocalDateTime time) {
+        var deadline = deadline(request);
+        return time.isBefore(deadline) ? time : deadline;
+    }
+
+    private List<AssignmentOffer> pending(ServiceRequest request) {
+        return offers.findAllByRequest_IdAndState(request.getId(), State.PENDING);
+    }
+
+    private void closePending(ServiceRequest request, State state, LocalDateTime time) {
+        pending(request).forEach(offer -> complete(offer, state, time));
+    }
+
+    private void warnFamily(ServiceRequest request, LocalDateTime time) {
+        if (request.getMatchingWarnedAt() == null) {
+            request.setMatchingWarnedAt(time);
+        }
+    }
+
+    private void fail(ServiceRequest request, LocalDateTime time) {
+        closePending(request, State.EXPIRED, time);
+        request.setMatchingState(MatchingState.MATCHING_FAILED);
+        request.setMatchingReason("MATCHING_DEADLINE_REACHED");
+        request.setMatchingFailedAt(time);
+        request.setMatchingNextAt(null);
+    }
+
+    private void pauseForManager(ServiceRequest request, LocalDateTime time, String reason) {
+        closePending(request, State.UNAVAILABLE, time);
+        request.setMatchingState(MatchingState.NEEDS_MANAGER);
+        request.setMatchingNextAt(deadline(request));
+        request.setMatchingReason(reason);
     }
 
     private Ranked rank(Caregiver caregiver, ServiceRequest request, Coordinates destination,
@@ -304,8 +377,11 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
         for (String key = full; !key.isBlank();) {
             if (!cache.containsKey(key)) {
                 var found = jdbc.query("""
-                        select latitude, longitude, approximate
-                        from matching_locations where address_key = ?
+                        select CAST(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.latitude')) AS DOUBLE),
+                               CAST(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.longitude')) AS DOUBLE),
+                               COALESCE(JSON_EXTRACT(payload_json, '$.approximate') = true, false)
+                        from system_configs
+                        where config_group = 'MATCHING_LOCATION' and config_key = ?
                         """, (row, index) -> new Coordinates(row.getDouble(1), row.getDouble(2), row.getBoolean(3)), key);
                 cache.put(key, found.isEmpty() ? null : found.getFirst());
             }
@@ -337,13 +413,13 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
                 && schedule.available(caregiver.getId(), request.getRequestedTime(), request.getScheduledEnd());
     }
 
-    private boolean ready(ServiceRequest request, LocalDateTime time) {
+    private boolean ready(ServiceRequest request) {
         return request.getStatus() == ServiceRequestStatus.FAMILY_APPROVED && request.getCaregiver() == null
                 && request.getManager() != null && request.getElder().getManagedByManager() != null
                 && request.getManager().getId().equals(request.getElder().getManagedByManager().getId())
                 && request.getPaidAt() != null && request.getCatalogService() != null
                 && request.getBookedPriceVnd() != null && request.getBookedPriceVnd() >= 0
-                && request.getRequestedTime().isAfter(time) && request.getScheduledEnd() != null
+                && request.getScheduledEnd() != null
                 && request.getScheduledEnd().isAfter(request.getRequestedTime());
     }
 
@@ -362,11 +438,6 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
     private void complete(AssignmentOffer offer, State state, LocalDateTime time) {
         offer.setState(state);
         offer.setRespondedAt(time);
-    }
-
-    private void needsManager(ServiceRequest request, String reason) {
-        request.setMatchingState(MatchingState.NEEDS_MANAGER);
-        request.setMatchingReason(reason);
     }
 
     private Progress progress(ServiceRequest request) {

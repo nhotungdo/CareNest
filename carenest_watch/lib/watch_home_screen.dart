@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
 import 'package:carenest_watch/watch_api_client.dart';
 import 'package:carenest_watch/watch_audio_bridge.dart';
 import 'package:carenest_watch/watch_emergency_voice_intent.dart';
+import 'package:carenest_watch/watch_login_screen.dart';
 import 'package:carenest_watch/watch_sensor_bridge.dart';
 
 /// Màn hình chính của thiết bị Smartwatch độc lập (Wear OS Round / UC-22).
@@ -24,7 +26,8 @@ class WatchHomeScreen extends StatefulWidget {
   State<WatchHomeScreen> createState() => _WatchHomeScreenState();
 }
 
-class _WatchHomeScreenState extends State<WatchHomeScreen> {
+class _WatchHomeScreenState extends State<WatchHomeScreen>
+    with WidgetsBindingObserver {
   late final WatchApiClient _api;
   late final WatchAudioBridge _audio;
   late final WatchSensorBridge _sensors;
@@ -33,6 +36,8 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
   int _pageIndex = 0;
   String? _sessionId;
   bool _connected = false;
+  bool _bootstrapped = false;
+  bool _isRefreshingBootstrap = false;
   bool _isHoldingHeart = false;
   bool _isListening = false;
   bool _isBusy = false;
@@ -59,22 +64,35 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
   bool _verifyAnsweredByTap = false;
 
   String _pronoun = 'Con';
-  String _honorific = 'Bố';
+  String _honorific = 'Bác';
   double _speechRate = 0.90;
   int _volumeLevel = 90;
 
   String _statusText = 'Chạm hoặc giữ ♥ để nói';
   String _lastElderText = '';
   String _lastAiReply = '';
-  String _lastAudioBase64 = '';
   String _heartRate = '--';
   String _spo2 = '--';
+
+  /// Suy luận danh xưng dự phòng khi chưa tải được bootstrap từ backend.
+  String _fallbackHonorificFromName(String fullName) {
+    final String lower = fullName.trim().toLowerCase();
+    if (lower.startsWith('bà ') || lower.contains(' thị ')) {
+      return 'Mẹ';
+    }
+    if (lower.startsWith('ông ') || lower.contains(' văn ')) {
+      return 'Bố';
+    }
+    return 'Bác';
+  }
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _api = widget.apiClient ?? WatchApiClient();
     _audio = widget.audioBridge ?? const WatchAudioBridge();
+    _honorific = _fallbackHonorificFromName(_api.elderName);
     _sensors = widget.sensorBridge ?? WatchSensorBridge();
     _bootstrapWatch();
     _reminderTimer = Timer.periodic(
@@ -88,7 +106,16 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      unawaited(_pollEmergencyVoice());
+      unawaited(_pollDueReminders());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _reminderTimer?.cancel();
     _emergencyVoiceTimer?.cancel();
     _autoVitalsTimer?.cancel();
@@ -102,6 +129,87 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
     super.dispose();
   }
 
+  String _idleStatusText() {
+    return (_activeStaffVoiceSessionId != null &&
+            _activeStaffVoiceSessionId!.isNotEmpty)
+        ? 'Đang nối Staff · Chạm ♥ để nói với Staff'
+        : 'Chạm hoặc giữ ♥ để nói';
+  }
+
+  void _restoreIdleStatusIfDisconnected() {
+    if (!_isBusy &&
+        !_isListening &&
+        (_statusText == 'Chưa kết nối Backend' ||
+            _statusText == 'Đang chờ kết nối Backend...')) {
+      _statusText = _idleStatusText();
+    }
+  }
+
+  void _applyCompanionSettings(Map<String, dynamic> settings) {
+    final String fallbackHonorific = _fallbackHonorificFromName(_api.elderName);
+    final String pronoun =
+        ((settings['aiSelfPronoun'] as String?) ?? 'Con').trim();
+    final String honorific =
+        ((settings['elderHonorific'] as String?) ?? fallbackHonorific).trim();
+    final double rate = ((settings['speechRate'] as num?) ?? 0.90).toDouble();
+    final int volume = ((settings['volumeLevel'] as num?) ?? 90).round();
+    setState(() {
+      _connected = true;
+      _bootstrapped = true;
+      _pronoun = pronoun.isNotEmpty ? pronoun : 'Con';
+      _honorific = honorific.isNotEmpty ? honorific : fallbackHonorific;
+      _speechRate = rate.clamp(0.75, 1.2);
+      _volumeLevel = volume.clamp(30, 100);
+      _restoreIdleStatusIfDisconnected();
+    });
+  }
+
+  void _markConnectionState(bool connected) {
+    if (!mounted) return;
+    if (connected) {
+      final bool needsUiRestore = !_connected ||
+          _statusText == 'Chưa kết nối Backend' ||
+          _statusText == 'Đang chờ kết nối Backend...';
+      if (needsUiRestore) {
+        setState(() {
+          _connected = true;
+          _restoreIdleStatusIfDisconnected();
+        });
+      }
+      if (!_bootstrapped) {
+        unawaited(_retryBootstrapSilently());
+      }
+      return;
+    }
+
+    if (_connected || _statusText == 'Chạm hoặc giữ ♥ để nói') {
+      setState(() {
+        _connected = false;
+        if (!_isBusy &&
+            !_isListening &&
+            _activeStaffVoiceSessionId == null &&
+            _statusText == 'Chạm hoặc giữ ♥ để nói') {
+          _statusText = 'Chưa kết nối Backend';
+        }
+      });
+    }
+  }
+
+  Future<void> _retryBootstrapSilently() async {
+    if (_isRefreshingBootstrap || !mounted) return;
+    _isRefreshingBootstrap = true;
+    try {
+      final Map<String, dynamic> settings = await _api.getCompanionSettings();
+      if (!mounted) return;
+      _applyCompanionSettings(settings);
+      unawaited(_loadVitals());
+    } catch (_) {
+      // Sẽ thử lại ở chu kỳ polling tiếp theo khi backend ổn định.
+    } finally {
+      _isRefreshingBootstrap = false;
+    }
+  }
+
   Future<void> _pollDueReminders() async {
     if (!mounted ||
         _isEmergencyVoiceActive ||
@@ -113,6 +221,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
     try {
       final List<Map<String, dynamic>> due = await _api.getDueReminders();
       if (!mounted) return;
+      _markConnectionState(true);
       for (final Map<String, dynamic> item in due) {
         final String id = (item['id'] ?? '').toString();
         final bool manual = item['triggeredManually'] == true;
@@ -141,7 +250,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
       }
       await _pollCareRequestRejections();
     } catch (_) {
-      // Bỏ qua lỗi mạng tạm thời trong chu kỳ polling nền.
+      _markConnectionState(false);
     }
   }
 
@@ -185,6 +294,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
 
       final Map<String, dynamic>? session = await _api.getActiveVoiceSupport();
       if (!mounted) return;
+      _markConnectionState(true);
       final List<dynamic> rawMsgs = session != null
           ? ((session['messages'] as List<dynamic>?) ?? const <dynamic>[])
           : const <dynamic>[];
@@ -254,7 +364,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
       _playedStaffVoiceMsgIds.add(msgId);
       await _handleHandsFreeStaffVoiceOnWatch(session, latest);
     } catch (_) {
-      // Bỏ qua lỗi mạng tạm thời trong chu kỳ polling nền
+      _markConnectionState(false);
     }
   }
 
@@ -267,6 +377,31 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
         v == 'MIC_ERROR' ||
         v == 'NETWORK_ERROR' ||
         v == 'NO_SPEECH';
+  }
+
+  /// Nghe giọng nói qua SpeechRecognizer; nếu thiết bị không có RecognitionService
+  /// thì ghi âm WAV trực tiếp từ micro đồng hồ và chuyển văn bản qua Backend.
+  Future<String> _listenTextWithAudioFallback() async {
+    final String direct = (await _audio
+            .startListening()
+            .timeout(const Duration(seconds: 12), onTimeout: () => ''))
+        .trim();
+    if (direct != 'UNAVAILABLE') {
+      return direct;
+    }
+    final Uint8List? wavBytes = await _audio.recordAudioWav();
+    if (wavBytes == null) {
+      return 'UNAVAILABLE';
+    }
+    if (wavBytes.isEmpty) {
+      return 'NO_SPEECH';
+    }
+    try {
+      final String transcript = await _api.transcribeWatchAudio(wavBytes);
+      return transcript.isEmpty ? 'NO_SPEECH' : transcript;
+    } catch (_) {
+      return 'NETWORK_ERROR';
+    }
   }
 
   Future<void> _tapVerificationOutcome(String outcome) async {
@@ -343,10 +478,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
       await _audio.playChime('listen');
       await Future<void>.delayed(const Duration(milliseconds: 220));
       if (!mounted || _verifyAnsweredByTap) return;
-      final String reply = (await _audio
-              .startListening()
-              .timeout(const Duration(seconds: 12), onTimeout: () => ''))
-          .trim();
+      final String reply = await _listenTextWithAudioFallback();
       if (!mounted || _verifyAnsweredByTap) return;
 
       if (_isSpeechSentinel(reply)) {
@@ -363,7 +495,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
         await _api.replyVoiceVerification(
           alertId: alertId,
           outcome: outcome,
-          replyText: 'Bác trả lời bằng giọng nói: "$reply"',
+          replyText: reply,
         );
         await _audio.speak(
           outcome == 'SAFE'
@@ -417,10 +549,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
       });
       await _audio.playChime('listen');
       await Future<void>.delayed(const Duration(milliseconds: 220));
-      final String elderReply = (await _audio
-              .startListening()
-              .timeout(const Duration(seconds: 12), onTimeout: () => ''))
-          .trim();
+      final String elderReply = await _listenTextWithAudioFallback();
       if (!mounted) return;
       if (!_isSpeechSentinel(elderReply) && sessionId.isNotEmpty) {
         await _api.sendVoiceSupportMessage(
@@ -447,24 +576,9 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
     try {
       final Map<String, dynamic> settings = await _api.getCompanionSettings();
       if (!mounted) return;
-      final String pronoun =
-          ((settings['aiSelfPronoun'] as String?) ?? 'Con').trim();
-      final String honorific =
-          ((settings['elderHonorific'] as String?) ?? 'Bố').trim();
-      final double rate =
-          ((settings['speechRate'] as num?) ?? 0.90).toDouble();
-      final int volume = ((settings['volumeLevel'] as num?) ?? 90).round();
-      setState(() {
-        _connected = true;
-        _pronoun = pronoun.isNotEmpty ? pronoun : 'Con';
-        _honorific = honorific.isNotEmpty ? honorific : 'Bố';
-        _speechRate = rate.clamp(0.75, 1.2);
-        _volumeLevel = volume.clamp(30, 100);
-      });
+      _applyCompanionSettings(settings);
     } catch (_) {
-      if (mounted) {
-        setState(() => _connected = false);
-      }
+      _markConnectionState(false);
     }
 
     unawaited(_loadVitals());
@@ -699,9 +813,53 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
       if (!mounted) return;
     }
 
-    final String spoken = await _audio.startListening();
+    String spoken = await _audio.startListening();
+    Uint8List? recordedWav;
+    if (spoken == 'UNAVAILABLE') {
+      recordedWav = await _audio.recordAudioWav();
+    }
     if (!mounted) return;
     setState(() => _isListening = false);
+
+    if (spoken == 'UNAVAILABLE' && recordedWav != null) {
+      if (recordedWav.isEmpty) {
+        setState(() => _statusText = 'Chưa nghe rõ, chạm ♥ nói lại');
+        return;
+      }
+      if (_activeStaffVoiceSessionId != null &&
+          _activeStaffVoiceSessionId!.isNotEmpty) {
+        setState(() {
+          _isBusy = true;
+          _statusText = 'Đang gửi tới Staff...';
+        });
+        try {
+          final String transcript =
+              await _api.transcribeWatchAudio(recordedWav);
+          if (!mounted) return;
+          if (transcript.isEmpty) {
+            setState(() => _statusText = 'Chưa nghe rõ, chạm ♥ nói lại');
+            return;
+          }
+          setState(() => _lastElderText = transcript);
+          await _api.sendVoiceSupportMessage(
+            sessionId: _activeStaffVoiceSessionId!,
+            messageText: transcript,
+          );
+          if (mounted) {
+            setState(() => _statusText = 'Đã gửi Staff: "$transcript"');
+          }
+        } catch (_) {
+          if (mounted) {
+            setState(() => _statusText = 'Lỗi gửi tới Staff, thử lại');
+          }
+        } finally {
+          if (mounted) setState(() => _isBusy = false);
+        }
+        return;
+      }
+      await _sendAudioQuestion(recordedWav);
+      return;
+    }
 
     if (spoken == 'PERMISSION_DENIED') {
       setState(() => _statusText = 'Cần cấp quyền Micro để nói');
@@ -758,38 +916,92 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
     await _openQuickAskSheet();
   }
 
+  Future<void> _sendAudioQuestion(Uint8List audioBytes) async {
+    await _executeWatchTurn(
+      busyStatus: 'Đang nhận dạng & trả lời...',
+      runTurn: (String sessionId) => _api.sendWatchAudioTurn(
+        sessionId: sessionId,
+        audioBytes: audioBytes,
+      ),
+      handleEmptyTranscript: true,
+    );
+  }
+
   Future<void> _sendQuestion(String text, {bool forceSos = false}) async {
     final String trimmed = text.trim();
     if (trimmed.isEmpty && !forceSos) return;
     final String spoken = trimmed.isNotEmpty ? trimmed : 'Tôi khó chịu';
-
-    setState(() {
-      _isBusy = true;
-      _lastElderText = spoken;
-      _statusText = forceSos ? 'Đang gửi SOS...' : 'AI đang trả lời...';
-    });
-
     if (forceSos) {
       unawaited(_audio.playChime('sos'));
     }
+    await _executeWatchTurn(
+      initialElderText: spoken,
+      busyStatus: forceSos ? 'Đang gửi SOS...' : 'AI đang trả lời...',
+      forceSos: forceSos,
+      runTurn: (String sessionId) => _api.sendWatchTurn(
+        sessionId: sessionId,
+        textOverride: spoken,
+        forceSos: forceSos,
+      ),
+    );
+  }
+
+  Future<void> _executeWatchTurn({
+    required String busyStatus,
+    required Future<Map<String, dynamic>> Function(String sessionId) runTurn,
+    String? initialElderText,
+    bool forceSos = false,
+    bool handleEmptyTranscript = false,
+  }) async {
+    setState(() {
+      _isBusy = true;
+      if (initialElderText != null) {
+        _lastElderText = initialElderText;
+      }
+      _statusText = busyStatus;
+    });
 
     try {
       await _ensureSession();
-      final Map<String, dynamic> res = await _api.sendWatchTurn(
-        sessionId: _sessionId!,
-        textOverride: spoken,
-        forceSos: forceSos,
-      );
+      late Map<String, dynamic> res;
+      try {
+        res = await runTurn(_sessionId!);
+      } on WatchApiException catch (e) {
+        if (e.statusCode == 400 || e.statusCode == 404) {
+          _sessionId = null;
+          await _ensureSession();
+          res = await runTurn(_sessionId!);
+        } else {
+          rethrow;
+        }
+      }
       if (!mounted) return;
+      final String elderText =
+          ((res['elderText'] as String?) ?? initialElderText ?? '').trim();
       final bool escalated = res['safetyEscalated'] == true || forceSos;
       final String reply = (res['replyText'] as String?) ??
           'Dạ $_pronoun đã ghi nhận rồi ạ.';
       final String audioB64 = (res['audioBase64'] as String?) ?? '';
+      if (handleEmptyTranscript && elderText.isEmpty) {
+        setState(() {
+          _connected = true;
+          _statusText = 'Chưa nghe rõ, chạm ♥ nói lại';
+        });
+        await _audio.speak(
+          reply,
+          speechRate: _speechRate,
+          volumeLevel: _volumeLevel,
+          audioBase64: audioB64,
+        );
+        return;
+      }
       setState(() {
         _connected = true;
+        if (elderText.isNotEmpty) {
+          _lastElderText = elderText;
+        }
         _sosTriggered = escalated;
         _lastAiReply = reply;
-        _lastAudioBase64 = audioB64;
         _statusText =
             escalated ? 'ĐÃ GỬI SOS VỀ STAFF!' : 'Chạm hoặc giữ ♥ để nói';
       });
@@ -921,8 +1133,20 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
             ? const Color(0xFFF43F5E)
             : const Color(0xFF2D6A62));
 
-    return Scaffold(
-      backgroundColor: const Color(0xFF080C0B),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (bool didPop, Object? result) {
+        if (didPop) return;
+        if (_activeReminder != null) {
+          setState(() => _activeReminder = null);
+          return;
+        }
+        if (_pageIndex > 0) {
+          _goToPage(_pageIndex - 1);
+        }
+      },
+      child: Scaffold(
+        backgroundColor: const Color(0xFF080C0B),
       body: LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) {
           final double side = constraints.biggest.shortestSide;
@@ -942,6 +1166,9 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
                   children: [
                     PageView(
                       controller: _pageController,
+                      physics: const PageScrollPhysics(
+                        parent: BouncingScrollPhysics(),
+                      ),
                       onPageChanged: (int idx) {
                         setState(() => _pageIndex = idx);
                         if (idx == 2) {
@@ -995,6 +1222,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
             ),
           );
         },
+      ),
       ),
     );
   }
@@ -1206,6 +1434,59 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  /// Hiển thị hộp thoại xác nhận và đăng xuất khỏi đồng hồ, quay về màn hình đăng nhập.
+  Future<void> _confirmAndLogout() async {
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF13201E),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        contentPadding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
+        actionsPadding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+        content: const Text(
+          'Đăng xuất khỏi đồng hồ?',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Hủy', style: TextStyle(fontSize: 11)),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              minimumSize: const Size(0, 28),
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Đăng xuất', style: TextStyle(fontSize: 11)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    _reminderTimer?.cancel();
+    _emergencyVoiceTimer?.cancel();
+    _autoVitalsTimer?.cancel();
+    await _audio.stopListening();
+    await _audio.stopAudio();
+    await _api.logout();
+    if (!mounted) return;
+    await Navigator.of(context).pushReplacement(
+      MaterialPageRoute<void>(
+        builder: (_) => const WatchLoginScreen(),
       ),
     );
   }
@@ -1520,14 +1801,54 @@ class _WatchHomeScreenState extends State<WatchHomeScreen> {
               ),
             ],
           ),
-          _MiniWatchAction(
-            label: _isMeasuringVitals ? 'Đang đo...' : 'Đo lại',
-            compact: compact,
-            onTap: () => _loadVitals(manualRemeasure: true),
-            onLongPress: () => _loadVitals(
-              manualRemeasure: true,
-              simulateAbnormal: true,
-            ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              _MiniWatchAction(
+                label: _isMeasuringVitals ? 'Đang đo...' : 'Đo lại',
+                compact: compact,
+                onTap: () => _loadVitals(manualRemeasure: true),
+                onLongPress: () => _loadVitals(
+                  manualRemeasure: true,
+                  simulateAbnormal: true,
+                ),
+              ),
+              const SizedBox(width: 6),
+              GestureDetector(
+                key: const ValueKey<String>('watch-logout-button'),
+                onTap: _confirmAndLogout,
+                child: Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: compact ? 8 : 10,
+                    vertical: compact ? 4 : 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF2B171C),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFF7F1D1D)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.logout_rounded,
+                        size: compact ? 10 : 12,
+                        color: const Color(0xFFFCA5A5),
+                      ),
+                      const SizedBox(width: 3),
+                      Text(
+                        'Đăng xuất',
+                        style: TextStyle(
+                          color: const Color(0xFFFCA5A5),
+                          fontSize: compact ? 9 : 10.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -1568,23 +1889,20 @@ class _WatchQuickButton extends StatelessWidget {
 
 class _MiniWatchAction extends StatelessWidget {
   const _MiniWatchAction({
-    this.icon,
     required this.label,
     required this.compact,
     required this.onTap,
     this.onLongPress,
-    this.accent = const Color(0xFF81D4C3),
   });
 
-  final IconData? icon;
   final String label;
   final bool compact;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
-  final Color accent;
 
   @override
   Widget build(BuildContext context) {
+    const Color accent = Color(0xFF81D4C3);
     return GestureDetector(
       onTap: onTap,
       onLongPress: onLongPress,
@@ -1598,22 +1916,13 @@ class _MiniWatchAction extends StatelessWidget {
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: accent.withValues(alpha: 0.45)),
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[
-              Icon(icon, color: accent, size: compact ? 13 : 15),
-              const SizedBox(width: 4),
-            ],
-            Text(
-              label,
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: compact ? 10 : 12,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
+        child: Text(
+          label,
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: compact ? 10 : 12,
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ),
     );

@@ -9,10 +9,6 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UuidGenerator;
 import org.hibernate.type.SqlTypes;
 
-@Entity
-@Table(name = "database_backups", indexes = {
-        @Index(name = "idx_database_backups_created", columnList = "created_at DESC")
-})
 @Getter
 @Setter
 public class DatabaseBackup {

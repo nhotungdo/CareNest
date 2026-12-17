@@ -82,7 +82,7 @@ void main() {
     },
   );
 
-  testWidgets('shows job badge in navigation and profile in account', (
+  testWidgets('shows the job badge alongside the profile tab', (
     tester,
   ) async {
     final client = _JobsClient();
@@ -99,13 +99,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('1'), findsOneWidget);
-    expect(find.text('Hồ sơ'), findsNothing);
-
-    await tester.tap(find.text('Tài khoản'));
-    await tester.pumpAndSettle();
-    expect(find.text('Hồ sơ & Giấy tờ'), findsOneWidget);
-
-    await tester.tap(find.text('Công việc chăm sóc'));
+    expect(find.text('Hồ sơ'), findsOneWidget);
+    await tester.tap(find.text('Ca chăm sóc'));
     await tester.pumpAndSettle();
     expect(find.text('Lời mời chờ phản hồi'), findsOneWidget);
     await tester.tap(find.text('Dọn dẹp'));

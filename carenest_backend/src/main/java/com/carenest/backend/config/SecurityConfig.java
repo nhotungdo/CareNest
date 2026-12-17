@@ -1,12 +1,15 @@
 package com.carenest.backend.config;
 
+import com.carenest.backend.repository.AuthTokenRevocationRepository;
 import com.carenest.backend.security.ApiAccessDeniedHandler;
 import com.carenest.backend.security.ApiAuthenticationEntryPoint;
 import com.carenest.backend.security.CustomUserDetailsService;
 import com.carenest.backend.security.JwtAuthenticationFilter;
 import com.carenest.backend.security.JwtTokenProvider;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -33,7 +36,8 @@ public class SecurityConfig {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, JwtTokenProvider tokens,
             CustomUserDetailsService users, ApiAuthenticationEntryPoint entryPoint,
-            ApiAccessDeniedHandler deniedHandler, Environment environment) throws Exception {
+            ApiAccessDeniedHandler deniedHandler, Environment environment,
+            ObjectProvider<AuthTokenRevocationRepository> tokenRevocations) throws Exception {
         return http
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(Customizer.withDefaults())
@@ -66,11 +70,11 @@ public class SecurityConfig {
                                     "/api/v1/auth/forgot-password/reset")
                             .permitAll()
                             .requestMatchers(HttpMethod.GET, "/api/v1/auth/me")
-                            .hasAnyRole("ADMIN", "MANAGER", "STAFF", "FAMILY_MEMBER", "CAREGIVER")
+                            .hasAnyRole("ADMIN", "MANAGER", "STAFF", "FAMILY_MEMBER", "CAREGIVER", "ELDER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/auth/permissions")
                             .hasAnyRole("ADMIN", "MANAGER", "STAFF")
                             .requestMatchers(HttpMethod.POST, "/api/v1/auth/logout")
-                            .hasAnyRole("ADMIN", "MANAGER", "STAFF", "FAMILY_MEMBER", "CAREGIVER")
+                            .hasAnyRole("ADMIN", "MANAGER", "STAFF", "FAMILY_MEMBER", "CAREGIVER", "ELDER")
                             .requestMatchers(HttpMethod.GET,
                                     "/api/v1/admins/accounts",
                                     "/api/v1/admins/roles-permissions",
@@ -101,6 +105,10 @@ public class SecurityConfig {
                             .requestMatchers(HttpMethod.DELETE, "/api/v1/admins/api-keys/{id}")
                             .hasRole("ADMIN")
                             .requestMatchers(HttpMethod.GET, "/api/v1/staffs/me/elders").hasRole("STAFF")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/staffs/{id}/assigned-elders")
+                            .hasAnyRole("STAFF", "MANAGER", "ADMIN")
+                            .requestMatchers(HttpMethod.PUT, "/api/v1/staffs/{id}/assigned-elders")
+                            .hasAnyRole("MANAGER", "ADMIN")
                             .requestMatchers(HttpMethod.GET, "/api/v1/staffs").hasAnyRole("MANAGER", "ADMIN")
                             .requestMatchers(HttpMethod.GET, "/api/v1/staffs/{id}").hasAnyRole("STAFF", "MANAGER", "ADMIN")
                             .requestMatchers(HttpMethod.POST, "/api/v1/staffs").hasAnyRole("MANAGER", "ADMIN")
@@ -108,6 +116,10 @@ public class SecurityConfig {
                             .requestMatchers(HttpMethod.PATCH, "/api/v1/staffs/{id}/duty-status",
                                     "/api/v1/staffs/{id}/account-status").hasAnyRole("MANAGER", "ADMIN")
                             .requestMatchers("/api/v1/shifts", "/api/v1/shifts/**").hasAnyRole("MANAGER", "ADMIN")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/staff-attendance/me/current").hasRole("STAFF")
+                            .requestMatchers(HttpMethod.POST, "/api/v1/staff-attendance/check-in",
+                                    "/api/v1/staff-attendance/check-out").hasRole("STAFF")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/staff-attendance").hasAnyRole("MANAGER", "ADMIN")
                             .requestMatchers(HttpMethod.GET, "/api/v1/reports/**").hasAnyRole("MANAGER", "ADMIN")
                             .requestMatchers(HttpMethod.GET, "/api/v1/shift-handovers", "/api/v1/shift-handovers/briefing")
                             .hasRole("STAFF")
@@ -138,6 +150,8 @@ public class SecurityConfig {
                             .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER", "ADMIN")
                             .requestMatchers(HttpMethod.GET, "/api/v1/job-history", "/api/v1/caregiver-reviews/{id}")
                             .hasAnyRole("FAMILY_MEMBER", "CAREGIVER")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/manager/caregiver-reviews").hasRole("MANAGER")
+                            .requestMatchers(HttpMethod.PUT, "/api/v1/manager/caregiver-reviews/{id}/handled").hasRole("MANAGER")
                             .requestMatchers(HttpMethod.GET,
                                     "/api/v1/vital-records",
                                     "/api/v1/cameras", "/api/v1/cameras/{id}",
@@ -214,20 +228,20 @@ public class SecurityConfig {
                             .requestMatchers(HttpMethod.DELETE, "/api/v1/device-packages/{elderId}")
                             .hasAnyRole("FAMILY_MEMBER", "MANAGER")
                             .requestMatchers(HttpMethod.POST, "/api/v1/vital-records/sync")
-                            .hasAnyRole("FAMILY_MEMBER", "STAFF", "MANAGER")
+                            .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/emergency-alerts/stream")
                             .hasAnyRole("STAFF", "MANAGER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/emergency-alerts/watch/pending-verification")
-                            .hasAnyRole("FAMILY_MEMBER", "STAFF", "MANAGER")
+                            .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/emergency-alerts", "/api/v1/emergency-alerts/{id}")
-                            .hasAnyRole("FAMILY_MEMBER", "STAFF", "MANAGER")
+                            .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER")
                             .requestMatchers(HttpMethod.POST, "/api/v1/emergency-alerts/sos")
-                            .hasAnyRole("FAMILY_MEMBER", "STAFF", "MANAGER")
+                            .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER")
                             .requestMatchers(HttpMethod.POST, "/api/v1/emergency-alerts/{id}/verify-voice",
                                     "/api/v1/emergency-alerts/{id}/dispatch")
                             .hasRole("STAFF")
                             .requestMatchers(HttpMethod.POST, "/api/v1/emergency-alerts/{id}/verify-reply")
-                            .hasAnyRole("FAMILY_MEMBER", "STAFF", "MANAGER")
+                            .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER")
                             .requestMatchers(HttpMethod.PATCH, "/api/v1/emergency-alerts/{id}/acknowledge")
                             .hasRole("STAFF")
                             .requestMatchers(HttpMethod.PATCH, "/api/v1/emergency-alerts/{id}/resolve")
@@ -283,7 +297,7 @@ public class SecurityConfig {
                                     "/api/v1/companion/elders/{elderId}/settings",
                                     "/api/v1/companion/elders/{elderId}/sessions",
                                     "/api/v1/watch/companion/bootstrap")
-                            .hasAnyRole("FAMILY_MEMBER", "STAFF", "MANAGER")
+                            .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER")
                             .requestMatchers(HttpMethod.PUT, "/api/v1/companion/elders/{elderId}/settings")
                             .hasAnyRole("FAMILY_MEMBER", "MANAGER")
                             .requestMatchers(HttpMethod.POST, "/api/v1/companion/elders/{elderId}/settings/preview")
@@ -291,8 +305,9 @@ public class SecurityConfig {
                             .requestMatchers(HttpMethod.POST,
                                     "/api/v1/watch/companion/sessions",
                                     "/api/v1/watch/companion/sessions/{sessionId}/turns/voice",
+                                    "/api/v1/watch/companion/transcribe",
                                     "/api/v1/watch/companion/sessions/{sessionId}/end")
-                            .hasAnyRole("FAMILY_MEMBER", "STAFF", "MANAGER")
+                            .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/reminders", "/api/v1/reminders/{id}")
                             .hasAnyRole("FAMILY_MEMBER", "STAFF", "MANAGER")
                             .requestMatchers(HttpMethod.POST, "/api/v1/reminders", "/api/v1/reminders/{id}/trigger-now")
@@ -304,15 +319,15 @@ public class SecurityConfig {
                             .requestMatchers(HttpMethod.DELETE, "/api/v1/reminders/{id}")
                             .hasAnyRole("FAMILY_MEMBER", "MANAGER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/watch/reminders", "/api/v1/watch/reminders/due")
-                            .hasAnyRole("FAMILY_MEMBER", "STAFF", "MANAGER")
+                            .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER")
                             .requestMatchers(HttpMethod.POST, "/api/v1/watch/reminders/{id}/ack")
-                            .hasAnyRole("FAMILY_MEMBER", "STAFF", "MANAGER")
+                            .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER")
                             .requestMatchers("/api/v1/admin/ai/**")
                             .hasRole("ADMIN")
                             .requestMatchers("/api/v1/manager/service-coordination/**").hasRole("MANAGER")
                             .anyRequest().denyAll();
                 })
-                .addFilterBefore(new JwtAuthenticationFilter(tokens, users, entryPoint),
+                .addFilterBefore(new JwtAuthenticationFilter(tokens, users, entryPoint, tokenRevocations.getIfAvailable()),
                         UsernamePasswordAuthenticationFilter.class)
                 .build();
     }
@@ -336,10 +351,15 @@ public class SecurityConfig {
         var config = new CorsConfiguration();
         List<String> allowed = Arrays.stream(origins.split(",")).map(String::trim)
                 .filter(origin -> !origin.isEmpty()).toList();
-        if (allowed.isEmpty() && !environment.acceptsProfiles(Profiles.of("prod"))) {
-            allowed = List.of("http://localhost:5173", "http://127.0.0.1:5173");
+        if (environment.acceptsProfiles(Profiles.of("prod"))) {
+            config.setAllowedOrigins(allowed);
+        } else {
+            // Môi trường local/dev: cho phép cả React Web (:5173) và Flutter Web (localhost:<port ngẫu nhiên>)
+            var patterns = new LinkedHashSet<String>(allowed);
+            patterns.add("http://localhost:*");
+            patterns.add("http://127.0.0.1:*");
+            config.setAllowedOriginPatterns(List.copyOf(patterns));
         }
-        config.setAllowedOrigins(allowed);
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "Cache-Control"));
         var source = new UrlBasedCorsConfigurationSource();

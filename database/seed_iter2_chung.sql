@@ -1,14 +1,15 @@
--- MySQL local, sau V15 và seed_uc30_family_draft_review.sql.
--- Chạy seed_uc34_full.sql từ thư mục gốc repo để nạp cả các UC trước.
+-- MySQL local, schema đến V18 và có tài khoản Manager UC07.
+-- Chạy seed_iter2_iter3_chung.sql từ thư mục gốc repo để nạp cả hai iteration.
 -- Mỗi lượt chạy tạo một bộ yêu cầu mới. Tài khoản mẫu dùng mật khẩu 12345678.
 -- Để chỉ tạo ca UC34 cho Hộ lý đã duyệt, đặt @iter2_existing_caregiver_phone trước khi chạy.
-USE elder_care_db;
 SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 SET @iter2_now = UTC_TIMESTAMP() + INTERVAL 7 HOUR;
+SET @iter2_offer_expires = @iter2_now + INTERVAL 1 DAY;
 SET @iter2_batch = DATE_FORMAT(@iter2_now, '%d/%m %H:%i:%s');
 SET @iter2_family = '30000000-0000-0000-0000-000000000001';
 SET @iter2_elder = '30000000-0000-0000-0000-000000000002';
+SET @iter2_watch = '30000000-0000-0000-0000-000000000003';
 SET @iter2_address = '120 Nguyễn Thị Minh Khai, Phường Bàn Cờ, TP. Hồ Chí Minh';
 SET @iter2_password = '$2a$10$NOBESZtdrN4VCRYvIHAqBevLyarqVOeNw/ap2Y2M.vKMQdRqH02Ke';
 SET @iter2_caregiver = '34000000-0000-0000-0000-000000000001';
@@ -19,6 +20,29 @@ SET @iter2_approve = UUID(), @iter2_reject = UUID(), @iter2_pay = UUID(),
 
 START TRANSACTION;
 
+INSERT INTO family_members (id, phone, password_hash, full_name)
+VALUES (@iter2_family, '0900000030', @iter2_password, 'Gia đình mẫu Iteration 2')
+ON DUPLICATE KEY UPDATE id = family_members.id;
+
+INSERT INTO elders (id, full_name, date_of_birth, gender, relationship_with_family, home_address)
+SELECT @iter2_elder, 'Ông Nguyễn Văn Bình (UC30)', '1950-01-01', 'MALE', 'Bố ruột', @iter2_address
+FROM family_members f
+WHERE f.id = @iter2_family AND f.phone = '0900000030'
+ON DUPLICATE KEY UPDATE id = elders.id;
+
+INSERT INTO elder_guardians (elder_id, family_member_id, relationship_with_elder, is_primary)
+SELECT e.id, f.id, 'Con', TRUE
+FROM elders e
+JOIN family_members f ON f.id = @iter2_family AND f.phone = '0900000030'
+WHERE e.id = @iter2_elder
+ON DUPLICATE KEY UPDATE elder_id = elder_guardians.elder_id;
+
+INSERT INTO smartwatches (id, elder_id, serial_number)
+SELECT @iter2_watch, g.elder_id, 'WATCH-LOCAL-UC30'
+FROM elder_guardians g
+WHERE g.elder_id = @iter2_elder AND g.family_member_id = @iter2_family
+ON DUPLICATE KEY UPDATE id = smartwatches.id;
+
 -- Mỗi lượt chạy dùng một ngày riêng để các ca đã nhận không chặn lượt mới.
 SELECT TIMESTAMP(GREATEST(DATE(@iter2_now + INTERVAL 2 DAY),
     COALESCE(DATE(MAX(requested_time)) + INTERVAL 1 DAY, DATE(@iter2_now))), '08:00:00')
@@ -27,9 +51,10 @@ FROM service_requests
 WHERE elder_id = @iter2_elder AND service_name LIKE 'UC34 - Ca dọn dẹp%';
 
 UPDATE elders e
+JOIN elder_guardians g ON g.elder_id = e.id AND g.family_member_id = @iter2_family
 JOIN managers m ON m.phone = '0900000707' AND m.account_status = 'ACTIVE'
 SET e.managed_by_manager_id = m.id
-WHERE e.id = @iter2_elder AND e.family_member_id = @iter2_family
+WHERE e.id = @iter2_elder
   AND e.managed_by_manager_id IS NULL
   AND @iter2_existing_caregiver_phone IS NULL;
 
@@ -65,18 +90,28 @@ SET @iter2_caregiver = (
 
 INSERT INTO service_requests
     (id, elder_id, family_member_id, smartwatch_id, manager_id, catalog_service_id,
-     service_name, requested_time, scheduled_end, service_address, booked_price_vnd,
-     paid_at, status, draft_version, family_decided_at, matching_state, matching_round)
-SELECT d.id, e.id, e.family_member_id, w.id, e.managed_by_manager_id, c.id,
-    CONCAT(d.label, ' · ', @iter2_batch), DATE_ADD(@iter2_start, INTERVAL d.hour_offset HOUR),
+     service_name, elder_voice_transcript, requested_time, scheduled_end, service_address, booked_price_vnd,
+    paid_at, status, draft_version, family_decided_at, matching_state, matching_round,
+    booking_confirmed_at, matching_stage, matching_next_at, matching_reason)
+SELECT d.id, e.id, g.family_member_id, w.id, e.managed_by_manager_id, c.id,
+    CONCAT(d.label, ' · ', @iter2_batch),
+    IF(d.approved, NULL, 'Tôi cần đặt lịch dọn dẹp không gian sinh hoạt.'),
+    DATE_ADD(@iter2_start, INTERVAL d.hour_offset HOUR),
     IF(d.paid, DATE_ADD(DATE_ADD(@iter2_start, INTERVAL d.hour_offset HOUR),
         INTERVAL c.duration_minutes MINUTE), NULL),
     @iter2_address, IF(d.paid, c.price_vnd, NULL), IF(d.paid, @iter2_now, NULL),
     IF(d.approved, 'FAMILY_APPROVED', 'DRAFT_WAITING_FAMILY'),
     d.approved, IF(d.approved, @iter2_now, NULL),
-    d.matching_state, IF(d.matching_state = 'INVITING', 1, 0)
+    d.matching_state, IF(d.matching_state = 'INVITING', 1, 0),
+    IF(d.paid, @iter2_now, NULL), IF(d.matching_state = 'INVITING', 1, 0),
+    CASE d.matching_state
+        WHEN 'INVITING' THEN @iter2_offer_expires
+        WHEN 'NEEDS_MANAGER' THEN DATE_ADD(@iter2_start, INTERVAL 8 HOUR)
+    END,
+    IF(d.matching_state = 'NEEDS_MANAGER', 'NO_ELIGIBLE_CAREGIVERS', NULL)
 FROM elders e
-LEFT JOIN smartwatches w ON w.elder_id = e.id
+JOIN elder_guardians g ON g.elder_id = e.id AND g.family_member_id = @iter2_family
+LEFT JOIN smartwatches w ON w.id = @iter2_watch AND w.elder_id = e.id
 JOIN service_catalog c ON c.code = 'HOUSE_CLEANING' AND c.active = TRUE AND c.price_vnd > 0
 CROSS JOIN (
     SELECT @iter2_approve AS id, 'UC30 - Dọn dẹp để duyệt' AS label,
@@ -87,7 +122,7 @@ CROSS JOIN (
     UNION ALL SELECT @iter2_manual, 'UC32 - Ca đã trả tiền để phân công thủ công', 9, 1, 1, 'NEEDS_MANAGER'
     UNION ALL SELECT @iter2_decline, 'UC34 - Ca dọn dẹp để từ chối', 12, 1, 1, 'INVITING'
 ) d
-WHERE e.id = @iter2_elder AND e.family_member_id = @iter2_family
+WHERE e.id = @iter2_elder
   AND e.managed_by_manager_id IS NOT NULL
   AND @iter2_caregiver IS NOT NULL
   AND (@iter2_existing_caregiver_phone IS NULL OR d.matching_state = 'INVITING');
@@ -117,7 +152,7 @@ WHERE s.id IN (@iter2_accept, @iter2_decline, @iter2_pay, @iter2_manual, @iter2_
 INSERT INTO assignment_offers
     (id, request_id, caregiver_id, round, state, offered_at, expires_at,
      preference_points, specialty_points, experience_points, distance_points, estimated_distance)
-SELECT UUID(), s.id, cg.id, 1, 'PENDING', @iter2_now, @iter2_now + INTERVAL 1 DAY,
+SELECT UUID(), s.id, cg.id, 1, 'PENDING', @iter2_now, @iter2_offer_expires,
     40, 25, 10, 0, FALSE
 FROM service_requests s
 JOIN caregivers cg ON cg.id = @iter2_caregiver

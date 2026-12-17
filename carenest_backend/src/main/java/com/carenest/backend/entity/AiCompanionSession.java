@@ -61,6 +61,9 @@ public class AiCompanionSession {
     @Column(name = "emergency_alert_id", length = 36, columnDefinition = "CHAR(36)")
     private String emergencyAlertId;
 
+    @Column(name = "turns_json", columnDefinition = "JSON")
+    private String turnsJson;
+
     @Column(name = "started_at", nullable = false)
     private LocalDateTime startedAt = LocalDateTime.now();
 

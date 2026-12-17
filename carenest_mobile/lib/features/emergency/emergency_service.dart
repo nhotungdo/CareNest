@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:carenest_mobile/core/network/api_client.dart';
@@ -158,23 +157,36 @@ class EmergencyAlertResult {
 
   bool get isDispatched115 => latestActionTaken == 'DISPATCH_AMBULANCE';
 
+  bool get isDangerousOutcome =>
+      latestActionTaken == 'DISPATCH_AMBULANCE' ||
+      latestActionTaken == 'FIRST_AID_GUIDE' ||
+      latestActionTaken == 'DANGEROUS_CONFIRMED';
+
+  bool get isClosed => alertStatus == 'RESOLVED';
+
   /// Nhãn trạng thái dễ hiểu cho Người cao tuổi / Người giám hộ trên Đồng hồ và Mobile.
   String get statusLabelVi {
     if (alertStatus == 'RESOLVED' && latestActionTaken == 'FALSE_ALARM') {
-      return 'Báo động giả (Đã đóng)';
+      return 'Đã đóng — Báo động giả';
     }
     if (latestActionTaken == 'DISPATCH_AMBULANCE') {
       return alertStatus == 'RESOLVED'
-          ? 'Đã điều phối 115 (Hoàn tất)'
+          ? 'Đã đóng — Nguy hiểm (Đã gọi 115)'
           : 'Đã điều phối cấp cứu 115!';
+    }
+    if (alertStatus == 'RESOLVED' && latestActionTaken == 'FIRST_AID_GUIDE') {
+      return 'Đã đóng — Nguy hiểm (Đã sơ cứu)';
+    }
+    if (alertStatus == 'RESOLVED' && latestActionTaken == 'DANGEROUS_CONFIRMED') {
+      return 'Đã đóng — Trường hợp nguy hiểm';
     }
     switch (alertStatus) {
       case 'NEW':
         return 'Chờ Staff tiếp nhận';
       case 'PROCESSING':
-        return 'Staff đang xử lý';
+        return 'Staff đang xử lý — Chưa đóng';
       case 'RESOLVED':
-        return 'Đã xử lý an toàn';
+        return 'Đã đóng — Xác nhận an toàn';
       default:
         return alertStatus;
     }
@@ -411,12 +423,24 @@ class IncidentReportDetail {
         json['activeVerification'] is Map<String, dynamic>
             ? json['activeVerification'] as Map<String, dynamic>
             : null;
+    final List<ProblemSolvingEntry> parsedPs = rawPs
+        .whereType<Map<String, dynamic>>()
+        .map(ProblemSolvingEntry.fromJson)
+        .toList();
+    final Map<String, dynamic> enrichedAlertJson = <String, dynamic>{
+      ...alertJson,
+      if (alertJson['latestActionTaken'] == null && parsedPs.isNotEmpty)
+        'latestActionTaken': parsedPs.first.actionTaken,
+      if ((alertJson['elderId'] == null ||
+              (alertJson['elderId'] as String?)?.isEmpty == true) &&
+          elderJson != null)
+        'elderId': elderJson['id'],
+      if (alertJson['elderFullName'] == null && elderJson != null)
+        'elderFullName': elderJson['fullName'],
+    };
     return IncidentReportDetail(
-      alert: EmergencyAlertResult.fromJson(alertJson),
-      problemSolvings: rawPs
-          .whereType<Map<String, dynamic>>()
-          .map(ProblemSolvingEntry.fromJson)
-          .toList(),
+      alert: EmergencyAlertResult.fromJson(enrichedAlertJson),
+      problemSolvings: parsedPs,
       dispatchLogs: rawDl
           .whereType<Map<String, dynamic>>()
           .map(EmergencyDispatchSummary.fromJson)
@@ -729,30 +753,13 @@ class EmergencyService {
   /// UC-23: Tải tệp âm thanh giọng nói thật của Staff (`GET /api/v1/voice-support/messages/{id}/audio`).
   Future<Uint8List?> downloadVoiceMessageAudio(String messageId) async {
     if (messageId.isEmpty) return null;
-    final HttpClient client = HttpClient();
     try {
-      final Uri uri = Uri.parse(
-        '${_apiClient.baseUrl}/voice-support/messages/$messageId/audio',
+      final Uint8List bytes = await _apiClient.getBytes(
+        '/voice-support/messages/$messageId/audio',
       );
-      final HttpClientRequest request = await client.getUrl(uri);
-      final String? token = _apiClient.authToken;
-      if (token != null && token.isNotEmpty) {
-        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-      }
-      final HttpClientResponse response = await request.close();
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        return null;
-      }
-      final BytesBuilder builder = BytesBuilder(copy: false);
-      await for (final List<int> chunk in response) {
-        builder.add(chunk);
-      }
-      final Uint8List bytes = builder.takeBytes();
       return bytes.isEmpty ? null : bytes;
     } catch (_) {
       return null;
-    } finally {
-      client.close(force: true);
     }
   }
 

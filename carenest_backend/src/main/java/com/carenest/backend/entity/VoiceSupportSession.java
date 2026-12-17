@@ -59,6 +59,9 @@ public class VoiceSupportSession {
     @Column(name = "ended_at")
     private LocalDateTime endedAt;
 
+    @Column(name = "messages_json", columnDefinition = "JSON")
+    private String messagesJson;
+
     @PrePersist
     void prePersist() {
         if (id == null) {

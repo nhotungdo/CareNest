@@ -1,10 +1,7 @@
 import 'package:flutter/material.dart';
 
-import 'package:carenest_mobile/core/constants/app_colors.dart';
-import 'package:carenest_mobile/core/constants/app_text_styles.dart';
 import 'package:carenest_mobile/core/network/api_client.dart';
 import 'package:carenest_mobile/features/caregiver_work/caregiver_job_labels.dart';
-import 'package:carenest_mobile/shared/widgets/auth_ui.dart';
 
 typedef PreferredService = ({String code, String name, String group});
 
@@ -72,9 +69,8 @@ class _CaregiverPreferredJobsScreenState
         _selection = values.toSet();
       });
       if (save) {
-        final messenger = ScaffoldMessenger.of(context);
         Navigator.of(context).pop();
-        messenger.showSnackBar(
+        ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Đã lưu loại việc mong muốn.')),
         );
       }
@@ -98,123 +94,55 @@ class _CaregiverPreferredJobsScreenState
         saved != null &&
         (saved.length != _selection.length || !saved.containsAll(_selection));
     return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        backgroundColor: AppColors.card,
-        titleTextStyle: AppTextStyles.heading2,
-        title: const Text('Loại việc mong muốn'),
-      ),
-      bottomNavigationBar: saved == null
-          ? null
-          : ColoredBox(
-              color: AppColors.card,
-              child: SafeArea(
-                top: false,
-                minimum: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                child: FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    minimumSize: const Size.fromHeight(48),
-                  ),
-                  onPressed: changed && !_busy
-                      ? () => _request(save: true)
-                      : null,
-                  child: const Text('Lưu lựa chọn'),
-                ),
-              ),
-            ),
+      appBar: AppBar(title: const Text('Loại việc mong muốn')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
           if (_busy) const LinearProgressIndicator(),
-          if (_error != null) ...[
-            AuthCard(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _error!,
-                    style: AppTextStyles.body.copyWith(color: AppColors.danger),
-                  ),
-                  if (saved == null)
-                    TextButton(
-                      onPressed: _busy ? null : () => _request(),
-                      child: const Text('Tải lại'),
-                    ),
-                ],
+          if (_error != null)
+            ListTile(
+              title: Text(_error!),
+              trailing: TextButton(
+                onPressed: _busy ? null : () => _request(),
+                child: const Text('Tải lại'),
               ),
             ),
-            const SizedBox(height: 12),
-          ],
           if (saved != null) ...[
             if (_services.isEmpty)
-              const AuthCard(
-                child: Text(
-                  'Hiện chưa có dịch vụ đang hoạt động.',
-                  style: AppTextStyles.body,
-                ),
-              )
-            else ...[
-              const Text(
-                'Chọn các loại việc bạn muốn được ưu tiên phân công.',
-                style: AppTextStyles.body,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Đã chọn ${_selection.length} loại việc',
-                style: AppTextStyles.link,
-              ),
-              const SizedBox(height: 16),
-            ],
+              const Text('Hiện chưa có dịch vụ đang hoạt động.')
+            else
+              const Text('Chọn các loại việc bạn muốn được ưu tiên phân công.'),
             for (final group in caregiverSpecialtyGroups)
               if (_services.any((service) => service.group == group.code)) ...[
-                AuthCard(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: 4,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-                        child: Text(group.label, style: AppTextStyles.heading2),
-                      ),
-                      for (final job in _services.where(
-                        (service) => service.group == group.code,
-                      ))
-                        _jobOption(job),
-                    ],
+                ListTile(
+                  title: Text(
+                    group.label,
+                    style: Theme.of(context).textTheme.titleMedium,
                   ),
                 ),
-                const SizedBox(height: 12),
+                for (final job in _services.where(
+                  (service) => service.group == group.code,
+                ))
+                  CheckboxListTile(
+                    title: Text(job.name),
+                    value: _selection.contains(job.code),
+                    onChanged: _busy
+                        ? null
+                        : (selected) => setState(() {
+                            if (selected == true) {
+                              _selection.add(job.code);
+                            } else {
+                              _selection.remove(job.code);
+                            }
+                          }),
+                  ),
               ],
+            FilledButton(
+              onPressed: changed && !_busy ? () => _request(save: true) : null,
+              child: const Text('Lưu lựa chọn'),
+            ),
           ],
         ],
-      ),
-    );
-  }
-
-  Widget _jobOption(PreferredService job) {
-    final selected = _selection.contains(job.code);
-    return Material(
-      type: MaterialType.transparency,
-      child: CheckboxListTile(
-        controlAffinity: ListTileControlAffinity.leading,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        tileColor: selected ? AppColors.primaryLight : AppColors.card,
-        activeColor: AppColors.primary,
-        title: Text(job.name, style: AppTextStyles.inputText),
-        value: selected,
-        onChanged: _busy
-            ? null
-            : (checked) => setState(() {
-                if (checked == true) {
-                  _selection.add(job.code);
-                } else {
-                  _selection.remove(job.code);
-                }
-              }),
       ),
     );
   }

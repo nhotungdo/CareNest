@@ -10,11 +10,6 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UuidGenerator;
 import org.hibernate.type.SqlTypes;
 
-@Entity
-@Table(name = "emergency_dispatch_logs", indexes = {
-        @Index(name = "idx_dispatch_alert_time", columnList = "alert_id, dispatched_at"),
-        @Index(name = "idx_dispatch_staff", columnList = "staff_id")
-})
 @Getter
 @Setter
 @DynamicInsert

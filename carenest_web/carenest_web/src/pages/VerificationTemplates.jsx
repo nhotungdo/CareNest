@@ -37,6 +37,7 @@ export function VerificationTemplates() {
   const [dragOverId, setDragOverId] = useState(null);
   const [errMsg, setErrMsg] = useState('');
 
+// Tải danh sách mẫu câu hỏi xác minh từ Backend (GET /api/v1/verification-templates)
   const loadTemplates = useCallback(async () => {
     setLoading(true);
     try {
@@ -86,6 +87,7 @@ export function VerificationTemplates() {
   const activeCount = templates.filter((t) => t.isActive).length;
   const totalQuestions = templates.reduce((sum, t) => sum + (t.questions?.length || 0), 0);
 
+  // Mở Drawer tạo mới mẫu câu hỏi xác minh (tự điền loại nguồn đang lọc)
   const openCreateDrawer = () => {
     setEditingId(null);
     setForm({
@@ -96,6 +98,7 @@ export function VerificationTemplates() {
     setDrawerOpen(true);
   };
 
+  // Mở Drawer chỉnh sửa một mẫu câu hỏi xác minh có sẵn
   const openEditDrawer = (tpl) => {
     setEditingId(tpl.id);
     setForm({
@@ -108,6 +111,7 @@ export function VerificationTemplates() {
     setDrawerOpen(true);
   };
 
+  // Cập nhật nội dung câu hỏi con tại vị trí idx trong form
   const handleQuestionChange = (idx, value) => {
     setForm((prev) => {
       const next = [...prev.questions];
@@ -116,11 +120,13 @@ export function VerificationTemplates() {
     });
   };
 
+  // Thêm một dòng nhập câu hỏi mới (tối đa 10 câu hỏi/mẫu)
   const addQuestionField = () => {
     if (form.questions.length >= 10) return;
     setForm((prev) => ({ ...prev, questions: [...prev.questions, ''] }));
   };
 
+  // Xóa một dòng câu hỏi tại vị trí idx (luôn giữ tối thiểu 1 câu)
   const removeQuestionField = (idx) => {
     if (form.questions.length <= 1) return;
     setForm((prev) => ({
@@ -129,6 +135,7 @@ export function VerificationTemplates() {
     }));
   };
 
+  // Lưu mẫu câu hỏi xác minh (tạo mới POST hoặc cập nhật PUT /api/v1/verification-templates)
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrMsg('');
@@ -150,6 +157,7 @@ export function VerificationTemplates() {
     }
   };
 
+  // Bắt đầu kéo-thả mẫu câu hỏi để đổi thứ tự ưu tiên hiển thị
   const handleDragStart = (e, tplId) => {
     if (reorderingId) {
       e.preventDefault();
@@ -160,6 +168,7 @@ export function VerificationTemplates() {
     e.dataTransfer.setData('text/plain', tplId);
   };
 
+  // Xử lý sự kiện di chuột kéo qua mục đích để highlight vị trí thả
   const handleDragOver = (e, tplId) => {
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
@@ -168,11 +177,13 @@ export function VerificationTemplates() {
     }
   };
 
+  // Dọn trạng thái kéo-thả sau khi kết thúc thao tác
   const handleDragEnd = () => {
     setDraggingId(null);
     setDragOverId(null);
   };
 
+  // Thả mẫu vào vị trí đích: cập nhật giao diện lạc quan rồi gọi PATCH /{id}/reorder lưu DB
   const handleDrop = async (e, targetId) => {
     e.preventDefault();
     const sourceId = draggingId || e.dataTransfer.getData('text/plain');
@@ -203,6 +214,7 @@ export function VerificationTemplates() {
     }
   };
 
+  // Bật/tắt trạng thái kích hoạt mẫu câu hỏi (PATCH /api/v1/verification-templates/{id}/toggle)
   const handleToggle = async (tpl) => {
     try {
       const updated = await toggleTemplate(tpl.id);
@@ -217,6 +229,7 @@ export function VerificationTemplates() {
     }
   };
 
+  // Xóa mẫu câu hỏi xác minh sau khi xác nhận (DELETE /api/v1/verification-templates/{id})
   const handleDelete = async (tpl) => {
     if (!window.confirm(`Xóa bộ mẫu câu hỏi "${tpl.title}"?`)) return;
     try {

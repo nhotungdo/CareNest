@@ -30,6 +30,7 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
   late final TextEditingController _relationshipCtrl;
   late final TextEditingController _addressCtrl;
   late final TextEditingController _emergencyPhoneCtrl;
+  late final TextEditingController _elderPhoneCtrl;
   late final TextEditingController _medicalNotesCtrl;
   final TextEditingController _coGuardianPhonesCtrl = TextEditingController();
   final TextEditingController _newGuardianPhoneCtrl = TextEditingController();
@@ -58,6 +59,7 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
           CareNestSession.instance.phone ??
           '',
     );
+    _elderPhoneCtrl = TextEditingController(text: e?.phone ?? '');
     _medicalNotesCtrl =
         TextEditingController(text: e?.medicalHistoryNotes ?? '');
     _linkedGuardians = List<GuardianLinkModel>.from(
@@ -72,6 +74,7 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
     _relationshipCtrl.dispose();
     _addressCtrl.dispose();
     _emergencyPhoneCtrl.dispose();
+    _elderPhoneCtrl.dispose();
     _medicalNotesCtrl.dispose();
     _coGuardianPhonesCtrl.dispose();
     _newGuardianPhoneCtrl.dispose();
@@ -111,6 +114,9 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
         .where((String s) => s.isNotEmpty)
         .toList();
 
+    final String cleanElderPhone =
+        _elderPhoneCtrl.text.replaceAll(RegExp(r'\s+'), '').trim();
+
     final Map<String, dynamic> payload = <String, dynamic>{
       'fullName': formattedName,
       'dateOfBirth': _dobCtrl.text.trim(),
@@ -121,6 +127,10 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
       'homeAddress': _addressCtrl.text.trim(),
       'localEmergencyPhone':
           _emergencyPhoneCtrl.text.replaceAll(RegExp(r'\s+'), '').trim(),
+      if (cleanElderPhone.isNotEmpty)
+        'phone': cleanElderPhone
+      else if (_isEditing)
+        'phone': '',
       'medicalHistoryNotes': _medicalNotesCtrl.text.trim().isEmpty
           ? null
           : _medicalNotesCtrl.text.trim(),
@@ -222,8 +232,6 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final String honorific = _gender == 'MALE' ? 'Ông' : 'Bà';
-
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
       child: Scaffold(
@@ -415,6 +423,33 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
                                 (v == null || v.trim().isEmpty)
                                     ? 'Vui lòng nhập SĐT liên hệ khẩn cấp'
                                     : null,
+                          ),
+                          const SizedBox(height: 14),
+                          const AuthFieldLabel(
+                            'SĐT Người cao tuổi (đăng nhập đồng hồ — không bắt buộc)',
+                          ),
+                          const SizedBox(height: 6),
+                          TextFormField(
+                            key: const ValueKey<String>('elder-phone-field'),
+                            controller: _elderPhoneCtrl,
+                            keyboardType: TextInputType.phone,
+                            textInputAction: TextInputAction.next,
+                            style: AppTextStyles.inputText,
+                            decoration: buildAuthInputDecoration(
+                              context: context,
+                              hintText:
+                                  '0918800001 (để trống nếu dùng SĐT người giám hộ)',
+                              prefixIcon: Icons.watch_outlined,
+                            ),
+                            validator: (String? v) {
+                              final String clean =
+                                  (v ?? '').replaceAll(RegExp(r'\s+'), '').trim();
+                              if (clean.isEmpty) return null;
+                              if (!RegExp(r'^0\d{9}$').hasMatch(clean)) {
+                                return 'SĐT phải gồm 10 chữ số bắt đầu bằng 0';
+                              }
+                              return null;
+                            },
                           ),
                           const SizedBox(height: 14),
                           const AuthFieldLabel('Tiền sử bệnh lý / Lưu ý cấp cứu'),

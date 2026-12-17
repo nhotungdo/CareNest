@@ -81,6 +81,9 @@ public class EmergencyAlert {
     @Column(name = "description", columnDefinition = "TEXT")
     private String description;
 
+    @Column(name = "dispatch_logs_json", columnDefinition = "JSON")
+    private String dispatchLogsJson;
+
     @Generated
     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
     private LocalDateTime createdAt;

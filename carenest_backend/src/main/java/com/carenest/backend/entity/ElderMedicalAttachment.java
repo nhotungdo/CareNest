@@ -9,12 +9,6 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UuidGenerator;
 import org.hibernate.type.SqlTypes;
 
-@Entity
-@Table(name = "elder_medical_attachments", uniqueConstraints = {
-        @UniqueConstraint(name = "uk_elder_medical_att_key", columnNames = {"storage_object_key"})
-}, indexes = {
-        @Index(name = "idx_elder_medical_att_elder", columnList = "elder_id, uploaded_at DESC")
-})
 @Getter
 @Setter
 public class ElderMedicalAttachment {

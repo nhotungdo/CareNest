@@ -310,10 +310,10 @@ export default function ManagerRevenue() {
   }, []);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
+    const timer = window.setTimeout(() => {
       loadRevenue();
     }, 0);
-    return () => clearTimeout(timer);
+    return () => window.clearTimeout(timer);
   }, [loadRevenue]);
 
   const transactions = useMemo(() => {

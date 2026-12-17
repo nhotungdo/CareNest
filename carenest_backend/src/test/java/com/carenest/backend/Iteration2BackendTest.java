@@ -85,6 +85,8 @@ class Iteration2BackendTest {
     @Autowired ObjectMapper mapper;
 
     @MockitoBean AdminRepository admins;
+    @MockitoBean SystemConfigRepository systemConfigs;
+    @MockitoBean AdminOperationRepository adminOperations;
     @MockitoBean StaffRepository staffs;
     @MockitoBean ManagerRepository managers;
     @MockitoBean FamilyMemberRepository families;

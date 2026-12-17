@@ -68,6 +68,28 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, 
     List<String> readyForMatching(ServiceRequestStatus status, ServiceRequest.MatchingState matchingState,
             LocalDateTime now, Pageable page);
 
+    @Query("""
+            select r.id from ServiceRequest r
+            where r.status = :status and r.matchingState in :states and r.caregiver is null
+              and r.paidAt is not null and r.catalogService is not null and r.bookedPriceVnd >= 0
+              and r.scheduledEnd > r.requestedTime
+              and (r.matchingNextAt is null or r.matchingNextAt <= :now
+                   or r.requestedTime <= :cutoff
+                   or (r.matchingWarnedAt is null and r.matchingWarningDueAt <= :now))
+            order by r.requestedTime, r.id
+            """)
+    List<String> dueForMatching(ServiceRequestStatus status, Collection<ServiceRequest.MatchingState> states,
+            LocalDateTime now, LocalDateTime cutoff, Pageable page);
+
+    @Query("""
+            select r from ServiceRequest r
+            where r.familyMember.id = :familyId
+              and (r.matchingWarnedAt is not null or r.matchingFailedAt is not null)
+              and exists (select g from ElderGuardian g where g.elder = r.elder and g.familyMember.id = :familyId)
+            order by coalesce(r.matchingFailedAt, r.matchingWarnedAt) desc, r.id
+            """)
+    List<ServiceRequest> findMatchingNotices(String familyId, Pageable page);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from ServiceRequest r where r.id = :id and r.familyMember.id = :familyId")
     Optional<ServiceRequest> findFamilyDraftForUpdate(String id, String familyId);
@@ -122,6 +144,27 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, 
             @Param("now") LocalDateTime now, Pageable page);
     Page<ServiceRequest> findByElder_Id(String elderId, Pageable page);
     Page<ServiceRequest> findByManager_IdAndElder_ManagedByManager_Id(String id, String managerId, Pageable page);
+
+    @Query("""
+            select r from ServiceRequest r
+            where r.manager.id = :managerId and r.elder.managedByManager.id = :managerId
+              and r.caregiver is not null and r.reviewJson is not null
+              and (:needsReview = false
+                   or (cast(function('json_extract', r.reviewJson, '$.stars') as double) in (1, 2)
+                       and function('json_extract', r.reviewJson, '$.handledAt') is null))
+            order by r.checkedOutAt desc, r.id desc
+            """)
+    Page<ServiceRequest> findManagedReviewedBookings(@Param("managerId") String managerId,
+            @Param("needsReview") boolean needsReview, Pageable page);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select r from ServiceRequest r
+            where r.id = :id and r.manager.id = :managerId and r.elder.managedByManager.id = :managerId
+              and r.caregiver is not null and r.reviewJson is not null
+            """)
+    Optional<ServiceRequest> findManagedReviewedBookingForUpdate(@Param("id") String id,
+            @Param("managerId") String managerId);
     Page<ServiceRequest> findByCaregiver_IdAndStatusIn(String id, Collection<ServiceRequestStatus> statuses, Pageable page);
     Optional<ServiceRequest> findFirstByElder_IdAndStatusOrderByCreatedAtDesc(String elderId, ServiceRequestStatus status);
     List<ServiceRequest> findByManager_Id(String managerId);

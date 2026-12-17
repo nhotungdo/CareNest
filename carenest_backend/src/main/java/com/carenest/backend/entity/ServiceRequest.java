@@ -67,7 +67,7 @@ public class ServiceRequest {
     @Column(name = "paid_at")
     private LocalDateTime paidAt;
 
-    public enum MatchingState { NOT_STARTED, INVITING, NEEDS_MANAGER, CONFIRMED }
+    public enum MatchingState { NOT_STARTED, INVITING, RETRY_WAIT, NEEDS_MANAGER, CONFIRMED, MATCHING_FAILED }
 
     @Column(name = "service_address", columnDefinition = "TEXT")
     private String serviceAddress;
@@ -85,6 +85,13 @@ public class ServiceRequest {
 
     @Column(name = "matching_reason", length = 100)
     private String matchingReason;
+
+    private LocalDateTime bookingConfirmedAt;
+    private int matchingStage;
+    private LocalDateTime matchingNextAt;
+    private LocalDateTime matchingWarningDueAt;
+    private LocalDateTime matchingWarnedAt;
+    private LocalDateTime matchingFailedAt;
 
     @Version
     @Column(name = "draft_version", nullable = false)
@@ -131,6 +138,9 @@ public class ServiceRequest {
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "status", nullable = false, length = 30)
     private ServiceRequestStatus status = ServiceRequestStatus.DRAFT_WAITING_FAMILY;
+
+    @Column(name = "review_json", columnDefinition = "JSON")
+    private String reviewJson;
 
     @Generated
     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)

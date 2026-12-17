@@ -41,6 +41,8 @@ export function mapBackendShift(dto) {
     elderlyIds: Array.isArray(dto.elderIds) ? dto.elderIds : [],
     status: dto.shiftStatus || 'SCHEDULED',
     note: dto.note || '',
+    checkInAt: dto.checkInAt || null,
+    checkOutAt: dto.checkOutAt || null,
   };
 }
 
@@ -69,6 +71,10 @@ export function mapBackendElder(dto, index = 0) {
     watchOnline: dto.watchConnected ?? false,
     medicalHistory: dto.medicalHistoryNotes || 'Chưa có ghi chú tiền sử y tế.',
     status: dto.profileStatus === 'ACTIVE' ? 'Đang theo dõi' : 'Ổn định',
+    assignedStaffId: dto.assignedStaffId || null,
+    assignedStaffName: dto.assignedStaffName || null,
+    emergencyContacts: Array.isArray(dto.emergencyContacts) ? dto.emergencyContacts : [],
+    guardians: Array.isArray(dto.guardians) ? dto.guardians : [],
   };
 }
 
@@ -104,6 +110,22 @@ export function validateShiftPayload(payload, existingShifts = [], staffs = [], 
   }
   if (!Array.isArray(elderlyIds) || elderlyIds.length === 0) {
     throw new ApiError(400, 'Vui lòng chọn ít nhất 1 người cao tuổi cho ca trực này.');
+  }
+  if (Array.isArray(staff.assignedElderIds)) {
+    if (staff.assignedElderIds.length === 0) {
+      throw new ApiError(
+        400,
+        `Nhân viên ${staff.fullName} (${staff.staffCode}) chưa được phân công hộ giám sát nào. Vui lòng phân công hộ ở mục Quản lý Staff trước khi xếp ca trực.`
+      );
+    }
+    const assignedSet = new Set(staff.assignedElderIds);
+    const invalidIds = elderlyIds.filter((eid) => !assignedSet.has(eid));
+    if (invalidIds.length > 0) {
+      throw new ApiError(
+        409,
+        `Có ${invalidIds.length} hộ chưa được phân công cho ${staff.fullName}. Vui lòng phân công hộ cho nhân viên trước khi xếp ca.`
+      );
+    }
   }
   if (staff.maxConcurrentElders && elderlyIds.length > staff.maxConcurrentElders) {
     throw new ApiError(
@@ -157,6 +179,7 @@ export async function listMyAssignedShifts(staffId) {
   const rows = (await apiRequest('/staffs/me/elders')) || [];
   const byShift = new Map();
   for (const row of rows) {
+    if (!row.shiftId) continue;
     if (!byShift.has(row.shiftId)) {
       byShift.set(row.shiftId, {
         id: row.shiftId,
@@ -227,21 +250,49 @@ export async function deleteShift(id, currentShifts) {
   return { deletedId: id };
 }
 
-/** Lấy danh sách người cao tuổi duy nhất đang được gán cho một Staff trong các ca ACTIVE/SCHEDULED. */
-export function getAssignedElderlyForStaff(staffId, shifts = [], families = []) {
-  const myShifts = shifts.filter(
-    (s) => s.staffId === staffId && (s.status === 'ACTIVE' || s.status === 'SCHEDULED')
-  );
-  const elderlyMap = new Map();
+/** Lấy danh sách người cao tuổi duy nhất đang được phân công cho một Staff (Bước 1: staff_elder_assignments + thông tin ca trực nếu có). */
+export function getAssignedElderlyForStaff(staffId, shifts = [], families = [], staffAssignedElderIds = null) {
+  if (!staffId) return [];
+  const myShifts = shifts
+    .filter((s) => s.staffId === staffId && (s.status === 'ACTIVE' || s.status === 'SCHEDULED'))
+    .sort((a, b) => {
+      const rankA = a.status === 'ACTIVE' ? 0 : 1;
+      const rankB = b.status === 'ACTIVE' ? 0 : 1;
+      if (rankA !== rankB) return rankA - rankB;
+      return String(b.shiftDate || '').localeCompare(String(a.shiftDate || ''));
+    });
+
+  const shiftByElder = new Map();
   for (const sh of myShifts) {
-    for (const eid of sh.elderlyIds) {
-      if (!elderlyMap.has(eid)) {
-        const elder = families.find((f) => f.id === eid);
-        if (elder) {
-          elderlyMap.set(eid, { ...elder, activeShift: sh });
-        }
+    for (const eid of sh.elderlyIds || []) {
+      if (!shiftByElder.has(eid)) {
+        shiftByElder.set(eid, sh);
       }
     }
   }
+
+  const elderlyMap = new Map();
+  const addElder = (eid) => {
+    if (!eid || elderlyMap.has(eid)) return;
+    const elder = families.find((f) => f.id === eid);
+    if (elder) {
+      elderlyMap.set(eid, { ...elder, activeShift: shiftByElder.get(eid) || null });
+    }
+  };
+
+  if (Array.isArray(staffAssignedElderIds)) {
+    for (const eid of staffAssignedElderIds) {
+      addElder(eid);
+    }
+  }
+  for (const eid of shiftByElder.keys()) {
+    addElder(eid);
+  }
+  for (const elder of families) {
+    if (elder?.assignedStaffId === staffId) {
+      addElder(elder.id);
+    }
+  }
+
   return Array.from(elderlyMap.values());
 }

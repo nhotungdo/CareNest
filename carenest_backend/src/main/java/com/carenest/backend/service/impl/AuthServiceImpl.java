@@ -15,6 +15,7 @@ import com.carenest.backend.dto.response.CurrentAccountResponse;
 import com.carenest.backend.dto.response.MyPermissionsResponse;
 import com.carenest.backend.dto.response.OtpSendResponse;
 import com.carenest.backend.entity.Admin;
+import com.carenest.backend.entity.AuthTokenRevocation;
 import com.carenest.backend.entity.Caregiver;
 import com.carenest.backend.entity.Elder;
 import com.carenest.backend.entity.FamilyMember;
@@ -33,6 +34,7 @@ import com.carenest.backend.exception.ResourceNotFoundException;
 import com.carenest.backend.exception.TooManyRequestsException;
 import com.carenest.backend.exception.UnauthorizedException;
 import com.carenest.backend.repository.AdminRepository;
+import com.carenest.backend.repository.AuthTokenRevocationRepository;
 import com.carenest.backend.repository.CaregiverRepository;
 import com.carenest.backend.repository.ElderRepository;
 import com.carenest.backend.repository.FamilyMemberRepository;
@@ -43,20 +45,25 @@ import com.carenest.backend.security.CustomUserDetailsService;
 import com.carenest.backend.security.JwtTokenProvider;
 import com.carenest.backend.security.VietnameseNameValidator;
 import com.carenest.backend.service.AuthService;
+import com.carenest.backend.service.StaffAttendanceService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.AuthenticationException;
@@ -72,7 +79,7 @@ public class AuthServiceImpl implements AuthService {
     private static final int OTP_TTL_SECONDS = 300;
     private static final int MAX_FAILED_LOGIN_ATTEMPTS = 5;
     private static final Duration LOGIN_LOCKOUT_DURATION = Duration.ofMinutes(15);
-    private static final long PERSISTENT_SESSION_EXPIRATION_MS = Duration.ofDays(30).toMillis();
+    private static final long PERSISTENT_SESSION_EXPIRATION_MS = 0L;
     private static final SecureRandom OTP_RANDOM = new SecureRandom();
     private static final Pattern PHONE_PATTERN = Pattern.compile("^0\\d{9}$");
 
@@ -95,9 +102,17 @@ public class AuthServiceImpl implements AuthService {
     private final ElderRepository elders;
     private final AdminServiceImpl adminService;
 
-    private record ResolvedIdentifier(LoginMethod method, String value) {}
+    @Autowired(required = false)
+    private StaffAttendanceService staffAttendanceService;
 
-    private record OtpRecord(String code, UserRole accountType, Instant expiresAt, boolean verified) {}
+    @Autowired(required = false)
+    private AuthTokenRevocationRepository tokenRevocations;
+
+    private record ResolvedIdentifier(LoginMethod method, String value) {
+    }
+
+    private record OtpRecord(String code, UserRole accountType, Instant expiresAt, boolean verified) {
+    }
 
     private record LoginOtpRecord(
             String code,
@@ -105,11 +120,14 @@ public class AuthServiceImpl implements AuthService {
             UserRole role,
             LoginMethod method,
             String identifier,
-            Instant expiresAt) {}
+            Instant expiresAt) {
+    }
 
-    private record FailedLoginAttempt(int failures, Instant windowEndsAt) {}
+    private record FailedLoginAttempt(int failures, Instant windowEndsAt) {
+    }
 
     @Override
+    @Transactional
     public AuthResponse login(LoginRequest request) {
         ResolvedIdentifier resolved = resolveAndValidateIdentifier(request.identifier(), request.loginMethod());
         String attemptKey = attemptKey(request.accountType().name(), resolved.value());
@@ -117,6 +135,7 @@ public class AuthServiceImpl implements AuthService {
 
         CustomUserDetails principal = authenticateForRole(
                 request.accountType(), resolved, request.password(), attemptKey);
+        recordStaffLoginCheckIn(principal);
         long ttl = Boolean.TRUE.equals(request.rememberMe())
                 ? PERSISTENT_SESSION_EXPIRATION_MS
                 : tokens.expirationMs();
@@ -124,7 +143,7 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional
     public AuthResponse autoLogin(AutoLoginRequest request) {
         ResolvedIdentifier resolved = resolveAndValidateIdentifier(request.identifier(), request.loginMethod());
         String scope = normalizeScope(request.channel());
@@ -135,6 +154,7 @@ public class AuthServiceImpl implements AuthService {
             CustomUserDetails principal = authenticateAcrossCandidates(
                     resolved, request.password(), request.channel());
             failedLogins.remove(attemptKey);
+            recordStaffLoginCheckIn(principal);
             long ttl = shouldIssuePersistentToken(request.rememberMe(), request.channel())
                     ? PERSISTENT_SESSION_EXPIRATION_MS
                     : tokens.expirationMs();
@@ -145,21 +165,26 @@ public class AuthServiceImpl implements AuthService {
         }
     }
 
-    /** Đăng nhập nhanh trên đồng hồ Wear OS chỉ bằng SĐT Người cao tuổi (chỉ chấp nhận vai trò ELDER). */
+    /**
+     * Đăng nhập nhanh trên đồng hồ Wear OS chỉ bằng SĐT Người cao tuổi (chỉ chấp
+     * nhận vai trò ELDER).
+     */
     @Override
     @Transactional(readOnly = true)
     public AuthResponse watchLogin(WatchLoginRequest request) {
         String phone = validateStrictPhone(request.phone());
         String attemptKey = attemptKey("WATCH_ELDER", phone);
         assertNotRateLimited(attemptKey);
-        Elder elder = elders.findByPhone(phone).orElse(null);
+        Optional<Elder> byOwnPhone = elders.findByPhone(phone);
+        Elder elder = byOwnPhone.orElseGet(() -> findWatchFallbackElder(phone));
         if (elder == null || elder.getAccountStatus() != AccountStatus.ACTIVE) {
             recordFailedLogin(attemptKey);
             throw new UnauthorizedException();
         }
+        String identifier = hasText(elder.getPhone()) ? elder.getPhone() : phone;
         CustomUserDetails user = new CustomUserDetails(
                 elder.getId(),
-                elder.getPhone(),
+                identifier,
                 UserRole.ELDER,
                 true,
                 false,
@@ -168,6 +193,34 @@ public class AuthServiceImpl implements AuthService {
         user.eraseCredentials();
         failedLogins.remove(attemptKey);
         return issueAuthResponse(user, PERSISTENT_SESSION_EXPIRATION_MS);
+    }
+
+    /**
+     * Fallback khi đăng nhập đồng hồ: nếu chưa có hồ sơ nào gắn trực tiếp `elders.phone`,
+     * tìm hồ sơ Người cao tuổi đang ACTIVE chưa có `elders.phone` thông qua `guardian.phone`
+     * hoặc `elders.local_emergency_phone`.
+     */
+    private Elder findWatchFallbackElder(String phone) {
+        FamilyMember guardian = familyMembers.findByPhone(phone).orElse(null);
+        if (guardian != null && guardian.getAccountStatus() == AccountStatus.ACTIVE) {
+            List<Elder> guardianElders = elders.findAllByGuardianId(guardian.getId());
+            if (guardianElders != null) {
+                Optional<Elder> matched = guardianElders.stream()
+                        .filter(e -> e.getAccountStatus() == AccountStatus.ACTIVE && !hasText(e.getPhone()))
+                        .findFirst();
+                if (matched.isPresent()) {
+                    return matched.get();
+                }
+            }
+        }
+        List<Elder> byEmergencyPhone = elders.findAllByLocalEmergencyPhoneOrderByCreatedAtDesc(phone);
+        if (byEmergencyPhone != null) {
+            return byEmergencyPhone.stream()
+                    .filter(e -> e.getAccountStatus() == AccountStatus.ACTIVE && !hasText(e.getPhone()))
+                    .findFirst()
+                    .orElse(null);
+        }
+        return null;
     }
 
     @Override
@@ -220,7 +273,7 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional
     public AuthResponse verifyLoginOtp(LoginOtpVerifyRequest request) {
         ResolvedIdentifier resolved = resolveAndValidateIdentifier(request.identifier(), request.loginMethod());
         String scope = request.accountType() != null
@@ -245,6 +298,7 @@ public class AuthServiceImpl implements AuthService {
 
         CustomUserDetails principal = userDetailsService.findActiveUser(record.accountId(), record.role())
                 .orElseThrow(UnauthorizedException::new);
+        recordStaffLoginCheckIn(principal);
 
         long ttl = shouldIssuePersistentToken(request.rememberMe(), request.channel())
                 ? PERSISTENT_SESSION_EXPIRATION_MS
@@ -385,7 +439,8 @@ public class AuthServiceImpl implements AuthService {
                     || (request.elderHomeAddress() != null && !request.elderHomeAddress().isBlank())) {
                 Gender elderGender = request.elderGender() != null ? request.elderGender() : Gender.FEMALE;
                 String rawElderName = request.elderFullName() != null && !request.elderFullName().isBlank()
-                        ? VietnameseNameValidator.normalizeAndValidate(request.elderFullName(), "Họ và tên Người cao tuổi")
+                        ? VietnameseNameValidator.normalizeAndValidate(request.elderFullName(),
+                                "Họ và tên Người cao tuổi")
                         : "Người cao tuổi";
                 String formattedElderName = ElderServiceImpl.formatElderHonorificName(rawElderName, elderGender);
 
@@ -399,27 +454,60 @@ public class AuthServiceImpl implements AuthService {
                 }
 
                 String primaryRel = nonBlankOrDefault(request.relationshipWithFamily(), "Người giám hộ");
-                Elder elder = new Elder();
-                elder.setFullName(formattedElderName);
-                elder.setDateOfBirth(dob);
-                elder.setGender(elderGender);
-                elder.setRelationshipWithFamily(primaryRel);
-                elder.setHomeAddress(nonBlankOrDefault(request.elderHomeAddress(), "Chưa cập nhật địa chỉ"));
-                if (hasText(request.elderMedicalHistoryNotes())) {
-                    elder.setMedicalHistoryNotes(request.elderMedicalHistoryNotes().trim());
-                }
                 String emergencyPhone = request.localEmergencyPhone() != null && !request.localEmergencyPhone().isBlank()
                         ? request.localEmergencyPhone().trim()
                         : phone;
-                elder.setLocalEmergencyPhone(emergencyPhone);
-                elder.setProfileStatus(ElderProfileStatus.ACTIVE);
-                elder.linkGuardian(savedFamily, primaryRel, true);
+                Elder existingElder = hasText(request.elderFullName())
+                        ? ElderServiceImpl.findExistingMatch(elders, rawElderName, dob).orElse(null)
+                        : null;
+                String cleanElderPhone = hasText(request.elderPhone())
+                        ? validateStrictPhone(request.elderPhone().replaceAll("\\s+", "").trim())
+                        : null;
+                if (cleanElderPhone != null) {
+                    elders.findByPhone(cleanElderPhone)
+                            .filter(existing -> existingElder == null || !existing.getId().equals(existingElder.getId()))
+                            .ifPresent(existing -> {
+                                throw new ConflictException("Số điện thoại người cao tuổi đã được đăng ký cho hồ sơ khác");
+                            });
+                }
+                Elder targetElder;
+                boolean primaryMissing;
+                if (existingElder != null) {
+                    targetElder = existingElder;
+                    ElderServiceImpl.mergeRegistrationDetailsIntoExistingElder(
+                            targetElder,
+                            request.elderHomeAddress(),
+                            request.elderMedicalHistoryNotes(),
+                            emergencyPhone);
+                    if (!hasText(targetElder.getPhone()) && cleanElderPhone != null) {
+                        targetElder.setPhone(cleanElderPhone);
+                    }
+                    primaryMissing = targetElder.getGuardians() == null
+                            || targetElder.getGuardians().stream().noneMatch(link -> link.isPrimary());
+                } else {
+                    targetElder = new Elder();
+                    targetElder.setFullName(formattedElderName);
+                    targetElder.setDateOfBirth(dob);
+                    targetElder.setGender(elderGender);
+                    targetElder.setRelationshipWithFamily(primaryRel);
+                    targetElder.setHomeAddress(nonBlankOrDefault(request.elderHomeAddress(), "Chưa cập nhật địa chỉ"));
+                    if (hasText(request.elderMedicalHistoryNotes())) {
+                        targetElder.setMedicalHistoryNotes(request.elderMedicalHistoryNotes().trim());
+                    }
+                    targetElder.setLocalEmergencyPhone(emergencyPhone);
+                    if (cleanElderPhone != null) {
+                        targetElder.setPhone(cleanElderPhone);
+                    }
+                    targetElder.setProfileStatus(ElderProfileStatus.ACTIVE);
+                    primaryMissing = true;
+                }
+                targetElder.linkGuardian(savedFamily, primaryRel, primaryMissing);
                 if (savedSecondary != null) {
                     String secondaryRel = nonBlankOrDefault(
                             request.secondaryGuardianRelationship(), "Người giám hộ");
-                    elder.linkGuardian(savedSecondary, secondaryRel, false);
+                    targetElder.linkGuardian(savedSecondary, secondaryRel, false);
                 }
-                elders.save(elder);
+                elders.save(targetElder);
             }
 
             CustomUserDetails principal = new CustomUserDetails(
@@ -509,9 +597,28 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
+    @Transactional
     public void logout(CustomUserDetails actor) {
         if (actor == null) {
             throw new UnauthorizedException();
+        }
+        revokeTokensBeforeNow(actor.id(), actor.role());
+        if (actor.role() == UserRole.STAFF && staffAttendanceService != null) {
+            try {
+                staffAttendanceService.recordLogoutCheckOut(actor.id());
+            } catch (Exception ex) {
+                log.warn("Không ghi nhận được giờ check-out khi Staff {} đăng xuất: {}", actor.id(), ex.getMessage());
+            }
+        }
+    }
+
+    private void recordStaffLoginCheckIn(CustomUserDetails principal) {
+        if (principal != null && principal.role() == UserRole.STAFF && staffAttendanceService != null) {
+            try {
+                staffAttendanceService.recordLoginCheckIn(principal.id());
+            } catch (Exception ex) {
+                log.warn("Không ghi nhận được giờ check-in khi Staff {} đăng nhập: {}", principal.id(), ex.getMessage());
+            }
         }
     }
 
@@ -747,6 +854,7 @@ public class AuthServiceImpl implements AuthService {
         if (familyMembers.findByPhone(phone).map(f -> {
             f.setPasswordHash(encoded);
             familyMembers.save(f);
+            revokeTokensBeforeNow(f.getId(), UserRole.FAMILY_MEMBER);
             return true;
         }).orElse(false)) {
             return;
@@ -754,6 +862,7 @@ public class AuthServiceImpl implements AuthService {
         if (caregivers.findByPhone(phone).map(c -> {
             c.setPasswordHash(encoded);
             caregivers.save(c);
+            revokeTokensBeforeNow(c.getId(), UserRole.CAREGIVER);
             return true;
         }).orElse(false)) {
             return;
@@ -761,6 +870,7 @@ public class AuthServiceImpl implements AuthService {
         if (staffs.findByPhone(phone).map(s -> {
             s.setPasswordHash(encoded);
             staffs.save(s);
+            revokeTokensBeforeNow(s.getId(), UserRole.STAFF);
             return true;
         }).orElse(false)) {
             return;
@@ -768,6 +878,7 @@ public class AuthServiceImpl implements AuthService {
         if (managers.findByPhone(phone).map(m -> {
             m.setPasswordHash(encoded);
             managers.save(m);
+            revokeTokensBeforeNow(m.getId(), UserRole.MANAGER);
             return true;
         }).orElse(false)) {
             return;
@@ -775,6 +886,7 @@ public class AuthServiceImpl implements AuthService {
         if (admins.findByPhone(phone).map(a -> {
             a.setPasswordHash(encoded);
             admins.save(a);
+            revokeTokensBeforeNow(a.getId(), UserRole.ADMIN);
             return true;
         }).orElse(false)) {
             return;
@@ -782,12 +894,25 @@ public class AuthServiceImpl implements AuthService {
         throw new ResourceNotFoundException("Không tìm thấy tài khoản để đặt lại mật khẩu");
     }
 
+    private void revokeTokensBeforeNow(String accountId, UserRole role) {
+        if (tokenRevocations == null || accountId == null || role == null) {
+            return;
+        }
+        LocalDateTime nowUtc = LocalDateTime.ofInstant(Instant.now(), ZoneOffset.UTC);
+        tokenRevocations.save(new AuthTokenRevocation(accountId, role, nowUtc));
+    }
+
     private UserRole findExistingPhoneRole(String phone) {
-        if (familyMembers.existsByPhone(phone)) return UserRole.FAMILY_MEMBER;
-        if (caregivers.existsByPhone(phone)) return UserRole.CAREGIVER;
-        if (staffs.existsByPhone(phone)) return UserRole.STAFF;
-        if (managers.existsByPhone(phone)) return UserRole.MANAGER;
-        if (admins.existsByPhone(phone)) return UserRole.ADMIN;
+        if (familyMembers.existsByPhone(phone))
+            return UserRole.FAMILY_MEMBER;
+        if (caregivers.existsByPhone(phone))
+            return UserRole.CAREGIVER;
+        if (staffs.existsByPhone(phone))
+            return UserRole.STAFF;
+        if (managers.existsByPhone(phone))
+            return UserRole.MANAGER;
+        if (admins.existsByPhone(phone))
+            return UserRole.ADMIN;
         return null;
     }
 

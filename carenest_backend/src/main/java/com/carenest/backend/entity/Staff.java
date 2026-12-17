@@ -70,6 +70,9 @@ public class Staff {
     @Column(name = "account_status", nullable = false, length = 20)
     private AccountStatus accountStatus = AccountStatus.ACTIVE;
 
+    @Column(name = "assigned_elder_ids_json", columnDefinition = "JSON")
+    private String assignedElderIdsJson;
+
     @Generated
     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
     private LocalDateTime createdAt;

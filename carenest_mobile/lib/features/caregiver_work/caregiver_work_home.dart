@@ -8,7 +8,8 @@ import 'package:carenest_mobile/core/network/api_client.dart';
 import 'package:carenest_mobile/features/caregiver_work/caregiver_availability_screen.dart';
 import 'package:carenest_mobile/features/caregiver_work/caregiver_assigned_jobs_screen.dart';
 import 'package:carenest_mobile/features/caregiver_work/caregiver_preferred_jobs_screen.dart';
-import 'package:carenest_mobile/features/profile/caregiver_submitted_profile_screen.dart';
+import 'package:carenest_mobile/features/caregiver_work/caregiver_work_area_screen.dart';
+import 'package:carenest_mobile/features/profile/caregiver_profile_view_screen.dart';
 
 class CaregiverWorkHome extends StatefulWidget {
   const CaregiverWorkHome({
@@ -30,12 +31,13 @@ class CaregiverWorkHome extends StatefulWidget {
 
 class _CaregiverWorkHomeState extends State<CaregiverWorkHome> {
   late Future<List<String>> _jobs = _loadJobs();
+  late Future<String> _workArea = _loadWorkArea();
   int _selectedTab = 0;
-  bool _loadingOffers = false;
   int _offerCount = 0;
+  bool _loadingOffers = false;
   Timer? _offerTimer;
 
-  ApiClient get _api => widget.client ?? ApiClient.instance;
+  ApiClient get _client => widget.client ?? ApiClient.instance;
 
   @override
   void initState() {
@@ -59,15 +61,37 @@ class _CaregiverWorkHomeState extends State<CaregiverWorkHome> {
     if (_loadingOffers) return;
     _loadingOffers = true;
     try {
-      final jobs = await _api.get(caregiverJobsPath);
-      if (mounted) {
-        setState(() => _offerCount = caregiverJobItems(jobs, 'offers').length);
-      }
+      final jobs = await _client.get(caregiverJobsPath);
+      _updateOfferCount(caregiverJobItems(jobs, 'offers').length);
     } catch (_) {
-      // The jobs screen exposes the retry action.
+      // The jobs screen provides a retry action.
     } finally {
       _loadingOffers = false;
     }
+  }
+
+  void _updateOfferCount(int count) {
+    if (mounted && count != _offerCount) setState(() => _offerCount = count);
+  }
+
+  Future<String> _loadWorkArea() async => CaregiverWorkAreaScreen.parseArea(
+    await _client.get(CaregiverWorkAreaScreen.profilePath),
+  );
+
+  Future<void> _editWorkArea(String currentArea) async {
+    final updated = await Navigator.of(context).push<String>(
+      MaterialPageRoute<String>(
+        builder: (_) =>
+            CaregiverWorkAreaScreen(client: _client, currentArea: currentArea),
+      ),
+    );
+    if (!mounted || updated == null) return;
+    setState(() {
+      _workArea = Future.value(updated);
+    });
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Đã lưu khu vực nhận việc.')));
   }
 
   Future<List<String>> _loadJobs() async {
@@ -148,16 +172,18 @@ class _CaregiverWorkHomeState extends State<CaregiverWorkHome> {
             Expanded(
               child: _selectedTab == 1
                   ? CaregiverAssignedJobsScreen(
-                      client: _api,
+                      client: _client,
                       embedded: true,
                       onOfferCountChanged: _updateOfferCount,
                     )
                   : ListView(
                       padding: const EdgeInsets.all(16),
-                      children: _selectedTab == 2
+                      children: _selectedTab == 3
                           ? [_accountCard()]
                           : [
                               _preferencesCard(),
+                              const SizedBox(height: 16),
+                              _workAreaCard(),
                               const SizedBox(height: 16),
                               _availabilityCard(),
                             ],
@@ -170,17 +196,30 @@ class _CaregiverWorkHomeState extends State<CaregiverWorkHome> {
         backgroundColor: AppColors.card,
         indicatorColor: AppColors.primaryLight,
         selectedIndex: _selectedTab,
-        onDestinationSelected: (index) => setState(() => _selectedTab = index),
+        onDestinationSelected: (index) {
+          if (index == 2) {
+            _openProfile();
+            return;
+          }
+          setState(() => _selectedTab = index);
+        },
         destinations: [
           const NavigationDestination(
-            icon: Icon(Icons.calendar_today_outlined),
-            selectedIcon: Icon(Icons.calendar_today),
+            icon: Icon(Icons.work_outline),
+            selectedIcon: Icon(Icons.work),
             label: 'Việc làm',
           ),
           NavigationDestination(
-            icon: _jobsIcon(Icons.work_outline),
-            selectedIcon: _jobsIcon(Icons.work),
-            label: 'Công việc chăm sóc',
+            icon: Badge(
+              isLabelVisible: _offerCount > 0,
+              label: Text(_offerCount > 99 ? '99+' : '$_offerCount'),
+              child: const Icon(Icons.assignment_outlined),
+            ),
+            label: 'Ca chăm sóc',
+          ),
+          const NavigationDestination(
+            icon: Icon(Icons.folder_shared_outlined),
+            label: 'Hồ sơ',
           ),
           const NavigationDestination(
             icon: Icon(Icons.person_outline),
@@ -191,20 +230,10 @@ class _CaregiverWorkHomeState extends State<CaregiverWorkHome> {
     );
   }
 
-  void _updateOfferCount(int count) {
-    if (mounted && count != _offerCount) setState(() => _offerCount = count);
-  }
-
-  Widget _jobsIcon(IconData icon) => Badge(
-    isLabelVisible: _offerCount > 0,
-    label: Text(_offerCount > 99 ? '99+' : '$_offerCount'),
-    child: Icon(icon),
-  );
-
   void _openProfile() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => CaregiverSubmittedProfileScreen(client: _api),
+        builder: (_) => CaregiverProfileViewScreen(client: _client),
       ),
     );
   }
@@ -240,7 +269,7 @@ class _CaregiverWorkHomeState extends State<CaregiverWorkHome> {
             ),
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => const CaregiverAvailabilityScreen(),
+                builder: (_) => CaregiverAvailabilityScreen(client: _client),
               ),
             ),
             icon: const Icon(Icons.calendar_month_outlined),
@@ -315,6 +344,53 @@ class _CaregiverWorkHomeState extends State<CaregiverWorkHome> {
     );
   }
 
+  Widget _workAreaCard() => _surface(
+    FutureBuilder<String>(
+      future: _workArea,
+      builder: (context, snapshot) {
+        final area = snapshot.data;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Khu vực nhận việc',
+                    style: AppTextStyles.heading2,
+                  ),
+                ),
+                if (area != null)
+                  TextButton(
+                    onPressed: () => _editWorkArea(area),
+                    child: const Text('Chỉnh sửa'),
+                  ),
+              ],
+            ),
+            if (snapshot.connectionState != ConnectionState.done)
+              const Text('Đang tải khu vực nhận việc…')
+            else if (snapshot.hasError)
+              TextButton.icon(
+                onPressed: () => setState(() {
+                  _workArea = _loadWorkArea();
+                }),
+                icon: const Icon(Icons.refresh),
+                label: const Text('Không tải được khu vực. Thử lại'),
+              )
+            else if (area!.isEmpty)
+              const Text('Chưa có khu vực nhận việc.')
+            else
+              _WorkBadge(
+                label: area,
+                background: AppColors.mintBadge,
+                foreground: AppColors.primary,
+              ),
+          ],
+        );
+      },
+    ),
+  );
+
   Widget _accountCard() => _surface(
     Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -325,18 +401,6 @@ class _CaregiverWorkHomeState extends State<CaregiverWorkHome> {
           leading: const Icon(Icons.phone_outlined, color: AppColors.primary),
           title: const Text('Số điện thoại đăng ký'),
           subtitle: Text(widget.phone ?? 'Chưa cập nhật'),
-        ),
-        const Divider(height: 1),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(
-            Icons.folder_shared_outlined,
-            color: AppColors.primary,
-          ),
-          title: const Text('Hồ sơ & Giấy tờ'),
-          subtitle: const Text('Xem hồ sơ đã nộp'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: _openProfile,
         ),
         const Divider(height: 1),
         ListTile(

@@ -21,9 +21,7 @@ public interface AutomaticAssignmentService {
     Progress progress(CustomUserDetails actor, String id);
     Progress start(CustomUserDetails actor, String id);
     List<String> due();
-    List<String> readyIds();
-    void startAutomatically(String id);
-    void expire(String id);
+    void process(String id);
     void recordFailure(String id);
     List<Offer> inbox(CustomUserDetails actor);
     Offer respond(CustomUserDetails actor, String offerId, boolean accept);

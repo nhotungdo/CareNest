@@ -25,5 +25,7 @@ public interface CompanionService {
     WatchTurnResponse processVoiceTurn(
             CustomUserDetails actor, String sessionId, byte[] audioBytes, String textOverride, boolean forceSos);
 
+    String transcribeWatchAudio(CustomUserDetails actor, byte[] audioBytes);
+
     CompanionSessionResponse endSession(CustomUserDetails actor, String sessionId);
 }

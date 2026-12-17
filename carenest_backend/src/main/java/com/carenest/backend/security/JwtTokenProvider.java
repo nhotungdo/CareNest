@@ -42,8 +42,8 @@ public class JwtTokenProvider {
         } catch (IllegalArgumentException ex) {
             throw new IllegalArgumentException("JWT_SECRET must be Base64 encoded");
         }
-        if (key.length < 32 || expirationMs <= 0) {
-            throw new IllegalArgumentException("JWT requires at least 32 key bytes and a positive expiration");
+        if (key.length < 32 || expirationMs < 0) {
+            throw new IllegalArgumentException("JWT requires at least 32 key bytes and a non-negative expiration");
         }
         this.expirationMs = expirationMs;
         SecretKey secretKey = new SecretKeySpec(key, "HmacSHA256");
@@ -51,7 +51,7 @@ public class JwtTokenProvider {
         decoder = NimbusJwtDecoder.withSecretKey(secretKey).macAlgorithm(MacAlgorithm.HS256).build();
         decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
                 new JwtTimestampValidator(Duration.ZERO), new JwtIssuerValidator(ISSUER),
-                jwt -> jwt.getExpiresAt() != null && jwt.getAudience() != null
+                jwt -> jwt.getAudience() != null
                         && jwt.getAudience().contains(AUDIENCE)
                         ? OAuth2TokenValidatorResult.success()
                         : OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token"))));
@@ -62,27 +62,37 @@ public class JwtTokenProvider {
     }
 
     public String issue(CustomUserDetails account, long customExpirationMs) {
-        long ttlMs = customExpirationMs > 0 ? customExpirationMs : expirationMs;
         Instant now = Instant.now();
-        JwtClaimsSet claims = JwtClaimsSet.builder()
+        JwtClaimsSet.Builder builder = JwtClaimsSet.builder()
                 .issuer(ISSUER)
                 .audience(List.of(AUDIENCE))
                 .subject(account.id())
                 .claim("account_type", account.role().name())
-                .issuedAt(now)
-                .expiresAt(now.plusMillis(ttlMs))
-                .build();
-        return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims))
+                .claim("iat_ms", now.toEpochMilli())
+                .issuedAt(now);
+        if (customExpirationMs > 0) {
+            builder.expiresAt(now.plusMillis(customExpirationMs));
+        }
+        return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), builder.build()))
                 .getTokenValue();
     }
 
     public AccountIdentity identity(String token) {
+        DecodedIdentity decoded = decodeIdentity(token);
+        return new AccountIdentity(decoded.id(), decoded.role());
+    }
+
+    public DecodedIdentity decodeIdentity(String token) {
         Jwt jwt = decoder.decode(token);
         try {
             String id = jwt.getSubject();
             String role = jwt.getClaimAsString("account_type");
             if (id != null && role != null && UUID.fromString(id).toString().equals(id)) {
-                return new AccountIdentity(id, UserRole.valueOf(role));
+                Object rawIatMs = jwt.getClaim("iat_ms");
+                Instant issuedAt = rawIatMs instanceof Number n
+                        ? Instant.ofEpochMilli(n.longValue())
+                        : jwt.getIssuedAt();
+                return new DecodedIdentity(id, UserRole.valueOf(role), issuedAt);
             }
         } catch (IllegalArgumentException ex) {
             throw new JwtException("Invalid account identity", ex);
@@ -91,6 +101,8 @@ public class JwtTokenProvider {
     }
 
     public record AccountIdentity(String id, UserRole role) {}
+
+    public record DecodedIdentity(String id, UserRole role, Instant issuedAt) {}
 
     public long expirationMs() {
         return expirationMs;

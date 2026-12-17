@@ -52,7 +52,8 @@ export const ALERT_STATUS_META = {
   NEW: { code: 'NEW', label: 'Chờ tiếp nhận', tone: 'red' },
   ACKNOWLEDGED: { code: 'ACKNOWLEDGED', label: 'Đã tiếp nhận', tone: 'orange' },
   IN_PROGRESS: { code: 'IN_PROGRESS', label: 'Đang xử lý', tone: 'blue' },
-  RESOLVED: { code: 'RESOLVED', label: 'Đã xử lý', tone: 'green' },
+  RESOLVED: { code: 'RESOLVED', label: 'Đã đóng · An toàn', tone: 'green' },
+  DANGEROUS_RESOLVED: { code: 'DANGEROUS_RESOLVED', label: 'Đã đóng · Nguy hiểm', tone: 'red' },
   FALSE_ALARM: { code: 'FALSE_ALARM', label: 'Báo động giả', tone: 'teal' },
 };
 

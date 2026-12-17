@@ -11,10 +11,6 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UuidGenerator;
 import org.hibernate.type.SqlTypes;
 
-@Entity
-@Table(name = "caregiver_docs", indexes = {
-        @Index(name = "idx_caregiver_docs_cg", columnList = "caregiver_id")
-})
 @Getter
 @Setter
 public class CaregiverDoc {

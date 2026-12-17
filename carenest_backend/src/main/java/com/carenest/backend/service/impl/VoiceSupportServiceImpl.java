@@ -159,6 +159,7 @@ public class VoiceSupportServiceImpl implements VoiceSupportService {
         return dto;
     }
 
+    /** Staff tiếp nhận phiên hỗ trợ giọng nói trực tiếp từ đồng hồ người cao tuổi (UC-23). */
     @Override
     @Transactional
     public VoiceSupportSessionResponse accept(CustomUserDetails actor, String id) {
@@ -194,6 +195,7 @@ public class VoiceSupportServiceImpl implements VoiceSupportService {
         return dto;
     }
 
+    /** Lưu tin nhắn thoại 2 chiều dạng text transcript trong MySQL (không lưu file audio local) để đồng hồ phát TTS. */
     @Override
     @Transactional
     public VoiceSupportSessionResponse sendMessage(
@@ -314,6 +316,7 @@ public class VoiceSupportServiceImpl implements VoiceSupportService {
         throw new ResourceNotFoundException();
     }
 
+    /** Kết thúc phiên hỗ trợ giọng nói khi người cao tuổi đã ổn định. */
     @Override
     @Transactional
     public VoiceSupportSessionResponse endSession(
@@ -351,6 +354,7 @@ public class VoiceSupportServiceImpl implements VoiceSupportService {
         return dto;
     }
 
+    /** Nâng cấp phiên hỗ trợ giọng nói thành cảnh báo SOS khẩn cấp để Staff điều phối 115. */
     @Override
     @Transactional
     public VoiceSupportSessionResponse escalateToAlert(

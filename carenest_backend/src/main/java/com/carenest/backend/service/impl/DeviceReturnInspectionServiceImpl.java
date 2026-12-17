@@ -145,27 +145,6 @@ public class DeviceReturnInspectionServiceImpl implements DeviceReturnInspection
                         KEY ix_usr_notif_elder (elder_id, created_at)
                     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
                     """);
-            jdbc.execute("""
-                    CREATE TABLE IF NOT EXISTS package_cancel_requests (
-                        id CHAR(36) NOT NULL PRIMARY KEY,
-                        request_code VARCHAR(40) NOT NULL UNIQUE,
-                        elder_id CHAR(36) NOT NULL,
-                        elder_name VARCHAR(120) NULL,
-                        family_member_id CHAR(36) NULL,
-                        contact_phone VARCHAR(30) NULL,
-                        package_code VARCHAR(40) NOT NULL DEFAULT 'BASIC_24M',
-                        package_name VARCHAR(200) NULL,
-                        device_serials TEXT NULL,
-                        customer_reason VARCHAR(500) NULL,
-                        status VARCHAR(32) NOT NULL DEFAULT 'PENDING_RETENTION',
-                        staff_note VARCHAR(500) NULL,
-                        handled_by VARCHAR(120) NULL,
-                        handled_at DATETIME NULL,
-                        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                        KEY ix_pkg_cancel_elder (elder_id, status),
-                        KEY ix_pkg_cancel_status (status, created_at)
-                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-                    """);
             schemaReady.set(true);
         }
     }
@@ -772,7 +751,7 @@ public class DeviceReturnInspectionServiceImpl implements DeviceReturnInspection
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy hồ sơ người cao tuổi"));
 
         Integer pendingCount = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM package_cancel_requests WHERE elder_id = ? AND status = 'PENDING_RETENTION'",
+                "SELECT COUNT(*) FROM admin_operations WHERE record_type = 'PACKAGE_CANCEL_REQUEST' AND actor_id = ? AND status = 'PENDING_RETENTION'",
                 Integer.class, elderId);
         if (pendingCount != null && pendingCount > 0) {
             throw new ConflictException("Hồ sơ này đang có yêu cầu hủy gói chờ nhân viên liên hệ xác nhận.");
@@ -813,12 +792,29 @@ public class DeviceReturnInspectionServiceImpl implements DeviceReturnInspection
                 : "Khách hàng gửi yêu cầu hủy gói 24 tháng từ ứng dụng";
 
         jdbc.update("""
-                INSERT INTO package_cancel_requests (
-                    id, request_code, elder_id, elder_name, family_member_id, contact_phone,
-                    package_code, package_name, device_serials, customer_reason, status
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_RETENTION')
+                INSERT INTO admin_operations (
+                    id, record_type, title, status, actor_id, actor_role, payload_json
+                ) VALUES (
+                    ?, 'PACKAGE_CANCEL_REQUEST', ?, 'PENDING_RETENTION', ?, 'ELDER',
+                    JSON_OBJECT(
+                        'requestCode', ?,
+                        'elderId', ?,
+                        'elderName', ?,
+                        'familyMemberId', ?,
+                        'contactPhone', ?,
+                        'packageCode', ?,
+                        'packageName', ?,
+                        'deviceSerials', ?,
+                        'customerReason', ?,
+                        'staffNote', NULL,
+                        'handledBy', NULL,
+                        'handledAt', NULL
+                    )
+                )
                 """,
                 id,
+                reqCode,
+                elderId,
                 reqCode,
                 elderId,
                 elder.getFullName(),
@@ -839,7 +835,7 @@ public class DeviceReturnInspectionServiceImpl implements DeviceReturnInspection
                         reqCode,
                         contactPhone != null ? contactPhone : "đăng ký"));
 
-        return queryCancelRequests("WHERE id = ?", id).getFirst();
+        return queryCancelRequests("AND id = ?", id).getFirst();
     }
 
     @Override
@@ -850,12 +846,14 @@ public class DeviceReturnInspectionServiceImpl implements DeviceReturnInspection
         ensureSchema();
         if (actor.role() == UserRole.FAMILY_MEMBER) {
             return queryCancelRequests("""
-                    WHERE family_member_id = ?
-                       OR elder_id IN (SELECT id FROM elders WHERE family_member_id = ?)
-                       OR elder_id IN (SELECT elder_id FROM elder_guardians WHERE family_member_id = ?)
+                    AND (
+                        JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.familyMemberId')) = ?
+                        OR actor_id IN (SELECT id FROM elders WHERE family_member_id = ?)
+                        OR actor_id IN (SELECT elder_id FROM elder_guardians WHERE family_member_id = ?)
+                    )
                     """, actor.id(), actor.id(), actor.id());
         }
-        return queryCancelRequests("WHERE elder_id = ?", actor.id());
+        return queryCancelRequests("AND actor_id = ?", actor.id());
     }
 
     @Override
@@ -871,7 +869,7 @@ public class DeviceReturnInspectionServiceImpl implements DeviceReturnInspection
             CustomUserDetails actor, String id, ResolvePackageCancelRequest request) {
         requireStaffOrManagerOrAdmin(actor);
         ensureSchema();
-        List<PackageCancelRequestView> rows = queryCancelRequests("WHERE id = ?", id);
+        List<PackageCancelRequestView> rows = queryCancelRequests("AND id = ?", id);
         if (rows.isEmpty()) {
             throw new ResourceNotFoundException("Không tìm thấy yêu cầu hủy gói.");
         }
@@ -899,17 +897,20 @@ public class DeviceReturnInspectionServiceImpl implements DeviceReturnInspection
         LocalDateTime now = LocalDateTime.now();
 
         jdbc.update("""
-                UPDATE package_cancel_requests
+                UPDATE admin_operations
                 SET status = ?,
-                    staff_note = ?,
-                    handled_by = ?,
-                    handled_at = ?
-                WHERE id = ?
+                    payload_json = JSON_SET(
+                        payload_json,
+                        '$.staffNote', ?,
+                        '$.handledBy', ?,
+                        '$.handledAt', ?
+                    )
+                WHERE id = ? AND record_type = 'PACKAGE_CANCEL_REQUEST'
                 """,
                 nextStatus,
                 staffNote,
                 handler,
-                Timestamp.valueOf(now),
+                now.toString(),
                 id);
 
         if ("APPROVE_CANCEL".equals(outcome)) {
@@ -956,18 +957,39 @@ public class DeviceReturnInspectionServiceImpl implements DeviceReturnInspection
                             handler));
         }
 
-        return queryCancelRequests("WHERE id = ?", id).getFirst();
+        return queryCancelRequests("AND id = ?", id).getFirst();
     }
 
-    private List<PackageCancelRequestView> queryCancelRequests(String whereClause, Object... args) {
+    private List<PackageCancelRequestView> queryCancelRequests(String extraAndClause, Object... args) {
         String sql = """
-                SELECT id, request_code, elder_id, elder_name, family_member_id, contact_phone,
-                       package_code, package_name, device_serials, customer_reason, status,
-                       staff_note, handled_by, handled_at, created_at
-                FROM package_cancel_requests
-                """ + " " + whereClause + " ORDER BY CASE WHEN status = 'PENDING_RETENTION' THEN 0 ELSE 1 END, created_at DESC";
+                SELECT id,
+                       title AS request_code,
+                       actor_id AS elder_id,
+                       JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.elderName')) AS elder_name,
+                       NULLIF(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.familyMemberId')), 'null') AS family_member_id,
+                       NULLIF(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.contactPhone')), 'null') AS contact_phone,
+                       JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.packageCode')) AS package_code,
+                       NULLIF(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.packageName')), 'null') AS package_name,
+                       NULLIF(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.deviceSerials')), 'null') AS device_serials,
+                       NULLIF(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.customerReason')), 'null') AS customer_reason,
+                       status,
+                       NULLIF(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.staffNote')), 'null') AS staff_note,
+                       NULLIF(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.handledBy')), 'null') AS handled_by,
+                       NULLIF(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.handledAt')), 'null') AS handled_at,
+                       created_at
+                FROM admin_operations
+                WHERE record_type = 'PACKAGE_CANCEL_REQUEST'
+                """ + " " + extraAndClause + " ORDER BY CASE WHEN status = 'PENDING_RETENTION' THEN 0 ELSE 1 END, created_at DESC";
         return jdbc.query(sql, (rs, rowNum) -> {
-            Timestamp handledTs = rs.getTimestamp("handled_at");
+            String handledRaw = rs.getString("handled_at");
+            LocalDateTime handledAt = null;
+            if (handledRaw != null && !handledRaw.isBlank()) {
+                try {
+                    handledAt = LocalDateTime.parse(handledRaw.replace(" ", "T"));
+                } catch (Exception ignored) {
+                    handledAt = null;
+                }
+            }
             Timestamp createdTs = rs.getTimestamp("created_at");
             return new PackageCancelRequestView(
                     rs.getString("id"),
@@ -983,7 +1005,7 @@ public class DeviceReturnInspectionServiceImpl implements DeviceReturnInspection
                     rs.getString("status"),
                     rs.getString("staff_note"),
                     rs.getString("handled_by"),
-                    handledTs == null ? null : handledTs.toLocalDateTime(),
+                    handledAt,
                     createdTs == null ? null : createdTs.toLocalDateTime());
         }, args);
     }

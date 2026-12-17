@@ -6,9 +6,27 @@ import 'package:flutter_test/flutter_test.dart';
 
 class _PreferencesClient extends ApiClient {
   List<String> jobs = [];
+  String area = 'Khu vực cũ';
+  Map<String, dynamic> get profile => {
+    'data': {
+      'fullName': 'Caregiver Test',
+      'phone': '0900000000',
+      'recruitmentStatus': 'APPROVED',
+      'personalBio': 'Chăm sóc tại nhà',
+      'experienceYears': 3,
+      'skills': ['Hỗ trợ vận động'],
+      'specialtyGroups': ['PERSONAL_CARE'],
+      'preferredWorkArea': area,
+      'documents': ['CERTIFICATE'],
+    },
+  };
 
   @override
   Future<Map<String, dynamic>> get(String path) async {
+    if (path == '/caregiver-profiles/me') return profile;
+    if (path == '/caregiver-work-settings/me/jobs') {
+      return {'offers': [], 'scheduled': []};
+    }
     expect(path, CaregiverPreferredJobsScreen.path);
     return {
       'desiredJobs': jobs,
@@ -32,12 +50,49 @@ class _PreferencesClient extends ApiClient {
     String path, {
     Map<String, dynamic>? body,
   }) async {
+    if (path == '/caregiver-profiles/me/work-area') {
+      area = body!['preferredWorkArea'] as String;
+      return profile;
+    }
     jobs = List<String>.from(body!['desiredJobs'] as List);
     return get(path);
   }
 }
 
 void main() {
+  testWidgets('the profile tab opens the read-only profile summary', (
+    tester,
+  ) async {
+    final client = _PreferencesClient()..jobs = ['LAUNDRY'];
+    addTearDown(client.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CaregiverWorkHome(
+          fullName: 'Caregiver Test',
+          phone: null,
+          onLogout: () {},
+          client: client,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Hồ sơ'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hồ sơ của tôi'), findsOneWidget);
+    expect(find.text('Caregiver Test'), findsOneWidget);
+    expect(find.text('3 năm kinh nghiệm'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Chứng chỉ chuyên môn'), 200);
+    expect(find.text('Đã nộp'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('Gửi hồ sơ đăng ký'), findsNothing);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Hồ sơ & Giấy tờ'), findsNothing);
+    expect(find.text('Xem hồ sơ đã nộp'), findsNothing);
+  });
+
   testWidgets('Approved caregiver sees the reminder until a job is saved', (
     tester,
   ) async {
@@ -82,6 +137,49 @@ void main() {
     expect(client.jobs, ['LAUNDRY']);
     expect(reminder, findsNothing);
     expect(find.text('Hỗ trợ giặt giũ quần áo'), findsOneWidget);
-    expect(find.text('Chỉnh sửa'), findsOneWidget);
+    expect(find.text('Chỉnh sửa'), findsNWidgets(2));
+  });
+
+  testWidgets('work area appears below preferred jobs and updates after save', (
+    tester,
+  ) async {
+    final client = _PreferencesClient()..jobs = ['LAUNDRY'];
+    addTearDown(client.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CaregiverWorkHome(
+          fullName: 'Caregiver Test',
+          phone: null,
+          onLogout: () {},
+          client: client,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final heading = find.text('Khu vực nhận việc');
+    final y = tester.getTopLeft(heading).dy;
+    expect(
+      y,
+      greaterThan(tester.getTopLeft(find.text('Loại việc mong muốn')).dy),
+    );
+    expect(y, lessThan(tester.getTopLeft(find.text('Lịch rảnh')).dy));
+    expect(find.text('Khu vực cũ'), findsOneWidget);
+    await tester.tap(find.text('Chỉnh sửa').last);
+    await tester.pumpAndSettle();
+    final province = find.byKey(const ValueKey('work-area-province'));
+    final ward = find.byKey(const ValueKey('work-area-ward'));
+    tester.widget<DropdownButton<String>>(province).onChanged!(
+      'Thành phố Hồ Chí Minh',
+    );
+    await tester.pumpAndSettle();
+    tester.widget<DropdownButton<String>>(ward).onChanged!('Phường Bến Thành');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lưu khu vực nhận việc'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Phường Bến Thành, Thành phố Hồ Chí Minh'),
+      findsOneWidget,
+    );
+    expect(find.text('Khu vực cũ'), findsNothing);
   });
 }

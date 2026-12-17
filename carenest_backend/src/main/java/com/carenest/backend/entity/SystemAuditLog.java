@@ -9,11 +9,6 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UuidGenerator;
 import org.hibernate.type.SqlTypes;
 
-@Entity
-@Table(name = "system_audit_logs", indexes = {
-        @Index(name = "idx_audit_logs_created_at", columnList = "created_at DESC"),
-        @Index(name = "idx_audit_logs_actor_role", columnList = "actor_role, created_at DESC")
-})
 @Getter
 @Setter
 public class SystemAuditLog {

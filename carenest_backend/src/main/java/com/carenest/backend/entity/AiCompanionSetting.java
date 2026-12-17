@@ -11,13 +11,8 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UuidGenerator;
 import org.hibernate.type.SqlTypes;
 
-@Entity
-@Table(name = "ai_companion_settings", uniqueConstraints = {
-        @UniqueConstraint(name = "uk_ai_settings_elder", columnNames = {"elder_id"})
-})
 @Getter
 @Setter
-@DynamicInsert
 public class AiCompanionSetting {
     @Id
     @GeneratedValue

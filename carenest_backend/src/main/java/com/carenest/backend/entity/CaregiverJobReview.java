@@ -7,8 +7,6 @@ import lombok.Setter;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
-@Entity
-@Table(name = "caregiver_job_reviews")
 @Getter
 @Setter
 public class CaregiverJobReview {
@@ -29,4 +27,6 @@ public class CaregiverJobReview {
 
     @Column(name = "reviewed_at", nullable = false)
     private LocalDateTime reviewedAt;
+
+    private LocalDateTime handledAt;
 }

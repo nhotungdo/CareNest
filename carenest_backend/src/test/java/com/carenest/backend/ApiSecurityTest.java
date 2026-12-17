@@ -2,6 +2,7 @@ package com.carenest.backend;
 
 import com.carenest.backend.ai.*;
 import com.carenest.backend.config.SecurityConfig;
+import com.carenest.backend.dto.response.PageResponse;
 import com.carenest.backend.entity.*;
 import com.carenest.backend.enums.AccountStatus;
 import com.carenest.backend.enums.AdminStatus;
@@ -21,8 +22,10 @@ import com.carenest.backend.integration.googlecloud.GoogleCloudSpeechClient;
 import com.carenest.backend.repository.*;
 import com.carenest.backend.security.*;
 import com.carenest.backend.service.CameraStreamService;
+import com.carenest.backend.service.JobHistoryService.ManagedReview;
 import com.carenest.backend.service.impl.*;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Matcher;
@@ -93,8 +96,13 @@ class ApiSecurityTest {
     @Autowired PasswordEncoder encoder;
     @Autowired @Qualifier("requestMappingHandlerMapping") RequestMappingHandlerMapping mappings;
     @MockitoBean AdminRepository admins;
+    @MockitoBean SystemConfigRepository systemConfigs;
+    @MockitoBean AdminOperationRepository adminOperations;
+    @MockitoBean StaffElderAssignmentRepository staffElderAssignments;
+    @MockitoBean AuthTokenRevocationRepository authTokenRevocations;
     @MockitoBean StaffRepository staff;
     @MockitoBean MonitoringShiftRepository monitoringShifts;
+    @MockitoBean com.carenest.backend.service.StaffAttendanceService staffAttendanceService;
     @MockitoBean ShiftHandoverRepository shiftHandovers;
     @MockitoBean VoiceSupportSessionRepository voiceSupportSessions;
     @MockitoBean VoiceSupportMessageRepository voiceSupportMessages;
@@ -106,7 +114,6 @@ class ApiSecurityTest {
     @MockitoBean com.carenest.backend.service.CaregiverWorkSettingsService caregiverWorkSettings;
     @MockitoBean com.carenest.backend.service.ServiceCoordinationService serviceCoordination;
     @MockitoBean com.carenest.backend.service.AutomaticAssignmentService automaticAssignment;
-    @MockitoBean com.carenest.backend.service.CareJobService careJobService;
     @MockitoBean ElderRepository elders;
     @MockitoBean DeviceInventoryRepository deviceInventory;
     @MockitoBean com.carenest.backend.service.PackagePolicyAndRevenueService packagePolicyAndRevenueService;
@@ -127,6 +134,7 @@ class ApiSecurityTest {
     @MockitoBean ServiceRequestRepository serviceRequests;
     @MockitoBean CatalogServiceRepository catalogServices;
     @MockitoBean com.carenest.backend.service.CareBookingService careBookingService;
+    @MockitoBean com.carenest.backend.service.CareJobService careJobService;
     @MockitoBean com.carenest.backend.service.JobHistoryService jobHistoryService;
     @MockitoBean FeedbackRepository feedbacks;
     @MockitoBean DeviceRequestRepository deviceRequests;
@@ -171,8 +179,11 @@ class ApiSecurityTest {
                 "/admins/audit-logs", "/admins/website-settings",
                 "/admins/system-updates", "/admins/system-updates/{id}/deploy",
                 "/admins/system-updates/{id}/rollback", "/admins/{id}",
-                "/staffs", "/staffs/me/elders", "/staffs/{id}", "/staffs/{id}/duty-status", "/staffs/{id}/account-status",
+                "/staffs", "/staffs/me/elders", "/staffs/{id}", "/staffs/{id}/assigned-elders",
+                "/staffs/{id}/duty-status", "/staffs/{id}/account-status",
                 "/shifts", "/shifts/{id}",
+                "/staff-attendance", "/staff-attendance/me/current",
+                "/staff-attendance/check-in", "/staff-attendance/check-out",
                 "/shift-handovers", "/shift-handovers/briefing", "/shift-handovers/{id}/acknowledge",
                 "/verification-templates", "/verification-templates/{id}",
                 "/verification-templates/{id}/reorder", "/verification-templates/{id}/toggle",
@@ -222,12 +233,6 @@ class ApiSecurityTest {
                 "/caregiver-work-settings/me/availability", "/caregiver-work-settings/me/availability/{id}",
                 "/caregiver-work-settings/me/preferred-jobs",
                 "/caregiver-work-settings/me/assignment-offers", "/caregiver-work-settings/me/assignment-offers/{id}/response",
-                "/caregiver-work-settings/me/jobs", "/caregiver-work-settings/me/jobs/offers/{id}",
-                "/caregiver-work-settings/me/jobs/offers/{id}/response",
-                "/caregiver-work-settings/me/jobs/{id}/care",
-                "/caregiver-work-settings/me/jobs/{id}/care/check-in",
-                "/caregiver-work-settings/me/jobs/{id}/care/progress",
-                "/caregiver-work-settings/me/jobs/{id}/care/check-out",
                 "/manager/service-coordination/jobs/{id}/matching",
                 "/manager/service-coordination/catalog", "/manager/service-coordination/catalog/{id}",
                 "/manager/service-coordination/catalog/{id}/status",
@@ -237,8 +242,6 @@ class ApiSecurityTest {
                 "/service-requests/{id}/decision", "/service-requests/watch/rejections",
                 "/service-requests/watch/rejections/{id}/ack",
                 "/service-requests/booking-catalog", "/service-requests/booking", "/service-requests/{id}/booking",
-                "/service-requests/care-notices",
-                "/job-history", "/caregiver-reviews/{id}", "/service-requests/{id}/booking/review",
                 "/service-requests/{id}/booking/payment-attempts",
                 "/service-requests/{id}/booking/payment-attempts/{attemptId}/demo-result",
                 "/server-maintenances", "/server-maintenances/health",
@@ -253,11 +256,67 @@ class ApiSecurityTest {
                 "/watch/companion/bootstrap",
                 "/watch/companion/sessions",
                 "/watch/companion/sessions/{sessionId}/turns/voice",
+                "/watch/companion/transcribe",
                 "/watch/companion/sessions/{sessionId}/end",
                 "/admin/ai/voices",
                 "/admin/ai/prompts",
                 "/admin/ai/prompts/{id}",
+                "/caregiver-profiles/me/work-area",
+                "/caregiver-reviews/{id}",
+                "/manager/caregiver-reviews",
+                "/manager/caregiver-reviews/{id}/handled",
+                "/caregiver-work-settings/me/jobs",
+                "/caregiver-work-settings/me/jobs/offers/{id}",
+                "/caregiver-work-settings/me/jobs/offers/{id}/response",
+                "/caregiver-work-settings/me/jobs/{id}/care",
+                "/caregiver-work-settings/me/jobs/{id}/care/check-in",
+                "/caregiver-work-settings/me/jobs/{id}/care/check-out",
+                "/caregiver-work-settings/me/jobs/{id}/care/progress",
+                "/job-history",
+                "/service-requests/matching-notices",
+                "/service-requests/{id}/booking/review",
                 "/reports/operational");
+    }
+
+    @Test
+    void onlyManagersCanReadBookingReviewCommentsFromManagerEndpoint() throws Exception {
+        activeManager();
+        var caregiver = new Caregiver();
+        caregiver.setId(CAREGIVER_ID);
+        caregiver.setPhone(PHONE);
+        caregiver.setAccountStatus(AccountStatus.ACTIVE);
+        when(caregivers.findByIdAndAccountStatus(CAREGIVER_ID, AccountStatus.ACTIVE))
+                .thenReturn(Optional.of(caregiver));
+        when(jobHistoryService.managedReviews(any(), eq(true), eq(0), eq(20))).thenReturn(new PageResponse<>(
+                List.of(new ManagedReview("booking", "Service", "Caregiver", "0900000150", 2, "Private feedback", null,
+                        LocalDateTime.of(2026, 12, 17, 9, 20), "LATE", "Traffic",
+                        LocalDateTime.of(2026, 12, 17, 10, 0), "ON_TIME", null)),
+                0, 20, 1, 1));
+
+        mvc.perform(get("/api/v1/manager/caregiver-reviews")
+                        .header("Authorization", bearerFor(CAREGIVER_ID, UserRole.CAREGIVER)))
+                .andExpect(status().isForbidden());
+        mvc.perform(put("/api/v1/manager/caregiver-reviews/booking/handled")
+                        .header("Authorization", bearerFor(CAREGIVER_ID, UserRole.CAREGIVER)))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(jobHistoryService);
+
+        mvc.perform(get("/api/v1/manager/caregiver-reviews")
+                        .param("needsReview", "true")
+                        .header("Authorization", bearerFor(MANAGER_ID, UserRole.MANAGER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].comment").value("Private feedback"))
+                .andExpect(jsonPath("$.data.items[0].caregiverPhone").value("0900000150"))
+                .andExpect(jsonPath("$.data.items[0].stars").value(2))
+                .andExpect(jsonPath("$.data.items[0].checkedInAt").isNotEmpty())
+                .andExpect(jsonPath("$.data.items[0].checkInCategory").value("LATE"))
+                .andExpect(jsonPath("$.data.items[0].lateCheckInReason").value("Traffic"))
+                .andExpect(jsonPath("$.data.items[0].checkedOutAt").isNotEmpty())
+                .andExpect(jsonPath("$.data.items[0].checkOutCategory").value("ON_TIME"));
+        mvc.perform(put("/api/v1/manager/caregiver-reviews/booking/handled")
+                        .header("Authorization", bearerFor(MANAGER_ID, UserRole.MANAGER)))
+                .andExpect(status().isNoContent());
+        verify(jobHistoryService).handleReview(any(), eq("booking"));
     }
 
     @Test
@@ -1334,6 +1393,245 @@ class ApiSecurityTest {
                     .andExpect(jsonPath("$.data.averageHeartRate").value(76))
                     .andExpect(jsonPath("$.data.cardiovascularHistory").value(true));
         }
+    }
+
+    @Test
+    void registerWithExistingElderNameAndDobLinksToExistingElderInsteadOfCreatingDuplicate(CapturedOutput output)
+            throws Exception {
+        FamilyMember existingGuardian = new FamilyMember();
+        existingGuardian.setId(ACCOUNT_ID);
+        existingGuardian.setFullName("Nguyễn Văn Hùng");
+        existingGuardian.setPhone("0901112223");
+
+        Elder existingElder = new Elder();
+        existingElder.setId(ELDER_ID);
+        existingElder.setFullName("Ông Nguyễn Văn An");
+        existingElder.setDateOfBirth(LocalDate.of(1950, 1, 1));
+        existingElder.setGender(Gender.MALE);
+        existingElder.setHomeAddress("Số 18 Cầu Giấy, Hà Nội");
+        existingElder.setLocalEmergencyPhone("0901112223");
+        existingElder.setMedicalHistoryNotes("Tăng huyết áp");
+        existingElder.setProfileStatus(ElderProfileStatus.ACTIVE);
+        existingElder.linkGuardian(existingGuardian, "Con trai", true);
+
+        String newPhone = "0911222333";
+        org.mockito.Mockito.when(families.existsByPhone(newPhone)).thenReturn(false);
+        org.mockito.Mockito.when(families.save(any(FamilyMember.class))).thenAnswer(inv -> {
+            FamilyMember saved = inv.getArgument(0);
+            if (saved.getId() == null) {
+                saved.setId("fm-new-002");
+            }
+            return saved;
+        });
+        org.mockito.Mockito.when(elders.findByDateOfBirth(LocalDate.of(1950, 1, 1)))
+                .thenReturn(List.of(existingElder));
+        org.mockito.Mockito.when(elders.save(any(Elder.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/send-otp")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"phone":"0911222333","accountType":"FAMILY_MEMBER"}
+                                """))
+                .andExpect(status().isOk());
+
+        Matcher matcher = TERMINAL_OTP_PATTERN.matcher(output.getOut());
+        String otp = null;
+        while (matcher.find()) {
+            otp = matcher.group(1);
+        }
+        assertThat(otp).isNotNull();
+
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName": "Nguyễn Thị Bình",
+                                  "phone": "0911222333",
+                                  "password": "Password123!",
+                                  "accountType": "FAMILY_MEMBER",
+                                  "otpCode": "%s",
+                                  "elderFullName": "NGUYỄN VĂN AN",
+                                  "elderDateOfBirth": "1950-01-01",
+                                  "elderGender": "MALE",
+                                  "relationshipWithFamily": "Con gái",
+                                  "elderHomeAddress": "Số 18 Cầu Giấy, Hà Nội"
+                                }
+                                """.formatted(otp)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.accountId").value("fm-new-002"));
+
+        ArgumentCaptor<Elder> elderCaptor = ArgumentCaptor.forClass(Elder.class);
+        verify(elders).save(elderCaptor.capture());
+        Elder savedElder = elderCaptor.getValue();
+        assertThat(savedElder.getId()).isEqualTo(ELDER_ID);
+        assertThat(savedElder.getFullName()).isEqualTo("Ông Nguyễn Văn An");
+        assertThat(savedElder.getGuardians()).hasSize(2);
+        assertThat(savedElder.getGuardians().get(0).isPrimary()).isTrue();
+        assertThat(savedElder.getGuardians().get(1).isPrimary()).isFalse();
+        assertThat(savedElder.getGuardians().get(1).getFamilyMember().getId()).isEqualTo("fm-new-002");
+        assertThat(savedElder.getGuardians().get(1).getRelationshipWithElder()).isEqualTo("Con gái");
+    }
+
+    @Test
+    void createElderWithExistingNameAndDobLinksGuardianToExistingElder() throws Exception {
+        FamilyMember existingGuardian = new FamilyMember();
+        existingGuardian.setId("fm-existing-001");
+        existingGuardian.setFullName("Nguyễn Văn Hùng");
+        existingGuardian.setPhone("0901112223");
+
+        FamilyMember secondGuardian = new FamilyMember();
+        secondGuardian.setId(ACCOUNT_ID);
+        secondGuardian.setFullName("Trần Thị Lan");
+        secondGuardian.setPhone(PHONE);
+
+        Elder existingElder = new Elder();
+        existingElder.setId(ELDER_ID);
+        existingElder.setFullName("Ông Nguyễn Văn An");
+        existingElder.setDateOfBirth(LocalDate.of(1950, 1, 1));
+        existingElder.setGender(Gender.MALE);
+        existingElder.setHomeAddress("Số 18 Cầu Giấy, Hà Nội");
+        existingElder.setLocalEmergencyPhone("0901112223");
+        existingElder.setProfileStatus(ElderProfileStatus.ACTIVE);
+        existingElder.linkGuardian(existingGuardian, "Con trai", true);
+
+        org.mockito.Mockito.when(families.findByIdAndAccountStatus(ACCOUNT_ID, AccountStatus.ACTIVE))
+                .thenReturn(Optional.of(secondGuardian));
+        org.mockito.Mockito.when(families.findById(ACCOUNT_ID)).thenReturn(Optional.of(secondGuardian));
+        org.mockito.Mockito.when(elders.findByDateOfBirth(LocalDate.of(1950, 1, 1)))
+                .thenReturn(List.of(existingElder));
+        org.mockito.Mockito.when(elders.save(any(Elder.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/elders")
+                        .header("Authorization", bearer())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName": "ông   nguyễn  văn  an",
+                                  "dateOfBirth": "1950-01-01",
+                                  "gender": "MALE",
+                                  "relationshipWithFamily": "Con dâu",
+                                  "homeAddress": "Địa chỉ mới"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.id").value(ELDER_ID))
+                .andExpect(jsonPath("$.data.fullName").value("Ông Nguyễn Văn An"))
+                .andExpect(jsonPath("$.data.guardians.length()").value(2));
+
+        ArgumentCaptor<Elder> elderCaptor = ArgumentCaptor.forClass(Elder.class);
+        verify(elders).save(elderCaptor.capture());
+        assertThat(elderCaptor.getValue().getId()).isEqualTo(ELDER_ID);
+        assertThat(elderCaptor.getValue().getGuardians()).hasSize(2);
+    }
+
+    @Test
+    void watchLoginUsesElderPhoneFirstAndFallsBackToGuardianOrEmergencyPhone() throws Exception {
+        Elder directElder = new Elder();
+        directElder.setId(ELDER_ID);
+        directElder.setFullName("Ông Trần Văn Bình");
+        directElder.setPhone("0918800001");
+        directElder.setAccountStatus(AccountStatus.ACTIVE);
+        when(elders.findByPhone("0918800001")).thenReturn(Optional.of(directElder));
+
+        mvc.perform(post("/api/v1/auth/watch-login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"phone":"0918800001"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accountId").value(ELDER_ID))
+                .andExpect(jsonPath("$.data.role").value("ELDER"))
+                .andExpect(jsonPath("$.data.identifier").value("0918800001"));
+
+        // Fallback via guardian.phone when elder.phone is NULL (and subsequent JWT call still works)
+        FamilyMember guardian = activeFamily();
+        guardian.setPhone("0325634701");
+        Elder linkedElderWithoutPhone = new Elder();
+        linkedElderWithoutPhone.setId("e1111111-1111-1111-1111-111111111111");
+        linkedElderWithoutPhone.setFullName("Bà Phạm Thị Hồng Giang");
+        linkedElderWithoutPhone.setLocalEmergencyPhone("0325634701");
+        linkedElderWithoutPhone.setAccountStatus(AccountStatus.ACTIVE);
+
+        when(elders.findByPhone("0325634701")).thenReturn(Optional.empty());
+        when(families.findByPhone("0325634701")).thenReturn(Optional.of(guardian));
+        when(elders.findAllByGuardianId(ACCOUNT_ID)).thenReturn(List.of(linkedElderWithoutPhone));
+        when(elders.findByIdAndAccountStatus(linkedElderWithoutPhone.getId(), AccountStatus.ACTIVE))
+                .thenReturn(Optional.of(linkedElderWithoutPhone));
+
+        String responseBody = mvc.perform(post("/api/v1/auth/watch-login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"phone":"0325634701"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accountId").value(linkedElderWithoutPhone.getId()))
+                .andExpect(jsonPath("$.data.role").value("ELDER"))
+                .andExpect(jsonPath("$.data.identifier").value("0325634701"))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        String watchToken = com.fasterxml.jackson.databind.json.JsonMapper.builder().build()
+                .readTree(responseBody).path("data").path("accessToken").asText();
+        when(vitalRecords.findByElder_IdAndSmartwatch_Elder_IdOrderByMeasuredAtDesc(
+                eq(linkedElderWithoutPhone.getId()), eq(linkedElderWithoutPhone.getId()), any()))
+                .thenReturn(Page.empty());
+
+        mvc.perform(get("/api/v1/vital-records")
+                        .param("elderId", linkedElderWithoutPhone.getId())
+                        .header("Authorization", "Bearer " + watchToken))
+                .andExpect(status().isOk());
+
+        // Fallback via local_emergency_phone when no guardian matches
+        Elder emergencyElder = new Elder();
+        emergencyElder.setId("e2222222-2222-2222-2222-222222222222");
+        emergencyElder.setFullName("Bà Lê Thị Mai");
+        emergencyElder.setLocalEmergencyPhone("0908887777");
+        emergencyElder.setAccountStatus(AccountStatus.ACTIVE);
+        when(elders.findByPhone("0908887777")).thenReturn(Optional.empty());
+        when(families.findByPhone("0908887777")).thenReturn(Optional.empty());
+        when(elders.findAllByLocalEmergencyPhoneOrderByCreatedAtDesc("0908887777"))
+                .thenReturn(List.of(emergencyElder));
+
+        mvc.perform(post("/api/v1/auth/watch-login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"phone":"0908887777"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accountId").value(emergencyElder.getId()));
+    }
+
+    @Test
+    void createElderPersistsOptionalElderPhone() throws Exception {
+        FamilyMember guardian = activeFamily();
+        when(families.findById(ACCOUNT_ID)).thenReturn(Optional.of(guardian));
+        when(elders.findByDateOfBirth(LocalDate.of(1952, 5, 10))).thenReturn(List.of());
+        when(elders.findByPhone("0918800002")).thenReturn(Optional.empty());
+        when(elders.save(any(Elder.class))).thenAnswer(inv -> {
+            Elder e = inv.getArgument(0);
+            if (e.getId() == null) {
+                e.setId(ELDER_ID);
+            }
+            return e;
+        });
+
+        mvc.perform(post("/api/v1/elders")
+                        .header("Authorization", bearer())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName": "Nguyễn Thị Lan",
+                                  "dateOfBirth": "1952-05-10",
+                                  "gender": "FEMALE",
+                                  "relationshipWithFamily": "Mẹ ruột",
+                                  "homeAddress": "128 Võ Văn Tần, Quận 3",
+                                  "localEmergencyPhone": "0912345678",
+                                  "phone": "0918800002"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.phone").value("0918800002"));
     }
 
     private String bearer() {

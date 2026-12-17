@@ -15,9 +15,11 @@ import com.carenest.backend.entity.FamilyMember;
 import com.carenest.backend.entity.Manager;
 import com.carenest.backend.entity.Smartwatch;
 import com.carenest.backend.entity.Staff;
+import com.carenest.backend.entity.StaffElderAssignment;
 import com.carenest.backend.entity.VitalRecord;
 import com.carenest.backend.enums.ElderProfileStatus;
 import com.carenest.backend.enums.Gender;
+import com.carenest.backend.enums.ShiftStatus;
 import com.carenest.backend.enums.UserRole;
 import com.carenest.backend.exception.BadRequestException;
 import com.carenest.backend.exception.ConflictException;
@@ -29,6 +31,7 @@ import com.carenest.backend.repository.ElderRepository;
 import com.carenest.backend.repository.FamilyMemberRepository;
 import com.carenest.backend.repository.ManagerRepository;
 import com.carenest.backend.repository.SmartwatchRepository;
+import com.carenest.backend.repository.StaffElderAssignmentRepository;
 import com.carenest.backend.repository.StaffRepository;
 import com.carenest.backend.repository.VitalRecordRepository;
 import com.carenest.backend.security.CustomUserDetails;
@@ -39,8 +42,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.text.Normalizer;
+import java.time.LocalDate;
 import java.util.Locale;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,6 +56,9 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class ElderServiceImpl implements ElderService {
+    private static final List<ShiftStatus> OPEN_SHIFT_STATUSES =
+            List.of(ShiftStatus.ACTIVE, ShiftStatus.SCHEDULED);
+
     private final ElderRepository repository;
     private final ElderGuardianRepository elderGuardians;
     private final FamilyMemberRepository familyMembers;
@@ -59,6 +69,9 @@ public class ElderServiceImpl implements ElderService {
     private final VitalRecordRepository vitalRecords;
     private final ObjectMapper objectMapper;
 
+    @Autowired(required = false)
+    private StaffElderAssignmentRepository staffElderAssignments;
+
     public static String formatElderHonorificName(String rawName, Gender gender) {
         if (rawName == null) {
             return "";
@@ -68,16 +81,17 @@ public class ElderServiceImpl implements ElderService {
             return "";
         }
         String lower = trimmed.toLowerCase(Locale.ROOT);
-        String stripped = trimmed;
-        if (lower.startsWith("ông ")) {
-            stripped = trimmed.substring(4).trim();
-        } else if (lower.startsWith("bà ")) {
-            stripped = trimmed.substring(3).trim();
-        } else if (lower.startsWith("bác ")) {
-            stripped = trimmed.substring(4).trim();
+        while (lower.startsWith("ông ")
+                || lower.startsWith("bà ")
+                || lower.startsWith("bác ")
+                || lower.startsWith("cụ ")) {
+            int spaceIdx = trimmed.indexOf(' ');
+            trimmed = spaceIdx >= 0 ? trimmed.substring(spaceIdx + 1).trim() : "";
+            lower = trimmed.toLowerCase(Locale.ROOT);
         }
+        String stripped = trimmed;
         if (stripped.isEmpty()) {
-            stripped = trimmed;
+            stripped = rawName.trim();
         }
         if (gender == Gender.MALE) {
             return "Ông " + stripped;
@@ -88,12 +102,70 @@ public class ElderServiceImpl implements ElderService {
         return stripped;
     }
 
+    public static String normalizeCoreNameForMatch(String rawName) {
+        if (rawName == null) {
+            return "";
+        }
+        String normalized = Normalizer.normalize(rawName, Normalizer.Form.NFC)
+                .replace('.', ' ')
+                .replaceAll("\\s+", " ")
+                .trim()
+                .toLowerCase(Locale.ROOT);
+        while (normalized.startsWith("ông ")
+                || normalized.startsWith("bà ")
+                || normalized.startsWith("bác ")
+                || normalized.startsWith("cụ ")) {
+            int spaceIdx = normalized.indexOf(' ');
+            normalized = spaceIdx >= 0 ? normalized.substring(spaceIdx + 1).trim() : "";
+        }
+        return normalized;
+    }
+
+    public static Optional<Elder> findExistingMatch(ElderRepository elders, String rawName, LocalDate dob) {
+        if (elders == null || dob == null || rawName == null) {
+            return Optional.empty();
+        }
+        String targetCoreName = normalizeCoreNameForMatch(rawName);
+        if (targetCoreName.isEmpty()) {
+            return Optional.empty();
+        }
+        List<Elder> candidates = elders.findByDateOfBirth(dob);
+        if (candidates == null || candidates.isEmpty()) {
+            return Optional.empty();
+        }
+        return candidates.stream()
+                .filter(candidate -> candidate != null
+                        && targetCoreName.equals(normalizeCoreNameForMatch(candidate.getFullName())))
+                .findFirst();
+    }
+
+    public static void mergeRegistrationDetailsIntoExistingElder(
+            Elder existingElder,
+            String homeAddress,
+            String medicalHistoryNotes,
+            String localEmergencyPhone) {
+        if ((existingElder.getHomeAddress() == null
+                || existingElder.getHomeAddress().isBlank()
+                || "Chưa cập nhật địa chỉ".equalsIgnoreCase(existingElder.getHomeAddress().trim()))
+                && homeAddress != null && !homeAddress.isBlank()) {
+            existingElder.setHomeAddress(homeAddress.trim());
+        }
+        if ((existingElder.getMedicalHistoryNotes() == null || existingElder.getMedicalHistoryNotes().isBlank())
+                && medicalHistoryNotes != null && !medicalHistoryNotes.isBlank()) {
+            existingElder.setMedicalHistoryNotes(medicalHistoryNotes.trim());
+        }
+        if ((existingElder.getLocalEmergencyPhone() == null || existingElder.getLocalEmergencyPhone().isBlank())
+                && localEmergencyPhone != null && !localEmergencyPhone.isBlank()) {
+            existingElder.setLocalEmergencyPhone(localEmergencyPhone.replaceAll("\\s+", "").trim());
+        }
+    }
+
     @Override
     public PageResponse<ElderResponse> list(CustomUserDetails actor, int page, int size) {
         var pageRequest = ApiPage.of(page, size);
         Page<Elder> elders = switch (actor.role()) {
             case FAMILY_MEMBER -> repository.findByGuardianId(actor.id(), pageRequest);
-            case STAFF -> repository.findByAssignedStaff_Id(actor.id(), pageRequest);
+            case STAFF -> repository.findAccessibleByStaff(actor.id(), OPEN_SHIFT_STATUSES, pageRequest);
             case MANAGER, ADMIN -> repository.findAll(pageRequest);
             default -> throw new ForbiddenException();
         };
@@ -109,7 +181,7 @@ public class ElderServiceImpl implements ElderService {
                 }
             }
             case STAFF -> {
-                if (!repository.existsByIdAndAssignedStaff_Id(id, actor.id())) {
+                if (!repository.existsAccessibleByStaff(id, actor.id(), OPEN_SHIFT_STATUSES)) {
                     throw new ForbiddenException();
                 }
             }
@@ -126,8 +198,24 @@ public class ElderServiceImpl implements ElderService {
     public ElderResponse create(CustomUserDetails actor, ElderUpsertRequest request) {
         if (actor.role() == UserRole.FAMILY_MEMBER) {
             FamilyMember guardian = familyMembers.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
-            Elder elder = new Elder();
+            String validatedName = VietnameseNameValidator.normalizeAndValidate(
+                    request.fullName(), "Họ và tên Người cao tuổi");
+            Elder existingElder = findExistingMatch(repository, validatedName, request.dateOfBirth()).orElse(null);
             String rel = nonBlankOrDefault(request.relationshipWithFamily(), "Người giám hộ");
+            if (existingElder != null) {
+                boolean primaryMissing = resolveGuardianLinks(existingElder).stream()
+                        .noneMatch(ElderGuardian::isPrimary);
+                existingElder.linkGuardian(guardian, rel, primaryMissing);
+                linkAdditionalGuardiansByPhone(existingElder, request.coGuardianPhones(), guardian.getPhone());
+                mergeRegistrationDetailsIntoExistingElder(
+                        existingElder,
+                        request.homeAddress(),
+                        request.medicalHistoryNotes(),
+                        request.localEmergencyPhone());
+                assignPhoneIfAbsent(existingElder, request.phone());
+                return toResponse(repository.save(existingElder));
+            }
+            Elder elder = new Elder();
             elder.linkGuardian(guardian, rel, true);
             linkAdditionalGuardiansByPhone(elder, request.coGuardianPhones(), guardian.getPhone());
             applyElderFields(elder, request, guardian.getPhone(), false);
@@ -142,9 +230,33 @@ public class ElderServiceImpl implements ElderService {
             Manager manager = managers.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
             FamilyMember linkedGuardian = familyMembers.findById(request.familyMemberId().trim())
                     .orElseThrow(ResourceNotFoundException::new);
+            String validatedName = VietnameseNameValidator.normalizeAndValidate(
+                    request.fullName(), "Họ và tên Người cao tuổi");
+            Elder existingElder = findExistingMatch(repository, validatedName, request.dateOfBirth()).orElse(null);
+            String rel = nonBlankOrDefault(request.relationshipWithFamily(), "Người giám hộ");
+            if (existingElder != null) {
+                if (existingElder.getManagedByManager() == null) {
+                    existingElder.setManagedByManager(manager);
+                }
+                boolean primaryMissing = resolveGuardianLinks(existingElder).stream()
+                        .noneMatch(ElderGuardian::isPrimary);
+                existingElder.linkGuardian(linkedGuardian, rel, primaryMissing);
+                linkAdditionalGuardiansByPhone(existingElder, request.coGuardianPhones(), linkedGuardian.getPhone());
+                mergeRegistrationDetailsIntoExistingElder(
+                        existingElder,
+                        request.homeAddress(),
+                        request.medicalHistoryNotes(),
+                        request.localEmergencyPhone());
+                assignPhoneIfAbsent(existingElder, request.phone());
+                if (existingElder.getAssignedStaff() == null
+                        && request.assignedStaffId() != null && !request.assignedStaffId().isBlank()) {
+                    Staff staff = staffs.findById(request.assignedStaffId()).orElseThrow(ResourceNotFoundException::new);
+                    existingElder.setAssignedStaff(staff);
+                }
+                return toResponse(repository.save(existingElder));
+            }
             Elder elder = new Elder();
             elder.setManagedByManager(manager);
-            String rel = nonBlankOrDefault(request.relationshipWithFamily(), "Người giám hộ");
             elder.linkGuardian(linkedGuardian, rel, true);
             linkAdditionalGuardiansByPhone(elder, request.coGuardianPhones(), linkedGuardian.getPhone());
 
@@ -204,6 +316,15 @@ public class ElderServiceImpl implements ElderService {
             } else {
                 Staff staff = staffs.findById(request.assignedStaffId()).orElseThrow(ResourceNotFoundException::new);
                 elder.setAssignedStaff(staff);
+                if (staffElderAssignments != null
+                        && !staffElderAssignments.existsByStaff_IdAndElder_Id(staff.getId(), elder.getId())) {
+                    StaffElderAssignment assignment = new StaffElderAssignment();
+                    assignment.setStaff(staff);
+                    assignment.setElder(elder);
+                    assignment.setAssignedByManager(manager);
+                    assignment.setNote("Phân công từ hồ sơ Người cao tuổi");
+                    staffElderAssignments.save(assignment);
+                }
             }
         }
         if (request.profileStatus() != null) {
@@ -315,6 +436,27 @@ public class ElderServiceImpl implements ElderService {
         }
     }
 
+    private void assignPhoneIfAbsent(Elder elder, String rawPhone) {
+        if ((elder.getPhone() == null || elder.getPhone().isBlank())
+                && rawPhone != null && !rawPhone.isBlank()) {
+            assignUniqueElderPhone(elder, rawPhone);
+        }
+    }
+
+    private void assignUniqueElderPhone(Elder elder, String rawPhone) {
+        String cleanPhone = rawPhone.replaceAll("\\s+", "").trim();
+        if (cleanPhone.isEmpty()) {
+            elder.setPhone(null);
+            return;
+        }
+        repository.findByPhone(cleanPhone)
+                .filter(existing -> elder.getId() == null || !elder.getId().equals(existing.getId()))
+                .ifPresent(existing -> {
+                    throw new ConflictException("Số điện thoại người cao tuổi đã được đăng ký cho hồ sơ khác");
+                });
+        elder.setPhone(cleanPhone);
+    }
+
     private String nonBlankOrDefault(String value, String fallback) {
         return value != null && !value.isBlank() ? value.trim() : fallback;
     }
@@ -337,6 +479,9 @@ public class ElderServiceImpl implements ElderService {
                 request.medicalHistoryNotes() != null && !request.medicalHistoryNotes().isBlank()
                         ? request.medicalHistoryNotes().trim()
                         : null);
+        if (request.phone() != null) {
+            assignUniqueElderPhone(elder, request.phone());
+        }
 
         if (allowManagerFields) {
             if (request.profileStatus() != null) {
@@ -547,6 +692,7 @@ public class ElderServiceImpl implements ElderService {
         return new ElderResponse(
                 entity.getId(),
                 entity.getFullName(),
+                entity.getPhone(),
                 entity.getDateOfBirth(),
                 entity.getGender(),
                 relationship,

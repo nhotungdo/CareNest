@@ -39,27 +39,23 @@ public class PackagePolicyAndRevenueServiceImpl implements PackagePolicyAndReven
             if (schemaReady.get()) {
                 return;
             }
-            jdbc.execute("""
-                    CREATE TABLE IF NOT EXISTS package_policy_configs (
-                        id VARCHAR(36) NOT NULL PRIMARY KEY,
-                        device_price_vnd BIGINT NOT NULL DEFAULT 6000000,
-                        monthly_fee_vnd BIGINT NOT NULL DEFAULT 500000,
-                        trial_months INT NOT NULL DEFAULT 3,
-                        refund_rate_percent INT NOT NULL DEFAULT 70,
-                        upgrade_fund_rate_percent INT NOT NULL DEFAULT 20,
-                        trial_return_fund_share_vnd BIGINT NOT NULL DEFAULT 400000,
-                        grade_a_deduction_percent INT NOT NULL DEFAULT 0,
-                        grade_b_deduction_percent INT NOT NULL DEFAULT 5,
-                        grade_c_deduction_percent INT NOT NULL DEFAULT 50,
-                        missing_accessory_fee_vnd BIGINT NOT NULL DEFAULT 150000,
-                        lost_device_deduction_percent INT NOT NULL DEFAULT 100,
-                        updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-                    """);
             jdbc.update("""
-                    INSERT INTO package_policy_configs (id)
-                    VALUES ('DEFAULT')
-                    ON DUPLICATE KEY UPDATE id = id
+                    INSERT INTO system_configs (id, config_group, config_key, payload_json, is_active)
+                    VALUES (UUID(), 'PACKAGE_POLICY', 'DEFAULT',
+                            JSON_OBJECT(
+                                'devicePriceVnd', 6000000,
+                                'monthlyFeeVnd', 500000,
+                                'trialMonths', 3,
+                                'refundRatePercent', 70,
+                                'upgradeFundRatePercent', 20,
+                                'trialReturnFundShareVnd', 400000,
+                                'gradeADeductionPercent', 0,
+                                'gradeBDeductionPercent', 5,
+                                'gradeCDeductionPercent', 50,
+                                'missingAccessoryFeeVnd', 150000,
+                                'lostDeviceDeductionPercent', 100
+                            ), TRUE)
+                    ON DUPLICATE KEY UPDATE config_key = config_key
                     """);
             jdbc.execute("""
                     CREATE TABLE IF NOT EXISTS financial_transactions (
@@ -122,19 +118,22 @@ public class PackagePolicyAndRevenueServiceImpl implements PackagePolicyAndReven
         int lostPct = Math.max(0, Math.min(100, input.lostDeviceDeductionPercent()));
 
         jdbc.update("""
-                UPDATE package_policy_configs
-                SET device_price_vnd = ?,
-                    monthly_fee_vnd = ?,
-                    trial_months = ?,
-                    refund_rate_percent = ?,
-                    upgrade_fund_rate_percent = ?,
-                    trial_return_fund_share_vnd = ?,
-                    grade_a_deduction_percent = ?,
-                    grade_b_deduction_percent = ?,
-                    grade_c_deduction_percent = ?,
-                    missing_accessory_fee_vnd = ?,
-                    lost_device_deduction_percent = ?
-                WHERE id = 'DEFAULT'
+                UPDATE system_configs
+                SET payload_json = JSON_OBJECT(
+                        'devicePriceVnd', ?,
+                        'monthlyFeeVnd', ?,
+                        'trialMonths', ?,
+                        'refundRatePercent', ?,
+                        'upgradeFundRatePercent', ?,
+                        'trialReturnFundShareVnd', ?,
+                        'gradeADeductionPercent', ?,
+                        'gradeBDeductionPercent', ?,
+                        'gradeCDeductionPercent', ?,
+                        'missingAccessoryFeeVnd', ?,
+                        'lostDeviceDeductionPercent', ?
+                    ),
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE config_group = 'PACKAGE_POLICY' AND config_key = 'DEFAULT'
                 """,
                 devicePrice, monthlyFee, trialMonths, refundRate, upgradeRate, trialReturnFund,
                 gradeA, gradeB, gradeC, accessoryFee, lostPct);
@@ -265,12 +264,8 @@ public class PackagePolicyAndRevenueServiceImpl implements PackagePolicyAndReven
                        OR elder_id IN (SELECT elder_id FROM elder_guardians WHERE family_member_id = ?)
                     """,
                     actor.id(), actor.id(), actor.id()));
-            result.addAll(queryBookingPayments(
-                    "WHERE sr.family_member_id = ?",
-                    actor.id()));
         } else {
             result.addAll(queryFinancialTransactions("WHERE elder_id = ?", actor.id()));
-            result.addAll(queryBookingPayments("WHERE sr.elder_id = ?", actor.id()));
         }
 
         result.sort(Comparator.comparing(FinancialTransactionView::createdAt,
@@ -286,7 +281,6 @@ public class PackagePolicyAndRevenueServiceImpl implements PackagePolicyAndReven
         ensureSchema();
         List<FinancialTransactionView> all = new ArrayList<>();
         all.addAll(queryFinancialTransactions(""));
-        all.addAll(queryBookingPayments(""));
         all.sort(Comparator.comparing(FinancialTransactionView::createdAt,
                 Comparator.nullsLast(Comparator.reverseOrder())));
 
@@ -458,33 +452,29 @@ public class PackagePolicyAndRevenueServiceImpl implements PackagePolicyAndReven
         }
 
         List<FinancialTransactionView> existing = queryFinancialTransactions("WHERE id = ?", id);
-        if (!existing.isEmpty()) {
-            jdbc.update("UPDATE financial_transactions SET status = ?, note = COALESCE(?, note) WHERE id = ?",
-                    status, request.note(), id);
-            return queryFinancialTransactions("WHERE id = ?", id).getFirst();
-        }
-
-        // Also allow updating booking_payment_attempts if id belongs to it
-        String bookingStatus = switch (status) {
-            case "COMPLETED" -> "SUCCEEDED";
-            case "CANCELLED" -> "FAILED";
-            default -> "PENDING";
-        };
-        int updated = jdbc.update("UPDATE booking_payment_attempts SET status = ?, resolved_at = NOW() WHERE id = ?",
-                bookingStatus, id);
-        if (updated == 0) {
+        if (existing.isEmpty()) {
             throw new ResourceNotFoundException("Không tìm thấy giao dịch với ID: " + id);
         }
-        return queryBookingPayments("WHERE bpa.id = ?", id).getFirst();
+        jdbc.update("UPDATE financial_transactions SET status = ?, note = COALESCE(?, note) WHERE id = ?",
+                status, request.note(), id);
+        return queryFinancialTransactions("WHERE id = ?", id).getFirst();
     }
 
     private PolicyConfig loadPolicy() {
         return jdbc.queryForObject("""
-                SELECT device_price_vnd, monthly_fee_vnd, trial_months, refund_rate_percent,
-                       upgrade_fund_rate_percent, trial_return_fund_share_vnd,
-                       grade_a_deduction_percent, grade_b_deduction_percent, grade_c_deduction_percent,
-                       missing_accessory_fee_vnd, lost_device_deduction_percent, updated_at
-                FROM package_policy_configs WHERE id = 'DEFAULT'
+                SELECT CAST(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.devicePriceVnd')) AS SIGNED) AS device_price_vnd,
+                       CAST(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.monthlyFeeVnd')) AS SIGNED) AS monthly_fee_vnd,
+                       CAST(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.trialMonths')) AS SIGNED) AS trial_months,
+                       CAST(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.refundRatePercent')) AS SIGNED) AS refund_rate_percent,
+                       CAST(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.upgradeFundRatePercent')) AS SIGNED) AS upgrade_fund_rate_percent,
+                       CAST(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.trialReturnFundShareVnd')) AS SIGNED) AS trial_return_fund_share_vnd,
+                       CAST(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.gradeADeductionPercent')) AS SIGNED) AS grade_a_deduction_percent,
+                       CAST(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.gradeBDeductionPercent')) AS SIGNED) AS grade_b_deduction_percent,
+                       CAST(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.gradeCDeductionPercent')) AS SIGNED) AS grade_c_deduction_percent,
+                       CAST(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.missingAccessoryFeeVnd')) AS SIGNED) AS missing_accessory_fee_vnd,
+                       CAST(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.lostDeviceDeductionPercent')) AS SIGNED) AS lost_device_deduction_percent,
+                       updated_at
+                FROM system_configs WHERE config_group = 'PACKAGE_POLICY' AND config_key = 'DEFAULT'
                 """, (rs, rowNum) -> {
             Timestamp ts = rs.getTimestamp("updated_at");
             return new PolicyConfig(
@@ -578,14 +568,20 @@ public class PackagePolicyAndRevenueServiceImpl implements PackagePolicyAndReven
         return jdbc.query(sql, (rs, rowNum) -> {
             Timestamp ts = rs.getTimestamp("created_at");
             Integer months = rs.getObject("months_used") != null ? rs.getInt("months_used") : null;
+            String rawCategory = rs.getString("category");
+            boolean isBooking = "BOOKING_PAYMENT".equals(rawCategory);
+            String rawNote = rs.getString("note");
+            String note = isBooking && rawNote != null && rawNote.startsWith("{")
+                    ? "Đặt lịch chăm sóc Caregiver"
+                    : rawNote;
             return new FinancialTransactionView(
                     rs.getString("id"),
                     rs.getString("transaction_code"),
-                    "FINANCIAL",
+                    isBooking ? "BOOKING" : "FINANCIAL",
                     rs.getString("family_member_id"),
                     rs.getString("elder_id"),
                     rs.getString("elder_name"),
-                    rs.getString("category"),
+                    isBooking ? "CARE_BOOKING" : rawCategory,
                     rs.getString("direction"),
                     rs.getString("package_code"),
                     rs.getString("title"),
@@ -600,62 +596,8 @@ public class PackagePolicyAndRevenueServiceImpl implements PackagePolicyAndReven
                     rs.getInt("missing_accessories"),
                     rs.getString("status"),
                     rs.getString("payment_method"),
-                    rs.getString("note"),
+                    note,
                     ts == null ? null : ts.toLocalDateTime());
         }, args);
-    }
-
-    private List<FinancialTransactionView> queryBookingPayments(String whereClause, Object... args) {
-        try {
-            String sql = """
-                    SELECT bpa.id, bpa.request_id, bpa.amount_vnd, bpa.status, bpa.created_at,
-                           sr.family_member_id, sr.elder_id, e.full_name AS elder_name,
-                           COALESCE(cs.name, 'Dịch vụ chăm sóc') AS service_name
-                    FROM booking_payment_attempts bpa
-                    JOIN service_requests sr ON sr.id = bpa.request_id
-                    LEFT JOIN elders e ON e.id = sr.elder_id
-                    LEFT JOIN service_catalog cs ON cs.id = sr.catalog_service_id
-                    """ + " " + whereClause + " ORDER BY bpa.created_at DESC";
-            return jdbc.query(sql, (rs, rowNum) -> {
-                Timestamp ts = rs.getTimestamp("created_at");
-                String rawStatus = rs.getString("status");
-                String mappedStatus = switch (rawStatus) {
-                    case "SUCCEEDED" -> "COMPLETED";
-                    case "FAILED", "EXPIRED" -> "CANCELLED";
-                    default -> "PENDING";
-                };
-                long amount = rs.getLong("amount_vnd");
-                String reqId = rs.getString("request_id");
-                String shortCode = "BK-" + (reqId != null && reqId.length() >= 8
-                        ? reqId.substring(0, 8).toUpperCase(Locale.ROOT)
-                        : "CARE");
-                return new FinancialTransactionView(
-                        rs.getString("id"),
-                        shortCode,
-                        "BOOKING",
-                        rs.getString("family_member_id"),
-                        rs.getString("elder_id"),
-                        rs.getString("elder_name"),
-                        "CARE_BOOKING",
-                        "INFLOW",
-                        null,
-                        "Thanh toán " + rs.getString("service_name"),
-                        amount,
-                        0L,
-                        0L,
-                        0L,
-                        0L,
-                        amount,
-                        null,
-                        null,
-                        0,
-                        mappedStatus,
-                        "QR_TRANSFER",
-                        "Đặt lịch chăm sóc Caregiver",
-                        ts == null ? null : ts.toLocalDateTime());
-            }, args);
-        } catch (Exception ex) {
-            return List.of();
-        }
     }
 }

@@ -13,6 +13,7 @@ public interface CaregiverProfileService {
             CustomUserDetails actor, org.springframework.data.domain.Pageable page);
     CaregiverProfileResponse read(CustomUserDetails actor, String id);
     CaregiverProfileResponse save(CustomUserDetails actor, CaregiverProfileRequest request);
+    CaregiverProfileResponse updateWorkArea(CustomUserDetails actor, String workArea);
     CaregiverProfileResponse upload(CustomUserDetails actor, CaregiverDocType type, MultipartFile file);
     CaregiverProfileResponse submit(CustomUserDetails actor, CaregiverProfileRequest request);
     byte[] download(CustomUserDetails actor, String id, CaregiverDocType type);

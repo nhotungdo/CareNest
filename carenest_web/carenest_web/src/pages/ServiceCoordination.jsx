@@ -356,7 +356,7 @@ export function CaregiverCoordination() {
           <div className="row wrap">
             {job.matchingState && <Badge>{matchingStates[job.matchingState]}</Badge>}
             {(!job.blockingReason || job.matchingState === 'CONFIRMED' || job.matchingState === 'NEEDS_MANAGER'
-              || job.matchingState === 'INVITING') && (
+              || job.matchingState === 'INVITING' || job.matchingState === 'MATCHING_FAILED') && (
               <Button onClick={() => setMonitoring(monitoring === job.id ? null : job.id)}>
                 {monitoring === job.id ? 'Ẩn theo dõi' : 'Theo dõi phân công'}
               </Button>
@@ -377,6 +377,8 @@ export function CaregiverCoordination() {
 }
 
 const matchingStates = {
+  RETRY_WAIT: 'Chờ tự động tìm lại',
+  MATCHING_FAILED: 'Đã hết hạn tìm người',
   NOT_STARTED: 'Chưa tìm người',
   INVITING: 'Đang chờ phản hồi',
   NEEDS_MANAGER: 'Cần Manager xử lý',
@@ -384,6 +386,7 @@ const matchingStates = {
 };
 
 const matchingReasons = {
+  MATCHING_DEADLINE_REACHED: 'Đã đến hạn chót trước ca 1 giờ.',
   NO_ELIGIBLE_CAREGIVERS: 'Không có Caregiver đủ điều kiện.',
   CANDIDATES_EXHAUSTED: 'Đã mời hết ứng viên.',
   BOOKING_NO_LONGER_READY: 'Booking không còn đủ điều kiện.',
@@ -404,7 +407,7 @@ function MatchingMonitor({ job, onChanged }) {
   const [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false);
   const state = progress?.state;
-  const canStart = !job.blockingReason && ['NOT_STARTED', 'NEEDS_MANAGER'].includes(state);
+  const canStart = !job.blockingReason && state === 'NOT_STARTED';
   const points = (value) => new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 }).format(value);
 
   useEffect(() => {
@@ -447,7 +450,7 @@ function MatchingMonitor({ job, onChanged }) {
           <p role="status">{matchingStates[state]} {matchingReasons[progress.reason]}</p>
           {canStart && (
             <Button variant="primary" onClick={start} disabled={busy}>
-              {state === 'NEEDS_MANAGER' ? 'Tìm lại Caregiver' : 'Bắt đầu tìm Caregiver'}
+              Bắt đầu tìm Caregiver
             </Button>
           )}
           <Table head={['Lượt', 'Caregiver', 'Điểm', 'Khoảng cách', 'Phản hồi', 'Hạn phản hồi']}

@@ -20,15 +20,23 @@ public interface MonitoringShiftRepository extends JpaRepository<MonitoringShift
     Page<MonitoringShift> findByStaff_Id(String staffId, Pageable page);
     List<MonitoringShift> findByStaff_Id(String staffId);
 
-    @Query("""
-            SELECT DISTINCT s FROM MonitoringShift s
-            JOIN s.shiftElders se
-            WHERE se.elder.id = :elderId
-              AND s.shiftStatus IN :statuses
-            ORDER BY CASE WHEN s.shiftStatus = com.carenest.backend.enums.ShiftStatus.ACTIVE THEN 0 ELSE 1 END,
-                     s.shiftDate DESC
-            """)
-    List<MonitoringShift> findCoveringElder(
+    @Query(
+            value = """
+                    SELECT s.* FROM monitoring_shifts s
+                    WHERE s.shift_status IN :statuses
+                      AND s.elder_ids_json IS NOT NULL
+                      AND JSON_CONTAINS(s.elder_ids_json, JSON_QUOTE(:elderId))
+                    ORDER BY CASE WHEN s.shift_status = 'ACTIVE' THEN 0 ELSE 1 END,
+                             s.shift_date DESC
+                    """,
+            nativeQuery = true)
+    List<MonitoringShift> findCoveringElderNative(
             @Param("elderId") String elderId,
-            @Param("statuses") Collection<ShiftStatus> statuses);
+            @Param("statuses") Collection<String> statuses);
+
+    default List<MonitoringShift> findCoveringElder(
+            String elderId,
+            Collection<ShiftStatus> statuses) {
+        return findCoveringElderNative(elderId, statuses.stream().map(Enum::name).toList());
+    }
 }

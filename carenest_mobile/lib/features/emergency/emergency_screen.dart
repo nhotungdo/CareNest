@@ -239,7 +239,7 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
         item.latestActionTaken == 'FALSE_ALARM') {
       return const Color(0xFF64748B);
     }
-    if (item.isDispatched115) return AppColors.danger;
+    if (item.isDangerousOutcome) return AppColors.danger;
     if (item.alertStatus == 'RESOLVED') return AppColors.success;
     if (item.alertStatus == 'NEW') return AppColors.danger;
     return AppColors.warning;
@@ -264,6 +264,7 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
     );
   }
 
+  /// Mở Bottom Sheet xem báo cáo chi tiết 6 phần của một sự cố (UC-20).
   Future<void> _openDetail(EmergencyAlertResult alert) async {
     await showIncidentDetailSheet(
       context,

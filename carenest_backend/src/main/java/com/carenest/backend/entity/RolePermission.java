@@ -10,10 +10,6 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UuidGenerator;
 import org.hibernate.type.SqlTypes;
 
-@Entity
-@Table(name = "role_permissions", uniqueConstraints = {
-        @UniqueConstraint(name = "uk_role_permissions_code", columnNames = {"role_code"})
-})
 @Getter
 @Setter
 public class RolePermission {

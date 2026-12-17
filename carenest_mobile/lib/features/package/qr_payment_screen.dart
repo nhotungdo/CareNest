@@ -162,22 +162,16 @@ class _QrPaymentScreenState extends State<QrPaymentScreen> {
           style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
         ),
       ),
-      body: Column(
-        children: [
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 440),
-                  child: _stage == _PaymentStage.confirmed && _receipt != null
-                      ? _buildReceiptView(_receipt!)
-                      : _buildQrPaymentView(),
-                ),
-              ),
-            ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: _stage == _PaymentStage.confirmed && _receipt != null
+                ? _buildReceiptView(_receipt!)
+                : _buildQrPaymentView(),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -267,7 +261,7 @@ class _QrPaymentScreenState extends State<QrPaymentScreen> {
                 child: Image.asset(
                   'assets/images/payment_qr.png',
                   fit: BoxFit.contain,
-                  errorBuilder: (_, __, ___) => _FallbackQrVisual(
+                  errorBuilder: (_, _, _) => _FallbackQrVisual(
                     code: draft.transferContent,
                   ),
                 ),

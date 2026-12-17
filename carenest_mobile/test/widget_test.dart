@@ -18,6 +18,7 @@ import 'package:carenest_mobile/features/elder/elder_form_screen.dart';
 import 'package:carenest_mobile/features/emergency/emergency_alert_popup.dart';
 import 'package:carenest_mobile/features/emergency/emergency_service.dart';
 import 'package:carenest_mobile/features/emergency/incident_report_screen.dart';
+import 'package:carenest_mobile/features/health/health_screen.dart';
 import 'package:carenest_mobile/features/home/caregiver_home_screen.dart';
 import 'package:carenest_mobile/features/home/home_screen.dart';
 import 'package:carenest_mobile/features/home/solo_elder_home_screen.dart';
@@ -422,9 +423,9 @@ void main() {
     expect(find.text('Bà Nguyễn Thị Lan'), findsOneWidget);
     expect(find.text('Xem Camera trực tiếp'), findsOneWidget);
     expect(find.text('Đồng hồ AI của Mẹ'), findsOneWidget);
-    expect(find.text('Yêu cầu từ Bác cần duyệt'), findsOneWidget);
+    expect(find.text('Yêu cầu cần duyệt'), findsOneWidget);
     expect(find.text('Duyệt lịch'), findsOneWidget);
-    expect(find.text('Dịch vụ hỗ trợ thêm'), findsOneWidget);
+    expect(find.text('Dịch vụ hỗ trợ thêm'), findsNothing);
     expect(find.text('Lịch AI tự nhắc'), findsOneWidget);
 
     // 2. Screen 3: Đặt & Duyệt dịch vụ (Figma 77:569)
@@ -439,7 +440,7 @@ void main() {
     // 3. Screen 4 & 5: Chỉ số & Hồ sơ
     await tester.tap(find.text('Chỉ số'));
     await tester.pumpAndSettle();
-    expect(find.text('Chi tiết Đồng hồ'), findsOneWidget);
+    expect(find.byType(HealthScreen), findsOneWidget);
 
     await tester.tap(find.text('Hồ sơ'));
     await tester.pumpAndSettle();
@@ -477,7 +478,7 @@ void main() {
     expect(find.text('Gia đình xác nhận và thanh toán'), findsOneWidget);
 
     // Family approval UI is completely absent for Solo Elder!
-    expect(find.text('Yêu cầu từ Bác cần duyệt'), findsNothing);
+    expect(find.text('Yêu cầu cần duyệt'), findsNothing);
     expect(find.text('Duyệt lịch'), findsNothing);
     expect(find.text('Đồng hồ AI của Mẹ'), findsNothing);
 
@@ -486,9 +487,9 @@ void main() {
     // Health tab in Solo Elder context
     await tester.tap(find.text('Sức khỏe'));
     await tester.pumpAndSettle();
-    expect(find.text('Đồng hồ của tôi'), findsOneWidget);
+    expect(find.byType(HealthScreen), findsOneWidget);
     expect(
-      find.text('14:15 · Đặt dịch vụ trực tiếp bằng giọng nói'),
+      find.text('14:15 · Yêu cầu đặt dịch vụ bằng giọng nói'),
       findsOneWidget,
     );
 
@@ -547,7 +548,7 @@ void main() {
     expect(find.text('Người cao tuổi được theo dõi'), findsOneWidget);
     expect(
       find.byKey(const ValueKey<String>('elder-phone-field')),
-      findsNothing,
+      findsOneWidget,
     );
     expect(
       find.byKey(const ValueKey<String>('family-phone-field')),
@@ -602,6 +603,11 @@ void main() {
     await tester.ensureVisible(addressField);
     await tester.enterText(addressField, '128 Võ Văn Tần, Quận 3, TP.HCM');
 
+    final Finder elderPhoneField =
+        find.byKey(const ValueKey<String>('elder-phone-field'));
+    await tester.ensureVisible(elderPhoneField);
+    await tester.enterText(elderPhoneField, '0918800001');
+
     final Finder familySubmitBtn = find.widgetWithText(
       ElevatedButton,
       'Tạo tài khoản Người giám hộ',
@@ -622,6 +628,7 @@ void main() {
     expect(capturedPayload!['familyMemberName'], 'Nguyễn Minh Anh');
     expect(capturedPayload!['phone'], '0905556666');
     expect(capturedPayload!['familyMemberPhone'], '0905556666');
+    expect(capturedPayload!['elderPhone'], '0918800001');
   });
 
   testWidgets('UC-01 Register with optional 2nd Guardian includes secondary fields', (
@@ -816,6 +823,10 @@ void main() {
       find.byType(TextFormField).at(4),
       '0912345678',
     );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('elder-phone-field')),
+      '0918800001',
+    );
 
     final Finder saveBtn =
         find.widgetWithText(ElevatedButton, 'Tạo hồ sơ Người cao tuổi');
@@ -826,6 +837,7 @@ void main() {
     expect(submittedPayload, isNotNull);
     expect(submittedPayload!['fullName'], 'Bà Nguyễn Thị Lan');
     expect(submittedPayload!['localEmergencyPhone'], '0912345678');
+    expect(submittedPayload!['phone'], '0918800001');
   });
 
   testWidgets('Wear OS Small Round (192x192) opens WatchSosScreen without overflow', (

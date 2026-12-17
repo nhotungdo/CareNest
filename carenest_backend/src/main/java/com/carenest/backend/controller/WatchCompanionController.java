@@ -13,6 +13,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.io.IOException;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -63,6 +64,16 @@ public class WatchCompanionController {
             @RequestParam(value = "forceSos", defaultValue = "false") boolean forceSos) throws IOException {
         byte[] bytes = audio != null ? audio.getBytes() : new byte[0];
         return ApiResponse.ok(service.processVoiceTurn(actor, sessionId, bytes, textOverride, forceSos));
+    }
+
+    @PostMapping(value = "/transcribe", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "Transcribe smartwatch microphone audio to Vietnamese text")
+    public ApiResponse<Map<String, String>> transcribeAudio(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
+            @RequestPart("audio") MultipartFile audio) throws IOException {
+        byte[] bytes = audio != null ? audio.getBytes() : new byte[0];
+        String transcript = service.transcribeWatchAudio(actor, bytes);
+        return ApiResponse.ok(Map.of("transcript", transcript != null ? transcript : ""));
     }
 
     @PostMapping("/sessions/{sessionId}/end")
