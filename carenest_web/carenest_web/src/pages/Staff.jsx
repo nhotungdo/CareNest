@@ -813,7 +813,10 @@ export function StaffAlerts() {
                       <div className="grow">
                         <b>{f.name}</b>
                         <small>
-                          {f.bpm} bpm · SpO2 {f.spo2}% · Ca {f.activeShift.shiftStart}–{f.activeShift.shiftEnd}
+                          {f.bpm} bpm · SpO2 {f.spo2}% ·{' '}
+                          {f.activeShift
+                            ? `Ca ${f.activeShift.shiftStart}–${f.activeShift.shiftEnd}`
+                            : 'Chưa xếp ca'}
                         </small>
                       </div>
                       <Badge tone={hasAlert ? 'red' : statusTone[f.status]}>
