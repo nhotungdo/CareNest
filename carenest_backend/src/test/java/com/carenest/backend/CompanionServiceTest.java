@@ -8,6 +8,7 @@ import com.carenest.backend.dto.request.UpdateCompanionSettingRequest;
 import com.carenest.backend.entity.*;
 import com.carenest.backend.enums.AlertStatus;
 import com.carenest.backend.enums.AlertTriggerSource;
+import com.carenest.backend.enums.ServiceRequestStatus;
 import com.carenest.backend.enums.UserRole;
 import com.carenest.backend.exception.ForbiddenException;
 import com.carenest.backend.integration.gemini.GeminiClient;
@@ -21,6 +22,8 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.data.domain.PageImpl;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -53,6 +56,7 @@ class CompanionServiceTest {
     private VitalRecordRepository vitalRecords;
     private EmergencyAlertRepository alerts;
     private ServiceRequestRepository serviceRequests;
+    private CatalogServiceRepository catalog;
     private GeminiClient geminiClient;
     private GoogleCloudSpeechClient speechClient;
     private CompanionServiceImpl service;
@@ -69,6 +73,7 @@ class CompanionServiceTest {
         vitalRecords = mock(VitalRecordRepository.class);
         alerts = mock(EmergencyAlertRepository.class);
         serviceRequests = mock(ServiceRequestRepository.class);
+        catalog = mock(CatalogServiceRepository.class);
         geminiClient = mock(GeminiClient.class);
         speechClient = mock(GoogleCloudSpeechClient.class);
 
@@ -76,7 +81,7 @@ class CompanionServiceTest {
         service = new CompanionServiceImpl(
                 settings, templates, voices, sessions, turns,
                 elders, smartwatches, vitalRecords, alerts, serviceRequests,
-                mock(com.carenest.backend.repository.CatalogServiceRepository.class),
+                catalog,
                 access, geminiClient, speechClient,
                 new CompanionSafetyClassifier(),
                 new FewShotDatasetLoader(),
@@ -140,6 +145,39 @@ class CompanionServiceTest {
         verify(alerts).save(argThat(a ->
                 a.getTriggerSource() == AlertTriggerSource.WATCH_SOS
                         && a.getAlertStatus() == AlertStatus.NEW));
+        verifyNoInteractions(geminiClient);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "Mai lúc 8 giờ nhờ người nhắc bà uống thuốc, MEDICATION_REMINDER, Nhắc nhở uống thuốc",
+        "Chiều mai nhờ người qua trò chuyện với ông, COMPANIONSHIP, Đồng hành và trò chuyện",
+        "Sáng mai nhờ người đi dạo cùng bà, TRAVEL_COMPANION, Đồng hành đi dạo và đi chơi"
+    })
+    void voiceBookingCreatesFamilyDraft(String utterance, String code, String serviceName) {
+        var elder = new Elder();
+        elder.setId(ELDER_ID);
+        var family = new FamilyMember();
+        elder.setFamilyMember(family);
+        var catalogService = new CatalogService();
+        catalogService.setName(serviceName);
+        catalogService.setPriceVnd(80000);
+
+        when(sessions.findById(SESSION_ID)).thenReturn(Optional.of(activeSession()));
+        when(settings.findByElderId(ELDER_ID)).thenReturn(Optional.of(defaultSetting()));
+        when(voices.findById(VOICE_ID)).thenReturn(Optional.of(defaultVoice()));
+        when(templates.findById(TEMPLATE_ID)).thenReturn(Optional.of(defaultTemplate()));
+        when(elders.findById(ELDER_ID)).thenReturn(Optional.of(elder));
+        when(catalog.resolveRequestService(any())).thenCallRealMethod();
+        when(catalog.findByCodeAndActiveTrue(code)).thenReturn(Optional.of(catalogService));
+
+        service.processVoiceTurn(familyActor(), SESSION_ID, new byte[0], utterance, false);
+
+        verify(serviceRequests).save(argThat(draft ->
+                draft.getStatus() == ServiceRequestStatus.DRAFT_WAITING_FAMILY
+                        && draft.getFamilyMember() == family
+                        && draft.getCatalogService() == catalogService
+                        && serviceName.equals(draft.getServiceName())));
         verifyNoInteractions(geminiClient);
     }
 

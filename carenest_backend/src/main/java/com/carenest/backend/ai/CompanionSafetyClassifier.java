@@ -198,6 +198,11 @@ public class CompanionSafetyClassifier {
     }
 
     private CompanionIntent detectIntent(String text) {
+        if (containsAny(text, List.of("đặt lịch", "đặt dịch vụ", "đặt người", "nhờ người", "gọi người",
+                "thuê người", "chăm sóc viên"))
+                && VoiceCareRequestParser.detectReminderOrCompanionship(text) != null) {
+            return CompanionIntent.DAT_DICH_VU;
+        }
         if (containsAny(text, List.of("người thật", "là ai", "robot", "máy hay người", "trợ lý ảo",
                 "có nhớ", "báo cho gia đình", "báo gia đình không", "ai bảo", "có chán",
                 "nói chậm", "nói to", "xưng hô", "đổi giọng", "giờ yên tĩnh", "tên của", "ai cài đặt"))) {

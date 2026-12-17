@@ -27,4 +27,6 @@ public class CaregiverJobReview {
 
     @Column(name = "reviewed_at", nullable = false)
     private LocalDateTime reviewedAt;
+
+    private LocalDateTime handledAt;
 }

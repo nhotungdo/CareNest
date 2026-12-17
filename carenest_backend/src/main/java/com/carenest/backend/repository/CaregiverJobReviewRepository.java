@@ -2,6 +2,7 @@ package com.carenest.backend.repository;
 
 import com.carenest.backend.entity.CaregiverJobReview;
 import com.carenest.backend.entity.ServiceRequest;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
@@ -19,7 +20,8 @@ public class CaregiverJobReviewRepository {
         Double getAverage();
     }
 
-    private record ReviewRecord(byte stars, String comment, LocalDateTime reviewedAt) {}
+    private record ReviewRecord(byte stars, String comment, LocalDateTime reviewedAt,
+            @JsonInclude(JsonInclude.Include.NON_NULL) LocalDateTime handledAt) {}
 
     private final ServiceRequestRepository requests;
 
@@ -62,7 +64,7 @@ public class CaregiverJobReviewRepository {
             if (entity.getReviewedAt() == null) entity.setReviewedAt(LocalDateTime.now());
             requests.findById(id).ifPresent(sr -> {
                 sr.setReviewJson(JsonPayloadCodec.toJson(
-                        new ReviewRecord(entity.getStars(), entity.getComment(), entity.getReviewedAt())));
+                        new ReviewRecord(entity.getStars(), entity.getComment(), entity.getReviewedAt(), entity.getHandledAt())));
                 requests.save(sr);
             });
         }
@@ -87,7 +89,7 @@ public class CaregiverJobReviewRepository {
                 .toList();
     }
 
-    private Optional<CaregiverJobReview> extractReview(ServiceRequest sr) {
+    public Optional<CaregiverJobReview> extractReview(ServiceRequest sr) {
         String json = sr.getReviewJson();
         if (json == null || json.isBlank()) return Optional.empty();
         ReviewRecord rec = JsonPayloadCodec.fromJson(json, ReviewRecord.class);
@@ -97,6 +99,7 @@ public class CaregiverJobReviewRepository {
         r.setStars(rec.stars());
         r.setComment(rec.comment());
         r.setReviewedAt(rec.reviewedAt());
+        r.setHandledAt(rec.handledAt());
         return Optional.of(r);
     }
 }

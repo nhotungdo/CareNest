@@ -5,9 +5,11 @@ import com.carenest.backend.enums.*;
 import com.carenest.backend.exception.*;
 import com.carenest.backend.repository.CaregiverRepository;
 import com.carenest.backend.repository.ServiceRequestRepository;
+import com.carenest.backend.repository.SystemConfigRepository;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.CareJobService;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import lombok.RequiredArgsConstructor;
@@ -22,6 +24,7 @@ public class CareJobServiceImpl implements CareJobService {
     private final ServiceRequestRepository requests;
     private final CaregiverRepository caregivers;
     private final ObjectMapper mapper;
+    private final SystemConfigRepository configs;
 
     @Override
     @Transactional(readOnly = true)
@@ -40,22 +43,69 @@ public class CareJobServiceImpl implements CareJobService {
         if (request.getCheckedInAt() != null) {
             return view(request, time);
         }
-        if (request.getStatus() != ServiceRequestStatus.ASSIGNED
-                || time.isBefore(request.getRequestedTime().minusMinutes(15))
-                || !time.isBefore(request.getScheduledEnd())) {
-            throw new ConflictException("Ngoài khung giờ check-in của ca.");
+        if (request.getStatus() != ServiceRequestStatus.ASSIGNED) {
+            throw new ConflictException("Chỉ ca đã được phân mới có thể check-in.");
         }
         if (requests.existsByCaregiver_IdAndStatus(actor.id(), ServiceRequestStatus.IN_PROGRESS)) {
             throw new ConflictException("Bạn đang thực hiện một ca chăm sóc khác.");
         }
-        var timing = time.isAfter(request.getRequestedTime().plusMinutes(15)) ? Timing.LATE : Timing.ON_TIME;
-        if (timing == Timing.LATE) {
-            request.setLateCheckInReason(required(input.reason(), "Nhập lý do check-in muộn."));
+        var start = request.getRequestedTime();
+        Timing timing = Timing.ON_TIME;
+        if (time.isBefore(start.minusMinutes(15))) {
+            timing = Timing.EARLY;
+        } else if (time.isAfter(start.plusMinutes(15))) {
+            timing = Timing.LATE;
+        }
+        var lateReason = time.isAfter(start) ? required(input.reason(), "Nhập lý do check-in muộn.") : null;
+        verifyCheckInLocation(request, input.location(), time);
+        if (lateReason != null) {
+            request.setLateCheckInReason(lateReason);
         }
         request.setCheckedInAt(time);
         request.setCheckInCategory(timing.name());
         request.setStatus(ServiceRequestStatus.IN_PROGRESS);
         return view(request, time);
+    }
+
+    private void verifyCheckInLocation(ServiceRequest request, CheckInLocation location, LocalDateTime time) {
+        if (location == null || !inRange(location.latitude(), -90, 90)
+                || !inRange(location.longitude(), -180, 180) || location.capturedAt() == null) {
+            throw new ConflictException("Cần vị trí hiện tại hợp lệ để check-in.");
+        }
+        var receivedAt = time.atZone(CaregiverSchedule.WORK_ZONE).toInstant();
+        if (location.capturedAt().isBefore(receivedAt.minusSeconds(30))
+                || location.capturedAt().isAfter(receivedAt.plusSeconds(5))) {
+            throw new ConflictException("Thời điểm lấy vị trí không hợp lệ. Hãy kiểm tra giờ thiết bị và thử lại.");
+        }
+        var payload = configs.findByConfigGroupAndConfigKey("CARE_CHECK_IN_POINT", request.getId())
+                .filter(config -> Boolean.TRUE.equals(config.getIsActive()))
+                .map(config -> config.getPayloadJson())
+                .orElseThrow(this::missingCheckInPoint);
+        try {
+            var point = mapper.readTree(payload);
+            double latitude = point.path("latitude").isNumber() ? point.path("latitude").asDouble() : Double.NaN;
+            double longitude = point.path("longitude").isNumber() ? point.path("longitude").asDouble() : Double.NaN;
+            if (request.getServiceAddress() == null || request.getServiceAddress().isBlank()
+                    || !request.getServiceAddress().equals(point.path("serviceAddress").textValue())
+                    || !inRange(latitude, -90, 90) || !inRange(longitude, -180, 180)) {
+                throw missingCheckInPoint();
+            }
+            double meters = AutomaticAssignmentServiceImpl.distanceKm(
+                    latitude, longitude, location.latitude(), location.longitude()) * 1000;
+            if (meters > 50) {
+                throw new ConflictException("Bạn đang ngoài bán kính 50 m của địa điểm chăm sóc.");
+            }
+        } catch (JsonProcessingException error) {
+            throw missingCheckInPoint();
+        }
+    }
+
+    private boolean inRange(Double value, double min, double max) {
+        return value != null && value >= min && value <= max;
+    }
+
+    private ConflictException missingCheckInPoint() {
+        return new ConflictException("Ca chưa có điểm check-in đã xác nhận cho địa chỉ thực hiện.");
     }
 
     @Override
@@ -79,7 +129,6 @@ public class CareJobServiceImpl implements CareJobService {
         Timing timing = Timing.ON_TIME;
         if (time.isBefore(end.minusMinutes(15))) {
             timing = Timing.EARLY;
-            request.setEarlyCheckOutReason(required(input.earlyReason(), "Nhập lý do check-out sớm."));
         } else if (time.isAfter(end.plusMinutes(15))) {
             timing = Timing.LATE;
         }
@@ -89,6 +138,16 @@ public class CareJobServiceImpl implements CareJobService {
         report.put("mental", input.mental().name());
         report.put("summary", input.summary().strip());
         report.put("incident", input.incident());
+        var reason = input.reason();
+        if (time.isAfter(request.getRequestedTime())) {
+            reason = required(reason, "Nhập lý do check-out sau giờ bắt đầu dịch vụ.");
+        }
+        if (reason != null && !reason.isBlank()) {
+            report.put("checkoutReason", reason.strip());
+            if (timing == Timing.EARLY) {
+                request.setEarlyCheckOutReason(reason.strip());
+            }
+        }
         if (input.incident()) {
             report.put("incidentDescription", required(input.incidentDescription(), "Nhập mô tả sự cố."));
         }

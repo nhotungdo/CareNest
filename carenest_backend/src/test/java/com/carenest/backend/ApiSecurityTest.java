@@ -2,6 +2,7 @@ package com.carenest.backend;
 
 import com.carenest.backend.ai.*;
 import com.carenest.backend.config.SecurityConfig;
+import com.carenest.backend.dto.response.PageResponse;
 import com.carenest.backend.entity.*;
 import com.carenest.backend.enums.AccountStatus;
 import com.carenest.backend.enums.AdminStatus;
@@ -21,8 +22,10 @@ import com.carenest.backend.integration.googlecloud.GoogleCloudSpeechClient;
 import com.carenest.backend.repository.*;
 import com.carenest.backend.security.*;
 import com.carenest.backend.service.CameraStreamService;
+import com.carenest.backend.service.JobHistoryService.ManagedReview;
 import com.carenest.backend.service.impl.*;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Matcher;
@@ -256,6 +259,8 @@ class ApiSecurityTest {
                 "/admin/ai/prompts/{id}",
                 "/caregiver-profiles/me/work-area",
                 "/caregiver-reviews/{id}",
+                "/manager/caregiver-reviews",
+                "/manager/caregiver-reviews/{id}/handled",
                 "/caregiver-work-settings/me/jobs",
                 "/caregiver-work-settings/me/jobs/offers/{id}",
                 "/caregiver-work-settings/me/jobs/offers/{id}/response",
@@ -267,6 +272,47 @@ class ApiSecurityTest {
                 "/service-requests/matching-notices",
                 "/service-requests/{id}/booking/review",
                 "/reports/operational");
+    }
+
+    @Test
+    void onlyManagersCanReadBookingReviewCommentsFromManagerEndpoint() throws Exception {
+        activeManager();
+        var caregiver = new Caregiver();
+        caregiver.setId(CAREGIVER_ID);
+        caregiver.setPhone(PHONE);
+        caregiver.setAccountStatus(AccountStatus.ACTIVE);
+        when(caregivers.findByIdAndAccountStatus(CAREGIVER_ID, AccountStatus.ACTIVE))
+                .thenReturn(Optional.of(caregiver));
+        when(jobHistoryService.managedReviews(any(), eq(true), eq(0), eq(20))).thenReturn(new PageResponse<>(
+                List.of(new ManagedReview("booking", "Service", "Caregiver", "0900000150", 2, "Private feedback", null,
+                        LocalDateTime.of(2026, 12, 17, 9, 20), "LATE", "Traffic",
+                        LocalDateTime.of(2026, 12, 17, 10, 0), "ON_TIME", null)),
+                0, 20, 1, 1));
+
+        mvc.perform(get("/api/v1/manager/caregiver-reviews")
+                        .header("Authorization", bearerFor(CAREGIVER_ID, UserRole.CAREGIVER)))
+                .andExpect(status().isForbidden());
+        mvc.perform(put("/api/v1/manager/caregiver-reviews/booking/handled")
+                        .header("Authorization", bearerFor(CAREGIVER_ID, UserRole.CAREGIVER)))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(jobHistoryService);
+
+        mvc.perform(get("/api/v1/manager/caregiver-reviews")
+                        .param("needsReview", "true")
+                        .header("Authorization", bearerFor(MANAGER_ID, UserRole.MANAGER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].comment").value("Private feedback"))
+                .andExpect(jsonPath("$.data.items[0].caregiverPhone").value("0900000150"))
+                .andExpect(jsonPath("$.data.items[0].stars").value(2))
+                .andExpect(jsonPath("$.data.items[0].checkedInAt").isNotEmpty())
+                .andExpect(jsonPath("$.data.items[0].checkInCategory").value("LATE"))
+                .andExpect(jsonPath("$.data.items[0].lateCheckInReason").value("Traffic"))
+                .andExpect(jsonPath("$.data.items[0].checkedOutAt").isNotEmpty())
+                .andExpect(jsonPath("$.data.items[0].checkOutCategory").value("ON_TIME"));
+        mvc.perform(put("/api/v1/manager/caregiver-reviews/booking/handled")
+                        .header("Authorization", bearerFor(MANAGER_ID, UserRole.MANAGER)))
+                .andExpect(status().isNoContent());
+        verify(jobHistoryService).handleReview(any(), eq("booking"));
     }
 
     @Test

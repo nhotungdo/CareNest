@@ -1,6 +1,10 @@
 import 'package:carenest_mobile/core/constants/app_colors.dart';
+import 'package:carenest_mobile/core/constants/app_text_styles.dart';
 import 'package:carenest_mobile/core/network/api_client.dart';
+import 'package:carenest_mobile/shared/widgets/auth_ui.dart';
 import 'package:flutter/material.dart';
+
+import 'job_history_screen.dart';
 
 class CareBookingScreen extends StatefulWidget {
   const CareBookingScreen({super.key, this.requestId, this.client});
@@ -63,7 +67,7 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
           .whereType<Map<String, dynamic>>()
           .toList();
       _elders = elders;
-      if (elders.length == 1) _selectElder(elders.single['id'] as String);
+      if (elders.isNotEmpty) _selectElder(elders.first['id'] as String);
       return {};
     }
     final booking = await _api.get(_path);
@@ -144,6 +148,7 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
       _catalog.where((item) => item['id'] == _serviceId).firstOrNull;
 
   void _selectElder(String? id) {
+    if (_elderId == id) return;
     _elderId = id;
     final elder = _elders.where((item) => item['id'] == id).firstOrNull;
     _address.text = elder?['homeAddress']?.toString() ?? '';
@@ -201,6 +206,7 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
               : 'Xác nhận đặt dịch vụ',
         ),
         backgroundColor: AppColors.card,
+        titleTextStyle: AppTextStyles.heading2,
       ),
       body: SafeArea(
         child: ListView(
@@ -215,9 +221,26 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
               ),
             ],
             if (booking != null)
-              if (paid)
-                _receipt(booking)
-              else if (confirmed)
+              if (paid) ...[
+                _receipt(booking),
+                if (booking['careReport']
+                    case final Map<String, dynamic> report) ...[
+                  const SizedBox(height: 12),
+                  AuthCard(
+                    padding: const EdgeInsets.all(16),
+                    child: CareReportBody(report: report),
+                  ),
+                ],
+                if (booking['reviewable'] == true) ...[
+                  const SizedBox(height: 12),
+                  BookingRatingCard(
+                    client: _api,
+                    bookingId: booking['id'] as String,
+                  ),
+                ],
+                const SizedBox(height: 12),
+                _paymentReceipt(booking),
+              ] else if (confirmed)
                 _payment(booking)
               else
                 _confirmation(booking),
@@ -406,7 +429,13 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
   }
 
   Widget _receipt(Map<String, dynamic> booking) {
-    final attempt = booking['payment'] as Map<String, dynamic>?;
+    final checkedIn = booking['checkedInAt'];
+    final checkedOut = booking['checkedOutAt'];
+    final status = checkedOut != null
+        ? 'COMPLETED'
+        : checkedIn != null
+        ? 'IN_PROGRESS'
+        : null;
     final matchingMessage = switch (booking['matchingState']) {
       'MATCHING_FAILED' => 'Đã hết hạn tìm người chăm sóc cho ca này.',
       'CONFIRMED' => 'Đã phân công người chăm sóc.',
@@ -418,30 +447,81 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
       'NEEDS_MANAGER' => 'Quản lý đang cần xử lý phân công.',
       _ => null,
     };
-    return _card([
-      const Icon(Icons.check_circle, color: AppColors.primary, size: 42),
-      const Text(
-        'Đã thanh toán',
-        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
+    return AuthCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 12,
+        children: [
+          Text(booking['serviceName'] as String, style: AppTextStyles.heading1),
+          if (status != null)
+            CareStatusChip(status: status)
+          else if (matchingMessage != null)
+            Text(matchingMessage, style: AppTextStyles.subtitle),
+          const Divider(height: 1, color: AppColors.cardBorder),
+          _receiptLine(
+            Icons.calendar_today_outlined,
+            'Lịch hẹn · ${_formatTime(booking['startsAt'])}',
+          ),
+          if (checkedIn != null)
+            _receiptLine(
+              Icons.login,
+              'Check-in thực tế · ${_formatTime(checkedIn)}',
+            ),
+          if (checkedOut != null)
+            _receiptLine(
+              Icons.logout,
+              'Check-out thực tế · ${_formatTime(checkedOut)}',
+            ),
+          if (checkedOut == null)
+            OutlinedButton.icon(
+              onPressed: _busy ? null : _load,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Cập nhật trạng thái ca'),
+            ),
+        ],
       ),
-      Text(booking['serviceName'] as String),
-      if (matchingMessage != null) ...[
-        Text(matchingMessage),
-        TextButton(
-          onPressed: _busy ? null : _load,
-          child: const Text('Cập nhật phân công'),
-        ),
-      ],
-      Text("Mã booking · ${booking['id']}"),
-      if (attempt != null) Text("Mã giao dịch demo · ${attempt['id']}"),
-      Text('Số tiền · ${_formatMoney(booking['priceVnd'])}'),
-      Text('Thời điểm thanh toán · ${_formatTime(booking['paidAt'])}'),
-      Text('Ca chăm sóc · ${_formatTime(booking['startsAt'])}'),
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Quay lại'),
+    );
+  }
+
+  Widget _receiptLine(IconData icon, String text) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Icon(icon, size: 18, color: AppColors.primary),
+      const SizedBox(width: 10),
+      Expanded(child: Text(text, style: AppTextStyles.body)),
+    ],
+  );
+
+  Widget _paymentReceipt(Map<String, dynamic> booking) {
+    final attempt = booking['payment'] as Map<String, dynamic>?;
+    return AuthCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 8,
+        children: [
+          const Text('Đã thanh toán', style: AppTextStyles.heading2),
+          Text(
+            _formatMoney(booking['priceVnd']),
+            style: AppTextStyles.heading1.copyWith(color: AppColors.primary),
+          ),
+          Text(
+            'Thời điểm thanh toán · ${_formatTime(booking['paidAt'])}',
+            style: AppTextStyles.body,
+          ),
+          SelectableText(
+            "Mã booking · ${booking['id']}",
+            style: AppTextStyles.caption,
+          ),
+          if (attempt != null)
+            Text(
+              "Mã giao dịch demo · ${attempt['id']}",
+              style: AppTextStyles.caption,
+            ),
+        ],
       ),
-    ]);
+    );
   }
 
   Widget _card(List<Widget> children) => Card(

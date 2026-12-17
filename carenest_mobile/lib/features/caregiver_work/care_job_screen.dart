@@ -1,4 +1,8 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_text_styles.dart';
@@ -38,6 +42,7 @@ class _CareJobScreenState extends State<CareJobScreen> {
   final _form = GlobalKey<FormState>();
   Map<String, dynamic>? _job;
   Stopwatch? _elapsed;
+  StreamIterator<Position>? _checkInPositions;
   String? _physical;
   String? _mental;
   bool? _incident;
@@ -56,6 +61,7 @@ class _CareJobScreenState extends State<CareJobScreen> {
 
   @override
   void dispose() {
+    unawaited(_checkInPositions?.cancel());
     for (final controller in [
       _progress,
       _reason,
@@ -76,17 +82,10 @@ class _CareJobScreenState extends State<CareJobScreen> {
   DateTime? get _serverTime =>
       _localTime(_job?['serverTime'])?.add(_elapsed?.elapsed ?? Duration.zero);
 
-  bool get _early {
-    final end = _localTime(_job?['endsAt']);
-    return end != null &&
-        (_serverTime?.isBefore(end.subtract(const Duration(minutes: 15))) ??
-            false);
-  }
-
-  bool get _late {
+  bool get _afterStart {
     final start = _localTime(_job?['startsAt']);
     return start != null &&
-        (_serverTime?.isAfter(start.add(const Duration(minutes: 15))) ?? false);
+        (_serverTime?.isAfter(start) ?? false);
   }
 
   Future<void> _load() => _run(() => widget.client.get(_path));
@@ -122,7 +121,7 @@ class _CareJobScreenState extends State<CareJobScreen> {
   Future<void> _checkIn() async {
     await _load();
     if (!mounted || _error != null || _job?['status'] != 'ASSIGNED') return;
-    final late = _late;
+    final late = _afterStart;
     if (late) {
       _reason.clear();
       final accepted = await showDialog<bool>(
@@ -148,16 +147,94 @@ class _CareJobScreenState extends State<CareJobScreen> {
         return;
       }
     }
-    await _run(
-      () => widget.client.put(
+    final reason = _reason.text.trim();
+    await _run(() async {
+      final position = await _currentCheckInPosition();
+      if (!mounted) {
+        return <String, dynamic>{};
+      }
+      return widget.client.put(
         '$_path/check-in',
-        body: {if (late) 'reason': _reason.text.trim()},
-      ),
+        body: {
+          if (late) 'reason': reason,
+          'location': {
+            'latitude': position.latitude,
+            'longitude': position.longitude,
+            'capturedAt': position.timestamp.toUtc().toIso8601String(),
+          },
+        },
+      );
+    });
+  }
+
+  Future<Position> _currentCheckInPosition() async {
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        throw const ApiException(message: 'Hãy bật định vị trên thiết bị để check-in.');
+      }
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.deniedForever) {
+        throw const ApiException(
+          message: 'Hãy mở Cài đặt và cấp quyền vị trí chính xác cho CareNest.',
+        );
+      }
+      if (permission != LocationPermission.whileInUse &&
+          permission != LocationPermission.always) {
+        throw const ApiException(message: 'Cần cấp quyền vị trí để check-in.');
+      }
+      if (!mounted) {
+        throw const ApiException(message: 'Đã hủy lấy vị trí.');
+      }
+      return await _waitForFreshPosition();
+    } on ApiException {
+      rethrow;
+    } on TimeoutException {
+      throw const ApiException(message: 'Hết thời gian lấy vị trí. Hãy thử lại ở nơi thoáng.');
+    } catch (_) {
+      throw const ApiException(message: 'Không lấy được vị trí. Hãy kiểm tra định vị và thử lại.');
+    }
+  }
+
+  Future<Position> _waitForFreshPosition() async {
+    const maxWait = Duration(seconds: 30);
+    final settings = defaultTargetPlatform == TargetPlatform.android
+        ? AndroidSettings(
+            accuracy: LocationAccuracy.high,
+            intervalDuration: const Duration(seconds: 1),
+          )
+        : const LocationSettings(accuracy: LocationAccuracy.high);
+    final positions = StreamIterator(
+      Geolocator.getPositionStream(locationSettings: settings),
     );
+    _checkInPositions = positions;
+    final elapsed = Stopwatch()..start();
+    try {
+      while (elapsed.elapsed < maxWait &&
+          await positions.moveNext().timeout(maxWait - elapsed.elapsed)) {
+        final sample = positions.current;
+        final age = DateTime.now().difference(sample.timestamp);
+        if (age <= const Duration(seconds: 30) &&
+            age >= const Duration(seconds: -5)) {
+          return sample;
+        }
+      }
+    } finally {
+      _checkInPositions = null;
+      await positions.cancel();
+    }
+    throw const ApiException(message: 'Chưa có mẫu vị trí mới. Hãy thử lại ở nơi thoáng.');
   }
 
   void _checkout() {
     if (!(_form.currentState?.validate() ?? false)) return;
+    final reason = _reason.text.trim();
+    if (_afterStart && reason.isEmpty) {
+      setState(() => _error = 'Nhập lý do check-out sau giờ bắt đầu dịch vụ.');
+      return;
+    }
     _run(
       () => widget.client.put(
         '$_path/check-out',
@@ -169,8 +246,7 @@ class _CareJobScreenState extends State<CareJobScreen> {
           if (_incident == true)
             'incidentDescription': _incidentDescription.text.trim(),
           'familyNotes': _familyNotes.text.trim(),
-          if (_reason.text.trim().isNotEmpty)
-            'earlyReason': _reason.text.trim(),
+          if (reason.isNotEmpty) 'reason': reason,
         },
       ),
     );
@@ -354,8 +430,12 @@ class _CareJobScreenState extends State<CareJobScreen> {
             requiredField: true,
           ),
         _field('Lưu ý cho gia đình', _familyNotes, max: 500),
-        if (_early)
-          _field('Lý do check-out sớm *', _reason, requiredField: true),
+        _field(
+          _afterStart ? 'Lý do check-out *' : 'Lý do check-out',
+          _reason,
+          max: 10000,
+          requiredField: _afterStart,
+        ),
         FilledButton(
           onPressed: _busy ? null : _checkout,
           child: const Text('Gửi báo cáo và Check-out'),

@@ -3,6 +3,7 @@ package com.carenest.backend.controller;
 import com.carenest.backend.dto.response.ApiResponse;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.CareJobService;
+import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -21,6 +22,9 @@ public class CareJobController {
     }
 
     @PutMapping("/check-in")
+    @Operation(summary = "Check in to an assigned care job",
+            description = "First check-in requires a fresh device location within 50 m of the confirmed booking point. "
+                    + "Location verification failures return HTTP 409.")
     public ApiResponse<CareJobService.Job> checkIn(@AuthenticationPrincipal CustomUserDetails actor,
             @PathVariable String id, @Valid @RequestBody CareJobService.CheckIn input) {
         return ApiResponse.ok(jobs.checkIn(actor, id, input));

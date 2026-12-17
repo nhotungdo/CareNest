@@ -2,6 +2,7 @@ package com.carenest.backend.service;
 
 import com.carenest.backend.entity.BookingPaymentAttempt.Status;
 import com.carenest.backend.security.CustomUserDetails;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -17,7 +18,8 @@ public interface CareBookingService {
     record Booking(String id, long version, String serviceName, String elderName, String catalogServiceId,
             LocalDateTime startsAt, LocalDateTime endsAt, String address, Long priceVnd, LocalDateTime paidAt,
             boolean confirmed, boolean demoEnabled, Payment payment, ServiceOption service,
-            String matchingState, LocalDateTime matchingWarnedAt) {}
+            String matchingState, LocalDateTime matchingWarnedAt,
+            LocalDateTime checkedInAt, LocalDateTime checkedOutAt, boolean reviewable, JsonNode careReport) {}
 
     record MatchingNotice(String bookingId, String serviceName, LocalDateTime startsAt,
             LocalDateTime warnedAt, LocalDateTime failedAt) {}

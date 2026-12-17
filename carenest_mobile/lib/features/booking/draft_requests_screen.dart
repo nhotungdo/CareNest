@@ -11,6 +11,7 @@ String _status(Object? status) => switch (status) {
   'FAMILY_APPROVED' => 'Đã duyệt',
   'FAMILY_REJECTED' => 'Đã từ chối',
   'ASSIGNED' => 'Đã phân công',
+  'IN_PROGRESS' => 'Đang chăm sóc',
   'COMPLETED' => 'Đã hoàn thành',
   _ => 'Đang cập nhật',
 };
@@ -337,6 +338,7 @@ class _DraftDetailState extends State<_DraftDetail> {
               if ([
                 'FAMILY_APPROVED',
                 'ASSIGNED',
+                'IN_PROGRESS',
                 'COMPLETED',
               ].contains(draft['status']))
                 SafeArea(

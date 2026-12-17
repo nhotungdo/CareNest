@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _BookingClient extends ApiClient {
+  static const _reviewPath = '/service-requests/request-1/booking/review';
+  Map<String, dynamic>? review;
+
   static const _service = {
     'id': 'meal',
     'name': 'Hỗ trợ ăn uống',
@@ -25,6 +28,7 @@ class _BookingClient extends ApiClient {
 
   @override
   Future<Map<String, dynamic>> get(String path) async {
+    if (path == _reviewPath) return {'review': review};
     if (path.startsWith('/elders?')) {
       return {
         'items': [
@@ -32,6 +36,11 @@ class _BookingClient extends ApiClient {
             'id': 'elder-1',
             'fullName': 'Người cao tuổi mẫu',
             'homeAddress': 'Địa chỉ mẫu',
+          },
+          {
+            'id': 'elder-2',
+            'fullName': 'Người cao tuổi thứ hai',
+            'homeAddress': 'Địa chỉ thứ hai',
           },
         ],
         'totalPages': 1,
@@ -80,6 +89,9 @@ class _BookingClient extends ApiClient {
     Map<String, dynamic>? body,
     bool includeAuth = true,
   }) async {
+    if (path == _reviewPath) {
+      return review = {...body!, 'reviewedAt': '2030-01-01T09:35:00'};
+    }
     expect(path, endsWith('/payment-attempts'));
     booking['payment'] = _payment('attempt-2', 'PENDING');
     return Map.of(booking);
@@ -87,6 +99,64 @@ class _BookingClient extends ApiClient {
 }
 
 void main() {
+  testWidgets('family sees actual visit times and can review after checkout', (
+    tester,
+  ) async {
+    final client = _BookingClient();
+    addTearDown(client.close);
+    client.booking.addAll({
+      'paidAt': '2029-12-31T08:00:00',
+      'confirmed': true,
+      'priceVnd': 60000,
+      'checkedInAt': '2030-01-01T09:02:00',
+      'reviewable': false,
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CareBookingScreen(requestId: 'request-1', client: client),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Check-in thực tế · 09:02 · 01/01/2030'), findsOneWidget);
+    expect(find.textContaining('Check-out thực tế'), findsNothing);
+    expect(find.text('Báo cáo chăm sóc'), findsNothing);
+    expect(find.byTooltip('5 sao'), findsNothing);
+
+    client.booking.addAll({
+      'checkedOutAt': '2030-01-01T09:32:00',
+      'reviewable': true,
+      'careReport': {
+        'physical': 'STABLE',
+        'mental': 'NORMAL',
+        'summary': 'Đã hỗ trợ sinh hoạt.',
+        'incident': false,
+        'familyNotes': 'Nhắc uống nước.',
+        'checkoutReason': 'Đã hoàn thành công việc.',
+      },
+    });
+    await tester.tap(find.text('Cập nhật trạng thái ca'));
+    await tester.pumpAndSettle();
+    expect(find.text('Check-out thực tế · 09:32 · 01/01/2030'), findsOneWidget);
+    expect(find.text('Báo cáo chăm sóc'), findsOneWidget);
+    expect(find.text('Tổng kết · Đã hỗ trợ sinh hoạt.'), findsOneWidget);
+    expect(find.text('Lý do check-out · Đã hoàn thành công việc.'), findsOneWidget);
+
+    final stars = find.byTooltip('5 sao');
+    await tester.drag(find.byType(ListView), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    await tester.tap(stars);
+    final comment = find.byType(TextField);
+    await tester.ensureVisible(comment);
+    await tester.enterText(comment, 'Chăm sóc chu đáo');
+    final submit = find.text('Gửi đánh giá');
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(client.review?['stars'], 5);
+    expect(client.review?['comment'], 'Chăm sóc chu đáo');
+    expect(find.text('Đánh giá đã gửi'), findsOneWidget);
+  });
+
   testWidgets('new booking lets the family choose a service and time', (
     tester,
   ) async {
@@ -102,6 +172,16 @@ void main() {
     expect(find.byType(DropdownButtonFormField<String>), findsNWidgets(2));
     expect(find.text('Người cao tuổi mẫu'), findsOneWidget);
     expect(find.text('Chưa chọn'), findsOneWidget);
+    final address = find.byType(TextFormField);
+    expect(find.text('Địa chỉ mẫu'), findsOneWidget);
+    await tester.enterText(address, 'Địa chỉ thực hiện mới');
+    expect(find.text('Địa chỉ thực hiện mới'), findsOneWidget);
+
+    await tester.tap(find.byType(DropdownButtonFormField<String>).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Người cao tuổi thứ hai').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Địa chỉ thứ hai'), findsOneWidget);
   });
 
   testWidgets('shows demo QR, retries failure and displays server receipt', (
@@ -136,7 +216,7 @@ void main() {
     expect(find.text('Đang tìm người chăm sóc.'), findsOneWidget);
 
     client.booking['matchingState'] = 'MATCHING_FAILED';
-    await press('Cập nhật phân công');
+    await press('Cập nhật trạng thái ca');
     expect(
       find.text('Đã hết hạn tìm người chăm sóc cho ca này.'),
       findsOneWidget,

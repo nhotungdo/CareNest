@@ -2,21 +2,24 @@ package com.carenest.backend.service;
 
 import com.carenest.backend.enums.ServiceRequestStatus;
 import com.carenest.backend.security.CustomUserDetails;
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.validation.constraints.*;
 import java.time.LocalDateTime;
+import java.time.Instant;
 
 public interface CareJobService {
     enum Physical { STABLE, TIRED, ABNORMAL, NOT_ASSESSED }
     enum Mental { HAPPY, NORMAL, ANXIOUS, SAD, NOT_ASSESSED }
     enum Timing { EARLY, ON_TIME, LATE }
 
-    record CheckIn(@Size(max = 500) String reason) {}
+    record CheckIn(@Size(max = 500) String reason, CheckInLocation location) {}
+    record CheckInLocation(Double latitude, Double longitude, Double accuracyMeters, Instant capturedAt) {}
     record Progress(@NotBlank @Size(max = 1000) String notes) {}
     record Checkout(@NotNull Physical physical, @NotNull Mental mental,
             @NotBlank @Size(max = 1000) String summary, @NotNull Boolean incident,
             @Size(max = 1000) String incidentDescription, @Size(max = 500) String familyNotes,
-            @Size(max = 10000) String earlyReason) {}
+            @JsonAlias("earlyReason") @Size(max = 10000) String reason) {}
 
     record Job(String id, String elderName, String caregiverName, ServiceRequestStatus status,
             LocalDateTime startsAt, LocalDateTime endsAt, LocalDateTime serverTime,

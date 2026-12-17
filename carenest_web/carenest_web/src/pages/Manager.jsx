@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Badge, Button, GoogleMapLink, Icon, PageHead, Pagination, Table, Tabs } from '../components/ui.jsx';
 import { apiRequest, getAuthToken } from '../services/apiClient.js';
 import { useStore } from '../store.jsx';
@@ -115,14 +115,6 @@ const recruitmentMeta = {
   PENDING: { label: 'Chờ duyệt', tone: 'orange' },
   APPROVED: { label: 'Đã duyệt', tone: 'green' },
   REJECTED: { label: 'Đã từ chối', tone: 'red' },
-};
-
-const serviceStatusMeta = {
-  DRAFT_WAITING_FAMILY: { label: 'Chờ Người giám hộ duyệt', tone: 'orange' },
-  FAMILY_APPROVED: { label: 'Người giám hộ đã duyệt', tone: 'blue' },
-  FAMILY_REJECTED: { label: 'Người giám hộ từ chối', tone: 'red' },
-  ASSIGNED: { label: 'Đã phân công', tone: 'teal' },
-  COMPLETED: { label: 'Đã hoàn thành', tone: 'green' },
 };
 
 const shiftText = {
@@ -498,69 +490,39 @@ export function Approvals() {
 }
 
 export function Assignments() {
-  const { staffs, serviceRequests, elders, match } = useStore();
+  const { staffs, elders, match } = useStore();
   const staffList = staffs.filter((s) => match(s.fullName, s.staffCode, s.phone, getStaffShift(s)));
-  const reqList = serviceRequests.filter((r) => match(r.serviceName, r.elderName, r.caregiverName, r.status));
 
   return (
     <>
       <PageHead
         title="Phân công & Giám sát ca làm việc"
-        sub="Theo dõi danh sách Staff theo ca trực Camera và lịch yêu cầu dịch vụ Caregiver thực tế từ CSDL"
-      >
-        <Badge>{serviceRequests.length} yêu cầu dịch vụ</Badge>
-      </PageHead>
-      <div className="assign-grid">
-        <section className="card">
-          <div className="card-head">
-            <h2><Icon name="videocam" size={20} />Nhân sự Staff trực Camera ({staffList.length})</h2>
-            <b className="primary-text">{elders.length} hộ quản lý</b>
-          </div>
-          {!staffList.length && <p className="foot-note">Chưa có tài khoản Staff nào trong hệ thống.</p>}
-          {staffList.map((s) => {
-            const online = isStaffOnline(s);
-            const shiftKey = getStaffShift(s);
-            return (
-              <div className="slot" key={s.id}>
-                <div className="row between">
-                  <div>
-                    <b>{s.fullName}{s.staffCode ? ` (${s.staffCode})` : ''}</b>
-                    <small>{shiftText[shiftKey] || shiftKey} · SĐT: {s.phone}</small>
-                  </div>
-                  <Badge tone={online ? 'green' : s.accountStatus === 'ACTIVE' ? 'blue' : 'red'}>
-                    {online ? 'Đang trực' : s.accountStatus === 'ACTIVE' ? 'Chờ ca' : 'Tạm khóa'}
-                  </Badge>
+        sub="Theo dõi nhân sự theo ca trực camera"
+      />
+      <section className="card">
+        <div className="card-head">
+          <h2><Icon name="videocam" size={20} />Nhân sự Staff trực Camera ({staffList.length})</h2>
+          <b className="primary-text">{elders.length} hộ quản lý</b>
+        </div>
+        {!staffList.length && <p className="foot-note">Chưa có tài khoản Staff nào trong hệ thống.</p>}
+        {staffList.map((s) => {
+          const online = isStaffOnline(s);
+          const shiftKey = getStaffShift(s);
+          return (
+            <div className="slot" key={s.id}>
+              <div className="row between">
+                <div>
+                  <b>{s.fullName}{s.staffCode ? ` (${s.staffCode})` : ''}</b>
+                  <small>{shiftText[shiftKey] || shiftKey} · SĐT: {s.phone}</small>
                 </div>
+                <Badge tone={online ? 'green' : s.accountStatus === 'ACTIVE' ? 'blue' : 'red'}>
+                  {online ? 'Đang trực' : s.accountStatus === 'ACTIVE' ? 'Chờ ca' : 'Tạm khóa'}
+                </Badge>
               </div>
-            );
-          })}
-        </section>
-
-        <section className="card">
-          <div className="card-head">
-            <h2><Icon name="auto_awesome" size={20} />Yêu cầu dịch vụ Caregiver ({reqList.length})</h2>
-            <Badge>Đồng bộ CSDL</Badge>
-          </div>
-          {!reqList.length && <p className="foot-note">Chưa có yêu cầu dịch vụ Caregiver nào được ghi nhận.</p>}
-          {reqList.map((r) => {
-            const meta = serviceStatusMeta[r.status] || { label: r.status, tone: 'blue' };
-            return (
-              <div className="slot" key={r.id}>
-                <div className="row between">
-                  <div>
-                    <b>{r.serviceName} · {r.elderName || 'Người cao tuổi'}</b>
-                    <small>
-                      Caregiver: {r.caregiverName || 'Chưa phân công'} · Người giám hộ: {r.familyMemberName || '—'} ·{' '}
-                      {formatDateTime(r.requestedTime)}
-                    </small>
-                  </div>
-                  <Badge tone={meta.tone}>{meta.label}</Badge>
-                </div>
-              </div>
-            );
-          })}
-        </section>
-      </div>
+            </div>
+          );
+        })}
+      </section>
     </>
   );
 }
@@ -1697,10 +1659,165 @@ export function Profiles() {
   );
 }
 
+const attendanceStatus = {
+  EARLY: { text: 'Sớm', tone: 'blue' },
+  ON_TIME: { text: 'Đúng giờ', tone: 'green' },
+  LATE: { text: 'Muộn', tone: 'orange' },
+};
+
+function ReviewAttendanceCell({ at, category }) {
+  const status = attendanceStatus[category];
+  return (
+    <td>
+      <div style={{ whiteSpace: 'nowrap' }}>{formatDateTime(at)}</div>
+      {at && status && <Badge tone={status.tone}>{status.text}</Badge>}
+    </td>
+  );
+}
+
+function BookingReviews({ needsReview, onNeedsReviewCount, reviewRevision, onReviewHandled }) {
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [handlingId, setHandlingId] = useState(null);
+  const [handlingError, setHandlingError] = useState('');
+
+  async function handleReview(bookingId) {
+    setHandlingId(bookingId);
+    setHandlingError('');
+    try {
+      await apiRequest(`/manager/caregiver-reviews/${encodeURIComponent(bookingId)}/handled`, { method: 'PUT' });
+      setResult(null);
+      onReviewHandled();
+    } catch (err) {
+      setHandlingError(err.message || 'Không thể ghi nhận ca đã xử lý.');
+    } finally {
+      setHandlingId(null);
+    }
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+    apiRequest(`/manager/caregiver-reviews?page=${page - 1}&size=${pageSize}&needsReview=${needsReview}`, {
+      signal: controller.signal,
+    })
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        if (needsReview) onNeedsReviewCount(data.totalElements);
+        const lastPage = Math.max(1, data.totalPages);
+        if (page > lastPage) {
+          setPage(lastPage);
+          return;
+        }
+        setResult(data);
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) {
+          setError(err.message || 'Không tải được đánh giá.');
+        }
+      });
+    return () => controller.abort();
+  }, [page, pageSize, attempt, needsReview, onNeedsReviewCount, reviewRevision]);
+
+  if (error) {
+    return (
+      <div className="card empty" role="alert">
+        <p>{error}</p>
+        <Button variant="outline" onClick={() => {
+          setError('');
+          setAttempt((value) => value + 1);
+        }}>Thử lại</Button>
+      </div>
+    );
+  }
+  if (!result) return <div className="card empty" role="status">Đang tải đánh giá…</div>;
+  if (!result.items.length) {
+    return <div className="card empty">{needsReview ? 'Chưa có đánh giá cần xem xét.' : 'Chưa có đánh giá ca chăm sóc.'}</div>;
+  }
+
+  return (
+    <div className="card">
+      {handlingError && <p role="alert">{handlingError}</p>}
+      <Table head={[
+        'Người chăm sóc', 'Số điện thoại', 'Dịch vụ', 'Check-in', 'Check-out', 'Lý do check-in muộn',
+        'Số sao', 'Nhận xét của người thân', 'Thời điểm gửi',
+        ...(needsReview ? ['Thao tác'] : []),
+      ]}>
+        {result.items.map((review) => (
+          <tr key={review.bookingId}>
+            <td>{review.caregiverName}</td>
+            <td style={{ whiteSpace: 'nowrap' }}>{review.caregiverPhone || '—'}</td>
+            <td>{review.serviceName}</td>
+            <ReviewAttendanceCell at={review.checkedInAt} category={review.checkInCategory} />
+            <ReviewAttendanceCell at={review.checkedOutAt} category={review.checkOutCategory} />
+            <td style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+              {review.checkInCategory === 'LATE' ? review.lateCheckInReason || '—' : '—'}
+            </td>
+            <td style={{ whiteSpace: 'nowrap' }}>
+              <div>{review.stars}/5 sao</div>
+              {!needsReview && (review.stars === 1 || review.stars === 2) && (
+                review.handledAt
+                  ? <Badge tone="green">Đã xử lý</Badge>
+                  : <Badge tone="orange">Cần xem xét</Badge>
+              )}
+            </td>
+            <td style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{review.comment || '—'}</td>
+            <td>{formatDateTime(review.reviewedAt)}</td>
+            {needsReview && (
+              <td>
+                <Button variant="outline" disabled={handlingId !== null} onClick={() => handleReview(review.bookingId)}>
+                  {handlingId === review.bookingId ? 'Đang lưu…' : 'Đã xử lý'}
+                </Button>
+              </td>
+            )}
+          </tr>
+        ))}
+      </Table>
+      <Pagination
+        page={page}
+        pageSize={pageSize}
+        totalItems={result.totalElements}
+        onPageChange={(value) => {
+          if (value !== page) {
+            setResult(null);
+            setPage(value);
+          }
+        }}
+        onPageSizeChange={(value) => {
+          setResult(null);
+          setPage(1);
+          setPageSize(value);
+        }}
+        pageSizeOptions={[10, 20, 50]}
+        label="đánh giá"
+      />
+    </div>
+  );
+}
+
 export function CaregiverFeedback() {
   const { feedbacks, acknowledgeFb, resolveAndDeleteFb, match, notify } = useStore();
-  const [tab, setTab] = useState('all');
+  const [tab, setTab] = useState('booking');
   const [busyId, setBusyId] = useState(null);
+  const [needsReviewCount, setNeedsReviewCount] = useState(null);
+  const [reviewRevision, setReviewRevision] = useState(0);
+  const refreshReviews = useCallback(() => setReviewRevision((value) => value + 1), []);
+
+  useEffect(() => {
+    if (tab === 'needsReview') return;
+
+    const controller = new AbortController();
+    apiRequest('/manager/caregiver-reviews?page=0&size=1&needsReview=true', { signal: controller.signal })
+      .then((data) => {
+        if (!controller.signal.aborted) setNeedsReviewCount(data.totalElements);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setNeedsReviewCount(null);
+      });
+    return () => controller.abort();
+  }, [tab, reviewRevision]);
 
   const pendingCount = feedbacks.filter((f) => f.status === 'NEW').length;
   const doneCount = feedbacks.length - pendingCount;
@@ -1737,18 +1854,28 @@ export function CaregiverFeedback() {
     <>
       <PageHead
         title="Tiếp nhận & Xử lý Feedback Dịch vụ & Caregiver"
-        sub="Manager theo dõi phản hồi về dịch vụ và Caregiver trong bảng feedbacks; bấm Đã xử lý để xóa khỏi database"
       >
         <Tabs
           value={tab}
           onChange={setTab}
           items={[
+            ['booking', 'Đánh giá ca chăm sóc'],
+            ['needsReview', needsReviewCount === null ? 'Cần xem xét' : `Cần xem xét (${needsReviewCount})`],
             ['all', `Tất cả (${feedbacks.length})`],
             ['wait', `Chờ ghi nhận (${pendingCount})`],
             ['done', `Đã ghi nhận (${doneCount})`],
           ]}
         />
       </PageHead>
+      {tab === 'booking' || tab === 'needsReview' ? (
+        <BookingReviews
+          key={tab}
+          needsReview={tab === 'needsReview'}
+          onNeedsReviewCount={setNeedsReviewCount}
+          reviewRevision={reviewRevision}
+          onReviewHandled={refreshReviews}
+        />
+      ) : <>
       {!list.length && <div className="card empty">Không có phản hồi dịch vụ hoặc Caregiver nào trong mục này.</div>}
       <div className="grid-2">
         {list.map((f) => {
@@ -1775,6 +1902,7 @@ export function CaregiverFeedback() {
           );
         })}
       </div>
+      </>}
     </>
   );
 }
