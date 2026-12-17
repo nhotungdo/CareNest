@@ -9,6 +9,14 @@ import 'package:flutter/material.dart';
 
 const _path = '/service-requests';
 const _pending = 'DRAFT_WAITING_FAMILY';
+const _overdueMessage = 'Đổi giờ để hoàn tất.';
+
+DateTime? _requestedStart(Map<String, dynamic> request) =>
+    DateTime.tryParse(request['requestedTime']?.toString() ?? '');
+
+DateTime? _draftEnd(Map<String, dynamic> request) => _requestedStart(
+  request,
+)?.add(Duration(minutes: (request['durationMinutes'] as num?)?.toInt() ?? 0));
 
 String _status(Object? status) => switch (status) {
   _pending => 'Chờ gia đình duyệt',
@@ -50,11 +58,43 @@ class DraftRequestsScreen extends StatefulWidget {
 class _DraftRequestsScreenState extends State<DraftRequestsScreen> {
   late Future<Map<String, dynamic>> _data = _fetch();
   int _page = 0;
+  Timer? _refreshTimer;
+
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    super.dispose();
+  }
 
   ApiClient get _client => widget.client ?? ApiClient.instance;
 
-  Future<Map<String, dynamic>> _fetch() =>
-      _client.get('$_path?page=$_page&size=20');
+  Future<Map<String, dynamic>> _fetch() async {
+    _refreshTimer?.cancel();
+    final page = _page;
+    final data = await _client.get('$_path?page=$page&size=20');
+    if (!mounted || page != _page) return data;
+    final now = DateTime.now();
+    DateTime? nextUpdate;
+    for (final item
+        in (data['items'] as List? ?? const [])
+            .whereType<Map<String, dynamic>>()) {
+      if (item['status'] != _pending) continue;
+      final start = _requestedStart(item);
+      if (start == null) continue;
+      final end = _draftEnd(item)!;
+      for (final time in [start.subtract(minimumBookingNotice), end]) {
+        if (time.isAfter(now) &&
+            (nextUpdate == null || time.isBefore(nextUpdate))) {
+          nextUpdate = time;
+        }
+      }
+    }
+    if (nextUpdate != null) {
+      _refreshTimer?.cancel();
+      _refreshTimer = Timer(nextUpdate.difference(now), () => _reload());
+    }
+    return data;
+  }
 
   void _reload([int? page]) {
     setState(() {
@@ -191,10 +231,12 @@ class _DraftDetailState extends State<_DraftDetail> {
   String? _message;
   DateTime? _newStart;
   Timer? _approvalTimer;
+  Timer? _expiryTimer;
 
   @override
   void dispose() {
     _approvalTimer?.cancel();
+    _expiryTimer?.cancel();
     super.dispose();
   }
 
@@ -204,12 +246,22 @@ class _DraftDetailState extends State<_DraftDetail> {
     );
     if (mounted && draft['status'] == _pending) {
       _watchApprovalDeadline(_startsAt(draft));
+      _expiryTimer?.cancel();
+      final end = _draftEnd(draft);
+      if (end != null) {
+        final remaining = end.difference(DateTime.now());
+        if (remaining > Duration.zero) {
+          _expiryTimer = Timer(remaining, () {
+            if (mounted) setState(() => _data = _fetch());
+          });
+        }
+      }
     }
     return draft;
   }
 
   DateTime? _startsAt(Map<String, dynamic> draft) =>
-      _newStart ?? DateTime.tryParse(draft['requestedTime']?.toString() ?? '');
+      _newStart ?? _requestedStart(draft);
 
   void _watchApprovalDeadline(DateTime? startsAt) {
     _approvalTimer?.cancel();
@@ -234,48 +286,11 @@ class _DraftDetailState extends State<_DraftDetail> {
     _watchApprovalDeadline(selected);
   }
 
-  Future<void> _decide(Map<String, dynamic> draft, bool approve) async {
+  Future<void> _approve(Map<String, dynamic> draft) async {
     if (_saving) return;
-    if (approve && !canConfirmBookingAt(_startsAt(draft))) {
+    if (!canConfirmBookingAt(_startsAt(draft))) {
       setState(() {});
       return;
-    }
-    String? reason;
-    if (!approve) {
-      final formKey = GlobalKey<FormState>();
-      String input = '';
-      reason = await showDialog<String>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Từ chối yêu cầu'),
-          content: Form(
-            key: formKey,
-            child: TextFormField(
-              maxLength: 500,
-              maxLines: 3,
-              onChanged: (value) => input = value,
-              decoration: const InputDecoration(labelText: 'Lý do từ chối'),
-              validator: (value) =>
-                  (value ?? '').trim().isEmpty ? 'Vui lòng nhập lý do.' : null,
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Quay lại'),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (formKey.currentState!.validate()) {
-                  Navigator.pop(context, input.trim());
-                }
-              },
-              child: const Text('Xác nhận từ chối'),
-            ),
-          ],
-        ),
-      );
-      if (reason == null || !mounted) return;
     }
     setState(() {
       _saving = true;
@@ -286,25 +301,19 @@ class _DraftDetailState extends State<_DraftDetail> {
         '$_path/${Uri.encodeComponent(widget.id)}/decision',
         body: {
           'version': draft['version'],
-          'decision': approve ? 'APPROVE' : 'REJECT',
-          'reason': ?reason,
-          if (approve && _newStart != null)
-            'startsAt': _newStart!.toIso8601String(),
+          'decision': 'APPROVE',
+          if (_newStart != null) 'startsAt': _newStart!.toIso8601String(),
         },
       );
       if (!mounted) return;
-      if (approve) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute<void>(
-            builder: (_) => CareBookingScreen(
-              requestId: result['id'] as String,
-              client: widget.client,
-            ),
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(
+          builder: (_) => CareBookingScreen(
+            requestId: result['id'] as String,
+            client: widget.client,
           ),
-        );
-        return;
-      }
-      setState(() => _data = Future.value(result));
+        ),
+      );
     } on ApiException catch (error) {
       if (!mounted) return;
       if (error.statusCode == 404) {
@@ -382,8 +391,8 @@ class _DraftDetailState extends State<_DraftDetail> {
                       const SizedBox(height: 12),
                       if (!canApprove)
                         const _ReviewNotice(
-                          title: 'Cần đổi giờ thực hiện',
-                          message: bookingNoticeMessage,
+                          title: 'Đã quá hạn xác nhận',
+                          message: _overdueMessage,
                           tone: AppColors.warning,
                         ),
                       Align(
@@ -449,8 +458,8 @@ class _DraftDetailState extends State<_DraftDetail> {
                           child: OutlinedButton(
                             onPressed: _saving
                                 ? null
-                                : () => _decide(draft, false),
-                            child: const Text('Từ chối'),
+                                : () => Navigator.pop(context),
+                            child: const Text('Để xem sau'),
                           ),
                         ),
                         const SizedBox(width: 12),
@@ -462,7 +471,7 @@ class _DraftDetailState extends State<_DraftDetail> {
                             ),
                             onPressed: _saving || !canApprove
                                 ? null
-                                : () => _decide(draft, true),
+                                : () => _approve(draft),
                             child: Text(
                               _saving ? 'Đang lưu…' : 'Duyệt yêu cầu',
                             ),
@@ -489,6 +498,10 @@ class _RequestCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final status = request['status'];
+    final overdue =
+        status == _pending &&
+        onTap != null &&
+        !canConfirmBookingAt(_requestedStart(request));
     final tone = switch (status) {
       _pending => const Color(0xFF92400E),
       'FAMILY_REJECTED' => AppColors.danger,
@@ -558,7 +571,7 @@ class _RequestCard extends StatelessWidget {
                           vertical: 5,
                         ),
                         child: Text(
-                          _status(status),
+                          overdue ? 'Đã quá hạn xác nhận' : _status(status),
                           style: theme.labelMedium?.copyWith(
                             color: tone,
                             fontWeight: FontWeight.w700,
@@ -566,6 +579,13 @@ class _RequestCard extends StatelessWidget {
                         ),
                       ),
                     ),
+                    if (overdue) ...[
+                      const SizedBox(height: 6),
+                      const Text(
+                        _overdueMessage,
+                        style: TextStyle(color: AppColors.textSecondary),
+                      ),
+                    ],
                   ],
                 ),
               ),

@@ -22,6 +22,7 @@ import com.carenest.backend.service.ServiceRequestService;
 import static com.carenest.backend.service.CareBookingService.MINIMUM_BOOKING_NOTICE;
 import java.util.EnumSet;
 import lombok.RequiredArgsConstructor;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,7 +38,7 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
         var pageRequest = ApiPage.of(page, size);
         var requests = switch (actor.role()) {
             case FAMILY_MEMBER -> repository.findByGuardianRequestAndElder(
-                    actor.id(), actor.id(), pageRequest);
+                    actor.id(), now(), pageRequest);
             case MANAGER -> repository.findByManager_IdAndElder_ManagedByManager_Id(
                     actor.id(), actor.id(), pageRequest);
             case CAREGIVER -> repository.findByCaregiver_IdAndStatusIn(actor.id(),
@@ -50,8 +51,10 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
     @Override
     public Draft detail(CustomUserDetails actor, String id) {
         requireRole(actor, UserRole.FAMILY_MEMBER);
-        return draft(repository.findByIdAndFamilyMember_IdAndElder_FamilyMember_Id(id, actor.id(), actor.id())
-                .orElseThrow(ResourceNotFoundException::new));
+        var request = repository.findByIdAndFamilyMember_IdAndElder_FamilyMember_Id(id, actor.id(), actor.id())
+                .orElseThrow(ResourceNotFoundException::new);
+        requireAvailableDraft(request, now());
+        return draft(request);
     }
 
     @Override
@@ -86,6 +89,7 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
             throw new ConflictException("Yêu cầu đã thay đổi. Vui lòng tải lại trước khi quyết định.");
         }
         var decisionTime = now();
+        requireAvailableDraft(request, decisionTime);
         if (decision == Decision.APPROVE) {
             if (selectedStart == null || selectedStart.isBefore(decisionTime.withNano(0).plus(MINIMUM_BOOKING_NOTICE))) {
                 throw new BadRequestException("Vui lòng chọn giờ bắt đầu cách hiện tại ít nhất 2 giờ để tiếp tục thanh toán.");
@@ -125,6 +129,26 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
         }
         if (request.getWatchRejectionSeenAt() == null) {
             request.setWatchRejectionSeenAt(now());
+        }
+    }
+
+    @Scheduled(fixedDelay = 30_000)
+    @Transactional
+    public void deleteExpiredDrafts() {
+        repository.deleteExpiredDrafts(now());
+    }
+
+    private void requireAvailableDraft(ServiceRequest request, LocalDateTime now) {
+        if (request.getStatus() != ServiceRequestStatus.DRAFT_WAITING_FAMILY
+                || request.getRequestedTime() == null) {
+            return;
+        }
+        var end = request.getScheduledEnd();
+        if (end == null && request.getCatalogService() != null) {
+            end = request.getRequestedTime().plusMinutes(request.getCatalogService().getDurationMinutes());
+        }
+        if (end != null && !end.isAfter(now)) {
+            throw new ResourceNotFoundException();
         }
     }
 
