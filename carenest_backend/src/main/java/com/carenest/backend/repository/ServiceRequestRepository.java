@@ -11,6 +11,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -110,18 +111,28 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, 
     List<ServiceRequest> findTop10ByElder_IdAndStatusAndFamilyRejectionReasonIsNotNullAndWatchRejectionSeenAtIsNullOrderByFamilyDecidedAtAsc(
             String elderId, ServiceRequestStatus status);
 
+    String DRAFT_END = """
+            coalesce(r.scheduledEnd, timestampadd(minute,
+                (select c.durationMinutes from CatalogService c where c = r.catalogService),
+                r.requestedTime))
+            """;
+
     @Query("""
-            select sr from ServiceRequest sr
-            where sr.familyMember.id = :familyMemberId
+            select r from ServiceRequest r
+            where r.familyMember.id = :familyId
               and exists (
                 select g from ElderGuardian g
-                where g.elder = sr.elder and g.familyMember.id = :ownerId
+                where g.elder = r.elder and g.familyMember.id = :familyId
               )
-            """)
-    Page<ServiceRequest> findByGuardianRequestAndElder(
-            @Param("familyMemberId") String familyMemberId,
-            @Param("ownerId") String ownerId,
-            Pageable page);
+              and (r.status <> DRAFT_WAITING_FAMILY or
+                   (r.scheduledEnd is null and r.catalogService is null) or
+            """ + DRAFT_END + " > :now)")
+    Page<ServiceRequest> findByGuardianRequestAndElder(String familyId, LocalDateTime now, Pageable page);
+
+    @Modifying
+    @Query("delete from ServiceRequest r where r.status = DRAFT_WAITING_FAMILY and "
+            + DRAFT_END + " <= :now")
+    int deleteExpiredDrafts(LocalDateTime now);
 
     @Query("""
             select r from ServiceRequest r

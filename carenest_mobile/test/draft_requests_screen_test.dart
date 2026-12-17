@@ -14,6 +14,7 @@ class _DraftClient extends ApiClient {
     'serviceName': version == 0 ? 'Hỗ trợ ăn uống' : 'Chuẩn bị bữa ăn',
     'elderName': 'Người cao tuổi mẫu',
     'requestedTime': requestedTime.toIso8601String(),
+    'durationMinutes': 120,
     'status': 'DRAFT_WAITING_FAMILY',
     'version': version,
   };
@@ -73,18 +74,25 @@ void main() {
     tester,
   ) async {
     final client = _DraftClient()
-      ..requestedTime = DateTime.now().add(const Duration(hours: 1));
+      ..requestedTime = DateTime.now().subtract(const Duration(hours: 1));
     addTearDown(client.close);
     await tester.pumpWidget(
       MaterialApp(home: DraftRequestsScreen(client: client)),
     );
     await tester.pumpAndSettle();
+    expect(find.text('Đã quá hạn xác nhận'), findsOneWidget);
     await tester.tap(find.text('Hỗ trợ ăn uống'));
     await tester.pumpAndSettle();
 
     final approve = find.widgetWithText(FilledButton, 'Duyệt yêu cầu');
     expect(tester.widget<FilledButton>(approve).onPressed, isNull);
-    expect(find.textContaining('ít nhất 2 giờ'), findsOneWidget);
+    expect(find.text('Đổi giờ để hoàn tất.'), findsOneWidget);
+    await tester.tap(find.text('Để xem sau'));
+    await tester.pumpAndSettle();
+    expect(client.submittedVersions, isEmpty);
+    expect(find.text('Đã quá hạn xác nhận'), findsOneWidget);
+    await tester.tap(find.text('Hỗ trợ ăn uống'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Đổi giờ'));
     await tester.pumpAndSettle();
     final dateContext = tester.element(find.byType(DatePickerDialog));

@@ -115,6 +115,29 @@ class ServiceRequestReviewTest {
         verify(repository, times(1)).flush();
     }
 
+    @Test
+    void draftCanBeRescheduledDuringItsOriginalWindowButNotAfterItEnds() {
+        var now = LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+        var request = draft();
+        request.getCatalogService().setDurationMinutes(120);
+        request.setRequestedTime(now.minusHours(1));
+        when(repository.findByIdAndFamilyMember_IdAndElder_FamilyMember_Id("draft", "family", "family"))
+                .thenReturn(Optional.of(request));
+        when(repository.findFamilyDraftForUpdate("draft", "family")).thenReturn(Optional.of(request));
+
+        assertThat(service.detail(family, "draft").status())
+                .isEqualTo(ServiceRequestStatus.DRAFT_WAITING_FAMILY);
+        assertThatThrownBy(() -> service.decide(family, "draft", 0, Decision.APPROVE, null))
+                .isInstanceOf(BadRequestException.class);
+
+        request.setRequestedTime(now.minusHours(3));
+        assertThatThrownBy(() -> service.detail(family, "draft"))
+                .isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> service.decide(family, "draft", 0, Decision.APPROVE, null, now.plusHours(3)))
+                .isInstanceOf(ResourceNotFoundException.class);
+        verify(repository, never()).flush();
+    }
+
     private ServiceRequest draft() {
         var relation = new FamilyMember();
         relation.setId("family");
