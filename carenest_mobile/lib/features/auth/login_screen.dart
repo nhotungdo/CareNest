@@ -8,6 +8,7 @@ import 'package:carenest_mobile/core/routes/app_routes.dart';
 import 'package:carenest_mobile/features/auth/forgot_password_screen.dart';
 import 'package:carenest_mobile/features/auth/register_role_screen.dart';
 import 'package:carenest_mobile/features/auth/security_pin_screen.dart';
+import 'package:carenest_mobile/features/auth/server_connect_screen.dart';
 import 'package:carenest_mobile/shared/widgets/auth_ui.dart';
 
 /// Màn hình đăng nhập bằng số điện thoại 10 số, mật khẩu và OTP.
@@ -270,36 +271,108 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  Widget _buildFooter() {
-    return Padding(
-      padding: const EdgeInsets.only(top: 20, bottom: 20),
-      child: Wrap(
-        alignment: WrapAlignment.center,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          const Text(
-            'Chưa có tài khoản? ',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w400,
-              color: AppColors.textSecondary,
-            ),
-          ),
-          GestureDetector(
-            onTap: _handleRegister,
-            behavior: HitTestBehavior.opaque,
-            child: const Padding(
-              padding: EdgeInsets.symmetric(vertical: 2),
-              child: Text(
-                'Đăng ký bằng SĐT',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.primary,
+  Future<void> _openServerConnectScreen() async {
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => const ServerConnectScreen(popOnSuccess: true),
+      ),
+    );
+  }
+
+  Widget _buildServerChip() {
+    return ValueListenableBuilder<bool>(
+      valueListenable: ApiClient.instance.discoveringNotifier,
+      builder: (BuildContext context, bool scanning, _) {
+        return ValueListenableBuilder<String>(
+          valueListenable: ApiClient.instance.baseUrlNotifier,
+          builder: (BuildContext context, String url, _) {
+            final Uri? uri = Uri.tryParse(url);
+            final String host = uri?.host ?? 'localhost';
+            final String label = scanning
+                ? 'Đang dò Server...'
+                : (host == '127.0.0.1'
+                    ? 'Server: USB (127.0.0.1:8080) · Đổi IP'
+                    : host == '10.0.2.2'
+                        ? 'Chưa chọn IP Server · Chạm để cài đặt'
+                        : uri?.scheme == 'https'
+                            ? 'Server: $host · Đổi IP'
+                            : 'Server: $host:${uri?.port ?? 8080} · Đổi IP');
+            return OutlinedButton.icon(
+              onPressed: _openServerConnectScreen,
+              icon: scanning
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Icon(
+                      host == '127.0.0.1'
+                          ? Icons.usb_rounded
+                          : Icons.router_rounded,
+                      size: 16,
+                    ),
+              label: Text(
+                label,
+                style: const TextStyle(fontSize: 12.5),
+                overflow: TextOverflow.ellipsis,
+              ),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.primary,
+                side: BorderSide(
+                  color: AppColors.primary.withValues(alpha: 0.35),
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(22),
                 ),
               ),
-            ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildFooter() {
+    return Padding(
+      padding: const EdgeInsets.only(top: 16, bottom: 18),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Text(
+                'Chưa có tài khoản? ',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w400,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              GestureDetector(
+                onTap: _handleRegister,
+                behavior: HitTestBehavior.opaque,
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 2),
+                  child: Text(
+                    'Đăng ký bằng SĐT',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
+          const SizedBox(height: 8),
+          _buildServerChip(),
         ],
       ),
     );

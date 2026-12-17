@@ -11,6 +11,7 @@ import 'package:carenest_mobile/features/auth/login_screen.dart';
 import 'package:carenest_mobile/features/auth/new_password_screen.dart';
 import 'package:carenest_mobile/features/auth/register_role_screen.dart';
 import 'package:carenest_mobile/features/auth/security_pin_screen.dart';
+import 'package:carenest_mobile/features/auth/server_connect_screen.dart';
 import 'package:carenest_mobile/features/booking/draft_requests_screen.dart';
 import 'package:carenest_mobile/features/camera/camera_screen.dart';
 import 'package:carenest_mobile/features/elder/elder_list_screen.dart';
@@ -30,6 +31,7 @@ import 'package:carenest_mobile/features/watch/watch_sos_screen.dart';
 
 /// Định nghĩa tên route và bộ điều hướng tập trung của CareNest.
 abstract final class AppRoutes {
+  static const String serverConnect = '/server-connect';
   static const String login = '/login';
   static const String registerRole = '/register-role';
   static const String registerFamily = '/register-family';
@@ -62,6 +64,13 @@ abstract final class AppRoutes {
 
   static Route<dynamic> onGenerateRoute(RouteSettings settings) {
     switch (settings.name) {
+      case serverConnect:
+        return MaterialPageRoute<void>(
+          builder: (_) => const _AdaptiveWatchGuard(
+            child: ServerConnectScreen(),
+          ),
+          settings: settings,
+        );
       case login:
         return MaterialPageRoute<void>(
           builder: (_) => const _AdaptiveEntryScreen(),

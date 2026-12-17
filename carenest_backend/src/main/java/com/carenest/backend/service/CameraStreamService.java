@@ -1,6 +1,11 @@
 package com.carenest.backend.service;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.BlockingDeque;
@@ -14,7 +19,8 @@ import org.springframework.stereotype.Service;
 public class CameraStreamService {
     private static final long SNAPSHOT_TTL_SECONDS = 120L;
     private static final int MAX_SNAPSHOT_CHARS = 350_000;
-    private static final int MAX_FRAME_BYTES = 350_000;
+    private static final int MAX_FRAME_BYTES = 1_500_000;
+    private static final Path ALERT_SNAPSHOT_DIR = Paths.get("uploads", "alert-snapshots");
 
     private record SnapshotState(String imageBase64, String publisherPeerId, Instant updatedAt) {}
 
@@ -24,6 +30,7 @@ public class CameraStreamService {
 
     private final Map<String, SnapshotState> snapshots = new ConcurrentHashMap<>();
     private final Map<String, BinaryFrame> frames = new ConcurrentHashMap<>();
+    private final Map<String, byte[]> alertSnapshots = new ConcurrentHashMap<>();
     private final Map<String, List<BlockingDeque<byte[]>>> mjpegSubscribers = new ConcurrentHashMap<>();
     private final AtomicLong seqGen = new AtomicLong(0);
 
@@ -85,6 +92,71 @@ public class CameraStreamService {
         if (subs != null) {
             subs.remove(queue);
         }
+    }
+
+    public void saveAlertSnapshot(String alertId, byte[] jpegBytes) {
+        String safeId = sanitizeAlertId(alertId);
+        if (safeId.isEmpty() || jpegBytes == null || jpegBytes.length == 0 || jpegBytes.length > MAX_FRAME_BYTES) {
+            return;
+        }
+        alertSnapshots.put(safeId, jpegBytes);
+        try {
+            Files.createDirectories(ALERT_SNAPSHOT_DIR);
+            Files.write(ALERT_SNAPSHOT_DIR.resolve(safeId + ".jpg"), jpegBytes);
+        } catch (IOException ignored) {
+            // Vẫn giữ ảnh trong bộ nhớ nếu ghi đĩa gặp hạn chế
+        }
+    }
+
+    public byte[] getAlertSnapshot(String alertId) {
+        String safeId = sanitizeAlertId(alertId);
+        if (safeId.isEmpty()) {
+            return null;
+        }
+        byte[] cached = alertSnapshots.get(safeId);
+        if (cached != null && cached.length > 0) {
+            return cached;
+        }
+        Path file = ALERT_SNAPSHOT_DIR.resolve(safeId + ".jpg");
+        if (Files.isRegularFile(file)) {
+            try {
+                byte[] loaded = Files.readAllBytes(file);
+                if (loaded.length > 0) {
+                    alertSnapshots.put(safeId, loaded);
+                    return loaded;
+                }
+            } catch (IOException ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    public void captureAlertSnapshotFromCamera(String alertId, String serialNumber) {
+        if (alertId == null || serialNumber == null || serialNumber.isBlank()) {
+            return;
+        }
+        BinaryFrame live = getFrame(serialNumber);
+        if (live != null && live.bytes() != null && live.bytes().length > 0) {
+            saveAlertSnapshot(alertId, live.bytes());
+            return;
+        }
+        SnapshotView snap = getSnapshot(serialNumber);
+        if (snap != null && snap.active() && snap.imageBase64() != null && !snap.imageBase64().isBlank()) {
+            try {
+                String raw = snap.imageBase64();
+                int comma = raw.indexOf(',');
+                String b64 = comma >= 0 ? raw.substring(comma + 1) : raw;
+                byte[] decoded = Base64.getDecoder().decode(b64.trim());
+                saveAlertSnapshot(alertId, decoded);
+            } catch (IllegalArgumentException ignored) {
+                // Bỏ qua nếu Base64 không hợp lệ
+            }
+        }
+    }
+
+    private static String sanitizeAlertId(String alertId) {
+        return alertId == null ? "" : alertId.replaceAll("[^a-zA-Z0-9_-]", "");
     }
 
     private static String normalizeSerial(String serialNumber) {

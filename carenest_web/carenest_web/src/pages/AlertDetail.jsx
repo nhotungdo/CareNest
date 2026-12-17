@@ -22,7 +22,61 @@ import {
   sendVoiceSupportMessage,
 } from '../services/voiceSupportService.js';
 import { useStore } from '../store.jsx';
+import { getStoredSession } from '../data/api.js';
+import { getAuthToken } from '../services/apiClient.js';
 import cameraImg from '../assets/camera.jpg';
+
+async function extractPosterFromVideoUrl(videoObjectUrl) {
+  return new Promise((resolve) => {
+    const video = document.createElement('video');
+    let settled = false;
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      video.src = '';
+      resolve(val);
+    };
+    const guard = window.setTimeout(() => finish(null), 3500);
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'auto';
+    video.onloadeddata = () => {
+      try {
+        if (video.duration && Number.isFinite(video.duration) && video.duration > 0.6) {
+          video.currentTime = Math.min(1.0, video.duration / 2);
+          return;
+        }
+        const c = document.createElement('canvas');
+        c.width = video.videoWidth || 640;
+        c.height = video.videoHeight || 360;
+        c.getContext('2d')?.drawImage(video, 0, 0, c.width, c.height);
+        window.clearTimeout(guard);
+        finish(c.toDataURL('image/jpeg', 0.85));
+      } catch {
+        window.clearTimeout(guard);
+        finish(null);
+      }
+    };
+    video.onseeked = () => {
+      try {
+        const c = document.createElement('canvas');
+        c.width = video.videoWidth || 640;
+        c.height = video.videoHeight || 360;
+        c.getContext('2d')?.drawImage(video, 0, 0, c.width, c.height);
+        window.clearTimeout(guard);
+        finish(c.toDataURL('image/jpeg', 0.85));
+      } catch {
+        window.clearTimeout(guard);
+        finish(null);
+      }
+    };
+    video.onerror = () => {
+      window.clearTimeout(guard);
+      finish(null);
+    };
+    video.src = videoObjectUrl;
+  });
+}
 
 const CONCLUSION_OPTIONS = [
   {
@@ -84,6 +138,10 @@ export function AlertDetail() {
   const [detailAlert, setDetailAlert] = useState(null);
   const [detailLoading, setDetailLoading] = useState(true);
   const [localNotes, setLocalNotes] = useState([]);
+  const [camImageSrc, setCamImageSrc] = useState('');
+  const [camImageMode, setCamImageMode] = useState('fallback');
+  const [incidentVideos, setIncidentVideos] = useState([]); // [{ url, meta }]
+  const [activeVideoIdx, setActiveVideoIdx] = useState(0);
 
   // Bước 1: Xác minh 1 lần qua Đồng hồ + Nói trực tiếp giọng thật khi nguy cấp (UC-23)
   const [templates, setTemplates] = useState([]);
@@ -215,6 +273,167 @@ export function AlertDetail() {
     : storeAlert;
 
   const alertSourceType = detailAlert?.sourceType || storeAlert?.sourceType || null;
+  const matchedElder =
+    detailAlert?.elderDetail ||
+    families.find((f) => f.id === (detailAlert?.elderlyId || storeAlert?.elderlyId));
+  const resolvedCamSerial =
+    detailAlert?.cameraInfo?.camId ||
+    storeAlert?.cameraInfo?.camId ||
+    matchedElder?.cam ||
+    '';
+
+  const alertTargetTimeMs = (() => {
+    const raw = alert?.lastTriggeredAt || alert?.createdAt;
+    const ms = raw ? new Date(raw).getTime() : 0;
+    return Number.isFinite(ms) ? ms : 0;
+  })();
+
+  useEffect(() => {
+    let cancelled = false;
+    let activeBlobUrl = '';
+    let activeVideoUrls = [];
+    let retryTimer = null;
+
+    const pickIncidentRecordings = (list) => {
+      if (!Array.isArray(list) || list.length === 0) return [];
+      const sorted = [...list].sort(
+        (a, b) => new Date(a.recordedAt || 0).getTime() - new Date(b.recordedAt || 0).getTime()
+      );
+      const refMs = alertTargetTimeMs || Date.now();
+      const alertClips = sorted.filter((r) => r.triggerType === 'ALERT');
+      const pool = alertClips.length > 0 ? alertClips : sorted;
+
+      let best = pool[pool.length - 1];
+      let bestDiff = Infinity;
+      for (const clip of pool) {
+        const startMs = new Date(clip.recordedAt || 0).getTime();
+        const durMs = (Number(clip.durationSeconds) || 15) * 1000;
+        const endMs = startMs + durMs;
+        const diff = refMs >= startMs - 5000 && refMs <= endMs + 10000
+          ? Math.abs(endMs - refMs) * 0.25
+          : Math.abs(endMs - refMs);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          best = clip;
+        }
+      }
+
+      if (!best) return [];
+      const idx = sorted.findIndex((r) => r.id === best.id);
+      const chosen = [];
+      // Nếu clip sự cố mới tách đoạn (< 6s), ghép thêm đoạn ngay trước đó để xem trọn quá trình ngã/gục
+      if (idx > 0 && (Number(best.durationSeconds) || 0) < 6) {
+        const prev = sorted[idx - 1];
+        const gapMs =
+          new Date(best.recordedAt || 0).getTime() -
+          (new Date(prev.recordedAt || 0).getTime() + (Number(prev.durationSeconds) || 15) * 1000);
+        if (Math.abs(gapMs) <= 25000) {
+          chosen.push(prev);
+        }
+      }
+      chosen.push(best);
+      return chosen;
+    };
+
+    async function loadCameraEvidence(isRetry = false) {
+      const token = getStoredSession()?.token || getAuthToken();
+      if (!token) return;
+
+      const setFromBlob = (blob, mode) => {
+        if (cancelled || !blob || blob.size === 0) return false;
+        const url = URL.createObjectURL(blob);
+        if (activeBlobUrl) URL.revokeObjectURL(activeBlobUrl);
+        activeBlobUrl = url;
+        setCamImageSrc(url);
+        setCamImageMode(mode);
+        return true;
+      };
+
+      // 0. Tải video quá trình sự cố từ recordings
+      let loadedVideos = [];
+      if (resolvedCamSerial) {
+        try {
+          const recRes = await fetch(
+            `/api/v1/camera-streams/${encodeURIComponent(resolvedCamSerial)}/recordings`,
+            { headers: { Authorization: `Bearer ${token}` } }
+          );
+          if (recRes.ok) {
+            const recJson = await recRes.json();
+            const list = Array.isArray(recJson?.data) ? recJson.data : [];
+            const selectedClips = pickIncidentRecordings(list);
+            const fetched = [];
+            for (const clip of selectedClips) {
+              const vidRes = await fetch(
+                `/api/v1/camera-streams/${encodeURIComponent(resolvedCamSerial)}/recordings/${encodeURIComponent(clip.id)}/video`,
+                { headers: { Authorization: `Bearer ${token}` } }
+              );
+              if (vidRes.ok) {
+                const vidBlob = await vidRes.blob();
+                if (!cancelled && vidBlob.size > 0) {
+                  const vidUrl = URL.createObjectURL(vidBlob);
+                  fetched.push({ url: vidUrl, meta: clip });
+                }
+              }
+            }
+            if (!cancelled && fetched.length > 0) {
+              activeVideoUrls.forEach((u) => URL.revokeObjectURL(u));
+              activeVideoUrls = fetched.map((x) => x.url);
+              loadedVideos = fetched;
+              setIncidentVideos(fetched);
+              setActiveVideoIdx(0);
+            } else if (!cancelled && !isRetry) {
+              // CameraWall có thể đang upload clip ALERT ngay sau khi phát cảnh báo: thử lại sau 1.8s
+              retryTimer = window.setTimeout(() => {
+                if (!cancelled) loadCameraEvidence(true);
+              }, 1800);
+            }
+          }
+        } catch {
+          // Tiếp tục fallback ảnh chụp
+        }
+      }
+
+      // 1. Tải ảnh chụp thực tế tại thời điểm sự cố (làm poster video hoặc fallback khi chưa có clip)
+      if (id) {
+        try {
+          const snapRes = await fetch(
+            `/api/v1/camera-streams/alerts/${encodeURIComponent(id)}/snapshot`,
+            { headers: { Authorization: `Bearer ${token}` } }
+          );
+          if (snapRes.status === 200) {
+            const blob = await snapRes.blob();
+            if (setFromBlob(blob, 'snapshot')) return;
+          }
+        } catch {
+          // Tiếp tục fallback nếu chưa có ảnh chụp sự cố
+        }
+      }
+
+      // 2. Fallback: trích poster từ video sự cố vừa tải
+      if (loadedVideos.length > 0) {
+        const targetVideo = loadedVideos[loadedVideos.length - 1];
+        const dataUrl = await extractPosterFromVideoUrl(targetVideo.url);
+        if (!cancelled && dataUrl) {
+          setCamImageSrc(dataUrl);
+          setCamImageMode('recording');
+          return;
+        }
+      }
+
+      if (!cancelled) {
+        setCamImageSrc('');
+        setCamImageMode('fallback');
+      }
+    }
+
+    loadCameraEvidence(false);
+    return () => {
+      cancelled = true;
+      if (retryTimer) window.clearTimeout(retryTimer);
+      if (activeBlobUrl) URL.revokeObjectURL(activeBlobUrl);
+      activeVideoUrls.forEach((u) => URL.revokeObjectURL(u));
+    };
+  }, [id, resolvedCamSerial, alertTargetTimeMs]);
 
   // Ưu tiên hiển thị mẫu câu hỏi khớp loại tình huống lên đầu
   const sortedTemplates = !alertSourceType
@@ -671,21 +890,84 @@ export function AlertDetail() {
         <div className="stack">
           <section className="card">
             <div className="card-head">
-              <h2><Icon name="videocam" size={20} />Hình ảnh Camera giám sát</h2>
+              <h2><Icon name="videocam" size={20} />Video sự cố</h2>
               <Badge tone="teal">
                 {alert.cameraInfo?.camId || elder?.cam || 'CAM'} · {alert.cameraInfo?.room || elder?.room || 'Phòng khách'}
               </Badge>
             </div>
-            <div className="detail-cam">
-              <img src={cameraImg} alt="Hình ảnh Camera giám sát" />
-              <span className="cam-id">
-                {alert.cameraInfo?.camId || elder?.cam || 'CAM'} · CAMERA LIVE
-              </span>
-              <span className="cam-time">{formatTimeHHMM(alert.lastTriggeredAt)}</span>
-              <span className="cam-caption">
-                {alert.cameraInfo?.room || elder?.room || 'Khu vực giám sát'} · Cập nhật lúc {formatTimeHHMM(alert.lastTriggeredAt)}
-              </span>
-            </div>
+            {(() => {
+              const activeClip =
+                incidentVideos.length > 0
+                  ? incidentVideos[Math.min(activeVideoIdx, incidentVideos.length - 1)]
+                  : null;
+              return (
+                <>
+                  <div className="detail-cam">
+                    {activeClip ? (
+                      <video
+                        key={activeClip.url}
+                        src={activeClip.url}
+                        poster={camImageSrc || undefined}
+                        controls
+                        autoPlay
+                        muted
+                        playsInline
+                        loop={incidentVideos.length === 1}
+                        onEnded={() => {
+                          if (incidentVideos.length > 1) {
+                            setActiveVideoIdx((i) => (i + 1) % incidentVideos.length);
+                          }
+                        }}
+                      />
+                    ) : (
+                      <img
+                        src={camImageSrc || cameraImg}
+                        alt="Video sự cố"
+                      />
+                    )}
+                    <span className="cam-id">
+                      {alert.cameraInfo?.camId || elder?.cam || 'CAM'} ·{' '}
+                      {activeClip ? 'VIDEO SỰ CỐ' : camImageMode === 'snapshot' ? 'ẢNH CHỤP SỰ CỐ' : 'CAMERA'}
+                    </span>
+                    <span className="cam-time">{formatTimeHHMM(alert.lastTriggeredAt)}</span>
+                    {!activeClip && (
+                      <span className="cam-caption">
+                        {alert.cameraInfo?.room || elder?.room || 'Khu vực giám sát'} ·{' '}
+                        {camImageMode === 'snapshot'
+                          ? `Chụp từ video lúc ${formatTimeHHMM(alert.lastTriggeredAt)}`
+                          : `Cập nhật lúc ${formatTimeHHMM(alert.lastTriggeredAt)}`}
+                      </span>
+                    )}
+                  </div>
+                  {activeClip && (
+                    <div
+                      className="row between wrap"
+                      style={{ marginTop: 8, fontSize: 12.5, color: 'var(--muted)' }}
+                    >
+                      <span>
+                        Đang phát đoạn {activeVideoIdx + 1}/{incidentVideos.length} ·{' '}
+                        {activeClip.meta?.triggerType === 'ALERT' ? 'Khoảnh khắc cảnh báo' : 'Trước khi xảy ra sự cố'}
+                      </span>
+                      {incidentVideos.length > 1 && (
+                        <div className="row tight">
+                          {incidentVideos.map((clip, idx) => (
+                            <button
+                              key={clip.url}
+                              type="button"
+                              className={idx === activeVideoIdx ? 'btn tint' : 'btn outline'}
+                              style={{ padding: '2px 8px', fontSize: 11.5 }}
+                              onClick={() => setActiveVideoIdx(idx)}
+                            >
+                              {idx === 0 ? 'Trước sự cố' : 'Lúc phát hiện'} ({clip.meta?.durationSeconds || 0}s)
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </section>
 
           <section className="card">

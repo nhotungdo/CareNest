@@ -10,13 +10,21 @@ import 'package:carenest_mobile/core/routes/app_routes.dart';
 /// - ELDER (Người già cô đơn, không có family member) -> Giao diện riêng của Người cao tuổi
 /// - FAMILY_MEMBER (Có thành viên gia đình) -> Giao diện Gia đình chuẩn Figma gốc
 class CareNestApp extends StatelessWidget {
-  const CareNestApp({super.key});
+  const CareNestApp({
+    super.key,
+    this.requireServerConnectFirst = false,
+  });
+
+  /// Khi chạy app thực tế (`main.dart`), mở màn hình cấu hình/kết nối IP Backend trước khi vào Đăng nhập.
+  final bool requireServerConnectFirst;
 
   @override
   Widget build(BuildContext context) {
     final CareNestSession session = CareNestSession.instance;
     final String startRoute = !session.isAuthenticated
-        ? AppRoutes.login
+        ? (requireServerConnectFirst
+            ? AppRoutes.serverConnect
+            : AppRoutes.login)
         : session.isCaregiver
             ? AppRoutes.caregiverEntry(session)
             : session.isSoloElder

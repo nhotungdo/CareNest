@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
 import 'package:carenest_mobile/core/network/api_transport.dart';
+import 'package:carenest_mobile/core/network/mobile_session_cache.dart';
+import 'package:carenest_mobile/core/network/server_discovery.dart';
 
 /// Ngoại lệ chuẩn hóa khi gọi API thất bại.
 class ApiException implements Exception {
@@ -34,8 +37,11 @@ class ApiHttpResult {
 /// Hỗ trợ cả Android / Desktop (`dart:io`) và Flutter Web (`fetch`).
 class ApiClient {
   ApiClient({String? baseUrl, Object? httpClient})
-    : baseUrl = baseUrl ?? _resolveDefaultBaseUrl(),
-      _transport = createApiTransport(httpClient: httpClient);
+    : _baseUrl = baseUrl ?? _resolveDefaultBaseUrl(),
+      _autoDiscoveryEnabled = baseUrl == null && httpClient == null && !kIsWeb,
+      _transport = createApiTransport(httpClient: httpClient) {
+    baseUrlNotifier = ValueNotifier<String>(_baseUrl);
+  }
 
   /// Phiên bản dùng chung toàn app để giữ JWT token sau khi đăng nhập.
   static final ApiClient instance = ApiClient();
@@ -50,13 +56,25 @@ class ApiClient {
   static const String _careNestApiUrl = String.fromEnvironment(
     'CARENEST_API_URL',
   );
+  static const String _publicApiUrl = String.fromEnvironment(
+    'PUBLIC_API_URL',
+    defaultValue: '',
+  );
 
   static String _resolveDefaultBaseUrl() => resolvePlatformDefaultBaseUrl(
     envBaseUrl: _envBaseUrl,
     careNestApiUrl: _careNestApiUrl,
   );
 
-  final String baseUrl;
+  String _baseUrl;
+  String get baseUrl => _baseUrl;
+
+  final bool _autoDiscoveryEnabled;
+  late final ValueNotifier<String> baseUrlNotifier;
+  final ValueNotifier<bool> discoveringNotifier = ValueNotifier<bool>(false);
+  bool _initializedDiscovery = false;
+  Future<String?>? _discoveryInFlight;
+
   final ApiTransport _transport;
   String? _authToken;
   String? _currentPhone;
@@ -188,17 +206,35 @@ class ApiClient {
     try {
       final RawHttpResponse response = await _transport.send(
         method: 'POST',
-        uri: Uri.parse('$baseUrl$path'),
+        uri: Uri.parse('$_baseUrl$path'),
         headers: headers,
         binaryBody: payload,
       );
       final ApiHttpResult result = _decodeResponse(response);
       return _asMap(result.data);
     } on ApiTransportConnectionException catch (e) {
-      debugPrint('[CareNest API] Loi ket noi ($baseUrl$path): $e');
+      if (_autoDiscoveryEnabled) {
+        final String? recoveredUrl =
+            await ensureConnectedBaseUrl(forceRescan: true);
+        if (recoveredUrl != null && recoveredUrl.isNotEmpty) {
+          try {
+            final RawHttpResponse retryResponse = await _transport.send(
+              method: 'POST',
+              uri: Uri.parse('$recoveredUrl$path'),
+              headers: headers,
+              binaryBody: payload,
+            );
+            final ApiHttpResult result = _decodeResponse(retryResponse);
+            return _asMap(result.data);
+          } catch (_) {
+            // Fall through
+          }
+        }
+      }
+      debugPrint('[CareNest API] Loi ket noi ($_baseUrl$path): $e');
       throw const ApiException(
         message:
-            'Không thể kết nối tới máy chủ CareNest (:8080). Vui lòng kiểm tra Spring Boot Backend đã chạy.',
+            'Không tìm thấy máy chủ CareNest (:8080) trên Wi-Fi hoặc cáp USB. Hãy đảm bảo Backend đang chạy cùng mạng Wi-Fi.',
       );
     }
   }
@@ -214,6 +250,109 @@ class ApiClient {
     return <String, dynamic>{'data': value};
   }
 
+  /// Chỉ đọc nhanh URL đã lưu từ máy (0ms, không quét mạng) để hiển thị sẵn trên màn hình kết nối.
+  Future<String> loadCachedBaseUrl() async {
+    if (!_autoDiscoveryEnabled) return _baseUrl;
+    final String? cached = await MobileSessionCache.instance.readServerUrl();
+    if (cached != null && cached.trim().isNotEmpty) {
+      _updateActiveBaseUrl(cached.trim());
+    }
+    return _baseUrl;
+  }
+
+  /// Reset URL về mặc định và xóa override đã lưu.
+  Future<void> resetToDefaultBaseUrl() async {
+    final String def = _resolveDefaultBaseUrl();
+    _updateActiveBaseUrl(def);
+    await MobileSessionCache.instance.writeServerUrl(null);
+  }
+
+  Future<String?> initializeBaseUrl() async {
+    if (!_autoDiscoveryEnabled) return _baseUrl;
+    if (_initializedDiscovery) return _baseUrl;
+    _initializedDiscovery = true;
+
+    final String? cached = await MobileSessionCache.instance.readServerUrl();
+    if (cached != null && cached.isNotEmpty) {
+      _updateActiveBaseUrl(cached);
+    }
+    return ensureConnectedBaseUrl();
+  }
+
+  /// Tự động dò Server CareNest (:8080) qua USB (`adb reverse`), UDP broadcast hoặc Wi-Fi LAN `/24`.
+  Future<String?> ensureConnectedBaseUrl({bool forceRescan = false}) async {
+    if (!_autoDiscoveryEnabled) return _baseUrl;
+    if (_discoveryInFlight != null) {
+      return _discoveryInFlight;
+    }
+
+    final Completer<String?> completer = Completer<String?>();
+    _discoveryInFlight = completer.future;
+    discoveringNotifier.value = true;
+
+    () async {
+      try {
+        final String? cached =
+            await MobileSessionCache.instance.readServerUrl();
+        final String? found = await discoverCareNestServerBaseUrl(
+          cachedUrl: forceRescan ? (_baseUrl.contains('10.0.2.2') ? cached : _baseUrl) : (cached ?? _baseUrl),
+          envUrl: _envBaseUrl.isNotEmpty ? _envBaseUrl : _careNestApiUrl,
+          publicUrl: _publicApiUrl,
+        );
+        if (found != null && found.isNotEmpty) {
+          _updateActiveBaseUrl(found);
+          await MobileSessionCache.instance.writeServerUrl(found);
+        }
+        completer.complete(found);
+      } catch (_) {
+        completer.complete(null);
+      } finally {
+        discoveringNotifier.value = false;
+        _discoveryInFlight = null;
+      }
+    }();
+
+    return completer.future;
+  }
+
+  /// Cho phép người dùng nhập tay IP/URL khi mạng Wi-Fi công cộng chặn quét LAN.
+  Future<({bool ok, String? url, String message})> applyManualServerInput(
+    String rawInput,
+  ) async {
+    final String? normalized = normalizeServerBaseUrlInput(rawInput);
+    if (normalized == null) {
+      return (
+        ok: false,
+        url: null,
+        message: 'Địa chỉ không hợp lệ (VD: 192.168.1.5 hoặc 10.33.87.228:8080).',
+      );
+    }
+
+    final bool reachable = await verifyCareNestServerBaseUrl(normalized);
+    if (!reachable) {
+      return (
+        ok: false,
+        url: normalized,
+        message: 'Không kết nối được CareNest Backend tại $normalized.',
+      );
+    }
+
+    _updateActiveBaseUrl(normalized);
+    await MobileSessionCache.instance.writeServerUrl(normalized);
+    return (
+      ok: true,
+      url: normalized,
+      message: 'Đã kết nối thành công tới $normalized',
+    );
+  }
+
+  void _updateActiveBaseUrl(String newUrl) {
+    if (_baseUrl == newUrl) return;
+    _baseUrl = newUrl;
+    baseUrlNotifier.value = newUrl;
+    debugPrint('[CareNest API] Auto-matched Backend URL: $_baseUrl');
+  }
+
   Future<ApiHttpResult> _sendResult(
     String method,
     String path, {
@@ -224,7 +363,7 @@ class ApiClient {
   }) async {
     try {
       return await _executeRequest(
-        baseUrl,
+        _baseUrl,
         method,
         path,
         body: body,
@@ -233,8 +372,25 @@ class ApiClient {
         binary: binary,
       );
     } on ApiTransportConnectionException catch (e) {
-      // Dự phòng cho máy thật Android cắm cáp chạy `adb reverse tcp:8080 tcp:8080`
-      if (isAndroidPlatform && baseUrl.contains('10.0.2.2')) {
+      if (_autoDiscoveryEnabled) {
+        final String? recoveredUrl =
+            await ensureConnectedBaseUrl(forceRescan: true);
+        if (recoveredUrl != null && recoveredUrl.isNotEmpty) {
+          try {
+            return await _executeRequest(
+              recoveredUrl,
+              method,
+              path,
+              body: body,
+              includeAuth: includeAuth,
+              file: file,
+              binary: binary,
+            );
+          } catch (_) {
+            // Tiếp tục báo lỗi thân thiện bên dưới nếu retry vẫn không thông.
+          }
+        }
+      } else if (isAndroidPlatform && _baseUrl.contains('10.0.2.2')) {
         try {
           return await _executeRequest(
             'http://127.0.0.1:8080/api/v1',
@@ -246,13 +402,13 @@ class ApiClient {
             binary: binary,
           );
         } catch (_) {
-          // Fall through to report standard connection message
+          // Fall through
         }
       }
-      debugPrint('[CareNest API] Loi ket noi ($baseUrl$path): $e');
+      debugPrint('[CareNest API] Loi ket noi ($_baseUrl$path): $e');
       throw const ApiException(
         message:
-            'Không thể kết nối tới máy chủ CareNest (:8080). Vui lòng kiểm tra Spring Boot Backend đã chạy.',
+            'Không tìm thấy máy chủ CareNest (:8080) trên Wi-Fi hoặc cáp USB. Hãy đảm bảo Backend đang chạy cùng mạng Wi-Fi.',
       );
     } on ApiException {
       rethrow;

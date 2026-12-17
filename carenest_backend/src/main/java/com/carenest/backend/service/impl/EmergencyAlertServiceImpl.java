@@ -46,6 +46,7 @@ import com.carenest.backend.repository.VitalRecordRepository;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.security.UserDataAccess;
 import com.carenest.backend.service.AlertStreamService;
+import com.carenest.backend.service.CameraStreamService;
 import com.carenest.backend.service.EmergencyAlertService;
 import com.carenest.backend.service.MonitoringShiftService;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -56,6 +57,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -82,6 +84,9 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
     private final MonitoringShiftService shiftService;
     private final AlertStreamService streamService;
     private final ObjectMapper mapper;
+
+    @Autowired(required = false)
+    private CameraStreamService cameraStreamService;
 
     /**
      * Lấy danh sách cảnh báo khẩn cấp theo phạm vi phân quyền:
@@ -290,6 +295,10 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
         shiftService.findResponsibleStaffForElder(elder.getId()).ifPresent(alert::setAssignedStaff);
 
         EmergencyAlert saved = repository.save(alert);
+        if (saved.getCamera() != null && cameraStreamService != null) {
+            cameraStreamService.captureAlertSnapshotFromCamera(
+                    saved.getId(), saved.getCamera().getSerialNumber());
+        }
         EmergencyAlertResponse response = toResponse(saved, false);
         streamService.broadcast("alert.created", response);
         return response;

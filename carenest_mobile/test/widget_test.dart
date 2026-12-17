@@ -5,6 +5,7 @@ import 'package:carenest_mobile/app.dart';
 import 'package:carenest_mobile/core/network/api_client.dart';
 import 'package:carenest_mobile/core/network/carenest_session.dart';
 import 'package:carenest_mobile/core/network/mobile_session_cache.dart';
+import 'package:carenest_mobile/core/network/server_discovery.dart';
 import 'package:carenest_mobile/core/routes/app_routes.dart';
 import 'package:carenest_mobile/features/auth/caregiver_profile_step_screen.dart';
 import 'package:carenest_mobile/features/auth/caregiver_register_screen.dart';
@@ -14,6 +15,7 @@ import 'package:carenest_mobile/features/auth/login_screen.dart';
 import 'package:carenest_mobile/features/auth/new_password_screen.dart';
 import 'package:carenest_mobile/features/auth/register_role_screen.dart';
 import 'package:carenest_mobile/features/auth/security_pin_screen.dart';
+import 'package:carenest_mobile/features/auth/server_connect_screen.dart';
 import 'package:carenest_mobile/features/elder/elder_form_screen.dart';
 import 'package:carenest_mobile/features/emergency/emergency_alert_popup.dart';
 import 'package:carenest_mobile/features/emergency/emergency_service.dart';
@@ -1087,4 +1089,107 @@ void main() {
       'Đặt lên đế sạc nhưng màn hình không hiển thị pin.',
     );
   });
+
+  testWidgets(
+    'CareNestApp opens ServerConnectScreen first when requireServerConnectFirst is true',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(
+        const CareNestApp(requireServerConnectFirst: true),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ServerConnectScreen), findsOneWidget);
+      expect(find.text('Kết nối Máy chủ'), findsOneWidget);
+      expect(find.text('Địa chỉ Backend'), findsOneWidget);
+      expect(find.text('Thử'), findsOneWidget);
+      expect(find.text('Tự dò Wi-Fi'), findsOneWidget);
+      expect(find.text('Mặc định'), findsOneWidget);
+      expect(find.text('Lưu & Vào Đăng nhập'), findsOneWidget);
+      expect(find.byType(LoginScreen), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'ServerConnectScreen stays on screen when unreachable and routes to LoginScreen when connected',
+    (WidgetTester tester) async {
+      final _FakeServerConnectApiClient fakeClient =
+          _FakeServerConnectApiClient();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ServerConnectScreen(apiClient: fakeClient),
+          onGenerateRoute: AppRoutes.onGenerateRoute,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1) Nhập IP không kết nối được -> giữ nguyên màn kết nối & báo lỗi
+      fakeClient.shouldConnect = false;
+      await tester.enterText(find.byType(TextField), '192.168.43.99');
+      final Finder connectBtn = find.text('Lưu & Vào Đăng nhập');
+      await tester.ensureVisible(connectBtn);
+      await tester.tap(connectBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ServerConnectScreen), findsOneWidget);
+      expect(find.byType(LoginScreen), findsNothing);
+      expect(find.textContaining('Không kết nối được'), findsOneWidget);
+
+      // 2) Nhập IP kết nối thành công -> chuyển thẳng sang màn Đăng nhập
+      fakeClient.shouldConnect = true;
+      await tester.enterText(find.byType(TextField), '192.168.43.5');
+      await tester.ensureVisible(connectBtn);
+      await tester.tap(connectBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LoginScreen), findsOneWidget);
+    },
+  );
+
+  test('normalizeServerBaseUrlInput handles LAN IPs and HTTPS domains', () {
+    expect(
+      normalizeServerBaseUrlInput('192.168.43.5'),
+      'http://192.168.43.5:8080/api/v1',
+    );
+    expect(
+      normalizeServerBaseUrlInput('192.168.1.2:8080'),
+      'http://192.168.1.2:8080/api/v1',
+    );
+    expect(
+      normalizeServerBaseUrlInput('rind-velvet-herbal.ngrok-free.dev'),
+      'https://rind-velvet-herbal.ngrok-free.dev/api/v1',
+    );
+    expect(
+      normalizeServerBaseUrlInput('https://demo.trycloudflare.com/'),
+      'https://demo.trycloudflare.com/api/v1',
+    );
+  });
+}
+
+class _FakeServerConnectApiClient extends ApiClient {
+  _FakeServerConnectApiClient() : super(baseUrl: 'http://10.0.2.2:8080/api/v1');
+
+  bool shouldConnect = true;
+
+  @override
+  Future<({bool ok, String? url, String message})> applyManualServerInput(
+    String rawInput,
+  ) async {
+    final String? normalized = normalizeServerBaseUrlInput(rawInput);
+    if (normalized == null) {
+      return (ok: false, url: null, message: 'Địa chỉ không hợp lệ.');
+    }
+    if (!shouldConnect) {
+      return (
+        ok: false,
+        url: normalized,
+        message: 'Không kết nối được CareNest Backend tại $normalized.',
+      );
+    }
+    return (
+      ok: true,
+      url: normalized,
+      message: 'Đã kết nối thành công tới $normalized',
+    );
+  }
 }

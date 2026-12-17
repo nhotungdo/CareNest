@@ -32,6 +32,7 @@ Future<void> consumeLiveCameraStream({
     );
     final HttpClientRequest req = await client.getUrl(uri);
     req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+    req.headers.set('ngrok-skip-browser-warning', 'true');
     final HttpClientResponse res =
         await req.close().timeout(const Duration(seconds: 5));
 
@@ -100,6 +101,7 @@ Future<PreparedVideoSource> loadRecordedVideoSource({
   try {
     final HttpClientRequest req = await client.getUrl(Uri.parse(url));
     req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+    req.headers.set('ngrok-skip-browser-warning', 'true');
     final HttpClientResponse res =
         await req.close().timeout(const Duration(seconds: 15));
     if (res.statusCode != 200) {

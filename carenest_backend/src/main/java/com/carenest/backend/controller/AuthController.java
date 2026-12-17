@@ -26,8 +26,10 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.io.IOException;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -49,6 +51,18 @@ public class AuthController {
 
     @Autowired(required = false)
     private MedicalRecordParserService parserService;
+
+    @Value("${server.port:8080}")
+    private int serverPort;
+
+    @GetMapping("/ping")
+    @Operation(summary = "Lightweight health ping used by mobile/watch LAN auto-discovery")
+    public ApiResponse<Map<String, Object>> ping() {
+        return ApiResponse.ok(Map.of(
+                "service", "carenest-backend",
+                "status", "UP",
+                "port", serverPort));
+    }
 
     @PostMapping("/login")
     @Operation(summary = "Sign in using the identifier and password for the selected account type")
