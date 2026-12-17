@@ -182,6 +182,31 @@ public class CameraStreamController {
         return ApiResponse.ok(aiVisionService.analyzeFrame(serialNumber, jpegBytes));
     }
 
+    /** Lưu ảnh chụp sự cố tại thời điểm cảnh báo (từ video/webcam) để Staff & Gia đình xem lại. */
+    @PostMapping(value = "/alerts/{alertId}/snapshot", consumes = MediaType.IMAGE_JPEG_VALUE)
+    public ResponseEntity<Void> uploadAlertSnapshot(
+            @AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable String alertId,
+            @RequestBody byte[] jpegBytes) {
+        streamService.saveAlertSnapshot(alertId, jpegBytes);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Tải ảnh chụp sự cố đã lưu cho cảnh báo; trả về 204 nếu chưa có ảnh chụp. */
+    @GetMapping(value = "/alerts/{alertId}/snapshot", produces = MediaType.IMAGE_JPEG_VALUE)
+    public ResponseEntity<byte[]> getAlertSnapshot(
+            @AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable String alertId) {
+        byte[] bytes = streamService.getAlertSnapshot(alertId);
+        if (bytes == null || bytes.length == 0) {
+            return ResponseEntity.noContent().build();
+        }
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .contentType(MediaType.IMAGE_JPEG)
+                .body(bytes);
+    }
+
     private Camera findCamera(String serialNumber) {
         return cameras.findFirstBySerialNumberIgnoreCase(serialNumber).orElse(null);
     }

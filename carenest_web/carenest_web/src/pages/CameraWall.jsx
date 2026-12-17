@@ -600,9 +600,9 @@ function CameraTile({
               if (!openAlertRef.current && Date.now() - lastAiAlertAtRef.current > 20000) {
                 lastAiAlertAtRef.current = Date.now();
                 const snapCanvas = document.createElement('canvas');
-                snapCanvas.width = 480;
-                snapCanvas.height = 270;
-                snapCanvas.getContext('2d')?.drawImage(vid, 0, 0, 480, 270);
+                snapCanvas.width = 640;
+                snapCanvas.height = 360;
+                snapCanvas.getContext('2d')?.drawImage(vid, 0, 0, 640, 360);
                 snapCanvas.toBlob(async (snapBlob) => {
                   let finalReason = analysis.reason;
                   let blockedByGemini = false;
@@ -656,9 +656,10 @@ function CameraTile({
                     onTriggerAnomaly(tile, {
                       isSimulated: false,
                       reason: finalReason,
+                      snapBlob,
                     });
                   }
-                }, 'image/jpeg', 0.65);
+                }, 'image/jpeg', 0.78);
               }
             } else if (analysis.pending) {
               setAiStatusText(analysis.reason);
@@ -698,10 +699,20 @@ function CameraTile({
     if (sending) return;
     setSending(true);
     try {
+      let snapBlob = null;
+      const vid = videoRef.current;
+      if (vid && vid.readyState >= 2 && vid.videoWidth > 0 && vid.videoHeight > 0) {
+        const c = document.createElement('canvas');
+        c.width = 640;
+        c.height = 360;
+        c.getContext('2d')?.drawImage(vid, 0, 0, 640, 360);
+        snapBlob = await new Promise((resolve) => c.toBlob(resolve, 'image/jpeg', 0.78));
+      }
       triggerNextClipRef.current = 'ALERT';
       flushRecorderRef.current?.();
       await onTriggerAnomaly(tile, {
         isSimulated: false,
+        snapBlob,
       });
     } finally {
       setSending(false);
@@ -1278,9 +1289,9 @@ export default function CameraWall() {
     return out.filter((t) => match(t.elderName, t.serialNumber, t.roomName, t.status));
   }, [visibleElders, cameraMap, match]);
 
-  const handleTriggerAnomaly = useCallback(async (tile, { reason, isSimulated } = {}) => {
+  const handleTriggerAnomaly = useCallback(async (tile, { reason, isSimulated, snapBlob } = {}) => {
     try {
-      await carenestApi.triggerSosAlert({
+      const created = await carenestApi.triggerSosAlert({
         elderId: tile.elderId,
         triggerSource: 'CAMERA_STROKE',
         watchVoiceAsked: true,
@@ -1288,6 +1299,22 @@ export default function CameraWall() {
         isSimulated: Boolean(isSimulated),
         description: `[${tile.serialNumber} · ${tile.roomName}] Staff quan sát Camera: ${reason || 'Phát hiện dấu hiệu té ngã / đột quỵ'}`,
       });
+      const alertId = created?.id || created?.data?.id;
+      const token = getStoredSession()?.token || getAuthToken();
+      if (alertId && snapBlob && token) {
+        try {
+          await fetch(`/api/v1/camera-streams/alerts/${encodeURIComponent(alertId)}/snapshot`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'image/jpeg',
+              Authorization: `Bearer ${token}`,
+            },
+            body: snapBlob,
+          });
+        } catch {
+          // Backend đã tự lưu dự phòng từ frame mới nhất nếu upload chậm
+        }
+      }
       await refreshFromApi();
       notify(`Đã chuyển cảnh báo bất thường cho ${tile.elderName} sang luồng Staff!`);
     } catch (err) {

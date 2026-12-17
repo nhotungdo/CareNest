@@ -191,6 +191,7 @@ class ApiSecurityTest {
                 "/camera-streams/{serialNumber}/recordings",
                 "/camera-streams/{serialNumber}/recordings/{recordingId}/video",
                 "/camera-streams/{serialNumber}/ai-analyze",
+                "/camera-streams/alerts/{alertId}/snapshot",
                 "/smartwatches", "/smartwatches/{id}", "/smartwatches/{id}/status", "/smartwatches/{id}/thresholds",
                 "/device-inventory", "/device-inventory/export", "/device-inventory/import", "/device-inventory/{id}",
                 "/device-returns", "/device-returns/{id}/inspect", "/device-returns/{id}/refund",
