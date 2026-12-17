@@ -6,7 +6,7 @@ import CameraWall from './pages/CameraWall.jsx';
 import { AlertDetail } from './pages/AlertDetail.jsx';
 import { StaffBriefing } from './pages/StaffBriefing.jsx';
 import { VoiceSupport } from './pages/VoiceSupport.jsx';
-import { ManagerHome, Approvals, Assignments, ElderlyManagement, Profiles, CaregiverFeedback } from './pages/Manager.jsx';
+import { ManagerHome, Approvals, ElderlyManagement, Profiles, CaregiverFeedback } from './pages/Manager.jsx';
 import { ServiceCatalog } from './pages/ServiceCoordination.jsx';
 import Devices from './pages/Devices.jsx';
 import DeviceConditionManagement from './pages/DeviceConditionManagement.jsx';
@@ -40,7 +40,6 @@ export default function App() {
         <Route path="shifts" element={<ShiftPlanner />} />
         <Route path="templates" element={<VerificationTemplates />} />
         <Route path="approvals" element={<Approvals />} />
-        <Route path="assignments" element={<Assignments />} />
         <Route path="service-catalog" element={<ServiceCatalog />} />
         <Route path="devices" element={<Devices />} />
         <Route path="device-condition" element={<DeviceConditionManagement />} />

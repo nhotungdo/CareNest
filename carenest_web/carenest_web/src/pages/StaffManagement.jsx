@@ -80,6 +80,9 @@ function StaffElderAssignmentPicker({
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return families.filter((f) => {
+      const alreadyAssignedHere = (staff.assignedElderIds || []).includes(f.id);
+      const assignedElsewhere = otherStaffByElder.get(f.id) || [];
+      if (!alreadyAssignedHere && assignedElsewhere.length >= 2) return false;
       if (!q) return true;
       return [f.name, f.cam, f.address, f.phone, f.room]
         .filter(Boolean)
@@ -87,7 +90,7 @@ function StaffElderAssignmentPicker({
         .toLowerCase()
         .includes(q);
     });
-  }, [families, query]);
+  }, [families, query, staff.assignedElderIds, otherStaffByElder]);
 
   const toggle = (eid) => {
     setErr('');
@@ -150,7 +153,7 @@ function StaffElderAssignmentPicker({
         style={{ gap: compact ? 6 : 8, maxHeight: compact ? 260 : 340, overflowY: 'auto', paddingRight: 4, flex: compact ? 1 : undefined }}
       >
         {filtered.length === 0 ? (
-          <div className="info-box">Không tìm thấy hộ phù hợp.</div>
+            <div className="info-box">Không tìm thấy hộ phù hợp hoặc các hộ đã đủ 2 Staff giám sát.</div>
         ) : (
           filtered.map((f) => {
             const checked = selectedIds.includes(f.id);
@@ -570,6 +573,43 @@ export function StaffList() {
                 </td>
                 <td>
                   <div className="row tight right wrap">
+                    <Button
+                      variant="outline"
+                      icon="visibility"
+                      onClick={() =>
+                        setModal({
+                          title: `Hộ được giao · ${s.fullName}`,
+                          className: 'modal-wide',
+                          content: (
+                            <div className="stack">
+                              <div className="info-box">
+                                {assigned.length} hộ đang được giao cho <b>{s.fullName}</b>.
+                              </div>
+                              {assigned.length === 0 ? (
+                                <div className="info-box">Nhân viên này chưa được giao hộ nào.</div>
+                              ) : (
+                                <div className="stack" style={{ maxHeight: 420, overflowY: 'auto' }}>
+                                  {assigned.map((elder) => (
+                                    <div className="card row between wrap" key={elder.id} style={{ padding: 12 }}>
+                                      <div>
+                                        <b>{elder.name}</b>
+                                        <small>{[elder.cam, elder.room, elder.address].filter(Boolean).join(' · ')}</small>
+                                      </div>
+                                      {elder.phone && <small>{elder.phone}</small>}
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                              <div className="row right">
+                                <Button variant="outline" onClick={() => setModal(null)}>Đóng</Button>
+                              </div>
+                            </div>
+                          ),
+                        })
+                      }
+                    >
+                      Xem hộ
+                    </Button>
                     <Button
                       variant="tint"
                       icon="family_restroom"

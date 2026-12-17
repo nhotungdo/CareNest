@@ -489,44 +489,6 @@ export function Approvals() {
   );
 }
 
-export function Assignments() {
-  const { staffs, elders, match } = useStore();
-  const staffList = staffs.filter((s) => match(s.fullName, s.staffCode, s.phone, getStaffShift(s)));
-
-  return (
-    <>
-      <PageHead
-        title="Phân công & Giám sát ca làm việc"
-        sub="Theo dõi nhân sự theo ca trực camera"
-      />
-      <section className="card">
-        <div className="card-head">
-          <h2><Icon name="videocam" size={20} />Nhân sự Staff trực Camera ({staffList.length})</h2>
-          <b className="primary-text">{elders.length} hộ quản lý</b>
-        </div>
-        {!staffList.length && <p className="foot-note">Chưa có tài khoản Staff nào trong hệ thống.</p>}
-        {staffList.map((s) => {
-          const online = isStaffOnline(s);
-          const shiftKey = getStaffShift(s);
-          return (
-            <div className="slot" key={s.id}>
-              <div className="row between">
-                <div>
-                  <b>{s.fullName}{s.staffCode ? ` (${s.staffCode})` : ''}</b>
-                  <small>{shiftText[shiftKey] || shiftKey} · SĐT: {s.phone}</small>
-                </div>
-                <Badge tone={online ? 'green' : s.accountStatus === 'ACTIVE' ? 'blue' : 'red'}>
-                  {online ? 'Đang trực' : s.accountStatus === 'ACTIVE' ? 'Chờ ca' : 'Tạm khóa'}
-                </Badge>
-              </div>
-            </div>
-          );
-        })}
-      </section>
-    </>
-  );
-}
-
 const ELDER_PHONE_REGEX = /^0\d{9}$/;
 
 const profileStatusMeta = {

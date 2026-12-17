@@ -245,6 +245,21 @@ public class StaffServiceImpl implements StaffService {
                     + " (tối đa " + limit + " hộ, đang chọn " + uniqueElderIds.size() + " hộ).");
         }
 
+        if (staffElderAssignments != null && !uniqueElderIds.isEmpty()) {
+            Map<String, Integer> otherStaffCountByElder = new HashMap<>();
+            for (Staff otherStaff : repository.findAll()) {
+                if (staffId.equals(otherStaff.getId())) continue;
+                for (String elderId : staffElderAssignments.findElderIdsByStaffId(otherStaff.getId())) {
+                    if (uniqueElderIds.contains(elderId)) {
+                        otherStaffCountByElder.merge(elderId, 1, Integer::sum);
+                    }
+                }
+            }
+            if (otherStaffCountByElder.values().stream().anyMatch(count -> count >= 2)) {
+                throw new ConflictException("Mỗi hộ gia đình chỉ được phân công tối đa 2 Staff giám sát. Một hoặc nhiều hộ đã đủ 2 Staff.");
+            }
+        }
+
         List<Elder> targetElders = uniqueElderIds.stream()
                 .map(eid -> elders.findById(eid).orElseThrow(ResourceNotFoundException::new))
                 .toList();

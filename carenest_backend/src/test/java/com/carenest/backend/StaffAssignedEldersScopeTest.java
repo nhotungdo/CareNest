@@ -57,6 +57,39 @@ import org.springframework.test.util.ReflectionTestUtils;
 class StaffAssignedEldersScopeTest {
 
     @Test
+    void assignmentRejectsHouseholdAlreadyAssignedToTwoOtherStaff() {
+        StaffRepository staffRepo = mock(StaffRepository.class);
+        AdminRepository adminRepo = mock(AdminRepository.class);
+        PasswordEncoder encoder = mock(PasswordEncoder.class);
+        StaffElderAssignmentRepository assignmentRepo = mock(StaffElderAssignmentRepository.class);
+
+        StaffServiceImpl service = new StaffServiceImpl(staffRepo, adminRepo, encoder);
+        ReflectionTestUtils.setField(service, "staffElderAssignments", assignmentRepo);
+
+        String targetId = "10000000-0000-0000-0000-000000000011";
+        String firstOtherId = "10000000-0000-0000-0000-000000000012";
+        String secondOtherId = "10000000-0000-0000-0000-000000000013";
+        String elderId = "e0000000-0000-0000-0000-000000000017";
+        Staff target = new Staff();
+        target.setId(targetId);
+        target.setFullName("Staff mới");
+        target.setAccountStatus(AccountStatus.ACTIVE);
+        target.setMaxConcurrentElders(10);
+        Staff firstOther = new Staff();
+        firstOther.setId(firstOtherId);
+        Staff secondOther = new Staff();
+        secondOther.setId(secondOtherId);
+
+        when(staffRepo.findById(targetId)).thenReturn(Optional.of(target));
+        when(staffRepo.findAll()).thenReturn(List.of(target, firstOther, secondOther));
+        when(assignmentRepo.findElderIdsByStaffId(firstOtherId)).thenReturn(List.of(elderId));
+        when(assignmentRepo.findElderIdsByStaffId(secondOtherId)).thenReturn(List.of(elderId));
+
+        assertThrows(ConflictException.class, () -> service.assignElders(
+                null, targetId, new AssignStaffEldersRequest(List.of(elderId), null)));
+    }
+
+    @Test
     void staffListAndGetUseShiftAccessibleQueryAndBlockUnauthorizedElder() {
         ElderRepository elderRepo = mock(ElderRepository.class);
         ElderGuardianRepository guardianRepo = mock(ElderGuardianRepository.class);

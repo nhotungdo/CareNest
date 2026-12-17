@@ -114,8 +114,6 @@ public class AdminServiceImpl implements AdminService {
                     "Mẫu câu hỏi xác minh", "Quản lý bộ câu hỏi xác minh giọng nói AI trên Đồng hồ", 4),
             new PagePermissionItemResponse("MANAGER_APPROVALS", UserRole.MANAGER, "/manager/approvals",
                     "Phê duyệt hồ sơ", "Xét duyệt hồ sơ tuyển dụng Người chăm sóc (UC-07)", 5),
-            new PagePermissionItemResponse("MANAGER_ASSIGNMENTS", UserRole.MANAGER, "/manager/assignments",
-                    "Phân công công việc", "Theo dõi Staff theo ca và phân công yêu cầu dịch vụ Người chăm sóc", 6),
             new PagePermissionItemResponse("MANAGER_DEVICES", UserRole.MANAGER, "/manager/devices",
                     "Quản lý thiết bị", "Liên kết & quản lý Camera AI và Smartwatch theo hồ sơ Người cao tuổi (UC-08)", 7),
             new PagePermissionItemResponse("MANAGER_THRESHOLDS", UserRole.MANAGER, "/manager/thresholds",
