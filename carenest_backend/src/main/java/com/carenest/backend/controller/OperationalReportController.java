@@ -94,7 +94,7 @@ public class OperationalReportController {
                 tsEnd);
 
         int totalFeedbacks = queryInt("SELECT COUNT(*) FROM feedbacks");
-        int totalJobReviews = queryInt("SELECT COUNT(*) FROM caregiver_job_reviews");
+        int totalJobReviews = queryInt("SELECT COUNT(*) FROM service_requests WHERE review_json IS NOT NULL");
         RatingStats ratingStats = computeRatingStats();
         int feedbackCount = Math.max(totalFeedbacks + totalJobReviews, ratingStats.ratedCount());
         double avgRating = ratingStats.average();
@@ -179,7 +179,9 @@ public class OperationalReportController {
             // Keep resilient when table is absent in stripped test contexts
         }
         try {
-            List<Integer> jobStars = jdbc.queryForList("SELECT stars FROM caregiver_job_reviews", Integer.class);
+            List<Integer> jobStars = jdbc.queryForList(
+                    "SELECT CAST(JSON_UNQUOTE(JSON_EXTRACT(review_json, '$.stars')) AS SIGNED) FROM service_requests WHERE review_json IS NOT NULL",
+                    Integer.class);
             for (Integer star : jobStars) {
                 if (star != null && star >= 1 && star <= 5) {
                     sum += star;

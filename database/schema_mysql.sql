@@ -1,7 +1,7 @@
 -- =============================================================================
 -- PLATFORM THEO DÕI & CẢNH BÁO SỨC KHỎE NGƯỜI CAO TUỔI (AI CAMERA + AI WATCH)
 -- Hệ quản trị CSDL: MySQL 8.0+ (InnoDB / utf8mb4_unicode_ci)
--- Schema tinh gọn 28 bảng (<= 30 bảng) — đồng bộ 100% với carenest_backend
+-- Schema tinh gọn 30 bảng (<= 30 bảng) — đồng bộ 100% với carenest_backend
 -- Hỗ trợ Reverse Engineer (Ctrl + R) trực tiếp trên MySQL Workbench
 -- =============================================================================
 
@@ -14,7 +14,8 @@ USE elder_care_db;
 SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
 SET FOREIGN_KEY_CHECKS = 0;
 
--- Drop legacy consolidated tables (if re-importing over an older 52-table schema)
+-- Drop legacy consolidated tables (if re-importing over an older schema)
+DROP TABLE IF EXISTS package_cancel_requests;
 DROP TABLE IF EXISTS website_settings;
 DROP TABLE IF EXISTS package_policy_configs;
 DROP TABLE IF EXISTS permissions;
@@ -43,7 +44,9 @@ DROP TABLE IF EXISTS booking_payment_attempts;
 DROP TABLE IF EXISTS device_requests;
 DROP TABLE IF EXISTS family_members;
 
--- Drop current 28 tables
+-- Drop current 30 tables
+DROP TABLE IF EXISTS user_notifications;
+DROP TABLE IF EXISTS device_return_inspections;
 DROP TABLE IF EXISTS admin_operations;
 DROP TABLE IF EXISTS system_configs;
 DROP TABLE IF EXISTS voice_support_sessions;
@@ -218,6 +221,45 @@ CREATE TABLE `device_inventory` (
   CONSTRAINT `fk_device_inventory_elder` FOREIGN KEY (`assigned_elder_id`) REFERENCES `elders` (`id`) ON DELETE SET NULL,
   CONSTRAINT `chk_device_inventory_status` CHECK ((`inventory_status` in (_cp850'IN_STOCK',_cp850'ASSIGNED',_cp850'MAINTENANCE'))),
   CONSTRAINT `chk_device_inventory_type` CHECK ((`device_type` in (_cp850'CAMERA',_cp850'SMARTWATCH')))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `device_return_inspections` (
+  `id` char(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `request_code` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `elder_id` char(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `elder_name` varchar(120) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `family_member_id` char(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `package_code` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'TRIAL_3M',
+  `package_name` varchar(200) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `device_price_vnd` bigint NOT NULL DEFAULT '6000000',
+  `expected_camera_count` int NOT NULL DEFAULT '0',
+  `expected_watch_count` int NOT NULL DEFAULT '0',
+  `expected_total_devices` int NOT NULL DEFAULT '0',
+  `received_camera_count` int NOT NULL DEFAULT '0',
+  `received_watch_count` int NOT NULL DEFAULT '0',
+  `quantity_complete` tinyint(1) NOT NULL DEFAULT '0',
+  `returned_serials` text COLLATE utf8mb4_unicode_ci,
+  `return_reason` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'END_OF_CYCLE',
+  `months_used` int NOT NULL DEFAULT '3',
+  `condition_grade` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'A',
+  `missing_accessories` int NOT NULL DEFAULT '0',
+  `remaining_rate_percent` double NOT NULL DEFAULT '70',
+  `base_remaining_vnd` bigint NOT NULL DEFAULT '0',
+  `depreciation_vnd` bigint NOT NULL DEFAULT '0',
+  `damage_deduction_percent` int NOT NULL DEFAULT '0',
+  `damage_deduction_vnd` bigint NOT NULL DEFAULT '0',
+  `accessory_deduction_vnd` bigint NOT NULL DEFAULT '0',
+  `net_refund_vnd` bigint NOT NULL DEFAULT '0',
+  `status` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'PENDING_INSPECTION',
+  `inspection_note` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `financial_transaction_id` char(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `inspected_by` varchar(120) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `inspected_at` datetime DEFAULT NULL,
+  `refunded_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `request_code` (`request_code`),
+  KEY `ix_ret_insp_elder` (`elder_id`,`created_at`),
+  KEY `ix_ret_insp_status` (`status`,`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE `elder_guardians` (
   `id` char(36) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT (uuid()),
@@ -645,6 +687,21 @@ CREATE TABLE `system_configs` (
   KEY `idx_system_configs_group_active` (`config_group`,`is_active`),
   KEY `fk_system_configs_admin` (`updated_by_admin_id`),
   CONSTRAINT `fk_system_configs_admin` FOREIGN KEY (`updated_by_admin_id`) REFERENCES `admins` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `user_notifications` (
+  `id` char(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `family_member_id` char(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `elder_id` char(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `category` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'PAYMENT',
+  `title` varchar(200) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `body` varchar(600) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `reference_code` varchar(40) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `amount_vnd` bigint NOT NULL DEFAULT '0',
+  `is_read` tinyint(1) NOT NULL DEFAULT '0',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `ix_usr_notif_family` (`family_member_id`,`created_at`),
+  KEY `ix_usr_notif_elder` (`elder_id`,`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE `vital_records` (
   `id` char(36) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT (uuid()),
