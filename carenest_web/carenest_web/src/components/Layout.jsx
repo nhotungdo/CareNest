@@ -48,7 +48,6 @@ const config = {
       ['/manager/revenue', 'payments', 'Quản lý dòng tiền', 0, 'green', true],
       ['/manager/profiles', 'folder_shared', 'Hồ sơ chung', s.elders.length + s.staffs.length + s.caregivers.length, 'teal', true],
       ['/manager/feedback', 'reviews', 'Feedback Caregiver', s.feedbacks.filter((f) => f.status === 'NEW').length, 'orange', true],
-      ['/manager/import', 'upload_file', 'Nhập Excel', 0, '', true],
     ],
     search: {
       '': 'Tìm thống kê hồ sơ, ca trực, phản hồi...',
@@ -67,7 +66,6 @@ const config = {
       revenue: 'Tìm mã giao dịch, nội dung, dòng tiền đi/đến, tên người cao tuổi...',
       profiles: 'Tìm hồ sơ Người giám hộ, Người cao tuổi, Staff hoặc Caregiver...',
       feedback: 'Tìm phản hồi dịch vụ Caregiver...',
-      import: 'Tìm trong bảng xem trước dữ liệu Excel...',
     },
   },
   admin: {
@@ -86,7 +84,6 @@ const config = {
       ['/admin/device-requests', 'build_circle', 'Yêu cầu thiết bị', (s.deviceRequests || []).length, 'orange', true],
       ['/admin/feedback', 'reviews', 'Feedback User & AI', s.feedbacks.filter((f) => f.status === 'NEW').length, 'orange', true],
       ['/admin/settings', 'settings', 'Cài đặt Web & Updates', 0, '', true],
-      ['/admin/import', 'upload_file', 'Nhập Excel', 0, '', true],
     ],
     search: {
       '': 'Tìm thống kê tài khoản, API, phản hồi AI...',
@@ -100,7 +97,6 @@ const config = {
       'device-requests': 'Tìm yêu cầu thiết bị theo tên, địa chỉ, SĐT, nội dung...',
       feedback: 'Tìm phản hồi về Đồng hồ AI, Camera AI, hệ thống...',
       settings: 'Tìm cài đặt Web, ngưỡng AI, bảo mật...',
-      import: 'Tìm trong bảng xem trước dữ liệu Excel...',
     },
   },
 };

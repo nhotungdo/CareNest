@@ -47,9 +47,6 @@ export function StoreProvider({ children }) {
   const [mockVitalAlerts, setMockVitalAlerts] = useState([]);
   const [session, setSessionState] = useState(getStoredSession);
 
-  // Excel import preview history (Hung ImportData)
-  const [imported, setImported] = useState({ family: [], staff: [], manager: [], caregiver: [] });
-
   const [search, setSearch] = useState('');
   const [toast, setToast] = useState('');
   const [modal, setModal] = useState(null);
@@ -677,14 +674,6 @@ export function StoreProvider({ children }) {
     [notify]
   );
 
-  const importRows = useCallback((typeKey, sheets) => {
-    const validRows = sheets.flatMap((s) => s.rows.filter((r) => !r.errors.length).map((r) => r.data));
-    setImported((prev) => ({
-      ...prev,
-      [typeKey]: [...(prev[typeKey] || []), ...validRows],
-    }));
-  }, []);
-
   const refreshMyPermissions = useCallback(async () => {
     if (!getAuthToken()) return;
     const role = String(getAuthSession()?.role || '').toLowerCase();
@@ -761,8 +750,6 @@ export function StoreProvider({ children }) {
     resolveAndDeleteFb,
     resolveAndDeleteDeviceRequest,
     runMaintenance,
-    imported,
-    importRows,
     selectedElderId,
     setSelectedElderId,
     mockCameras,

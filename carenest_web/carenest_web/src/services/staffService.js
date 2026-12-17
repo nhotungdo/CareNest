@@ -52,11 +52,14 @@ export function validateStaffPayload(payload, existingStaffs = [], editingId = n
       : Number(payload.maxConcurrentElders);
 
   if (!fullName) throw new ApiError(400, 'Vui lòng nhập họ và tên nhân viên.');
-  if (!phone || phone.length < 9) {
-    throw new ApiError(400, 'Số điện thoại đăng nhập phải có ít nhất 9 chữ số.');
+  if (fullName.length > 20 || !/^\p{L}[\p{L}\p{M} .'-]*$/u.test(fullName)) {
+    throw new ApiError(400, 'Họ tên chỉ được chứa chữ cái, khoảng trắng, dấu chấm, nháy hoặc gạch nối (tối đa 20 ký tự).');
   }
-  if (backupPhone && backupPhone.length < 9) {
-    throw new ApiError(400, 'Số điện thoại dự phòng (nếu nhập) phải có ít nhất 9 chữ số.');
+  if (!/^0\d{9}$/.test(phone)) {
+    throw new ApiError(400, 'Số điện thoại đăng nhập phải gồm đúng 10 chữ số và bắt đầu bằng 0.');
+  }
+  if (backupPhone && !/^0\d{9}$/.test(backupPhone)) {
+    throw new ApiError(400, 'Số điện thoại dự phòng phải gồm đúng 10 chữ số và bắt đầu bằng 0.');
   }
   if (backupPhone && backupPhone === phone) {
     throw new ApiError(400, 'Số điện thoại dự phòng phải khác số điện thoại đăng nhập chính.');
@@ -64,8 +67,21 @@ export function validateStaffPayload(payload, existingStaffs = [], editingId = n
   if (!VALID_SHIFTS.includes(shiftPreference)) {
     throw new ApiError(400, 'Ca trực mặc định không hợp lệ.');
   }
-  if (!Number.isInteger(maxConcurrentElders) || maxConcurrentElders < 1 || maxConcurrentElders > 50) {
-    throw new ApiError(400, 'Hạn mức hộ giám sát tối đa phải là số nguyên từ 1 đến 50.');
+  if (!staffCode || staffCode.length > 8 || !/^[A-Z0-9][A-Z0-9_-]*$/.test(staffCode)) {
+    throw new ApiError(400, 'Mã Staff là bắt buộc, chỉ gồm chữ, số, gạch ngang hoặc gạch dưới (tối đa 8 ký tự).');
+  }
+  if (!clusterName || clusterName.length > 120) {
+    throw new ApiError(400, 'Vui lòng nhập cụm Camera/địa bàn (tối đa 120 ký tự).');
+  }
+  if (!skills || skills.length > 255) {
+    throw new ApiError(400, 'Vui lòng nhập kỹ năng (tối đa 255 ký tự).');
+  }
+  const password = payload.password ? String(payload.password).trim() : '';
+  if (password && password.length !== 8) {
+    throw new ApiError(400, 'Mật khẩu phải gồm đúng 8 ký tự.');
+  }
+  if (!Number.isInteger(maxConcurrentElders) || maxConcurrentElders < 1 || maxConcurrentElders > 10) {
+    throw new ApiError(400, 'Hạn mức hộ giám sát tối đa phải là số nguyên từ 1 đến 10.');
   }
 
   const others = existingStaffs.filter((s) => s.id !== editingId);
@@ -85,7 +101,7 @@ export function validateStaffPayload(payload, existingStaffs = [], editingId = n
     phone,
     backupPhone,
     letter,
-    password: payload.password ? String(payload.password).trim() : '',
+    password,
     shiftPreference,
     clusterName: clusterName || 'Cụm Camera AI Trung tâm',
     skills: skills || 'Giám sát Camera AI, Xử lý SOS, Điều phối 115',

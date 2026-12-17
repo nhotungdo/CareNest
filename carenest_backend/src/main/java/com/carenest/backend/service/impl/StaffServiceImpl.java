@@ -118,6 +118,10 @@ public class StaffServiceImpl implements StaffService {
     @Transactional
     public StaffResponse create(CustomUserDetails actor, CreateStaffRequest request) {
         String phone = request.phone().trim();
+        String backupPhone = request.backupPhone().trim();
+        if (phone.equals(backupPhone)) {
+            throw new com.carenest.backend.exception.BadRequestException("Backup phone must be different from the login phone");
+        }
         if (repository.existsByPhone(phone)) {
             throw new ConflictException("Phone " + phone + " is already in use");
         }
@@ -133,7 +137,7 @@ public class StaffServiceImpl implements StaffService {
         staff.setStaffCode(staffCode);
         staff.setFullName(request.fullName().trim());
         staff.setPhone(phone);
-        staff.setBackupPhone(normalizeOptional(request.backupPhone()));
+        staff.setBackupPhone(backupPhone);
         staff.setWorkShift(request.workShift());
         staff.setMonitoringZone(normalizeOrDefault(request.monitoringZone(), "Cụm Camera AI Trung tâm"));
         staff.setEmergencySkills(normalizeOrDefault(request.emergencySkills(), "Giám sát Camera AI, Xử lý SOS, Điều phối 115"));

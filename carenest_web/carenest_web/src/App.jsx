@@ -1,7 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import Layout from './components/Layout.jsx';
 import Login from './pages/Login.jsx';
-import ImportData from './pages/ImportData.jsx';
 import { StaffAlerts, StaffFamilies } from './pages/Staff.jsx';
 import CameraWall from './pages/CameraWall.jsx';
 import { AlertDetail } from './pages/AlertDetail.jsx';
@@ -52,7 +51,6 @@ export default function App() {
         <Route path="revenue" element={<ManagerRevenue />} />
         <Route path="profiles" element={<Profiles />} />
         <Route path="feedback" element={<CaregiverFeedback />} />
-        <Route path="import" element={<ImportData key="manager" role="manager" />} />
       </Route>
       <Route path="/admin" element={<Layout role="admin" />}>
         <Route index element={<AdminHome />} />
@@ -66,7 +64,6 @@ export default function App() {
         <Route path="device-requests" element={<AdminDeviceRequests />} />
         <Route path="feedback" element={<AiFeedback />} />
         <Route path="settings" element={<Settings />} />
-        <Route path="import" element={<ImportData key="admin" role="admin" />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

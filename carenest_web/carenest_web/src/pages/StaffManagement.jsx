@@ -328,6 +328,9 @@ export function StaffList() {
                   placeholder="VD: Đỗ Hoàng Long"
                   value={form.fullName}
                   onChange={(e) => setForm({ ...form, fullName: e.target.value })}
+                  maxLength={20}
+                  pattern="[A-Za-zÀ-ỹĐđ][A-Za-zÀ-ỹĐđ .'-]*"
+                  title="Nhập họ tên hợp lệ, tối đa 20 ký tự."
                   required
                 />
               </label>
@@ -337,6 +340,10 @@ export function StaffList() {
                   placeholder="0911223445"
                   value={form.phone}
                   onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                  inputMode="numeric"
+                  maxLength={10}
+                  pattern="0[0-9]{9}"
+                  title="Nhập đúng 10 chữ số, bắt đầu bằng 0."
                   required
                 />
               </label>
@@ -347,6 +354,8 @@ export function StaffList() {
                   placeholder="Để trống mặc định: 12345678"
                   value={form.password}
                   onChange={(e) => setForm({ ...form, password: e.target.value })}
+                  minLength={8}
+                  maxLength={8}
                 />
               </label>
               <label>
@@ -369,9 +378,12 @@ export function StaffList() {
               <label>
                 Mã nhân viên trực
                 <input
-                  placeholder="VD: STF-05 (để trống hệ thống tự sinh)"
+                  placeholder="VD: STF-05"
                   value={form.staffCode}
                   onChange={(e) => setForm({ ...form, staffCode: e.target.value })}
+                  maxLength={8}
+                  pattern="[A-Za-z0-9][A-Za-z0-9_-]*"
+                  required
                 />
               </label>
               <label>
@@ -380,6 +392,7 @@ export function StaffList() {
                   placeholder="VD: Cụm Camera Cầu Giấy – Ba Đình"
                   value={form.clusterName}
                   onChange={(e) => setForm({ ...form, clusterName: e.target.value })}
+                  maxLength={120}
                   required
                 />
               </label>
@@ -389,14 +402,18 @@ export function StaffList() {
                   placeholder="VD: 0988111222 (khác SĐT chính)"
                   value={form.backupPhone}
                   onChange={(e) => setForm({ ...form, backupPhone: e.target.value })}
+                  inputMode="numeric"
+                  maxLength={10}
+                  pattern="0[0-9]{9}"
+                  required
                 />
               </label>
               <label>
-                Hạn mức hộ giám sát tối đa / ca (1–50) *
+                Hạn mức hộ giám sát tối đa / ca (1–10) *
                 <input
                   type="number"
                   min={1}
-                  max={50}
+                  max={10}
                   value={form.maxConcurrentElders}
                   onChange={(e) => setForm({ ...form, maxConcurrentElders: e.target.value })}
                   required
@@ -409,6 +426,7 @@ export function StaffList() {
                 placeholder="VD: Sơ cấp cứu đột quỵ, Điều phối 115, Giám sát Camera AI"
                 value={form.skills}
                 onChange={(e) => setForm({ ...form, skills: e.target.value })}
+                maxLength={255}
                 required
               />
               <div className="row wrap tight" style={{ marginTop: 6 }}>
@@ -756,11 +774,11 @@ function StaffProfileEditor({
                 </select>
               </label>
               <label>
-                Hạn mức hộ giám sát tối đa / ca (1–50) *
+                Hạn mức hộ giám sát tối đa / ca (1–10) *
                 <input
                   type="number"
                   min={1}
-                  max={50}
+                  max={10}
                   value={form.maxConcurrentElders}
                   onChange={(e) => setForm({ ...form, maxConcurrentElders: e.target.value })}
                   required
