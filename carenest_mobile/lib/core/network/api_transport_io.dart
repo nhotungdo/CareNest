@@ -42,6 +42,7 @@ class _IoApiTransport implements ApiTransport {
   }) async {
     try {
       final HttpClientRequest request = await _httpClient.openUrl(method, uri);
+      request.headers.set('ngrok-skip-browser-warning', 'true');
       headers.forEach((String key, String value) {
         request.headers.set(key, value);
       });

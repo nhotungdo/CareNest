@@ -169,7 +169,7 @@ class ApiSecurityTest {
                 "/auth/register", "/auth/medical-record/preview",
                 "/auth/forgot-password/send-otp",
                 "/auth/forgot-password/verify-otp", "/auth/forgot-password/reset",
-                "/auth/me", "/auth/permissions", "/auth/logout",
+                "/auth/ping", "/auth/me", "/auth/permissions", "/auth/logout",
                 "/admins/accounts", "/admins/accounts/{role}/{id}",
                 "/admins/accounts/{role}/{id}/status", "/admins/roles-permissions",
                 "/admins/roles-permissions/{role}", "/admins/api-keys",

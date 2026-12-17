@@ -118,8 +118,8 @@ public class StaffServiceImpl implements StaffService {
     @Transactional
     public StaffResponse create(CustomUserDetails actor, CreateStaffRequest request) {
         String phone = request.phone().trim();
-        String backupPhone = request.backupPhone().trim();
-        if (phone.equals(backupPhone)) {
+        String backupPhone = normalizeOptional(request.backupPhone());
+        if (backupPhone != null && phone.equals(backupPhone)) {
             throw new com.carenest.backend.exception.BadRequestException("Backup phone must be different from the login phone");
         }
         if (repository.existsByPhone(phone)) {

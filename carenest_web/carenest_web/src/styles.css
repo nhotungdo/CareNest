@@ -383,7 +383,8 @@ form.form { display: flex; flex-direction: column; gap: 12px; }
 
 .detail-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) 390px; gap: 20px; align-items: start; }
 .detail-cam { position: relative; border-radius: 12px; overflow: hidden; background: #0f172a; }
-.detail-cam img { width: 100%; max-height: 360px; object-fit: contain; display: block; background: #0f172a; }
+.detail-cam img,
+.detail-cam video { width: 100%; max-height: 360px; object-fit: contain; display: block; background: #0f172a; }
 .detail-cam span { position: absolute; font-size: 12px; font-weight: 600; color: #fff; }
 .vital-box { background: var(--soft); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
 .vital-box.danger { background: #fff1f2; border-color: #efb4ae; }

@@ -6,6 +6,7 @@
 # Spring Boot
 target/
 *.class
+carenest_backend/uploads/
 
 # Environment
 .env

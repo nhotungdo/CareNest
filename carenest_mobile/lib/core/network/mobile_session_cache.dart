@@ -19,6 +19,39 @@ class MobileSessionCache {
   static bool useInMemoryOnlyForTests = false;
 
   String? _memoryJson;
+  String? _memoryServerUrl;
+
+  Future<String?> readServerUrl() async {
+    if (useInMemoryOnlyForTests) return _memoryServerUrl;
+    if (kIsWeb) return _memoryServerUrl;
+    try {
+      final String? url = await _channel.invokeMethod<String>('readServerUrl');
+      final String trimmed = (url ?? '').trim();
+      return trimmed.isEmpty ? _memoryServerUrl : trimmed;
+    } on MissingPluginException {
+      return _memoryServerUrl;
+    } on PlatformException {
+      return _memoryServerUrl;
+    }
+  }
+
+  Future<void> writeServerUrl(String? url) async {
+    final String trimmed = (url ?? '').trim();
+    _memoryServerUrl = trimmed.isEmpty ? null : trimmed;
+    if (useInMemoryOnlyForTests || kIsWeb) {
+      return;
+    }
+    try {
+      await _channel.invokeMethod<bool>(
+        'writeServerUrl',
+        <String, dynamic>{'url': trimmed},
+      );
+    } on MissingPluginException {
+      // ignore in non-Android test environments
+    } on PlatformException {
+      // ignore
+    }
+  }
 
   Future<Map<String, dynamic>?> read() async {
     String? raw;

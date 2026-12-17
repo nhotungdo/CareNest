@@ -104,8 +104,6 @@ function CameraTile({
   const lastAiAlertAtRef = useRef(0);
   const onTriggerAnomalyRef = useRef(onTriggerAnomaly);
   const tileRef = useRef(tile);
-  const lastGeminiCallAtRef = useRef(0);
-  const geminiEnabledRef = useRef(false);
   const openAlertRef = useRef(openAlert);
 
   useEffect(() => {

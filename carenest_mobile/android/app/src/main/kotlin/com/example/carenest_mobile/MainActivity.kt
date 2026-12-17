@@ -18,6 +18,7 @@ class MainActivity : FlutterActivity() {
         private const val AUDIO_CHANNEL = "carenest/watch_audio"
         private const val PREFS_NAME = "carenest_mobile_account_cache"
         private const val KEY_SESSION_JSON = "cached_session_json"
+        private const val KEY_SERVER_URL = "cached_server_url"
     }
 
     private var voicePlayer: MediaPlayer? = null
@@ -65,6 +66,16 @@ class MainActivity : FlutterActivity() {
                     }
                     "clearSession" -> {
                         prefs.edit().remove(KEY_SESSION_JSON).apply()
+                        result.success(true)
+                    }
+                    "readServerUrl" -> result.success(prefs.getString(KEY_SERVER_URL, null))
+                    "writeServerUrl" -> {
+                        val url = call.argument<String>("url")?.trim()
+                        if (url.isNullOrEmpty()) {
+                            prefs.edit().remove(KEY_SERVER_URL).apply()
+                        } else {
+                            prefs.edit().putString(KEY_SERVER_URL, url).apply()
+                        }
                         result.success(true)
                     }
                     "dialPhone" -> {

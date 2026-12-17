@@ -69,6 +69,8 @@ public class SecurityConfig {
                                     "/api/v1/auth/forgot-password/verify-otp",
                                     "/api/v1/auth/forgot-password/reset")
                             .permitAll()
+                            .requestMatchers(HttpMethod.GET, "/api/v1/auth/ping")
+                            .permitAll()
                             .requestMatchers(HttpMethod.GET, "/api/v1/auth/me")
                             .hasAnyRole("ADMIN", "MANAGER", "STAFF", "FAMILY_MEMBER", "CAREGIVER", "ELDER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/auth/permissions")

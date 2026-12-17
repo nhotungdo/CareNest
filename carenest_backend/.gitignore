@@ -6,6 +6,7 @@
 # Spring Boot
 target/
 *.class
+uploads/
 
 # Environment
 .env
