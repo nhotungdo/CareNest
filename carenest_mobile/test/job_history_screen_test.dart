@@ -110,7 +110,7 @@ void main() {
     expect(find.byType(TextField), findsNothing);
   });
 
-  testWidgets('reviews show anonymous authors and localized aggregate', (
+  testWidgets('caregiver reviews show stars and hide family comments', (
     tester,
   ) async {
     final client = _JobHistoryClient();
@@ -119,8 +119,9 @@ void main() {
       MaterialApp(home: CaregiverReviewsScreen(client: client)),
     );
     await tester.pumpAndSettle();
-    expect(find.text('4,5/5 · 1 lượt đánh giá'), findsOneWidget);
-    expect(find.text('Khách hàng ẩn danh'), findsOneWidget);
-    expect(find.text('Chu đáo'), findsOneWidget);
+    expect(find.text('4,5/5 sao'), findsOneWidget);
+    expect(find.text('4/5 sao'), findsOneWidget);
+    expect(find.text('Khách hàng ẩn danh'), findsNothing);
+    expect(find.text('Chu đáo'), findsNothing);
   });
 }

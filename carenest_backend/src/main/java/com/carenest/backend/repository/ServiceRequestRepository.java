@@ -144,6 +144,27 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, 
             @Param("now") LocalDateTime now, Pageable page);
     Page<ServiceRequest> findByElder_Id(String elderId, Pageable page);
     Page<ServiceRequest> findByManager_IdAndElder_ManagedByManager_Id(String id, String managerId, Pageable page);
+
+    @Query("""
+            select r from ServiceRequest r
+            where r.manager.id = :managerId and r.elder.managedByManager.id = :managerId
+              and r.caregiver is not null and r.reviewJson is not null
+              and (:needsReview = false
+                   or (cast(function('json_extract', r.reviewJson, '$.stars') as double) in (1, 2)
+                       and function('json_extract', r.reviewJson, '$.handledAt') is null))
+            order by r.checkedOutAt desc, r.id desc
+            """)
+    Page<ServiceRequest> findManagedReviewedBookings(@Param("managerId") String managerId,
+            @Param("needsReview") boolean needsReview, Pageable page);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select r from ServiceRequest r
+            where r.id = :id and r.manager.id = :managerId and r.elder.managedByManager.id = :managerId
+              and r.caregiver is not null and r.reviewJson is not null
+            """)
+    Optional<ServiceRequest> findManagedReviewedBookingForUpdate(@Param("id") String id,
+            @Param("managerId") String managerId);
     Page<ServiceRequest> findByCaregiver_IdAndStatusIn(String id, Collection<ServiceRequestStatus> statuses, Pageable page);
     Optional<ServiceRequest> findFirstByElder_IdAndStatusOrderByCreatedAtDesc(String elderId, ServiceRequestStatus status);
     List<ServiceRequest> findByManager_Id(String managerId);

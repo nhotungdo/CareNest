@@ -3,11 +3,13 @@ package com.carenest.backend.service.impl;
 import com.carenest.backend.entity.Caregiver;
 import com.carenest.backend.entity.Elder;
 import com.carenest.backend.entity.ServiceRequest;
+import com.carenest.backend.entity.SystemConfig;
 import com.carenest.backend.enums.*;
 import com.carenest.backend.exception.ConflictException;
 import com.carenest.backend.exception.ResourceNotFoundException;
 import com.carenest.backend.repository.CaregiverRepository;
 import com.carenest.backend.repository.ServiceRequestRepository;
+import com.carenest.backend.repository.SystemConfigRepository;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.CareJobService.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -27,7 +29,9 @@ class CareJobServiceTest {
     private final ServiceRequest booking = new ServiceRequest();
     private final ServiceRequestRepository requests = mock(ServiceRequestRepository.class);
     private final CaregiverRepository caregivers = mock(CaregiverRepository.class);
-    private final CareJobServiceImpl service = spy(new CareJobServiceImpl(requests, caregivers, new ObjectMapper()));
+    private final SystemConfigRepository configs = mock(SystemConfigRepository.class);
+    private final CareJobServiceImpl service =
+            spy(new CareJobServiceImpl(requests, caregivers, new ObjectMapper(), configs));
 
     @BeforeEach
     void setUp() {
@@ -36,6 +40,8 @@ class CareJobServiceTest {
         caregiver.setAccountStatus(AccountStatus.ACTIVE);
         caregiver.setRecruitmentStatus(RecruitmentStatus.APPROVED);
         booking.setCaregiver(caregiver);
+        booking.setId("booking");
+        booking.setServiceAddress("Demo address");
         booking.setElder(new Elder());
         booking.setRequestedTime(START);
         booking.setScheduledEnd(END);
@@ -44,33 +50,33 @@ class CareJobServiceTest {
         booking.setStatus(ServiceRequestStatus.ASSIGNED);
         when(requests.findForAssignment("booking")).thenReturn(Optional.of(booking));
         when(caregivers.findForUpdate(ACTOR.id())).thenReturn(Optional.of(caregiver));
+        var point = new SystemConfig();
+        point.setPayloadJson("""
+                {"serviceAddress":"Demo address","latitude":0,"longitude":0}
+                """);
+        when(configs.findByConfigGroupAndConfigKey("CARE_CHECK_IN_POINT", "booking"))
+                .thenReturn(Optional.of(point));
     }
 
     @Test
-    void checkInUsesServerTimeAndIncludesBothOnTimeBoundaries() {
-        at(START.minusMinutes(15).minusNanos(1));
-        assertThatThrownBy(() -> service.checkIn(ACTOR, "booking", new CheckIn(null)))
-                .isInstanceOf(ConflictException.class);
-        at(END);
-        assertThatThrownBy(() -> service.checkIn(ACTOR, "booking", new CheckIn(null)))
-                .isInstanceOf(ConflictException.class);
-        at(START.minusMinutes(15));
-        assertThat(service.checkIn(ACTOR, "booking", new CheckIn(null)).checkInCategory()).isEqualTo("ON_TIME");
+    void checkInAllowsTimeBeforeAndAfterTheFormerWindow() {
+        at(START.minusDays(1));
+        assertThat(service.checkIn(ACTOR, "booking", checkIn(null)).checkInCategory()).isEqualTo("EARLY");
         booking.setCheckedInAt(null);
         booking.setStatus(ServiceRequestStatus.ASSIGNED);
-        at(START.plusMinutes(15));
-        assertThat(service.checkIn(ACTOR, "booking", new CheckIn(null)).checkInCategory()).isEqualTo("ON_TIME");
+        at(END.plusDays(1));
+        assertThat(service.checkIn(ACTOR, "booking", checkIn("Rescheduled")).checkInCategory()).isEqualTo("LATE");
     }
 
     @Test
     void lateCheckInRequiresReasonAndIsOwnerScoped() {
-        at(START.plusMinutes(16));
+        at(START.plusSeconds(1));
         var other = new CustomUserDetails("other", null, UserRole.CAREGIVER, true, false, null);
-        assertThatThrownBy(() -> service.checkIn(other, "booking", new CheckIn("Traffic")))
+        assertThatThrownBy(() -> service.checkIn(other, "booking", checkIn("Traffic")))
                 .isInstanceOf(ResourceNotFoundException.class);
-        assertThatThrownBy(() -> service.checkIn(ACTOR, "booking", new CheckIn(" ")))
+        assertThatThrownBy(() -> service.checkIn(ACTOR, "booking", checkIn(" ")))
                 .isInstanceOf(ConflictException.class);
-        assertThat(service.checkIn(ACTOR, "booking", new CheckIn("Traffic")).checkInCategory()).isEqualTo("LATE");
+        assertThat(service.checkIn(ACTOR, "booking", checkIn("Traffic")).checkInCategory()).isEqualTo("ON_TIME");
         assertThat(booking.getLateCheckInReason()).isEqualTo("Traffic");
     }
 
@@ -78,24 +84,74 @@ class CareJobServiceTest {
     void checksOutWithOneImmutableReportAndAllowsLateCheckout() {
         booking.setBookedPriceVnd(200_000L);
         at(START);
-        service.checkIn(ACTOR, "booking", new CheckIn(null));
+        service.checkIn(ACTOR, "booking", checkIn(null));
         assertThatThrownBy(() -> service.checkout(ACTOR, "booking", report("Original", null)))
                 .isInstanceOf(ConflictException.class);
         service.progress(ACTOR, "booking", new Progress("Recorded progress"));
+        at(START.plusSeconds(1));
         assertThatThrownBy(() -> service.checkout(ACTOR, "booking", report("Original", null)))
                 .isInstanceOf(ConflictException.class);
         assertThat(booking.getCareReport()).isNull();
         at(END.plusDays(2));
-        var completed = service.checkout(ACTOR, "booking", report("Original", null));
+        var completed = service.checkout(ACTOR, "booking", report("Original", "Schedule changed"));
         assertThat(completed.status()).isEqualTo(ServiceRequestStatus.COMPLETED);
         assertThat(completed.checkOutCategory()).isEqualTo("LATE");
+        assertThat(completed.careReport().get("checkoutReason").asText()).isEqualTo("Schedule changed");
         assertThat(booking.getBookedPriceVnd()).isEqualTo(200_000L);
         assertThat(service.checkout(ACTOR, "booking", report("Replacement", null)).careReport().get("summary").asText())
                 .isEqualTo("Original");
     }
 
-    private Checkout report(String summary, String earlyReason) {
-        return new Checkout(Physical.STABLE, Mental.NORMAL, summary, false, null, null, earlyReason);
+    @Test
+    void checkoutAtTheScheduledStartDoesNotRequireReason() {
+        at(START.minusHours(2));
+        service.checkIn(ACTOR, "booking", checkIn(null));
+        service.progress(ACTOR, "booking", new Progress("Recorded progress"));
+        at(START);
+        var completed = service.checkout(ACTOR, "booking", report("Completed early", null));
+        assertThat(completed.status()).isEqualTo(ServiceRequestStatus.COMPLETED);
+        assertThat(completed.checkOutCategory()).isEqualTo("EARLY");
+    }
+
+    private Checkout report(String summary, String reason) {
+        return new Checkout(Physical.STABLE, Mental.NORMAL, summary, false, null, null, reason);
+    }
+
+    @Test
+    void checkInEnforcesRadiusAndKeepsSuccessfulRetriesIdempotent() {
+        at(START);
+        var capturedAt = START.atZone(CaregiverSchedule.WORK_ZONE).toInstant();
+        double edge = Math.toDegrees(0.05 / 6371);
+        var outside = new CheckIn(null, new CheckInLocation(0d, edge * 1.001, 35d, capturedAt));
+        assertThatThrownBy(() -> service.checkIn(ACTOR, "booking", outside))
+                .isInstanceOf(ConflictException.class).hasMessageContaining("50 m");
+        assertThat(booking.getStatus()).isEqualTo(ServiceRequestStatus.ASSIGNED);
+        assertThat(booking.getCheckedInAt()).isNull();
+
+        var inside = new CheckIn(null, new CheckInLocation(0d, edge * 0.999, 35d, capturedAt));
+        assertThat(service.checkIn(ACTOR, "booking", inside).status()).isEqualTo(ServiceRequestStatus.IN_PROGRESS);
+        at(START.plusMinutes(2));
+        assertThat(service.checkIn(ACTOR, "booking", new CheckIn(null, null)).checkedInAt()).isEqualTo(START);
+    }
+
+    @Test
+    void checkInRejectsMissingStaleAndMismatchedLocations() {
+        at(START);
+        var capturedAt = START.atZone(CaregiverSchedule.WORK_ZONE).toInstant();
+        assertThatThrownBy(() -> service.checkIn(ACTOR, "booking", new CheckIn(null, null)))
+                .isInstanceOf(ConflictException.class).hasMessageContaining("vị trí hiện tại");
+        var stale = new CheckIn(null, new CheckInLocation(0d, 0d, 10d, capturedAt.minusSeconds(31)));
+        assertThatThrownBy(() -> service.checkIn(ACTOR, "booking", stale))
+                .isInstanceOf(ConflictException.class).hasMessageContaining("Thời điểm");
+        booking.setServiceAddress("Changed address");
+        assertThatThrownBy(() -> service.checkIn(ACTOR, "booking", checkIn(null)))
+                .isInstanceOf(ConflictException.class).hasMessageContaining("đã xác nhận");
+        assertThat(booking.getStatus()).isEqualTo(ServiceRequestStatus.ASSIGNED);
+    }
+
+    private CheckIn checkIn(String reason) {
+        return new CheckIn(reason,
+                new CheckInLocation(0d, 0d, 10d, service.now().atZone(CaregiverSchedule.WORK_ZONE).toInstant()));
     }
 
     private void at(LocalDateTime time) {

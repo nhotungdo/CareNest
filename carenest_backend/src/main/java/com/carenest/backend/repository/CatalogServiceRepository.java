@@ -39,6 +39,7 @@ public interface CatalogServiceRepository extends JpaRepository<CatalogService, 
             case "Xoa bóp & hỗ trợ vận động", "Hỗ trợ vận động và di chuyển" -> "MOBILITY_ASSISTANCE";
             case "Hỗ trợ ăn uống", "UC30 - Hỗ trợ ăn uống" -> "MEAL_ASSISTANCE";
             case "Đi chợ và mua nhu yếu phẩm" -> "GROCERY_SHOPPING";
+            case "Nhắc nhở uống thuốc" -> "MEDICATION_REMINDER";
             case "Đồng hành và trò chuyện" -> "COMPANIONSHIP";
             case "Đồng hành đi dạo và đi chơi" -> "TRAVEL_COMPANION";
             default -> null;

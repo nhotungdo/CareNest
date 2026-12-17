@@ -63,7 +63,9 @@ public class CareBookingServiceImpl implements CareBookingService {
         requireFamily(actor);
         var request = requests.findByIdAndFamilyMember_IdAndElder_FamilyMember_Id(id, actor.id(), actor.id())
                 .orElseThrow(ResourceNotFoundException::new);
-        requireApproved(request);
+        if (request.getStatus() != ServiceRequestStatus.IN_PROGRESS || request.getPaidAt() == null) {
+            requireApproved(request);
+        }
         return view(request, latest(id), now());
     }
 
@@ -165,9 +167,11 @@ public class CareBookingServiceImpl implements CareBookingService {
         request.setCatalogService(service);
         request.setServiceName(service.getName());
         request.setRequestedTime(input.startsAt());
-        request.setScheduledEnd(input.startsAt().plusMinutes(input.durationMinutes()));
-        request.setBookedPriceVnd(input.priceVnd());
-        request.setServiceAddress(input.address().strip());
+        int duration = input.durationMinutes() > 0 ? input.durationMinutes() : service.getDurationMinutes();
+        long price = input.priceVnd() > 0 ? input.priceVnd() : service.getPriceVnd();
+        request.setScheduledEnd(input.startsAt().plusMinutes(duration));
+        request.setBookedPriceVnd(price);
+        request.setServiceAddress(confirmationAddress(request, input));
         requests.saveAndFlush(request);
         var attempt = createAttempt(request, time);
         return view(request, attempt, time);
@@ -270,9 +274,21 @@ public class CareBookingServiceImpl implements CareBookingService {
                 && request.getCatalogService().getId().equals(input.catalogServiceId())
                 && request.getRequestedTime().equals(input.startsAt())
                 && Objects.equals(request.getBookedPriceVnd(), input.priceVnd())
-                && Objects.equals(request.getServiceAddress(), input.address().strip())
+                && Objects.equals(request.getServiceAddress(), confirmationAddress(request, input))
                 && request.getScheduledEnd() != null
                 && request.getScheduledEnd().equals(input.startsAt().plusMinutes(input.durationMinutes()));
+    }
+
+    private String confirmationAddress(ServiceRequest request, Confirmation input) {
+        if (request.getSmartwatch() != null || request.getElderVoiceTranscript() != null) {
+            return draftAddress(request);
+        }
+        return input.address().strip();
+    }
+
+    private String draftAddress(ServiceRequest request) {
+        var address = request.getServiceAddress();
+        return address == null || address.isBlank() ? request.getElder().getHomeAddress() : address;
     }
 
     private BookingPaymentAttempt createAttempt(ServiceRequest request, LocalDateTime time) {
@@ -299,7 +315,7 @@ public class CareBookingServiceImpl implements CareBookingService {
     }
 
     private Booking view(ServiceRequest request, BookingPaymentAttempt attempt, LocalDateTime time) {
-        String address = request.getServiceAddress() == null ? request.getElder().getHomeAddress() : request.getServiceAddress();
+        String address = draftAddress(request);
         var service = requestService(request);
         Integer customMinutes = customDurationMinutes(request);
         int optionMinutes = customMinutes != null ? customMinutes
@@ -315,7 +331,9 @@ public class CareBookingServiceImpl implements CareBookingService {
                 request.getRequestedTime(), request.getScheduledEnd(), address, request.getBookedPriceVnd(),
                 request.getPaidAt(), confirmed(request), demoEnabled(),
                 attempt == null ? null : new Payment(attempt.getId(), status(attempt, time), attempt.getAmountVnd(), attempt.getExpiresAt()), option,
-                request.getMatchingState().name(), request.getMatchingWarnedAt());
+                request.getMatchingState().name(), request.getMatchingWarnedAt(),
+                request.getCheckedInAt(), request.getCheckedOutAt(), request.isReviewable(),
+                request.getCheckedOutAt() == null ? null : request.getCareReport());
     }
 
     private LocalDateTime now() {

@@ -150,6 +150,8 @@ public class SecurityConfig {
                             .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER", "ADMIN")
                             .requestMatchers(HttpMethod.GET, "/api/v1/job-history", "/api/v1/caregiver-reviews/{id}")
                             .hasAnyRole("FAMILY_MEMBER", "CAREGIVER")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/manager/caregiver-reviews").hasRole("MANAGER")
+                            .requestMatchers(HttpMethod.PUT, "/api/v1/manager/caregiver-reviews/{id}/handled").hasRole("MANAGER")
                             .requestMatchers(HttpMethod.GET,
                                     "/api/v1/vital-records",
                                     "/api/v1/cameras", "/api/v1/cameras/{id}",

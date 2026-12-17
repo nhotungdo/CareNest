@@ -9,6 +9,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -43,5 +44,19 @@ public class JobHistoryController {
             @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
         String caregiverId = "me".equals(id) ? actor.id() : id;
         return ApiResponse.ok(jobs.reviews(actor, caregiverId, page, size));
+    }
+
+    @GetMapping("/manager/caregiver-reviews")
+    public ApiResponse<PageResponse<ManagedReview>> managedReviews(@AuthenticationPrincipal CustomUserDetails actor,
+            @RequestParam(defaultValue = "false") boolean needsReview,
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
+        return ApiResponse.ok(jobs.managedReviews(actor, needsReview, page, size));
+    }
+
+    @PutMapping("/manager/caregiver-reviews/{id}/handled")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void handleReview(@AuthenticationPrincipal CustomUserDetails actor, @PathVariable String id) {
+        jobs.handleReview(actor, id);
     }
 }

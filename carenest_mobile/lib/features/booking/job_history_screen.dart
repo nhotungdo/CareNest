@@ -148,6 +148,8 @@ class CaregiverReviewsScreen extends StatelessWidget {
     empty: 'Chưa có đánh giá',
     header: (data) {
       final average = data['average'] as num?;
+      final score = average?.toStringAsFixed(1).replaceAll('.', ',');
+      final summary = score == null ? null : '$score/5 sao';
       return AuthCard(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -158,29 +160,26 @@ class CaregiverReviewsScreen extends StatelessWidget {
               data['caregiverName'] as String,
               style: AppTextStyles.heading2,
             ),
-            Row(
-              children: [
-                if (average != null) ...[
+            if (summary != null)
+              Row(
+                children: [
                   const Icon(Icons.star_rounded, color: AppColors.warning),
                   const SizedBox(width: 6),
-                ],
-                Expanded(
-                  child: Text(
-                    average == null
-                        ? '0 lượt đánh giá'
-                        : '${average.toStringAsFixed(1).replaceAll('.', ',')}/5 · ${data['total']} lượt đánh giá',
-                    style: AppTextStyles.fieldLabel,
+                  Expanded(
+                    child: Text(
+                      summary,
+                      style: AppTextStyles.fieldLabel,
+                    ),
                   ),
-                ),
-              ],
-            ),
+                ],
+              ),
           ],
         ),
       );
     },
     item: (_, review) => AuthCard(
       padding: const EdgeInsets.all(16),
-      child: _ReviewBody(review: review, anonymous: true),
+      child: _ReviewStars(stars: review['stars']),
     ),
   );
 }
@@ -373,7 +372,9 @@ class _HistoryDetail extends StatelessWidget {
           else if (review != null)
             AuthCard(
               padding: const EdgeInsets.all(16),
-              child: _ReviewBody(review: review, anonymous: !family),
+              child: family
+                  ? _ReviewBody(review: review)
+                  : _ReviewStars(stars: review['stars']),
             ),
         ],
       ),
@@ -389,27 +390,36 @@ class CareReportBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
-    spacing: 6,
+    spacing: 9,
     children: [
       const Text('Báo cáo chăm sóc', style: AppTextStyles.heading2),
-      Text(
-        'Thể chất · ${carePhysical[report['physical']] ?? '—'}',
-        style: AppTextStyles.body,
-      ),
-      Text(
-        'Tinh thần · ${careMental[report['mental']] ?? '—'}',
-        style: AppTextStyles.body,
-      ),
-      Text("Tổng kết · ${report['summary'] ?? '—'}", style: AppTextStyles.body),
-      Text(
+      _detail('Thể chất', carePhysical[report['physical']] ?? '—'),
+      _detail('Tinh thần', careMental[report['mental']] ?? '—'),
+      _detail('Tổng kết', report['summary'] ?? '—'),
+      _detail(
+        'Sự cố',
         report['incident'] == true
-            ? "Sự cố · ${report['incidentDescription']}"
-            : 'Sự cố · Không',
-        style: AppTextStyles.body,
+            ? report['incidentDescription'] ?? '—'
+            : 'Không',
       ),
       if (report['familyNotes'] != null)
-        Text("Lưu ý · ${report['familyNotes']}", style: AppTextStyles.body),
+        _detail('Lưu ý', report['familyNotes']),
+      if (report['checkoutReason'] case final String reason)
+        _detail('Lý do check-out', reason),
     ],
+  );
+
+  Widget _detail(String label, Object value) => Text.rich(
+    TextSpan(
+      children: [
+        TextSpan(
+          text: '$label · ',
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        TextSpan(text: value.toString()),
+      ],
+    ),
+    style: AppTextStyles.body,
   );
 }
 
@@ -564,19 +574,31 @@ class _BookingRatingCardState extends State<BookingRatingCard> {
   );
 }
 
+class _ReviewStars extends StatelessWidget {
+  const _ReviewStars({required this.stars});
+
+  final Object? stars;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    spacing: 6,
+    children: [
+      const Icon(Icons.star_rounded, color: AppColors.warning),
+      Text('$stars/5 sao', style: AppTextStyles.fieldLabel),
+    ],
+  );
+}
+
 class _ReviewBody extends StatelessWidget {
-  const _ReviewBody({required this.review, this.anonymous = false});
+  const _ReviewBody({required this.review});
 
   final Map<String, dynamic> review;
-  final bool anonymous;
 
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     spacing: 6,
     children: [
-      if (anonymous)
-        const Text('Khách hàng ẩn danh', style: AppTextStyles.fieldLabel),
       Text(
         "${review['stars']}/5 sao · ${_date(review['reviewedAt'], withTime: false)}",
         style: AppTextStyles.caption,

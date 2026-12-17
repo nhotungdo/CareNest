@@ -731,6 +731,7 @@ public class CompanionServiceImpl implements CompanionService {
 
         ServiceRequest draft = new ServiceRequest();
         draft.setElder(elder);
+        draft.setServiceAddress(elder.getHomeAddress());
         draft.setSmartwatch(watch);
         draft.setFamilyMember(family);
         draft.setCatalogService(service);

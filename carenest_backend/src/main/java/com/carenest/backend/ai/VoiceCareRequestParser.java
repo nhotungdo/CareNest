@@ -271,8 +271,18 @@ public class VoiceCareRequestParser {
         if (containsAny(text, List.of("xoa bóp", "massage", "vật lý trị liệu", "tập đi", "vận động"))) {
             return "Xoa bóp & hỗ trợ vận động";
         }
+        return detectReminderOrCompanionship(text);
+    }
+
+    static String detectReminderOrCompanionship(String text) {
+        if (text.contains("nhắc") && text.contains("uống thuốc")) {
+            return "Nhắc nhở uống thuốc";
+        }
         if (containsAny(text, List.of("đồng hành", "đi dạo", "đi chơi"))) {
             return "Đồng hành đi dạo và đi chơi";
+        }
+        if (containsAny(text, List.of("trò chuyện", "nói chuyện cùng", "nói chuyện với"))) {
+            return "Đồng hành và trò chuyện";
         }
         return null;
     }

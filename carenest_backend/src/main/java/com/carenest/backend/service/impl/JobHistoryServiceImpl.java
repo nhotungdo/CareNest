@@ -100,8 +100,45 @@ public class JobHistoryServiceImpl implements JobHistoryService {
         var totals = ratings.totals(caregiverId);
         var average = totals.getAverage() == null ? null
                 : BigDecimal.valueOf(totals.getAverage()).setScale(1, RoundingMode.HALF_UP);
-        var results = ratings.reviews(caregiverId, PageRequest.of(page, size)).map(this::review);
+        var results = ratings.reviews(caregiverId, PageRequest.of(page, size)).map(this::starsOnly);
         return new Reviews(caregiver.getFullName(), average, totals.getTotal(), PageResponse.from(results));
+    }
+
+    @Override
+    public PageResponse<ManagedReview> managedReviews(CustomUserDetails actor, boolean needsReview, int page, int size) {
+        requireManager(actor);
+        return PageResponse.from(requests.findManagedReviewedBookings(actor.id(), needsReview, PageRequest.of(page, size))
+                .map(request -> {
+                    var rating = ratings.extractReview(request).orElseThrow();
+                    var caregiver = request.getCaregiver();
+                    return new ManagedReview(request.getId(), request.getServiceName(), caregiver.getFullName(),
+                            caregiver.getPhone(),
+                            rating.getStars(), rating.getComment(), rating.getReviewedAt(),
+                            request.getCheckedInAt(), request.getCheckInCategory(), request.getLateCheckInReason(),
+                            request.getCheckedOutAt(), request.getCheckOutCategory(), rating.getHandledAt());
+                }));
+    }
+
+    @Override
+    @Transactional
+    public void handleReview(CustomUserDetails actor, String bookingId) {
+        requireManager(actor);
+        var request = requests.findManagedReviewedBookingForUpdate(bookingId, actor.id())
+                .orElseThrow(ResourceNotFoundException::new);
+        var rating = ratings.extractReview(request).orElseThrow(ResourceNotFoundException::new);
+        if (rating.getStars() < 1 || rating.getStars() > 2) {
+            throw new ConflictException("Chỉ xử lý đánh giá 1 hoặc 2 sao.");
+        }
+        if (rating.getHandledAt() == null) {
+            rating.setHandledAt(now());
+            ratings.save(rating);
+        }
+    }
+
+    private void requireManager(CustomUserDetails actor) {
+        if (actor == null || actor.role() != UserRole.MANAGER) {
+            throw new ForbiddenException();
+        }
     }
 
     private HistoryItem historyItem(ServiceRequest request, UserRole role, CaregiverJobReview rating, LocalDateTime time) {
@@ -109,13 +146,17 @@ public class JobHistoryServiceImpl implements JobHistoryService {
         boolean family = role == UserRole.FAMILY_MEMBER;
         return new HistoryItem(request.getId(), request.getServiceName(), request.careStatusAt(time), request.getRequestedTime(),
                 request.getScheduledEnd(), request.getCheckedInAt(), request.getCheckedOutAt(),
-                request.getCareReport(), rating == null ? null : review(rating),
+                request.getCareReport(), rating == null ? null : (family ? review(rating) : starsOnly(rating)),
                 family && caregiver != null ? caregiver.getId() : null,
                 family && caregiver != null ? caregiver.getFullName() : null);
     }
 
     private Review review(CaregiverJobReview rating) {
         return new Review(rating.getStars(), rating.getComment(), rating.getReviewedAt(), "Khách hàng ẩn danh");
+    }
+
+    private Review starsOnly(CaregiverJobReview rating) {
+        return new Review(rating.getStars(), null, null, null);
     }
 
     private UserRole requireParticipant(CustomUserDetails actor) {

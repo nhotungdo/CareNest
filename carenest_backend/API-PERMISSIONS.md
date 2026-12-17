@@ -25,7 +25,27 @@ Active caregivers with `APPROVED` recruitment status can manage their own work s
 
 The caregiver jobs screen uses `GET /caregiver-work-settings/me/jobs` for pending offers and scheduled jobs. A caregiver can read and respond to their own offer under `/caregiver-work-settings/me/jobs/offers/{id}`, and record check-in, progress and check-out for an assigned job under `/caregiver-work-settings/me/jobs/{id}/care`.
 
-`GET /job-history` and `GET /caregiver-reviews/{id}` serve authenticated family members and caregivers. Caregivers can read their own reviews. Booking review operations under `/service-requests/{id}/booking/review` require a family member with access to that booking.
+`PUT /caregiver-work-settings/me/jobs/{id}/care/check-in` requires a fresh device position for the first successful check-in. Send `location` with numeric `latitude` and `longitude`, and ISO 8601 `capturedAt` with a UTC offset. The optional `accuracyMeters` field does not affect eligibility. The server accepts a position age of up to 30 seconds and a device clock up to 5 seconds ahead. The measured distance to the confirmed booking point must be at most 50 m. Invalid or missing location data, a missing booking point, or an out-of-range distance returns HTTP 409. A retry after successful check-in returns the recorded state.
+
+Before applying check-in to a booking, provision its verified point in `system_configs`. Use `CARE_CHECK_IN_POINT` as `config_group`, the booking ID as `config_key`, and set `is_active` to true. The payload must contain the exact current `serviceAddress` and numeric `latitude` and `longitude`. After an address change, verify the new point and update the payload before check-in. Example for a booking whose coordinates have already been verified by an operator:
+
+```sql
+INSERT INTO system_configs (config_group, config_key, payload_json, is_active)
+SELECT 'CARE_CHECK_IN_POINT', id,
+       JSON_OBJECT('serviceAddress', service_address,
+                   'latitude', @verified_latitude, 'longitude', @verified_longitude),
+       TRUE
+FROM service_requests
+WHERE id = @booking_id AND NULLIF(TRIM(service_address), '') IS NOT NULL;
+```
+
+Check-in and check-out have no time window. Both require a nonblank `reason` when the server time is after the scheduled start. Check-out still requires saved care progress and a care report. The check-out endpoint also accepts the previous `earlyReason` field as an alias.
+
+`GET /job-history` and `GET /caregiver-reviews/{id}` serve authenticated family members and caregivers. Caregiver history returns only stars for each review. The caregiver rating list returns stars and aggregate ratings, and caregivers can only access their own list. Booking review operations under `/service-requests/{id}/booking/review` require a family member with access to that booking. `GET /manager/caregiver-reviews` returns stars, comments, and recorded check-in and check-out details (timestamps, timing categories, and the check-in delay reason) for bookings assigned to the authenticated manager and elders they currently manage.
+
+The manager review response includes the assigned caregiver's phone number and `handledAt`. Use `needsReview=true` on `GET /manager/caregiver-reviews` to paginate unhandled reviews rated 1 or 2 stars. `PUT /manager/caregiver-reviews/{id}/handled` lets the managing Manager mark an eligible review as handled. Repeating the request preserves the original handling time and returns HTTP 204.
+
+The family booking detail includes `checkedInAt`, `checkedOutAt`, and `reviewable`. A family can read a paid booking while care is in progress. After check-out, the detail includes the submitted `careReport` and the family can submit one review.
 
 | Method and suffix | Contract |
 | --- | --- |

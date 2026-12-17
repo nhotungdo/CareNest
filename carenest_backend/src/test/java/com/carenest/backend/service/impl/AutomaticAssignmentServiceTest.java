@@ -49,6 +49,19 @@ class AutomaticAssignmentServiceTest {
     private final Caregiver second = caregiver("second");
     private final Caregiver farther = caregiver("farther");
 
+    @Test
+    void jobsKeepsAssignedVisitVisibleAfterItsScheduledEnd() {
+        var actor = new CustomUserDetails(first.getId(), null, UserRole.CAREGIVER, true, false, null);
+        booking.setStatus(ServiceRequestStatus.ASSIGNED);
+        booking.setRequestedTime(time.minusHours(2));
+        booking.setScheduledEnd(time.minusHours(1));
+        when(caregivers.findByIdAndAccountStatus(first.getId(), AccountStatus.ACTIVE)).thenReturn(Optional.of(first));
+        when(bookings.findByCaregiver_IdAndStatusIn(eq(first.getId()), any(), any()))
+                .thenReturn(new PageImpl<>(List.of(booking)));
+
+        assertThat(service.jobs(actor).scheduled()).extracting(job -> job.id()).containsExactly(booking.getId());
+    }
+
     @BeforeEach
     void setUp() {
         var manager = new Manager();

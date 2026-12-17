@@ -10,6 +10,7 @@ import com.carenest.backend.enums.UserRole;
 import com.carenest.backend.exception.BadRequestException;
 import com.carenest.backend.exception.ConflictException;
 import com.carenest.backend.exception.ForbiddenException;
+import com.carenest.backend.exception.ResourceNotFoundException;
 import com.carenest.backend.repository.CaregiverJobReviewRepository;
 import com.carenest.backend.repository.CaregiverRepository;
 import com.carenest.backend.repository.ServiceRequestRepository;
@@ -18,8 +19,11 @@ import com.carenest.backend.service.JobHistoryService.ReviewInput;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -27,8 +31,8 @@ import static org.mockito.Mockito.*;
 class JobHistoryServiceTest {
     private final ServiceRequestRepository requests = mock(ServiceRequestRepository.class);
     private final CaregiverJobReviewRepository ratings = mock(CaregiverJobReviewRepository.class);
-    private final JobHistoryServiceImpl service =
-            new JobHistoryServiceImpl(requests, ratings, mock(CaregiverRepository.class));
+    private final CaregiverRepository caregivers = mock(CaregiverRepository.class);
+    private final JobHistoryServiceImpl service = new JobHistoryServiceImpl(requests, ratings, caregivers);
     private final CustomUserDetails actor = actor("family", UserRole.FAMILY_MEMBER);
 
     @Test
@@ -59,6 +63,115 @@ class JobHistoryServiceTest {
         assertThatThrownBy(() -> service.history(actor("elder", UserRole.ELDER), 0, 20))
                 .isInstanceOf(ForbiddenException.class);
         verifyNoInteractions(requests, ratings);
+    }
+
+    @Test
+    void caregiverHistoryReturnsStarsWithoutReviewDetails() {
+        var request = booking();
+        request.setId("job");
+        var rating = new CaregiverJobReview();
+        rating.setBookingId("job");
+        rating.setStars((byte) 5);
+        rating.setComment("Private feedback");
+        rating.setReviewedAt(request.getCheckedOutAt());
+        when(requests.jobHistory(eq("caregiver"), eq(false), any(), any(), eq(PageRequest.of(0, 20))))
+                .thenReturn(new PageImpl<>(List.of(request)));
+        when(ratings.findAllById(List.of("job"))).thenReturn(List.of(rating));
+
+        var review = service.history(actor("caregiver", UserRole.CAREGIVER), 0, 20).items().getFirst().review();
+
+        assertThat(review.stars()).isEqualTo(5);
+        assertThat(review.comment()).isNull();
+        assertThat(review.reviewedAt()).isNull();
+        assertThat(review.reviewerName()).isNull();
+    }
+
+    @Test
+    void caregiverRatingListReturnsStarsWithoutReviewDetails() {
+        var caregiver = new Caregiver();
+        caregiver.setFullName("Caregiver");
+        var rating = new CaregiverJobReview();
+        rating.setStars((byte) 5);
+        rating.setComment("Private feedback");
+        rating.setReviewedAt(LocalDateTime.of(2026, 12, 17, 9, 0));
+        var totals = mock(CaregiverJobReviewRepository.Totals.class);
+        when(totals.getTotal()).thenReturn(1L);
+        when(totals.getAverage()).thenReturn(5.0);
+        when(caregivers.findById("caregiver")).thenReturn(Optional.of(caregiver));
+        when(ratings.totals("caregiver")).thenReturn(totals);
+        when(ratings.reviews("caregiver", PageRequest.of(0, 20))).thenReturn(new PageImpl<>(List.of(rating)));
+
+        var review = service.reviews(actor("caregiver", UserRole.CAREGIVER), "caregiver", 0, 20)
+                .reviews().items().getFirst();
+
+        assertThat(review.stars()).isEqualTo(5);
+        assertThat(review.comment()).isNull();
+        assertThat(review.reviewedAt()).isNull();
+        assertThat(review.reviewerName()).isNull();
+    }
+
+    @Test
+    void managerReceivesCommentsFromTheirManagedBookings() {
+        var request = booking();
+        request.setId("job");
+        request.getCaregiver().setFullName("Caregiver");
+        request.getCaregiver().setPhone("0900000150");
+        request.setCheckedInAt(request.getCheckedOutAt().minusMinutes(40));
+        request.setCheckInCategory("LATE");
+        request.setLateCheckInReason("Traffic");
+        request.setCheckOutCategory("ON_TIME");
+        var rating = new CaregiverJobReview();
+        rating.setStars((byte) 2);
+        rating.setComment("Private feedback");
+        when(requests.findManagedReviewedBookings("manager", true, PageRequest.of(0, 20)))
+                .thenReturn(new PageImpl<>(List.of(request)));
+        when(ratings.extractReview(request)).thenReturn(Optional.of(rating));
+
+        var review = service.managedReviews(actor("manager", UserRole.MANAGER), true, 0, 20).items().getFirst();
+
+        assertThat(review.bookingId()).isEqualTo("job");
+        assertThat(review.caregiverName()).isEqualTo("Caregiver");
+        assertThat(review.caregiverPhone()).isEqualTo("0900000150");
+        assertThat(review.stars()).isEqualTo(2);
+        assertThat(review.comment()).isEqualTo("Private feedback");
+        assertThat(review.checkedInAt()).isEqualTo(request.getCheckedInAt());
+        assertThat(review.checkInCategory()).isEqualTo("LATE");
+        assertThat(review.lateCheckInReason()).isEqualTo("Traffic");
+        assertThat(review.checkedOutAt()).isEqualTo(request.getCheckedOutAt());
+        assertThat(review.checkOutCategory()).isEqualTo("ON_TIME");
+        assertThatThrownBy(() -> service.managedReviews(actor("caregiver", UserRole.CAREGIVER), true, 0, 20))
+                .isInstanceOf(ForbiddenException.class);
+        assertThatThrownBy(() -> service.managedReviews(actor, true, 0, 20)).isInstanceOf(ForbiddenException.class);
+        verify(requests).findManagedReviewedBookings("manager", true, PageRequest.of(0, 20));
+        verifyNoMoreInteractions(requests);
+    }
+
+    @Test
+    void managerHandlesScopedLowRatingOnceAndPreservesTheReview() {
+        var manager = actor("manager", UserRole.MANAGER);
+        var request = booking();
+        var rating = new CaregiverJobReview();
+        rating.setStars((byte) 2);
+        rating.setComment("Private feedback");
+        var reviewedAt = request.getCheckedOutAt().plusMinutes(30);
+        rating.setReviewedAt(reviewedAt);
+        when(requests.findManagedReviewedBookingForUpdate("job", "manager")).thenReturn(Optional.of(request));
+        when(ratings.extractReview(request)).thenReturn(Optional.of(rating));
+
+        service.handleReview(manager, "job");
+        var handledAt = rating.getHandledAt();
+        service.handleReview(manager, "job");
+
+        assertThat(handledAt).isNotNull();
+        assertThat(rating.getHandledAt()).isEqualTo(handledAt);
+        assertThat(rating.getStars()).isEqualTo((byte) 2);
+        assertThat(rating.getComment()).isEqualTo("Private feedback");
+        assertThat(rating.getReviewedAt()).isEqualTo(reviewedAt);
+        verify(ratings, times(1)).save(rating);
+        assertThatThrownBy(() -> service.handleReview(actor("other", UserRole.MANAGER), "job"))
+                .isInstanceOf(ResourceNotFoundException.class);
+        rating.setStars((byte) 4);
+        assertThatThrownBy(() -> service.handleReview(manager, "job")).isInstanceOf(ConflictException.class);
     }
 
     @Test

@@ -25,6 +25,8 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.data.domain.PageImpl;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -147,6 +149,39 @@ class CompanionServiceTest {
         verify(alerts).save(argThat(a ->
                 a.getTriggerSource() == AlertTriggerSource.WATCH_SOS
                         && a.getAlertStatus() == AlertStatus.NEW));
+        verifyNoInteractions(geminiClient);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "Mai lúc 8 giờ nhờ người nhắc bà uống thuốc, MEDICATION_REMINDER, Nhắc nhở uống thuốc",
+        "Chiều mai nhờ người qua trò chuyện với ông, COMPANIONSHIP, Đồng hành và trò chuyện",
+        "Sáng mai nhờ người đi dạo cùng bà, TRAVEL_COMPANION, Đồng hành đi dạo và đi chơi"
+    })
+    void voiceBookingCreatesFamilyDraft(String utterance, String code, String serviceName) {
+        var elder = new Elder();
+        elder.setId(ELDER_ID);
+        var family = new FamilyMember();
+        elder.setFamilyMember(family);
+        var catalogService = new CatalogService();
+        catalogService.setName(serviceName);
+        catalogService.setPriceVnd(80000);
+
+        when(sessions.findById(SESSION_ID)).thenReturn(Optional.of(activeSession()));
+        when(settings.findByElderId(ELDER_ID)).thenReturn(Optional.of(defaultSetting()));
+        when(voices.findById(VOICE_ID)).thenReturn(Optional.of(defaultVoice()));
+        when(templates.findById(TEMPLATE_ID)).thenReturn(Optional.of(defaultTemplate()));
+        when(elders.findById(ELDER_ID)).thenReturn(Optional.of(elder));
+        when(catalogServices.resolveRequestService(any())).thenCallRealMethod();
+        when(catalogServices.findByCodeAndActiveTrue(code)).thenReturn(Optional.of(catalogService));
+
+        service.processVoiceTurn(familyActor(), SESSION_ID, new byte[0], utterance, false);
+
+        verify(serviceRequests).save(argThat(draft ->
+                draft.getStatus() == ServiceRequestStatus.DRAFT_WAITING_FAMILY
+                        && draft.getFamilyMember() == family
+                        && draft.getCatalogService() == catalogService
+                        && serviceName.equals(draft.getServiceName())));
         verifyNoInteractions(geminiClient);
     }
 

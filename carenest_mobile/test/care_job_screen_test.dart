@@ -14,7 +14,7 @@ class _CareClient extends ApiClient {
     'status': 'IN_PROGRESS',
     'startsAt': '2030-01-01T08:00:00',
     'endsAt': '2030-01-01T10:00:00',
-    'serverTime': '2030-01-01T09:00:00',
+    'serverTime': '2030-01-01T10:30:00',
     'checkedInAt': '2030-01-01T08:00:00',
     'progress': 'Đã ghi tiến độ',
   };
@@ -29,13 +29,13 @@ class _CareClient extends ApiClient {
     return {
       ...await get(path),
       'status': 'COMPLETED',
-      'checkedOutAt': '2030-01-01T09:00:00',
+      'checkedOutAt': '2030-01-01T10:30:00',
     };
   }
 }
 
 void main() {
-  testWidgets('early checkout submits the completed report in one request', (
+  testWidgets('checkout after the start submits the reason with the report', (
     tester,
   ) async {
     final client = _CareClient();
@@ -76,10 +76,14 @@ void main() {
     await tester.ensureVisible(summary);
     await tester.enterText(summary, 'Buổi chăm sóc ổn định');
     await choose('Sự cố bất thường *', 'Không');
-    final reason = find.widgetWithText(TextFormField, 'Lý do check-out sớm *');
-    await tester.ensureVisible(reason);
-    await tester.enterText(reason, 'Gia đình đón sớm');
+    final reason = find.widgetWithText(TextFormField, 'Lý do check-out *');
     final submit = find.text('Gửi báo cáo và Check-out');
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(client.report, isNull);
+    await tester.ensureVisible(reason);
+    await tester.enterText(reason, 'Gia đình đón muộn');
     await tester.ensureVisible(submit);
     await tester.tap(submit);
     await tester.pumpAndSettle();
@@ -90,7 +94,7 @@ void main() {
       'summary': 'Buổi chăm sóc ổn định',
       'incident': false,
       'familyNotes': '',
-      'earlyReason': 'Gia đình đón sớm',
+      'reason': 'Gia đình đón muộn',
     });
     expect(find.textContaining('Đã gửi báo cáo'), findsOneWidget);
   });

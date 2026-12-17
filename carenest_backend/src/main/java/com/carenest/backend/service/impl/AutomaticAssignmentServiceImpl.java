@@ -137,8 +137,6 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
         var scheduled = requests.findByCaregiver_IdAndStatusIn(actor.id(), List.of(ServiceRequestStatus.ASSIGNED, ServiceRequestStatus.IN_PROGRESS),
                 Pageable.unpaged(org.springframework.data.domain.Sort.by("requestedTime", "id")))
                 .stream().filter(request -> request.getPaidAt() != null)
-                .filter(request -> request.getStatus() == ServiceRequestStatus.IN_PROGRESS
-                        || request.getScheduledEnd() == null || request.getScheduledEnd().isAfter(time))
                 .map(request -> caregiverJob(request.getId(), request, State.ACCEPTED, null, true))
                 .toList();
         return new CaregiverJobs(pending, scheduled);

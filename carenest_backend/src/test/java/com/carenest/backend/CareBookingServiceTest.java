@@ -2,6 +2,7 @@ package com.carenest.backend;
 
 import com.carenest.backend.entity.BookingPaymentAttempt;
 import com.carenest.backend.entity.BookingPaymentAttempt.Status;
+import com.carenest.backend.entity.Caregiver;
 import com.carenest.backend.entity.CatalogService;
 import com.carenest.backend.entity.Elder;
 import com.carenest.backend.entity.FamilyMember;
@@ -22,6 +23,7 @@ import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.CareBookingService.Confirmation;
 import com.carenest.backend.service.CareBookingService.DemoOutcome;
 import com.carenest.backend.service.impl.CareBookingServiceImpl;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -83,6 +85,33 @@ class CareBookingServiceTest {
     }
 
     @Test
+    void familyReadsActualVisitTimesAndCanReviewOnlyAfterCheckout() {
+        when(requests.findByIdAndFamilyMember_IdAndElder_FamilyMember_Id("request", "family", "family"))
+                .thenReturn(Optional.of(request));
+        var checkIn = start.plusMinutes(2);
+        var checkOut = start.plusMinutes(32);
+        request.setPaidAt(start.minusDays(1));
+        request.setCaregiver(new Caregiver());
+        request.setStatus(ServiceRequestStatus.IN_PROGRESS);
+        request.setCheckedInAt(checkIn);
+        var report = new ObjectMapper().createObjectNode().put("summary", "Completed");
+        request.setCareReport(report);
+
+        var inProgress = service.read(actor, "request");
+        assertThat(inProgress.checkedInAt()).isEqualTo(checkIn);
+        assertThat(inProgress.checkedOutAt()).isNull();
+        assertThat(inProgress.reviewable()).isFalse();
+        assertThat(inProgress.careReport()).isNull();
+
+        request.setStatus(ServiceRequestStatus.COMPLETED);
+        request.setCheckedOutAt(checkOut);
+        var completed = service.read(actor, "request");
+        assertThat(completed.checkedOutAt()).isEqualTo(checkOut);
+        assertThat(completed.reviewable()).isTrue();
+        assertThat(completed.careReport()).isEqualTo(report);
+    }
+
+    @Test
     void failsRetriesAndPaysOnlyOnce() {
         var input = new Confirmation("catalog", 0, 60000, 30, start, "Địa chỉ mẫu");
         var first = service.confirm(actor, "request", input);
@@ -111,6 +140,7 @@ class CareBookingServiceTest {
 
     @Test
     void createsAnotherBookingOnlyForALinkedElder() {
+        request.getElder().setHomeAddress("Địa chỉ hồ sơ");
         var input = new Confirmation("catalog", 0, 60000, 30, start, "Địa chỉ mẫu");
         assertThatThrownBy(() -> service.create(actor, "unlinked", input))
                 .isInstanceOf(ResourceNotFoundException.class);
@@ -127,8 +157,22 @@ class CareBookingServiceTest {
 
         var booking = service.create(actor, "elder", input);
         assertThat(booking.id()).isEqualTo("new-booking");
+        assertThat(booking.address()).isEqualTo("Địa chỉ mẫu");
         assertThat(booking.payment().status()).isEqualTo(Status.PENDING);
         assertThat(booking.paidAt()).isNull();
+    }
+
+    @Test
+    void confirmsOlderVoiceDraftUsingElderHomeAddress() {
+        request.getElder().setHomeAddress("Địa chỉ hồ sơ");
+        request.setElderVoiceTranscript("Đặt dịch vụ ăn uống");
+        var input = new Confirmation("catalog", 0, 60000, 30, start, "Địa chỉ khác");
+
+        var booking = service.confirm(actor, "request", input);
+        assertThat(booking.address()).isEqualTo("Địa chỉ hồ sơ");
+        assertThat(request.getServiceAddress()).isEqualTo("Địa chỉ hồ sơ");
+        request.getElder().setHomeAddress("Địa chỉ hồ sơ mới");
+        assertThat(service.confirm(actor, "request", input).address()).isEqualTo("Địa chỉ hồ sơ");
     }
 
     @Test
