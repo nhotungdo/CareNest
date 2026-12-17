@@ -1,5 +1,6 @@
 package com.carenest.backend;
 
+import com.carenest.backend.dto.LocationPoint;
 import com.carenest.backend.entity.BookingPaymentAttempt;
 import com.carenest.backend.entity.BookingPaymentAttempt.Status;
 import com.carenest.backend.entity.Caregiver;
@@ -23,6 +24,7 @@ import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.CareBookingService.Confirmation;
 import com.carenest.backend.service.CareBookingService.DemoOutcome;
 import com.carenest.backend.service.impl.CareBookingServiceImpl;
+import com.carenest.backend.service.impl.CareLocationStore;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -44,8 +46,10 @@ class CareBookingServiceTest {
     private final MockEnvironment environment = new MockEnvironment();
     private final ElderRepository elders = mock(ElderRepository.class);
     private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+    private final CareLocationStore careLocations = mock(CareLocationStore.class);
+    private final LocationPoint point = new LocationPoint(21.0, 105.8);
     private final CareBookingServiceImpl service =
-            new CareBookingServiceImpl(requests, catalog, payments, environment, elders, events);
+            new CareBookingServiceImpl(requests, catalog, payments, environment, elders, events, careLocations);
     private final CustomUserDetails actor = new CustomUserDetails("family", "000", UserRole.FAMILY_MEMBER, true, false, null);
     private final ServiceRequest request = new ServiceRequest();
     private final CatalogService option = new CatalogService();
@@ -58,6 +62,7 @@ class CareBookingServiceTest {
         var family = new FamilyMember();
         family.setId("family");
         var elder = new Elder();
+        elder.setId("elder");
         elder.setFamilyMember(family);
         elder.setManagedByManager(new Manager());
         request.setId("request");
@@ -113,7 +118,8 @@ class CareBookingServiceTest {
 
     @Test
     void failsRetriesAndPaysOnlyOnce() {
-        var input = new Confirmation("catalog", 0, 60000, 30, start, "Địa chỉ mẫu");
+        var input = new Confirmation("catalog", 0, 60000, 30, start, "Địa chỉ mẫu", point);
+        when(careLocations.read(CareLocationStore.BOOKING, "request", "Địa chỉ mẫu")).thenReturn(point);
         var first = service.confirm(actor, "request", input);
         assertThat(first.payment().status()).isEqualTo(Status.PENDING);
         assertThat(first.endsAt()).isEqualTo(start.plusMinutes(30));
@@ -141,7 +147,7 @@ class CareBookingServiceTest {
     @Test
     void createsAnotherBookingOnlyForALinkedElder() {
         request.getElder().setHomeAddress("Địa chỉ hồ sơ");
-        var input = new Confirmation("catalog", 0, 60000, 30, start, "Địa chỉ mẫu");
+        var input = new Confirmation("catalog", 0, 60000, 30, start, "Địa chỉ mẫu", point);
         assertThatThrownBy(() -> service.create(actor, "unlinked", input))
                 .isInstanceOf(ResourceNotFoundException.class);
         when(elders.findByIdAndFamilyMember_Id("elder", "family")).thenReturn(Optional.of(request.getElder()));
@@ -156,6 +162,7 @@ class CareBookingServiceTest {
         }).when(requests).saveAndFlush(any(ServiceRequest.class));
 
         var booking = service.create(actor, "elder", input);
+        verify(careLocations).save(CareLocationStore.BOOKING, "new-booking", "Địa chỉ mẫu", point);
         assertThat(booking.id()).isEqualTo("new-booking");
         assertThat(booking.address()).isEqualTo("Địa chỉ mẫu");
         assertThat(booking.payment().status()).isEqualTo(Status.PENDING);
@@ -166,22 +173,33 @@ class CareBookingServiceTest {
     void confirmsOlderVoiceDraftUsingElderHomeAddress() {
         request.getElder().setHomeAddress("Địa chỉ hồ sơ");
         request.setElderVoiceTranscript("Đặt dịch vụ ăn uống");
-        var input = new Confirmation("catalog", 0, 60000, 30, start, "Địa chỉ khác");
+        var input = new Confirmation("catalog", 0, 60000, 30, start, "Địa chỉ khác", null);
+        when(careLocations.read(CareLocationStore.HOME, "elder", "Địa chỉ hồ sơ")).thenReturn(point);
 
         var booking = service.confirm(actor, "request", input);
         assertThat(booking.address()).isEqualTo("Địa chỉ hồ sơ");
         assertThat(request.getServiceAddress()).isEqualTo("Địa chỉ hồ sơ");
+        verify(careLocations).save(CareLocationStore.BOOKING, "request", "Địa chỉ hồ sơ", point);
         request.getElder().setHomeAddress("Địa chỉ hồ sơ mới");
         assertThat(service.confirm(actor, "request", input).address()).isEqualTo("Địa chỉ hồ sơ");
     }
 
     @Test
+    void requiresAPointBeforeCreatingThePaymentAttempt() {
+        var input = new Confirmation("catalog", 0, 60000, 30, start, "Địa chỉ mẫu", null);
+        assertThatThrownBy(() -> service.confirm(actor, "request", input))
+                .isInstanceOf(BadRequestException.class);
+        verify(requests, never()).saveAndFlush(any(ServiceRequest.class));
+        verify(payments, never()).save(any(BookingPaymentAttempt.class));
+    }
+
+    @Test
     void rejectsChangesToTheApprovedServiceOrStart() {
         assertThatThrownBy(() -> service.confirm(actor, "request",
-                new Confirmation("other", 0, 60000, 30, start, "Địa chỉ mẫu")))
+                new Confirmation("other", 0, 60000, 30, start, "Địa chỉ mẫu", null)))
                 .isInstanceOf(ConflictException.class);
         assertThatThrownBy(() -> service.confirm(actor, "request",
-                new Confirmation("catalog", 0, 60000, 30, start.plusHours(1), "Địa chỉ mẫu")))
+                new Confirmation("catalog", 0, 60000, 30, start.plusHours(1), "Địa chỉ mẫu", null)))
                 .isInstanceOf(ConflictException.class);
         assertThat(history).isEmpty();
     }
@@ -190,7 +208,7 @@ class CareBookingServiceTest {
     void rejectsABookingLessThanTwoHoursAway() {
         var soon = LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh")).plusMinutes(119);
         request.setRequestedTime(soon);
-        var input = new Confirmation("catalog", 0, 60000, 30, soon, "Home address");
+        var input = new Confirmation("catalog", 0, 60000, 30, soon, "Home address", null);
         assertThatThrownBy(() -> service.confirm(actor, "request", input)).isInstanceOf(BadRequestException.class);
         when(elders.findByIdAndFamilyMember_Id("elder", "family")).thenReturn(Optional.of(request.getElder()));
         assertThatThrownBy(() -> service.create(actor, "elder", input)).isInstanceOf(BadRequestException.class);
@@ -199,7 +217,7 @@ class CareBookingServiceTest {
 
     @Test
     void blocksChangedQuoteAndOtherFamilyAndProduction() {
-        var input = new Confirmation("catalog", 0, 60000, 30, start, "Địa chỉ mẫu");
+        var input = new Confirmation("catalog", 0, 60000, 30, start, "Địa chỉ mẫu", null);
         option.setPriceVnd(80000);
         assertThatThrownBy(() -> service.confirm(actor, "request", input)).isInstanceOf(ConflictException.class);
         var other = new CustomUserDetails("other", "000", UserRole.FAMILY_MEMBER, true, false, null);

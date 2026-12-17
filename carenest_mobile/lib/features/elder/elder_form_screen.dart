@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:carenest_mobile/shared/widgets/care_location_picker.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/constants/app_text_styles.dart';
@@ -29,6 +31,8 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
   late final TextEditingController _dobCtrl;
   late final TextEditingController _relationshipCtrl;
   late final TextEditingController _addressCtrl;
+  LatLng? _homePoint;
+  bool _homePointChanged = false;
   late final TextEditingController _emergencyPhoneCtrl;
   late final TextEditingController _elderPhoneCtrl;
   late final TextEditingController _medicalNotesCtrl;
@@ -53,6 +57,7 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
       text: e?.relationshipWithFamily ?? 'Mẹ ruột',
     );
     _addressCtrl = TextEditingController(text: e?.homeAddress ?? '');
+    _homePoint = carePointFromJson(e?.homePoint);
     _emergencyPhoneCtrl = TextEditingController(
       text: e?.localEmergencyPhone ??
           e?.phone ??
@@ -125,8 +130,11 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
           ? 'Người giám hộ'
           : _relationshipCtrl.text.trim(),
       'homeAddress': _addressCtrl.text.trim(),
-      'localEmergencyPhone':
-          _emergencyPhoneCtrl.text.replaceAll(RegExp(r'\s+'), '').trim(),
+      if (_homePointChanged && _homePoint != null)
+        'homePoint': carePointJson(_homePoint!),
+      'localEmergencyPhone': _emergencyPhoneCtrl.text
+          .replaceAll(RegExp(r'\s+'), '')
+          .trim(),
       if (cleanElderPhone.isNotEmpty)
         'phone': cleanElderPhone
       else if (_isEditing)
@@ -375,6 +383,11 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
                           const SizedBox(height: 6),
                           TextFormField(
                             controller: _addressCtrl,
+                            onChanged: (_) {
+                              if (_homePoint != null) {
+                                setState(() => _homePoint = null);
+                              }
+                            },
                             textInputAction: TextInputAction.next,
                             style: AppTextStyles.inputText,
                             decoration: buildAuthInputDecoration(
@@ -384,8 +397,18 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
                             ),
                             validator: (String? v) =>
                                 (v == null || v.trim().isEmpty)
-                                    ? 'Vui lòng nhập địa chỉ nhà'
-                                    : null,
+                                ? 'Vui lòng nhập địa chỉ nhà'
+                                : null,
+                          ),
+                          CareLocationButton(
+                            address: _addressCtrl,
+                            point: _homePoint,
+                            onConfirmed: _saving
+                                ? null
+                                : (point) => setState(() {
+                                    _homePoint = point;
+                                    _homePointChanged = true;
+                                  }),
                           ),
                         ],
                       ),

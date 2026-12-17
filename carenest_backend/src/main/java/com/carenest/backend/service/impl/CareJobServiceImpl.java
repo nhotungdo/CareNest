@@ -92,8 +92,8 @@ public class CareJobServiceImpl implements CareJobService {
             }
             double meters = AutomaticAssignmentServiceImpl.distanceKm(
                     latitude, longitude, location.latitude(), location.longitude()) * 1000;
-            if (meters > 50) {
-                throw new ConflictException("Bạn đang ngoài bán kính 50 m của địa điểm chăm sóc.");
+            if (meters > 100) {
+                throw new ConflictException("Bạn đang ngoài bán kính 100 m của địa điểm chăm sóc.");
             }
         } catch (JsonProcessingException error) {
             throw missingCheckInPoint();

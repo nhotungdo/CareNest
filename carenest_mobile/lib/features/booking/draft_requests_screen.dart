@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/network/api_client.dart';
 import 'package:carenest_mobile/features/booking/care_booking_screen.dart';
+
+import 'booking_time.dart';
 import 'package:flutter/material.dart';
 
 const _path = '/service-requests';
@@ -35,8 +39,9 @@ String _serviceDetails(Map<String, dynamic> request) {
 }
 
 class DraftRequestsScreen extends StatefulWidget {
-  const DraftRequestsScreen({super.key, this.client});
+  const DraftRequestsScreen({super.key, this.client, this.initialElderId});
   final ApiClient? client;
+  final String? initialElderId;
 
   @override
   State<DraftRequestsScreen> createState() => _DraftRequestsScreenState();
@@ -74,7 +79,10 @@ class _DraftRequestsScreenState extends State<DraftRequestsScreen> {
           onPressed: () async {
             await Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => CareBookingScreen(client: _client),
+                builder: (_) => CareBookingScreen(
+                  client: _client,
+                  initialElderId: widget.initialElderId,
+                ),
               ),
             );
             if (mounted) _reload(0);
@@ -181,12 +189,57 @@ class _DraftDetailState extends State<_DraftDetail> {
   late Future<Map<String, dynamic>> _data = _fetch();
   bool _saving = false;
   String? _message;
+  DateTime? _newStart;
+  Timer? _approvalTimer;
 
-  Future<Map<String, dynamic>> _fetch() =>
-      widget.client.get('$_path/${Uri.encodeComponent(widget.id)}');
+  @override
+  void dispose() {
+    _approvalTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<Map<String, dynamic>> _fetch() async {
+    final draft = await widget.client.get(
+      '$_path/${Uri.encodeComponent(widget.id)}',
+    );
+    if (mounted && draft['status'] == _pending) {
+      _watchApprovalDeadline(_startsAt(draft));
+    }
+    return draft;
+  }
+
+  DateTime? _startsAt(Map<String, dynamic> draft) =>
+      _newStart ?? DateTime.tryParse(draft['requestedTime']?.toString() ?? '');
+
+  void _watchApprovalDeadline(DateTime? startsAt) {
+    _approvalTimer?.cancel();
+    if (startsAt == null) return;
+    final remaining = startsAt
+        .subtract(minimumBookingNotice)
+        .difference(DateTime.now());
+    if (remaining > Duration.zero) {
+      _approvalTimer = Timer(remaining + const Duration(milliseconds: 1), () {
+        if (mounted) setState(() {});
+      });
+    }
+  }
+
+  Future<void> _changeTime(Map<String, dynamic> draft) async {
+    final selected = await pickBookingTime(context, _startsAt(draft));
+    if (selected == null || !mounted) return;
+    setState(() {
+      _newStart = selected;
+      _message = null;
+    });
+    _watchApprovalDeadline(selected);
+  }
 
   Future<void> _decide(Map<String, dynamic> draft, bool approve) async {
     if (_saving) return;
+    if (approve && !canConfirmBookingAt(_startsAt(draft))) {
+      setState(() {});
+      return;
+    }
     String? reason;
     if (!approve) {
       final formKey = GlobalKey<FormState>();
@@ -235,6 +288,8 @@ class _DraftDetailState extends State<_DraftDetail> {
           'version': draft['version'],
           'decision': approve ? 'APPROVE' : 'REJECT',
           'reason': ?reason,
+          if (approve && _newStart != null)
+            'startsAt': _newStart!.toIso8601String(),
         },
       );
       if (!mounted) return;
@@ -260,6 +315,7 @@ class _DraftDetailState extends State<_DraftDetail> {
       } else if (error.statusCode == 409) {
         setState(() {
           _message = 'Yêu cầu đã thay đổi. Vui lòng xem lại nội dung mới.';
+          _newStart = null;
           _data = _fetch();
         });
       } else {
@@ -307,13 +363,38 @@ class _DraftDetailState extends State<_DraftDetail> {
             );
           }
           final draft = snapshot.requireData;
+          final pending = draft['status'] == _pending;
+          final canApprove = canConfirmBookingAt(_startsAt(draft));
           return Column(
             children: [
               Expanded(
                 child: ListView(
                   padding: const EdgeInsets.all(16),
                   children: [
-                    _RequestCard(request: draft),
+                    _RequestCard(
+                      request: {
+                        ...draft,
+                        if (_newStart != null && pending)
+                          'requestedTime': _newStart!.toIso8601String(),
+                      },
+                    ),
+                    if (pending) ...[
+                      const SizedBox(height: 12),
+                      if (!canApprove)
+                        const _ReviewNotice(
+                          title: 'Cần đổi giờ thực hiện',
+                          message: bookingNoticeMessage,
+                          tone: AppColors.warning,
+                        ),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: OutlinedButton.icon(
+                          onPressed: _saving ? null : () => _changeTime(draft),
+                          icon: const Icon(Icons.calendar_month_outlined),
+                          label: const Text('Đổi giờ'),
+                        ),
+                      ),
+                    ],
                     if (draft['rejectionReason'] != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 12),
@@ -379,7 +460,7 @@ class _DraftDetailState extends State<_DraftDetail> {
                             style: FilledButton.styleFrom(
                               backgroundColor: AppColors.primary,
                             ),
-                            onPressed: _saving
+                            onPressed: _saving || !canApprove
                                 ? null
                                 : () => _decide(draft, true),
                             child: Text(

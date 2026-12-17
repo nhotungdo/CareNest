@@ -5,13 +5,15 @@ import 'package:flutter_test/flutter_test.dart';
 
 class _DraftClient extends ApiClient {
   int version = 0;
+  DateTime requestedTime = DateTime.now().add(const Duration(days: 3));
+  String? changedStart;
   final submittedVersions = <int>[];
 
   Map<String, dynamic> get draft => {
     'id': 'request-1',
     'serviceName': version == 0 ? 'Hỗ trợ ăn uống' : 'Chuẩn bị bữa ăn',
     'elderName': 'Người cao tuổi mẫu',
-    'requestedTime': '2026-12-20T09:00:00',
+    'requestedTime': requestedTime.toIso8601String(),
     'status': 'DRAFT_WAITING_FAMILY',
     'version': version,
   };
@@ -21,7 +23,7 @@ class _DraftClient extends ApiClient {
     if (path.endsWith('/booking')) {
       return {
         ...draft,
-        'startsAt': '2026-12-20T09:00:00',
+        'startsAt': requestedTime.toIso8601String(),
         'address': 'Địa chỉ thử nghiệm',
         'demoEnabled': true,
         'confirmed': false,
@@ -60,11 +62,49 @@ class _DraftClient extends ApiClient {
     if (submitted != version) {
       throw const ApiException(statusCode: 409, message: 'Stale');
     }
+    changedStart = body['startsAt'] as String?;
+    if (changedStart != null) requestedTime = DateTime.parse(changedStart!);
     return {...draft, 'status': 'FAMILY_APPROVED'};
   }
 }
 
 void main() {
+  testWidgets('short-notice draft needs a new time before approval', (
+    tester,
+  ) async {
+    final client = _DraftClient()
+      ..requestedTime = DateTime.now().add(const Duration(hours: 1));
+    addTearDown(client.close);
+    await tester.pumpWidget(
+      MaterialApp(home: DraftRequestsScreen(client: client)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hỗ trợ ăn uống'));
+    await tester.pumpAndSettle();
+
+    final approve = find.widgetWithText(FilledButton, 'Duyệt yêu cầu');
+    expect(tester.widget<FilledButton>(approve).onPressed, isNull);
+    expect(find.textContaining('ít nhất 2 giờ'), findsOneWidget);
+    await tester.tap(find.text('Đổi giờ'));
+    await tester.pumpAndSettle();
+    final dateContext = tester.element(find.byType(DatePickerDialog));
+    await tester.tap(
+      find.text(MaterialLocalizations.of(dateContext).okButtonLabel).last,
+    );
+    await tester.pumpAndSettle();
+    final timeContext = tester.element(find.byType(TimePickerDialog));
+    await tester.tap(
+      find.text(MaterialLocalizations.of(timeContext).okButtonLabel).last,
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<FilledButton>(approve).onPressed, isNotNull);
+    await tester.tap(approve);
+    await tester.pumpAndSettle();
+    expect(client.changedStart, isNotNull);
+    expect(find.text('Xác nhận đặt dịch vụ'), findsOneWidget);
+  });
+
   testWidgets(
     'reloads a stale draft before approving and hands off after save',
     (tester) async {

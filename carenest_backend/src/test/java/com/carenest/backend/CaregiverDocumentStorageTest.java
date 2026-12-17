@@ -12,6 +12,7 @@ import com.carenest.backend.repository.ManagerRepository;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.impl.CaregiverDocumentStorage;
 import com.carenest.backend.service.impl.CaregiverProfileServiceImpl;
+import com.carenest.backend.service.impl.CareLocationStore;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -38,7 +39,7 @@ class CaregiverDocumentStorageTest {
     private final CaregiverDocRepository documents = mock(CaregiverDocRepository.class);
     private final CaregiverDocumentStorage storage = mock(CaregiverDocumentStorage.class);
     private final CaregiverProfileServiceImpl service = new CaregiverProfileServiceImpl(
-            caregivers, documents, mock(ManagerRepository.class), new ObjectMapper(), storage);
+            caregivers, documents, mock(ManagerRepository.class), new ObjectMapper(), storage, mock(CareLocationStore.class));
     private final CustomUserDetails owner = new CustomUserDetails(
             "caregiver", "000", UserRole.CAREGIVER, true, false, null);
     private final byte[] pdf = "%PDF-example".getBytes(StandardCharsets.UTF_8);

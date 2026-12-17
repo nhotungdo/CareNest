@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/network/carenest_session.dart';
 import 'package:carenest_mobile/core/routes/app_routes.dart';
-import 'package:carenest_mobile/features/booking/booking_screen.dart';
+import 'package:carenest_mobile/features/booking/draft_requests_screen.dart';
 import 'package:carenest_mobile/features/camera/camera_screen.dart';
 import 'package:carenest_mobile/features/elder/elder_list_screen.dart';
 import 'package:carenest_mobile/features/elder/elder_profile_model.dart';
@@ -409,8 +409,9 @@ class ProfileScreen extends StatelessWidget {
                             onTap: () {
                               Navigator.of(context).push(
                                 MaterialPageRoute<void>(
-                                  builder: (_) =>
-                                      BookingScreen(elderName: elderName),
+                                  builder: (_) => DraftRequestsScreen(
+                                    initialElderId: activeElder?.id,
+                                  ),
                                 ),
                               );
                             },

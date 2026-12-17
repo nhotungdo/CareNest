@@ -1,5 +1,6 @@
 package com.carenest.backend.dto.request;
 
+import com.carenest.backend.dto.LocationPoint;
 import com.carenest.backend.enums.Gender;
 import com.carenest.backend.enums.UserRole;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -43,12 +44,12 @@ public record RegisterRequest(
         @Size(max = 72) String secondaryGuardianPassword,
         @Size(max = 50) String secondaryGuardianRelationship,
         @Pattern(regexp = "^(|0\\d{9})$", message = "Số điện thoại người cao tuổi phải bắt đầu bằng số 0 và gồm 10 chữ số")
-        String elderPhone) {
+        String elderPhone, LocationPoint elderHomePoint) {
 
     public RegisterRequest(String fullName, String phone, String password, UserRole accountType, String otpCode) {
         this(fullName, phone, password, accountType, otpCode,
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null);
+                null, null, null, null, null, null);
     }
 
     @Override
