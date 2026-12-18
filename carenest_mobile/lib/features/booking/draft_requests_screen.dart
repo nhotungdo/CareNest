@@ -25,6 +25,8 @@ String _status(Object? status) => switch (status) {
   'ASSIGNED' => 'Đã phân công',
   'IN_PROGRESS' => 'Đang chăm sóc',
   'COMPLETED' => 'Đã hoàn thành',
+  'NOT_PERFORMED' => 'Quá hạn thanh toán',
+  'CANCELLED' => 'Đã hủy',
   _ => 'Đang cập nhật',
 };
 

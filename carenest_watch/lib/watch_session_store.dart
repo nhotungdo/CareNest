@@ -64,4 +64,30 @@ class WatchSessionStore {
       await _channel.invokeMethod<void>('clearSession');
     } catch (_) {}
   }
+
+  /// Đọc URL Backend đã lưu riêng trên đồng hồ (không bị xóa khi đăng xuất).
+  Future<String?> loadServerUrl() async {
+    try {
+      final Object? raw = await _channel.invokeMethod<Object?>('loadServerUrl');
+      if (raw is String) {
+        final String trimmed = raw.trim();
+        return trimmed.isEmpty ? null : trimmed;
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Lưu URL Backend tùy chỉnh vào SharedPreferences để dùng cho các lần mở app sau.
+  Future<void> saveServerUrl(String serverUrl) async {
+    try {
+      await _channel.invokeMethod<void>(
+        'saveServerUrl',
+        <String, dynamic>{'serverUrl': serverUrl.trim()},
+      );
+    } catch (_) {}
+  }
+
+  Future<void> clearServerUrl() => saveServerUrl('');
 }

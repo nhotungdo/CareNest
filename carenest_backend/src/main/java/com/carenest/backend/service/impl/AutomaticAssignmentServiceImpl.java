@@ -219,6 +219,7 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
             request.setMatchingState(MatchingState.CONFIRMED);
             request.setMatchingReason(null);
             request.setMatchingNextAt(null);
+            request.setWatchRejectionSeenAt(null);
         } else {
             complete(offer, accept ? State.UNAVAILABLE : State.REJECTED, time);
             if (pending(request).isEmpty()) {
@@ -261,9 +262,7 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
             }
         }
         Map<String, Coordinates> coordinates = new HashMap<>();
-        var point = careLocations.read(CareLocationStore.BOOKING, request.getId(), request.getServiceAddress());
-        var destination = point == null ? locate(request.getServiceAddress(), coordinates)
-                : new Coordinates(point.latitude(), point.longitude(), false);
+        var destination = resolveDestination(request, coordinates);
         List<Ranked> candidates = destination == null ? List.of()
                 : caregivers.findByRecruitmentStatus(RecruitmentStatus.APPROVED, Pageable.unpaged()).stream()
                     .filter(c -> !attempted.contains(c.getId()) && eligible(c, request))
@@ -351,6 +350,7 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
         request.setMatchingReason("MATCHING_DEADLINE_REACHED");
         request.setMatchingFailedAt(time);
         request.setMatchingNextAt(null);
+        request.setWatchRejectionSeenAt(null);
     }
 
     private void pauseForManager(ServiceRequest request, LocalDateTime time, String reason) {
@@ -376,6 +376,25 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
         int years = caregiver.getExperienceYears() == null ? 0 : caregiver.getExperienceYears();
         return new Ranked(caregiver, preference ? 40 : 0, specialty, Math.clamp(years, 0, 5) * 2,
                 distancePoints(km), km, km != null && (origin.approximate() || destination.approximate()));
+    }
+
+    private Coordinates resolveDestination(ServiceRequest request, Map<String, Coordinates> coordinates) {
+        var point = careLocations.read(CareLocationStore.BOOKING, request.getId(), request.getServiceAddress());
+        if (point != null) {
+            return new Coordinates(point.latitude(), point.longitude(), false);
+        }
+        var located = locate(request.getServiceAddress(), coordinates);
+        if (located != null) {
+            return located;
+        }
+        if (request.getElder() != null) {
+            var homePoint = careLocations.read(CareLocationStore.HOME, request.getElder().getId(),
+                    request.getElder().getHomeAddress());
+            if (homePoint != null) {
+                return new Coordinates(homePoint.latitude(), homePoint.longitude(), false);
+            }
+        }
+        return null;
     }
 
     private Coordinates locate(String address, Map<String, Coordinates> cache) {

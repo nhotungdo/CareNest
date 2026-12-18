@@ -111,6 +111,29 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, 
     List<ServiceRequest> findTop10ByElder_IdAndStatusAndFamilyRejectionReasonIsNotNullAndWatchRejectionSeenAtIsNullOrderByFamilyDecidedAtAsc(
             String elderId, ServiceRequestStatus status);
 
+    @Query("""
+            select r from ServiceRequest r
+            where r.elder.id = :elderId
+              and r.watchRejectionSeenAt is null
+              and (r.matchingState = com.carenest.backend.entity.ServiceRequest.MatchingState.MATCHING_FAILED
+                   or (r.status = com.carenest.backend.enums.ServiceRequestStatus.NOT_PERFORMED
+                       and r.matchingReason = 'PAYMENT_TIMEOUT_FOR_MATCHING'))
+            order by coalesce(r.matchingFailedAt, r.requestedTime) asc, r.id asc
+            """)
+    List<ServiceRequest> findWatchStaffBusyNotices(@Param("elderId") String elderId, Pageable page);
+
+    @Query("""
+            select r from ServiceRequest r
+            where r.elder.id = :elderId
+              and r.watchRejectionSeenAt is null
+              and (r.status = com.carenest.backend.enums.ServiceRequestStatus.ASSIGNED
+                   or (r.status = com.carenest.backend.enums.ServiceRequestStatus.FAMILY_APPROVED
+                       and r.paidAt is not null
+                       and r.matchingState <> com.carenest.backend.entity.ServiceRequest.MatchingState.MATCHING_FAILED))
+            order by coalesce(r.assignedAt, r.paidAt, r.requestedTime) asc, r.id asc
+            """)
+    List<ServiceRequest> findWatchBookingProgressNotices(@Param("elderId") String elderId, Pageable page);
+
     String DRAFT_END = """
             coalesce(r.scheduledEnd, timestampadd(minute,
                 (select c.durationMinutes from CatalogService c where c = r.catalogService),
@@ -136,6 +159,22 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, 
                      r.requestedTime asc
             """)
     Page<ServiceRequest> findForGuardianReview(String familyId, LocalDateTime now, Pageable page);
+
+    @Query("""
+            select r from ServiceRequest r
+            where r.status = DRAFT_WAITING_FAMILY
+              and (r.scheduledEnd is not null or r.catalogService is not null)
+              and
+            """ + DRAFT_END + " <= :now")
+    List<ServiceRequest> findExpiredDrafts(@Param("now") LocalDateTime now, Pageable page);
+
+    @Query("""
+            select r from ServiceRequest r
+            where r.status = FAMILY_APPROVED
+              and r.paidAt is null
+              and r.requestedTime <= :matchingCutoff
+            """)
+    List<ServiceRequest> findOverdueUnpaidApproved(@Param("matchingCutoff") LocalDateTime matchingCutoff, Pageable page);
 
     @Modifying
     @Query("delete from ServiceRequest r where r.status = DRAFT_WAITING_FAMILY and "

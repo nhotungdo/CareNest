@@ -12,6 +12,7 @@ import 'package:carenest_watch/watch_session_store.dart';
 
 class _InMemorySessionStore extends WatchSessionStore {
   WatchStoredSession? saved;
+  String? savedServerUrl;
 
   @override
   Future<WatchStoredSession?> load() async => saved;
@@ -25,11 +26,24 @@ class _InMemorySessionStore extends WatchSessionStore {
   Future<void> clear() async {
     saved = null;
   }
+
+  @override
+  Future<String?> loadServerUrl() async => savedServerUrl;
+
+  @override
+  Future<void> saveServerUrl(String serverUrl) async {
+    final String trimmed = serverUrl.trim();
+    savedServerUrl = trimmed.isEmpty ? null : trimmed;
+  }
 }
 
 class _FakeToggleBackendApiClient extends WatchApiClient {
+  _FakeToggleBackendApiClient({super.sessionStore});
+
   bool backendOnline = false;
   int settingsCalls = 0;
+  List<Map<String, dynamic>> rejectionsToReturn = const <Map<String, dynamic>>[];
+  final List<String> ackedRejectionIds = <String>[];
 
   @override
   String get elderName => 'Nguyễn Văn An';
@@ -72,7 +86,12 @@ class _FakeToggleBackendApiClient extends WatchApiClient {
     if (!backendOnline) {
       throw const WatchApiException(message: 'Backend offline', statusCode: 503);
     }
-    return const <Map<String, dynamic>>[];
+    return rejectionsToReturn;
+  }
+
+  @override
+  Future<void> acknowledgeCareRequestRejection(String id) async {
+    ackedRejectionIds.add(id);
   }
 
   @override
@@ -93,7 +112,9 @@ class _FakeToggleBackendApiClient extends WatchApiClient {
 }
 
 class _SilentAudioBridge extends WatchAudioBridge {
-  const _SilentAudioBridge();
+  const _SilentAudioBridge([this.spokenLog]);
+
+  final List<String>? spokenLog;
 
   @override
   Future<String> speak(
@@ -101,8 +122,10 @@ class _SilentAudioBridge extends WatchAudioBridge {
     double speechRate = 0.90,
     int volumeLevel = 90,
     String audioBase64 = '',
-  }) async =>
-      'tts';
+  }) async {
+    spokenLog?.add(text);
+    return 'tts';
+  }
 
   @override
   Future<void> playChime(String kind) async {}
@@ -261,5 +284,171 @@ void main() {
     await tester.pump();
 
     expect(find.byKey(const ValueKey<String>('watch-heart-button')), findsOneWidget);
+  });
+
+  test('WatchApiClient.normalizeBaseUrl formats IP, port, and tunnel domains cleanly', () {
+    expect(
+      WatchApiClient.normalizeBaseUrl('192.168.43.5'),
+      'http://192.168.43.5:8080/api/v1',
+    );
+    expect(
+      WatchApiClient.normalizeBaseUrl('172.20.10.2:8080'),
+      'http://172.20.10.2:8080/api/v1',
+    );
+    expect(
+      WatchApiClient.normalizeBaseUrl('demo-abc.trycloudflare.com/'),
+      'https://demo-abc.trycloudflare.com/api/v1',
+    );
+    expect(
+      WatchApiClient.normalizeBaseUrl('https://api.carenest.vn/api/v1/'),
+      'https://api.carenest.vn/api/v1',
+    );
+    expect(
+      () => WatchApiClient.normalizeBaseUrl('http://'),
+      throwsA(isA<WatchApiException>()),
+    );
+  });
+
+  test('WatchApiClient persists custom serverUrl and keeps it after logout', () async {
+    final _InMemorySessionStore store = _InMemorySessionStore();
+    final WatchApiClient first = WatchApiClient(sessionStore: store);
+
+    final String savedUrl = await first.updateServerUrl('192.168.43.12');
+    expect(savedUrl, 'http://192.168.43.12:8080/api/v1');
+    expect(store.savedServerUrl, 'http://192.168.43.12:8080/api/v1');
+
+    await first.logout();
+    expect(store.savedServerUrl, 'http://192.168.43.12:8080/api/v1');
+
+    final WatchApiClient reopened = WatchApiClient(sessionStore: store);
+    final bool hasSession = await reopened.restoreSession();
+    expect(hasSession, isFalse);
+    expect(reopened.baseUrl, 'http://192.168.43.12:8080/api/v1');
+  });
+
+  testWidgets('WatchLoginScreen allows changing server URL on 192x192 round watch without overflow',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(192, 192);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final _InMemorySessionStore store = _InMemorySessionStore();
+    final WatchApiClient api = WatchApiClient(sessionStore: store);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(useMaterial3: true),
+        home: WatchLoginScreen(apiClient: api),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey<String>('watch-server-config-button')),
+    );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('watch-server-config-button')),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('watch-server-url-input')),
+      '192.168.43.5',
+    );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('watch-server-url-save')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(api.baseUrl, 'http://192.168.43.5:8080/api/v1');
+    expect(store.savedServerUrl, 'http://192.168.43.5:8080/api/v1');
+    expect(find.text('192.168.43.5:8080'), findsOneWidget);
+  });
+
+  testWidgets('WatchHomeScreen lets disconnected user update server URL and reconnects',
+      (WidgetTester tester) async {
+    final _InMemorySessionStore store = _InMemorySessionStore();
+    final _FakeToggleBackendApiClient api =
+        _FakeToggleBackendApiClient(sessionStore: store);
+    api.backendOnline = false;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(useMaterial3: true),
+        home: WatchHomeScreen(
+          apiClient: api,
+          audioBridge: const _SilentAudioBridge(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Chưa kết nối Backend'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('watch-status-server-trigger')),
+    );
+    await tester.pumpAndSettle();
+
+    api.backendOnline = true;
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('watch-server-url-input')),
+      '192.168.43.9',
+    );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('watch-server-url-save')),
+    );
+    await tester.pumpAndSettle();
+    await tester.pump();
+
+    expect(api.baseUrl, 'http://192.168.43.9:8080/api/v1');
+    expect(store.savedServerUrl, 'http://192.168.43.9:8080/api/v1');
+    expect(api.settingsCalls, greaterThanOrEqualTo(2));
+    expect(find.text('Chạm hoặc giữ ♥ để nói'), findsOneWidget);
+  });
+
+  testWidgets('WatchHomeScreen speaks and displays STAFF_BUSY_REBOOK AI notice on expired booking',
+      (WidgetTester tester) async {
+    final List<String> spoken = <String>[];
+    final _FakeToggleBackendApiClient api = _FakeToggleBackendApiClient();
+    api.backendOnline = true;
+    api.rejectionsToReturn = <Map<String, dynamic>>[
+      <String, dynamic>{
+        'id': 'req-expired-1',
+        'serviceName': 'Hỗ trợ ăn uống',
+        'noticeType': 'STAFF_BUSY_REBOOK',
+        'title': 'Thông báo lịch chăm sóc',
+        'reason': 'Nhân viên bên CareNest đang bận, mẹ hãy đặt lại vào ngày mai với ạ.',
+        'voicePromptText':
+            'Dạ mẹ ơi, nhân viên bên CareNest đang bận nên chưa kịp sắp xếp lịch Hỗ trợ ăn uống, mẹ hãy đặt lại vào ngày mai với con nhé ạ.',
+        'audioBase64': '',
+      },
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(useMaterial3: true),
+        home: WatchHomeScreen(
+          apiClient: api,
+          audioBridge: _SilentAudioBridge(spoken),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('TRỢ LÝ CARENEST'), findsOneWidget);
+    expect(find.text('Thông báo lịch chăm sóc'), findsOneWidget);
+    expect(
+      spoken.any((s) => s.contains('nhân viên bên CareNest đang bận') && s.contains('ngày mai')),
+      isTrue,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('watch-reminder-dismiss-button')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(api.ackedRejectionIds, <String>['req-expired-1']);
   });
 }

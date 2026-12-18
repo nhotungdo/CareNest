@@ -253,4 +253,50 @@ class CareBookingServiceTest {
         assertThat(confirmed.endsAt()).isEqualTo(start.plusMinutes(120));
         assertThat(confirmed.payment().amountVnd()).isEqualTo(200_000L);
     }
+
+    @Test
+    void retryOrDemoPaymentAfterMatchingCutoffExpiresBookingForWatchAiNotice() {
+        var soon = LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh")).plusMinutes(45);
+        request.setRequestedTime(soon);
+        request.setScheduledEnd(soon.plusMinutes(30));
+        request.setBookedPriceVnd(60_000L);
+        request.setServiceAddress("Địa chỉ mẫu");
+        var pendingAttempt = new BookingPaymentAttempt();
+        pendingAttempt.setId("attempt-late");
+        pendingAttempt.setRequest(request);
+        pendingAttempt.setAmountVnd(60_000L);
+        pendingAttempt.setStatus(Status.PENDING);
+        pendingAttempt.setExpiresAt(soon);
+        history.add(pendingAttempt);
+
+        assertThatThrownBy(() -> service.retry(actor, "request"))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("quá thời gian thanh toán");
+
+        assertThat(request.getStatus()).isEqualTo(ServiceRequestStatus.NOT_PERFORMED);
+        assertThat(request.getMatchingState()).isEqualTo(ServiceRequest.MatchingState.MATCHING_FAILED);
+        assertThat(request.getMatchingReason()).isEqualTo("PAYMENT_TIMEOUT_FOR_MATCHING");
+        assertThat(request.getWatchRejectionSeenAt()).isNull();
+        assertThat(pendingAttempt.getStatus()).isEqualTo(Status.EXPIRED);
+    }
+
+    @Test
+    void prefilledVoiceDraftRequiresConfirmationBeforePayment() {
+        request.setScheduledEnd(start.plusMinutes(30));
+        request.setBookedPriceVnd(60_000L);
+        request.setServiceAddress("Địa chỉ hồ sơ");
+        request.getElder().setHomeAddress("Địa chỉ hồ sơ");
+        when(requests.findByIdAndFamilyMember_IdAndElder_FamilyMember_Id("request", "family", "family"))
+                .thenReturn(Optional.of(request));
+        when(careLocations.read(CareLocationStore.HOME, "elder", "Địa chỉ hồ sơ")).thenReturn(point);
+
+        var loaded = service.read(actor, "request");
+        assertThat(loaded.confirmed()).isFalse();
+
+        var confirmed = service.confirm(actor, "request",
+                new Confirmation("catalog", 0, 60_000, 30, start, "Địa chỉ hồ sơ", point));
+        assertThat(confirmed.confirmed()).isTrue();
+        assertThat(request.getManager()).isNotNull();
+        assertThat(request.getBookingConfirmedAt()).isNotNull();
+    }
 }

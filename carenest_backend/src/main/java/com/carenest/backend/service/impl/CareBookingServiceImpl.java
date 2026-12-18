@@ -3,9 +3,13 @@ package com.carenest.backend.service.impl;
 import com.carenest.backend.dto.LocationPoint;
 import com.carenest.backend.entity.BookingPaymentAttempt;
 import com.carenest.backend.entity.BookingPaymentAttempt.Status;
+import com.carenest.backend.entity.Elder;
+import com.carenest.backend.entity.Manager;
 import com.carenest.backend.entity.ServiceRequest;
 import com.carenest.backend.entity.CatalogService;
+import com.carenest.backend.enums.AccountStatus;
 import com.carenest.backend.repository.ElderRepository;
+import com.carenest.backend.repository.ManagerRepository;
 import com.carenest.backend.enums.ServiceRequestStatus;
 import com.carenest.backend.enums.UserRole;
 import com.carenest.backend.exception.BadRequestException;
@@ -23,6 +27,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.context.ApplicationEventPublisher;
@@ -41,6 +46,9 @@ public class CareBookingServiceImpl implements CareBookingService {
     private final ElderRepository elders;
     private final ApplicationEventPublisher events;
     private final CareLocationStore careLocations;
+
+    @Autowired(required = false)
+    private ManagerRepository managers;
 
     @Override
     public List<MatchingNotice> matchingNotices(CustomUserDetails actor) {
@@ -65,7 +73,12 @@ public class CareBookingServiceImpl implements CareBookingService {
         requireFamily(actor);
         var request = requests.findByIdAndFamilyMember_IdAndElder_FamilyMember_Id(id, actor.id(), actor.id())
                 .orElseThrow(ResourceNotFoundException::new);
-        if (request.getStatus() != ServiceRequestStatus.IN_PROGRESS || request.getPaidAt() == null) {
+        if (request.getStatus() != ServiceRequestStatus.IN_PROGRESS
+                && request.getStatus() != ServiceRequestStatus.NOT_PERFORMED) {
+            requireApproved(request);
+        } else if (request.getStatus() == ServiceRequestStatus.IN_PROGRESS && request.getPaidAt() == null) {
+            requireApproved(request);
+        } else if (request.getStatus() == ServiceRequestStatus.NOT_PERFORMED && request.getMatchingFailedAt() == null) {
             requireApproved(request);
         }
         return view(request, latest(id), now());
@@ -160,7 +173,7 @@ public class CareBookingServiceImpl implements CareBookingService {
 
     private Booking confirmBooking(ServiceRequest request, Confirmation input, CatalogService service,
             LocalDateTime time) {
-        var manager = request.getElder().getManagedByManager();
+        var manager = resolveManager(request.getElder());
         if (manager == null) {
             throw new ConflictException("Hồ sơ người cao tuổi chưa có Manager điều phối.");
         }
@@ -192,7 +205,7 @@ public class CareBookingServiceImpl implements CareBookingService {
     }
 
     @Override
-    @Transactional(isolation = Isolation.READ_COMMITTED)
+    @Transactional(isolation = Isolation.READ_COMMITTED, noRollbackFor = ConflictException.class)
     public Booking retry(CustomUserDetails actor, String id) {
         requireDemo();
         var request = lock(actor, id);
@@ -201,8 +214,12 @@ public class CareBookingServiceImpl implements CareBookingService {
         if (request.getPaidAt() != null) {
             return view(request, attempt, time);
         }
-        if (!confirmed(request) || !request.getRequestedTime().isAfter(time)) {
+        if (!confirmed(request)) {
             throw new ConflictException("Booking chưa xác nhận hoặc đã đến giờ thực hiện.");
+        }
+        if (!request.getRequestedTime().minusHours(1).isAfter(time)) {
+            expireOverdueUnpaid(request, attempt, time);
+            throw new ConflictException("Đã quá thời gian thanh toán để hệ thống kịp tìm người chăm sóc.");
         }
         expire(attempt, time);
         if (attempt == null || attempt.getStatus() != Status.PENDING) {
@@ -212,13 +229,17 @@ public class CareBookingServiceImpl implements CareBookingService {
     }
 
     @Override
-    @Transactional(isolation = Isolation.READ_COMMITTED)
+    @Transactional(isolation = Isolation.READ_COMMITTED, noRollbackFor = ConflictException.class)
     public Booking resolveDemo(CustomUserDetails actor, String id, String attemptId, DemoOutcome outcome) {
         requireDemo();
         var request = lock(actor, id);
         var attempt = payments.findByIdAndRequest_Id(attemptId, id).orElseThrow(ResourceNotFoundException::new);
         var time = now();
         var latest = latest(id);
+        if (request.getPaidAt() == null && !request.getRequestedTime().minusHours(1).isAfter(time)) {
+            expireOverdueUnpaid(request, attempt, time);
+            throw new ConflictException("Đã quá thời gian thanh toán để hệ thống kịp tìm người chăm sóc.");
+        }
         expire(attempt, time);
         if (attempt.getStatus() != Status.PENDING || request.getPaidAt() != null) {
             return view(request, latest, time);
@@ -231,11 +252,40 @@ public class CareBookingServiceImpl implements CareBookingService {
         if (outcome == DemoOutcome.SUCCESS) {
             attempt.setStatus(Status.SUCCEEDED);
             request.setPaidAt(time.withNano(0));
+            if (request.getManager() == null) {
+                request.setManager(resolveManager(request.getElder()));
+            }
+            if (request.getBookingConfirmedAt() == null) {
+                request.setBookingConfirmedAt(time.withNano(0));
+            }
+            String address = draftAddress(request);
+            if (address != null && !address.isBlank()
+                    && careLocations.read(CareLocationStore.BOOKING, request.getId(), address) == null) {
+                var fallbackPoint = homePoint(request, address);
+                if (fallbackPoint != null) {
+                    careLocations.save(CareLocationStore.BOOKING, request.getId(), address, fallbackPoint);
+                }
+            }
+            request.setWatchRejectionSeenAt(null);
             events.publishEvent(new Paid(request.getId()));
         } else {
             attempt.setStatus(Status.FAILED);
         }
         return view(request, attempt, time);
+    }
+
+    private void expireOverdueUnpaid(ServiceRequest request, BookingPaymentAttempt attempt, LocalDateTime time) {
+        if (attempt != null && attempt.getStatus() == Status.PENDING) {
+            attempt.setStatus(Status.EXPIRED);
+            attempt.setResolvedAt(time);
+            payments.save(attempt);
+        }
+        request.setStatus(ServiceRequestStatus.NOT_PERFORMED);
+        request.setMatchingState(ServiceRequest.MatchingState.MATCHING_FAILED);
+        request.setMatchingReason(ServiceRequestServiceImpl.PAYMENT_TIMEOUT_REASON);
+        request.setMatchingFailedAt(time);
+        request.setMatchingNextAt(null);
+        request.setWatchRejectionSeenAt(null);
     }
 
     private ServiceRequest lock(CustomUserDetails actor, String id) {
@@ -278,9 +328,29 @@ public class CareBookingServiceImpl implements CareBookingService {
     }
 
     private boolean confirmed(ServiceRequest request) {
-        return request.getPaidAt() != null || (request.getCatalogService() != null && request.getBookedPriceVnd() != null
+        return request.getPaidAt() != null || ((request.getBookingConfirmedAt() != null
+                || (request.getId() != null
+                        && payments.findFirstByRequest_IdOrderByCreatedAtDescIdDesc(request.getId()).isPresent()))
+                && request.getCatalogService() != null && request.getBookedPriceVnd() != null
                 && request.getScheduledEnd() != null && request.getServiceAddress() != null
                 && !request.getServiceAddress().isBlank());
+    }
+
+    private Manager resolveManager(Elder elder) {
+        if (elder == null) {
+            return null;
+        }
+        if (elder.getManagedByManager() != null) {
+            return elder.getManagedByManager();
+        }
+        if (managers == null) {
+            return null;
+        }
+        var manager = managers.findFirstByAccountStatusOrderByCreatedAtAscIdAsc(AccountStatus.ACTIVE).orElse(null);
+        if (manager != null) {
+            elder.setManagedByManager(manager);
+        }
+        return manager;
     }
 
     private boolean sameConfirmation(ServiceRequest request, Confirmation input) {

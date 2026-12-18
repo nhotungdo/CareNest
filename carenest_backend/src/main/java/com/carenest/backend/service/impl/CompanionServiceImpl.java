@@ -38,6 +38,7 @@ import com.carenest.backend.exception.ForbiddenException;
 import com.carenest.backend.exception.ResourceNotFoundException;
 import com.carenest.backend.integration.gemini.GeminiClient;
 import com.carenest.backend.integration.googlecloud.GoogleCloudSpeechClient;
+import com.carenest.backend.integration.weather.WeatherService;
 import com.carenest.backend.repository.AiCompanionSessionRepository;
 import com.carenest.backend.repository.AiCompanionSettingRepository;
 import com.carenest.backend.repository.AiConversationTurnRepository;
@@ -59,8 +60,10 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -96,6 +99,13 @@ public class CompanionServiceImpl implements CompanionService {
     private final FewShotDatasetLoader fewShotLoader;
     private final CompanionResponseGuardrail responseGuardrail;
     private final VoiceCareRequestParser careRequestParser;
+
+    @Autowired(required = false)
+    private WeatherService weatherService;
+
+    void setWeatherService(WeatherService weatherService) {
+        this.weatherService = weatherService;
+    }
 
     @Override
     public CompanionOptionsResponse getOptions(CustomUserDetails actor, String elderId) {
@@ -292,18 +302,25 @@ public class CompanionServiceImpl implements CompanionService {
             assistantIntentTag = outcome.intentTag();
         } else {
             FewShotDatasetLoader.ReplyStyle replyStyle = buildReplyStyle(setting, voice, session.getElderId());
+            Optional<WeatherService.WeatherSnapshot> liveWeather =
+                    resolveWeatherForTurn(classification.intent(), session.getElderId(), elderText);
             String assembledPrompt = assemblePrompt(template, setting, session.getElderId(),
-                    latestVital, classification, elderText, replyStyle);
+                    latestVital, classification, elderText, replyStyle, liveWeather);
             String rawReply = geminiClient.generateReply(assembledPrompt, elderText, template.getModelName());
             if (rawReply == null || rawReply.isBlank() || GeminiClient.isFallbackReply(rawReply)) {
-                rawReply = fewShotLoader.findBestReply(
-                        classification.intent(),
-                        classification.severity(),
-                        elderText,
-                        replyStyle)
-                        .orElse(rawReply != null && !rawReply.isBlank()
-                                ? rawReply
-                                : GeminiClient.FALLBACK_UNAVAILABLE);
+                if (liveWeather.isPresent()) {
+                    rawReply = liveWeather.get().formatFallbackReply(
+                            setting.getElderHonorific(), setting.getAiSelfPronoun());
+                } else {
+                    rawReply = fewShotLoader.findBestReply(
+                            classification.intent(),
+                            classification.severity(),
+                            elderText,
+                            replyStyle)
+                            .orElse(rawReply != null && !rawReply.isBlank()
+                                    ? rawReply
+                                    : GeminiClient.FALLBACK_UNAVAILABLE);
+                }
             }
             replyText = responseGuardrail.sanitize(rawReply, setting.getElderHonorific(), setting.getAiSelfPronoun());
         }
@@ -459,6 +476,15 @@ public class CompanionServiceImpl implements CompanionService {
         return page.getContent().getFirst();
     }
 
+    private Optional<WeatherService.WeatherSnapshot> resolveWeatherForTurn(
+            CompanionIntent intent, String elderId, String elderText) {
+        if (intent != CompanionIntent.THOI_TIET || weatherService == null) {
+            return Optional.empty();
+        }
+        Elder elder = elders.findById(elderId).orElse(null);
+        return weatherService.getCurrentWeather(elder, elderText);
+    }
+
     private String assemblePrompt(
             AiPromptTemplate template,
             AiCompanionSetting setting,
@@ -466,7 +492,8 @@ public class CompanionServiceImpl implements CompanionService {
             VitalRecord latestVital,
             CompanionSafetyClassifier.ClassificationResult classification,
             String elderText,
-            FewShotDatasetLoader.ReplyStyle replyStyle) {
+            FewShotDatasetLoader.ReplyStyle replyStyle,
+            Optional<WeatherService.WeatherSnapshot> liveWeather) {
         String healthSnapshot = latestVital == null
                 ? "Chưa có dữ liệu đo mới"
                 : "Nhịp tim " + latestVital.getHeartRate() + " bpm, SpO2 " + latestVital.getSpo2() + "%";
@@ -474,6 +501,10 @@ public class CompanionServiceImpl implements CompanionService {
         String smartwatchContext = smartwatches.findByElder_Id(elderId)
                 .map(watch -> "\n[Cấu hình đồng hồ] Vai trò: " + watch.getCompanionRoleTitle()
                         + ", Ghi nhớ gần đây: " + (watch.getLastConversationNote() != null ? watch.getLastConversationNote() : "Chưa có"))
+                .orElse("");
+
+        String weatherContext = liveWeather
+                .map(WeatherService.WeatherSnapshot::toPromptBlock)
                 .orElse("");
 
         String prompt = template.getSystemPrompt()
@@ -495,7 +526,7 @@ public class CompanionServiceImpl implements CompanionService {
                 + "- Intent nhận diện: " + classification.intent().code()
                 + " | Mức độ: " + classification.severity().name() + ".";
 
-        return prompt + smartwatchContext + styleRules + fewShotBlock
+        return prompt + smartwatchContext + weatherContext + styleRules + fewShotBlock
                 + "\n\n[SAFETY GUARDRAILS]\n" + template.getSafetyGuardrails();
     }
 

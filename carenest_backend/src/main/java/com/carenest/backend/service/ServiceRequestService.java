@@ -12,7 +12,18 @@ public interface ServiceRequestService {
             com.carenest.backend.enums.ServiceRequestStatus status, long version, String rejectionReason,
             java.time.LocalDateTime decidedAt, Long priceVnd, Integer durationMinutes) {}
 
-    record RejectionNotice(String id, String serviceName, String reason) {}
+    record RejectionNotice(
+            String id,
+            String serviceName,
+            String reason,
+            String noticeType,
+            String title,
+            String voicePromptText,
+            String audioBase64) {
+        public RejectionNotice(String id, String serviceName, String reason) {
+            this(id, serviceName, reason, "FAMILY_REJECTED", "Gia đình đã từ chối", null, "");
+        }
+    }
 
     Draft detail(CustomUserDetails actor, String id);
     default Draft decide(CustomUserDetails actor, String id, long version, Decision decision, String reason) {

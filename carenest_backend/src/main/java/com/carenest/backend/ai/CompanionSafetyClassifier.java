@@ -209,7 +209,7 @@ public class CompanionSafetyClassifier {
             return CompanionIntent.HOI_VE_AI;
         }
         if (containsAny(text, List.of("đau lưng", "đau khớp", "đau đầu", "mỏi", "nhức", "mệt", "hơi sốt", "sốt",
-                "cảm cúm", "cảm lạnh", "bị cảm", "khó chịu", "choáng", "chóng mặt", "hoa mắt", "buồn nôn",
+                "thân nhiệt", "cặp nhiệt", "cảm cúm", "cảm lạnh", "bị cảm", "khó chịu", "choáng", "chóng mặt", "hoa mắt", "buồn nôn",
                 "huyết áp", "nhịp tim", "spo2", "oxy", "ngứa", "cứng đơ", "mờ mờ", "sưng", "bị bệnh", "bệnh gì"))
                 || containsWord(text, "ho")
                 || (text.contains("đau") && containsAny(text, List.of("lưng", "gối", "vai", "chân", "tay", "bụng", "đầu", "khớp")))) {
@@ -247,7 +247,8 @@ public class CompanionSafetyClassifier {
             return CompanionIntent.DAT_DICH_VU;
         }
         if (containsAny(text, List.of("trời lạnh", "trời nóng", "lạnh quá", "nóng quá", "oi quá", "mưa", "nắng",
-                "gió mùa", "thời tiết", "sương mù", "sấm chớp", "sắp có bão"))) {
+                "gió mùa", "thời tiết", "sương mù", "sấm chớp", "sắp có bão",
+                "nhiệt độ", "bao nhiêu độ", "mấy độ", "ngoài trời", "trời hôm nay", "hôm nay trời", "dự báo"))) {
             return CompanionIntent.THOI_TIET;
         }
         if (containsAny(text, List.of("kể chuyện", "chuyện xưa", "ngày xưa", "kể nghe", "đố", "hát cho", "đọc thơ"))) {

@@ -380,7 +380,13 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
           Text('Tổng thanh toán · $amount'),
           const Text('Chờ thanh toán'),
         ]),
-        if (demo && pending) ...[
+        if (booking['matchingState'] == 'MATCHING_FAILED') ...[
+          const SizedBox(height: 16),
+          const Text(
+            'Đã quá thời gian thanh toán để hệ thống kịp tìm người chăm sóc. Vui lòng đặt lại vào ngày mai.',
+            style: TextStyle(color: AppColors.danger),
+          ),
+        ] else if (demo && pending) ...[
           const SizedBox(height: 16),
           const Center(child: Text('QR demo — không chuyển tiền')),
           Image.asset(

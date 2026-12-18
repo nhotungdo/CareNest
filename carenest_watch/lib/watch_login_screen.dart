@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:carenest_watch/watch_api_client.dart';
 import 'package:carenest_watch/watch_home_screen.dart';
+import 'package:carenest_watch/watch_server_config_dialog.dart';
 
 /// Màn hình đăng nhập đơn giản cho đồng hồ Wear OS: chỉ cần nhập đúng SĐT người cao tuổi.
 class WatchLoginScreen extends StatefulWidget {
@@ -91,12 +92,18 @@ class _WatchLoginScreenState extends State<WatchLoginScreen> {
       setState(() => _errorText = message);
     } catch (_) {
       if (!mounted) return;
-      setState(() => _errorText = 'Không kết nối được máy chủ (cổng 8080).');
+      setState(() => _errorText = 'Không kết nối được ${_api.displayServerHost}.');
     } finally {
       if (mounted) {
         setState(() => _submitting = false);
       }
     }
+  }
+
+  Future<void> _openServerConfig() async {
+    final bool saved = await showWatchServerConfigDialog(context, _api);
+    if (!saved || !mounted) return;
+    setState(() => _errorText = null);
   }
 
   @override
@@ -241,6 +248,47 @@ class _WatchLoginScreenState extends State<WatchLoginScreen> {
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      GestureDetector(
+                        key: const ValueKey<String>('watch-server-config-button'),
+                        onTap: _submitting ? null : _openServerConfig,
+                        child: Container(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: compact ? 8 : 10,
+                            vertical: compact ? 4 : 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF13201E),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: const Color(0xFF2D6A62),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.settings_ethernet_rounded,
+                                size: compact ? 11 : 13,
+                                color: const Color(0xFF81D4C3),
+                              ),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  _api.displayServerHost,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: const Color(0xFF81D4C3),
+                                    fontSize: compact ? 9 : 10.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ],

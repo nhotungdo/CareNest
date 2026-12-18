@@ -47,11 +47,15 @@ class WatchAudioBridge {
     }
   }
 
-  /// Ghi âm WAV 16kHz trực tiếp từ micro đồng hồ khi thiết bị không có RecognitionService.
+  /// Ghi âm WAV 16kHz trực tiếp từ micro đồng hồ.
+  /// Khi [holdToTalk] là `true`, giữ ghi âm liên tục cho tới khi gọi [stopListening].
   /// Trả về `null` nếu thiết bị/test không hỗ trợ ghi âm, mảng rỗng nếu im lặng.
-  Future<Uint8List?> recordAudioWav() async {
+  Future<Uint8List?> recordAudioWav({bool holdToTalk = false}) async {
     try {
-      return await _channel.invokeMethod<Uint8List>('recordAudio');
+      return await _channel.invokeMethod<Uint8List>(
+        'recordAudio',
+        <String, dynamic>{'holdToTalk': holdToTalk},
+      );
     } catch (_) {
       return null;
     }

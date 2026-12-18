@@ -18,10 +18,7 @@ class WatchApiException implements Exception {
 /// Client HTTP kết nối Smartwatch độc lập tới CareNest Spring Boot Backend (`/api/v1`).
 class WatchApiClient {
   WatchApiClient({
-    this.baseUrl = const String.fromEnvironment(
-      'API_BASE_URL',
-      defaultValue: 'http://10.0.2.2:8080/api/v1',
-    ),
+    String? baseUrl,
     this.pairedIdentifier = const String.fromEnvironment(
       'WATCH_PAIRED_IDENTIFIER',
       defaultValue: '0912345678',
@@ -32,19 +29,143 @@ class WatchApiClient {
     ),
     HttpClient? httpClient,
     WatchSessionStore? sessionStore,
-  })  : _httpClient = httpClient ?? HttpClient(),
+  })  : _hasCustomConstructorBaseUrl = baseUrl != null && baseUrl.trim().isNotEmpty,
+        defaultBaseUrl = _compiledBaseUrl,
+        _baseUrl = (baseUrl != null && baseUrl.trim().isNotEmpty)
+            ? normalizeBaseUrl(baseUrl)
+            : _compiledBaseUrl,
+        _httpClient = httpClient ?? HttpClient(),
         _sessionStore = sessionStore ?? const WatchSessionStore() {
     _httpClient.connectionTimeout = const Duration(seconds: 5);
     _httpClient.idleTimeout = const Duration(seconds: 2);
   }
 
+  static const String _compiledBaseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'http://10.0.2.2:8080/api/v1',
+  );
+
   static const String fallbackElderId = 'e0000000-0000-0000-0000-000000000001';
 
-  final String baseUrl;
+  final bool _hasCustomConstructorBaseUrl;
+  final String defaultBaseUrl;
+  String _baseUrl;
   final String pairedIdentifier;
   final String pairedPassword;
   final HttpClient _httpClient;
   final WatchSessionStore _sessionStore;
+
+  String get baseUrl => _baseUrl;
+
+  String get displayServerHost {
+    final Uri? uri = Uri.tryParse(_baseUrl);
+    if (uri == null || uri.host.isEmpty) return _baseUrl;
+    if (uri.hasPort &&
+        !((uri.scheme == 'http' && uri.port == 80) ||
+            (uri.scheme == 'https' && uri.port == 443))) {
+      return '${uri.host}:${uri.port}';
+    }
+    return uri.host;
+  }
+
+  /// Chuẩn hóa địa chỉ máy chủ người dùng nhập trên đồng hồ (VD: `192.168.43.5` -> `http://192.168.43.5:8080/api/v1`).
+  static String normalizeBaseUrl(String raw) {
+    final String trimmed = raw.trim().replaceAll(RegExp(r'\s+'), '');
+    if (trimmed.isEmpty) return '';
+
+    String candidate = trimmed;
+    final bool hasScheme = RegExp(r'^https?://', caseSensitive: false).hasMatch(candidate);
+    if (!hasScheme) {
+      final String hostPart = candidate.split('/').first.split(':').first;
+      final bool isLocalOrIp = hostPart == 'localhost' ||
+          RegExp(r'^\d{1,3}(\.\d{1,3}){3}$').hasMatch(hostPart) ||
+          candidate.contains(':');
+      candidate = '${isLocalOrIp ? 'http' : 'https'}://$candidate';
+    }
+
+    while (candidate.endsWith('/')) {
+      candidate = candidate.substring(0, candidate.length - 1);
+    }
+
+    Uri? parsed = Uri.tryParse(candidate);
+    if (parsed == null || parsed.host.isEmpty) {
+      throw const WatchApiException(
+        message: 'Địa chỉ máy chủ không hợp lệ.',
+        statusCode: 400,
+      );
+    }
+
+    // Nếu nhập IP thuần như `192.168.43.5` (http, chưa có port, chưa có path) -> mặc định `:8080`.
+    final bool isIpOrLocal = parsed.host == 'localhost' ||
+        RegExp(r'^\d{1,3}(\.\d{1,3}){3}$').hasMatch(parsed.host);
+    if (parsed.scheme == 'http' && !parsed.hasPort && isIpOrLocal && parsed.path.isEmpty) {
+      parsed = parsed.replace(port: 8080);
+    }
+
+    String path = parsed.path;
+    while (path.endsWith('/')) {
+      path = path.substring(0, path.length - 1);
+    }
+    if (!path.endsWith('/api/v1')) {
+      path = '$path/api/v1';
+    }
+    return parsed.replace(path: path, query: null, fragment: null).toString();
+  }
+
+  /// Đổi địa chỉ Backend ngay trên đồng hồ và lưu xuống SharedPreferences.
+  Future<String> updateServerUrl(String rawInput) async {
+    final String normalized = normalizeBaseUrl(rawInput);
+    if (normalized.isEmpty) {
+      await resetServerUrl();
+      return _baseUrl;
+    }
+    _baseUrl = normalized;
+    await _sessionStore.saveServerUrl(normalized);
+    return _baseUrl;
+  }
+
+  /// Khôi phục địa chỉ Backend mặc định lúc build APK.
+  Future<void> resetServerUrl() async {
+    _baseUrl = defaultBaseUrl;
+    await _sessionStore.clearServerUrl();
+  }
+
+  /// Kiểm tra kết nối tới địa chỉ Backend trước khi lưu (mọi HTTP status từ server đều chứng tỏ kết nối thông).
+  Future<String> testServerConnection(String rawInput) async {
+    final String normalized = normalizeBaseUrl(rawInput);
+    if (normalized.isEmpty) {
+      throw const WatchApiException(
+        message: 'Vui lòng nhập IP hoặc URL máy chủ.',
+        statusCode: 400,
+      );
+    }
+    final Uri uri = Uri.parse('$normalized/auth/me');
+    try {
+      final HttpClientRequest request =
+          await _httpClient.getUrl(uri).timeout(const Duration(seconds: 4));
+      request.persistentConnection = false;
+      final HttpClientResponse response =
+          await request.close().timeout(const Duration(seconds: 5));
+      await response.drain<void>();
+      return normalized;
+    } on TimeoutException {
+      throw const WatchApiException(
+        message: 'Quá thời gian chờ (kiểm tra lại Wi-Fi/4G hoặc cổng 8080).',
+      );
+    } on SocketException {
+      throw const WatchApiException(
+        message: 'Không tới được máy chủ (sai IP/URL hoặc đang bị chặn mạng).',
+      );
+    } on HandshakeException {
+      throw const WatchApiException(
+        message: 'Lỗi chứng chỉ HTTPS tới máy chủ.',
+      );
+    } catch (_) {
+      throw const WatchApiException(
+        message: 'Không kết nối được tới máy chủ này.',
+      );
+    }
+  }
 
   String? _token;
   String? _elderId;
@@ -58,8 +179,18 @@ class WatchApiClient {
   String get elderName => _elderName;
   String? get elderPhone => _elderPhone;
 
-  /// Khôi phục phiên đăng nhập đồng hồ đã lưu trên máy.
+  /// Khôi phục phiên đăng nhập đồng hồ và URL máy chủ tùy chỉnh đã lưu trên máy.
   Future<bool> restoreSession() async {
+    if (!_hasCustomConstructorBaseUrl) {
+      final String? savedUrl = await _sessionStore.loadServerUrl();
+      if (savedUrl != null && savedUrl.isNotEmpty) {
+        try {
+          _baseUrl = normalizeBaseUrl(savedUrl);
+        } catch (_) {
+          // Bỏ qua URL lỗi nếu dữ liệu cũ không hợp lệ.
+        }
+      }
+    }
     final WatchStoredSession? saved = await _sessionStore.load();
     if (saved == null) return false;
     if (saved.token.isNotEmpty) {
@@ -542,7 +673,7 @@ class WatchApiClient {
 
     try {
       final HttpClientResponse response =
-          await request.close().timeout(const Duration(seconds: 30));
+          await request.close().timeout(const Duration(seconds: 45));
       return await _decode(response);
     } on WatchApiException catch (e) {
       if (e.statusCode == 401 && allowRelogin && await tryAutoRelogin()) {

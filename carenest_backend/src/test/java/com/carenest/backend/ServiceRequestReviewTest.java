@@ -138,6 +138,94 @@ class ServiceRequestReviewTest {
         verify(repository, never()).flush();
     }
 
+    @Test
+    void overdueUnpaidBookingExpiresAndNotifiesElderWithAiVoiceMessage() {
+        var companionSettings = mock(com.carenest.backend.repository.AiCompanionSettingRepository.class);
+        var voiceProfiles = mock(com.carenest.backend.repository.AiVoiceProfileRepository.class);
+        var speechClient = mock(com.carenest.backend.integration.googlecloud.GoogleCloudSpeechClient.class);
+        var paymentAttempts = mock(com.carenest.backend.repository.BookingPaymentAttemptRepository.class);
+        service.setWatchNotificationDependencies(companionSettings, voiceProfiles, speechClient, paymentAttempts);
+
+        var overdue = draft();
+        overdue.setServiceName("Hỗ trợ ăn uống");
+        overdue.setStatus(ServiceRequestStatus.FAMILY_APPROVED);
+        overdue.setRequestedTime(LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh")).plusMinutes(40));
+
+        var pendingAttempt = new com.carenest.backend.entity.BookingPaymentAttempt();
+        pendingAttempt.setId("pay-1");
+        pendingAttempt.setStatus(com.carenest.backend.entity.BookingPaymentAttempt.Status.PENDING);
+
+        when(repository.findExpiredDrafts(any(), any())).thenReturn(List.of());
+        when(repository.findOverdueUnpaidApproved(any(), any())).thenReturn(List.of(overdue));
+        when(paymentAttempts.findFirstByRequest_IdOrderByCreatedAtDescIdDesc("draft"))
+                .thenReturn(Optional.of(pendingAttempt));
+
+        service.deleteExpiredDrafts();
+
+        assertThat(overdue.getStatus()).isEqualTo(ServiceRequestStatus.NOT_PERFORMED);
+        assertThat(overdue.getMatchingState()).isEqualTo(ServiceRequest.MatchingState.MATCHING_FAILED);
+        assertThat(overdue.getMatchingReason()).isEqualTo(ServiceRequestServiceImpl.PAYMENT_TIMEOUT_REASON);
+        assertThat(overdue.getWatchRejectionSeenAt()).isNull();
+        assertThat(pendingAttempt.getStatus()).isEqualTo(com.carenest.backend.entity.BookingPaymentAttempt.Status.EXPIRED);
+
+        var setting = new com.carenest.backend.entity.AiCompanionSetting();
+        setting.setElderHonorific("Mẹ");
+        setting.setAiSelfPronoun("Con");
+        when(companionSettings.findByElderId("elder")).thenReturn(Optional.of(setting));
+        when(speechClient.textToSpeechBase64(anyString(), anyString(), anyDouble())).thenReturn("b64-audio");
+        when(repository.findTop10ByElder_IdAndStatusAndFamilyRejectionReasonIsNotNullAndWatchRejectionSeenAtIsNullOrderByFamilyDecidedAtAsc(
+                "elder", ServiceRequestStatus.FAMILY_REJECTED)).thenReturn(List.of());
+        when(repository.findWatchStaffBusyNotices(eq("elder"), any())).thenReturn(List.of(overdue));
+
+        var notices = service.rejections(actor("elder", UserRole.ELDER));
+        assertThat(notices).singleElement().satisfies(notice -> {
+            assertThat(notice.noticeType()).isEqualTo("STAFF_BUSY_REBOOK");
+            assertThat(notice.reason()).contains("Nhân viên bên CareNest đang bận", "mẹ hãy đặt lại vào ngày mai");
+            assertThat(notice.voicePromptText()).contains("nhân viên bên CareNest đang bận", "mẹ hãy đặt lại vào ngày mai");
+            assertThat(notice.audioBase64()).isEqualTo("b64-audio");
+        });
+
+        when(repository.findForAssignment("draft")).thenReturn(Optional.of(overdue));
+        service.acknowledgeRejection(actor("elder", UserRole.ELDER), "draft");
+        assertThat(overdue.getWatchRejectionSeenAt()).isNotNull();
+    }
+
+    @Test
+    void paidAndAssignedBookingsProduceWatchVoiceNotices() {
+        var companionSettings = mock(com.carenest.backend.repository.AiCompanionSettingRepository.class);
+        var voiceProfiles = mock(com.carenest.backend.repository.AiVoiceProfileRepository.class);
+        var speechClient = mock(com.carenest.backend.integration.googlecloud.GoogleCloudSpeechClient.class);
+        var paymentAttempts = mock(com.carenest.backend.repository.BookingPaymentAttemptRepository.class);
+        service.setWatchNotificationDependencies(companionSettings, voiceProfiles, speechClient, paymentAttempts);
+
+        var paid = draft();
+        paid.setId("paid-1");
+        paid.setServiceName("Chuẩn bị bữa ăn");
+        paid.setStatus(ServiceRequestStatus.FAMILY_APPROVED);
+        paid.setPaidAt(LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh")));
+
+        var assigned = draft();
+        assigned.setId("assigned-1");
+        assigned.setServiceName("Chuẩn bị bữa ăn");
+        assigned.setStatus(ServiceRequestStatus.ASSIGNED);
+        var cg = new com.carenest.backend.entity.Caregiver();
+        cg.setFullName("Nguyễn Văn A");
+        assigned.setCaregiver(cg);
+
+        when(speechClient.textToSpeechBase64(anyString(), anyString(), anyDouble())).thenReturn("b64-voice");
+        when(repository.findWatchBookingProgressNotices(eq("elder"), any())).thenReturn(List.of(paid, assigned));
+
+        var notices = service.rejections(actor("elder", UserRole.ELDER));
+        assertThat(notices).hasSize(2);
+        assertThat(notices.get(0).noticeType()).isEqualTo("BOOKING_PAID");
+        assertThat(notices.get(1).noticeType()).isEqualTo("CAREGIVER_ASSIGNED");
+        assertThat(notices.get(1).voicePromptText()).contains("Nguyễn Văn A");
+
+        when(repository.findForAssignment("assigned-1")).thenReturn(Optional.of(assigned));
+        service.acknowledgeRejection(actor("elder", UserRole.ELDER), "assigned-1");
+        assertThat(assigned.getWatchRejectionSeenAt()).isNotNull();
+    }
+
     private ServiceRequest draft() {
         var relation = new FamilyMember();
         relation.setId("family");

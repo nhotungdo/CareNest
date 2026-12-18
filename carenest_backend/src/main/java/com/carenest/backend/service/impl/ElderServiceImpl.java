@@ -17,6 +17,7 @@ import com.carenest.backend.entity.Smartwatch;
 import com.carenest.backend.entity.Staff;
 import com.carenest.backend.entity.StaffElderAssignment;
 import com.carenest.backend.entity.VitalRecord;
+import com.carenest.backend.enums.AccountStatus;
 import com.carenest.backend.enums.ElderProfileStatus;
 import com.carenest.backend.enums.Gender;
 import com.carenest.backend.enums.ShiftStatus;
@@ -217,6 +218,8 @@ public class ElderServiceImpl implements ElderService {
                 return toResponse(repository.save(existingElder));
             }
             Elder elder = new Elder();
+            managers.findFirstByAccountStatusOrderByCreatedAtAscIdAsc(AccountStatus.ACTIVE)
+                    .ifPresent(elder::setManagedByManager);
             elder.linkGuardian(guardian, rel, true);
             linkAdditionalGuardiansByPhone(elder, request.coGuardianPhones(), guardian.getPhone());
             applyElderFields(elder, request, guardian.getPhone(), false);

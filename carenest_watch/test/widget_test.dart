@@ -66,7 +66,7 @@ class _FakeWatchApiClient extends WatchApiClient {
     lastTurnAudio = audioBytes;
     lastForceSos = forceSos;
     return <String, dynamic>{
-      'elderText': 'Hôm nay tôi thấy hơi mệt',
+      'transcript': 'Hôm nay tôi thấy hơi mệt',
       'replyText': 'Bố nghỉ ngơi chút nhé, con đang theo dõi ạ.',
       'safetyEscalated': false,
       'audioBase64': '',
@@ -108,7 +108,11 @@ class _FakeWatchAudioBridge extends WatchAudioBridge {
   Future<String> startListening() async => listenResult;
 
   @override
-  Future<Uint8List?> recordAudioWav() async => recordedWav;
+  Future<Uint8List?> recordAudioWav({bool holdToTalk = false}) async =>
+      recordedWav;
+
+  @override
+  Future<void> stopListening() async {}
 
   @override
   Future<void> stopAudio() async {}
@@ -237,5 +241,34 @@ void main() {
     await tester.fling(find.byType(PageView), const Offset(300, 0), 800);
     await tester.pumpAndSettle();
     expect(find.text('AI CareNest'), findsOneWidget);
+  });
+
+  testWidgets('Hold-to-talk records WAV while holding heart button and sends on release',
+      (WidgetTester tester) async {
+    final _FakeWatchApiClient api = _FakeWatchApiClient();
+    final _FakeWatchAudioBridge audio = _FakeWatchAudioBridge(
+      listenResult: 'UNUSED',
+      recordedWav: Uint8List.fromList(<int>[5, 6, 7, 8]),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(useMaterial3: true),
+        home: WatchHomeScreen(apiClient: api, audioBridge: audio),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final TestGesture gesture = await tester.startGesture(
+      tester.getCenter(find.byKey(const ValueKey<String>('watch-heart-button'))),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('Đang giữ ♥... Nói rồi thả'), findsOneWidget);
+
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    expect(api.lastTurnAudio, Uint8List.fromList(<int>[5, 6, 7, 8]));
+    expect(audio.spokenTexts, contains('Bố nghỉ ngơi chút nhé, con đang theo dõi ạ.'));
   });
 }
