@@ -144,14 +144,16 @@ public class SecurityConfig {
                                     "/api/v1/caregiver-profiles/{id}/documents/{type}")
                             .hasAnyRole("CAREGIVER", "MANAGER")
                             .requestMatchers(HttpMethod.PUT, "/api/v1/caregiver-profiles/me",
+                                    "/api/v1/caregiver-profiles/me/work-area",
                                     "/api/v1/caregiver-profiles/me/documents/{type}").hasRole("CAREGIVER")
                             .requestMatchers(HttpMethod.POST, "/api/v1/caregiver-profiles/me/submit").hasRole("CAREGIVER")
                             .requestMatchers(HttpMethod.POST, "/api/v1/caregiver-profiles/{id}/review").hasRole("MANAGER")
                             .requestMatchers("/api/v1/caregiver-work-settings/me/**").hasRole("CAREGIVER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/elders", "/api/v1/elders/{id}")
                             .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER", "ADMIN")
-                            .requestMatchers(HttpMethod.GET, "/api/v1/job-history", "/api/v1/caregiver-reviews/{id}")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/job-history")
                             .hasAnyRole("FAMILY_MEMBER", "CAREGIVER")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/caregiver-reviews/{id}").hasRole("FAMILY_MEMBER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/manager/caregiver-reviews").hasRole("MANAGER")
                             .requestMatchers(HttpMethod.PUT, "/api/v1/manager/caregiver-reviews/{id}/handled").hasRole("MANAGER")
                             .requestMatchers(HttpMethod.GET,

@@ -1,6 +1,8 @@
 package com.carenest.backend.service.impl;
 
+import com.carenest.backend.dto.LocationPoint;
 import com.carenest.backend.dto.request.CaregiverProfileRequest;
+import com.carenest.backend.dto.request.CaregiverWorkAreaRequest;
 import com.carenest.backend.dto.request.CaregiverReviewRequest;
 import com.carenest.backend.dto.response.CaregiverProfileResponse;
 import com.carenest.backend.entity.Caregiver;
@@ -78,18 +80,21 @@ public class CaregiverProfileServiceImpl implements CaregiverProfileService {
             updateArea(caregiver, area.isEmpty() ? null : area);
         }
         if (request.workAddressDetail() != null || request.workPoint() != null) {
-            var area = caregiver.getPreferredWorkArea();
-            var detail = request.workAddressDetail();
-            if (area == null || detail == null || detail.isBlank() || request.workPoint() == null) {
-                throw new BadRequestException("Nhập địa chỉ chi tiết và xác nhận vị trí trên bản đồ.");
-            }
-            String address = detail.strip() + ", " + area;
-            if (address.length() > 255) {
-                throw new BadRequestException("Địa chỉ nhận việc quá dài.");
-            }
-            careLocations.save(CareLocationStore.CAREGIVER_WORK, caregiver.getId(), address, request.workPoint());
-            caregiver.setRegistrationWorkAddress(address);
+            saveWorkLocation(caregiver, request.workAddressDetail(), request.workPoint());
         }
+    }
+
+    private void saveWorkLocation(Caregiver caregiver, String detail, LocationPoint point) {
+        var area = caregiver.getPreferredWorkArea();
+        if (area == null || detail == null || detail.isBlank() || point == null) {
+            throw new BadRequestException("Nhập địa chỉ chi tiết và xác nhận vị trí trên bản đồ.");
+        }
+        String address = detail.strip() + ", " + area;
+        if (address.length() > 255) {
+            throw new BadRequestException("Địa chỉ nhận việc quá dài.");
+        }
+        careLocations.save(CareLocationStore.CAREGIVER_WORK, caregiver.getId(), address, point);
+        caregiver.setRegistrationWorkAddress(address);
     }
 
     @Override
@@ -126,14 +131,16 @@ public class CaregiverProfileServiceImpl implements CaregiverProfileService {
 
     @Override
     @Transactional
-    public CaregiverProfileResponse updateWorkArea(CustomUserDetails actor, String workArea) {
+    public CaregiverProfileResponse updateWorkArea(CustomUserDetails actor, CaregiverWorkAreaRequest request) {
         Caregiver caregiver = lockOwn(actor);
         if (caregiver.getRecruitmentStatus() != RecruitmentStatus.APPROVED) {
             throw new ConflictException();
         }
-        String area = requireWorkArea(workArea);
+        String area = requireWorkArea(request.preferredWorkArea());
         updateArea(caregiver, area);
-        if (caregiver.getRegistrationWorkAddress() == null) {
+        if (request.workAddressDetail() != null || request.workPoint() != null) {
+            saveWorkLocation(caregiver, request.workAddressDetail(), request.workPoint());
+        } else if (caregiver.getRegistrationWorkAddress() == null) {
             caregiver.setRegistrationWorkAddress(area);
         }
         return response(caregiver);

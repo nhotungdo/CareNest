@@ -20,6 +20,7 @@ import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.EnumSet;
+import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -53,8 +54,10 @@ public class JobHistoryServiceImpl implements JobHistoryService {
         var results = requests.jobHistory(actor.id(), role == UserRole.FAMILY_MEMBER,
                 EnumSet.of(ServiceRequestStatus.COMPLETED, ServiceRequestStatus.CANCELLED,
                         ServiceRequestStatus.NOT_PERFORMED), time, PageRequest.of(page, size));
-        var reviews = ratings.findAllById(results.stream().map(ServiceRequest::getId).toList())
-                .stream().collect(Collectors.toMap(CaregiverJobReview::getBookingId, Function.identity()));
+        Map<String, CaregiverJobReview> reviews = role == UserRole.FAMILY_MEMBER
+                ? ratings.findAllById(results.stream().map(ServiceRequest::getId).toList()).stream()
+                        .collect(Collectors.toMap(CaregiverJobReview::getBookingId, Function.identity()))
+                : Map.of();
         return PageResponse.from(results.map(request -> historyItem(request, role, reviews.get(request.getId()), time)));
     }
 
@@ -89,12 +92,11 @@ public class JobHistoryServiceImpl implements JobHistoryService {
 
     @Override
     public Reviews reviews(CustomUserDetails actor, String caregiverId, int page, int size) {
-        var role = requireParticipant(actor);
-        if (role == UserRole.CAREGIVER && !actor.id().equals(caregiverId)) {
+        if (requireParticipant(actor) != UserRole.FAMILY_MEMBER) {
             throw new ForbiddenException();
         }
         var caregiver = caregivers.findById(caregiverId).orElseThrow(ResourceNotFoundException::new);
-        if (role == UserRole.FAMILY_MEMBER && caregiver.getRecruitmentStatus() != RecruitmentStatus.APPROVED) {
+        if (caregiver.getRecruitmentStatus() != RecruitmentStatus.APPROVED) {
             throw new ResourceNotFoundException();
         }
         var totals = ratings.totals(caregiverId);
@@ -146,7 +148,7 @@ public class JobHistoryServiceImpl implements JobHistoryService {
         boolean family = role == UserRole.FAMILY_MEMBER;
         return new HistoryItem(request.getId(), request.getServiceName(), request.careStatusAt(time), request.getRequestedTime(),
                 request.getScheduledEnd(), request.getCheckedInAt(), request.getCheckedOutAt(),
-                request.getCareReport(), rating == null ? null : (family ? review(rating) : starsOnly(rating)),
+                request.getCareReport(), rating == null ? null : review(rating),
                 family && caregiver != null ? caregiver.getId() : null,
                 family && caregiver != null ? caregiver.getFullName() : null);
     }

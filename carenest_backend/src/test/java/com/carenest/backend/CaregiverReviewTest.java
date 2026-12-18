@@ -2,6 +2,7 @@ package com.carenest.backend;
 
 import com.carenest.backend.dto.LocationPoint;
 import com.carenest.backend.dto.request.CaregiverProfileRequest;
+import com.carenest.backend.dto.request.CaregiverWorkAreaRequest;
 import com.carenest.backend.service.impl.CareLocationStore;
 import com.carenest.backend.dto.request.CaregiverReviewRequest;
 import com.carenest.backend.entity.Caregiver;
@@ -76,7 +77,7 @@ class CaregiverReviewTest {
         assertThat(resubmission.workPoint()).isEqualTo(point);
         assertThatThrownBy(() -> service.save(owner, request)).isInstanceOf(ConflictException.class);
         assertThat(resubmission.recruitmentStatus()).isEqualTo(RecruitmentStatus.PENDING);
-        assertThatThrownBy(() -> service.updateWorkArea(owner, "Ward, City"))
+        assertThatThrownBy(() -> service.updateWorkArea(owner, new CaregiverWorkAreaRequest("Ward, City", null, null)))
                 .isInstanceOf(ConflictException.class);
         assertThat(service.read(reviewer, "caregiver").preferredWorkArea())
                 .isEqualTo("Phường Bến Thành, Thành phố Hồ Chí Minh");
@@ -91,14 +92,28 @@ class CaregiverReviewTest {
         assertThat(approval.recruitmentStatus()).isEqualTo(RecruitmentStatus.APPROVED);
         assertThat(caregiver.getApprovedByManager()).isSameAs(manager);
 
-        assertThatThrownBy(() -> service.updateWorkArea(reviewer, "Ward, City"))
+        assertThatThrownBy(() -> service.updateWorkArea(reviewer, new CaregiverWorkAreaRequest("Ward, City", null, null)))
                 .isInstanceOf(ForbiddenException.class);
-        assertThatThrownBy(() -> service.updateWorkArea(owner, "Ward"))
+        assertThatThrownBy(() -> service.updateWorkArea(owner, new CaregiverWorkAreaRequest("Ward", null, null)))
                 .isInstanceOf(BadRequestException.class);
-        var updated = service.updateWorkArea(owner, " New ward, New city ");
+        var updated = service.updateWorkArea(owner, new CaregiverWorkAreaRequest(" New ward, New city ", null, null));
         assertThat(updated.preferredWorkArea()).isEqualTo("New ward, New city");
         assertThat(caregiver.getRegistrationWorkAddress()).isEqualTo(updated.preferredWorkArea());
         assertThat(updated.recruitmentStatus()).isEqualTo(RecruitmentStatus.APPROVED);
         assertThat(updated.reviewedAt()).isEqualTo(approval.reviewedAt());
+
+        var newPoint = new LocationPoint(10.78, 106.70);
+        var newAddress = "20 Main Street, New ward, New city";
+        when(careLocations.read(CareLocationStore.CAREGIVER_WORK, "caregiver", newAddress)).thenReturn(newPoint);
+        assertThatThrownBy(() -> service.updateWorkArea(owner,
+                new CaregiverWorkAreaRequest("New ward, New city", "20 Main Street", null)))
+                .isInstanceOf(BadRequestException.class);
+        var relocated = service.updateWorkArea(owner,
+                new CaregiverWorkAreaRequest("New ward, New city", " 20 Main Street ", newPoint));
+        verify(careLocations).save(CareLocationStore.CAREGIVER_WORK, "caregiver", newAddress, newPoint);
+        assertThat(caregiver.getRegistrationWorkAddress()).isEqualTo(newAddress);
+        assertThat(relocated.workAddressDetail()).isEqualTo("20 Main Street");
+        assertThat(relocated.workPoint()).isEqualTo(newPoint);
+        assertThat(relocated.recruitmentStatus()).isEqualTo(RecruitmentStatus.APPROVED);
     }
 }

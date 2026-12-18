@@ -5,6 +5,7 @@ import com.carenest.backend.dto.response.PageResponse;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.JobHistoryService;
 import com.carenest.backend.service.JobHistoryService.*;
+import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.*;
 public class JobHistoryController {
     private final JobHistoryService jobs;
 
+    @Operation(summary = "List care history", description = "Review data is available only to family members.")
     @GetMapping("/job-history")
     public ApiResponse<PageResponse<HistoryItem>> history(@AuthenticationPrincipal CustomUserDetails actor,
             @RequestParam(defaultValue = "0") @Min(0) int page,
@@ -38,12 +40,12 @@ public class JobHistoryController {
         return ApiResponse.ok(jobs.rate(actor, id, input));
     }
 
+    @Operation(summary = "List ratings for an approved caregiver", description = "Requires the FAMILY_MEMBER role.")
     @GetMapping("/caregiver-reviews/{id}")
     public ApiResponse<Reviews> reviews(@AuthenticationPrincipal CustomUserDetails actor, @PathVariable String id,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
-        String caregiverId = "me".equals(id) ? actor.id() : id;
-        return ApiResponse.ok(jobs.reviews(actor, caregiverId, page, size));
+        return ApiResponse.ok(jobs.reviews(actor, id, page, size));
     }
 
     @GetMapping("/manager/caregiver-reviews")

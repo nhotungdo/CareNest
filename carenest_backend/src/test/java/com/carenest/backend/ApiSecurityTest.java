@@ -280,6 +280,33 @@ class ApiSecurityTest {
     }
 
     @Test
+    void approvedCaregiverCanUpdateOwnWorkArea() throws Exception {
+        activeFamily();
+        var caregiver = new Caregiver();
+        caregiver.setId(CAREGIVER_ID);
+        caregiver.setPhone(PHONE);
+        caregiver.setAccountStatus(AccountStatus.ACTIVE);
+        caregiver.setRecruitmentStatus(RecruitmentStatus.APPROVED);
+        when(caregivers.findByIdAndAccountStatus(CAREGIVER_ID, AccountStatus.ACTIVE))
+                .thenReturn(Optional.of(caregiver));
+        when(caregivers.findForUpdate(CAREGIVER_ID)).thenReturn(Optional.of(caregiver));
+
+        var path = "/api/v1/caregiver-profiles/me/work-area";
+        var body = """
+                {"preferredWorkArea":"Ward, City","workAddressDetail":"20 Main Street",
+                 "workPoint":{"latitude":21.0,"longitude":105.5}}
+                """;
+        mvc.perform(put(path).header("Authorization", bearer())
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden());
+        mvc.perform(put(path).header("Authorization", bearerFor(CAREGIVER_ID, UserRole.CAREGIVER))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.preferredWorkArea").value("Ward, City"));
+        assertThat(caregiver.getRegistrationWorkAddress()).isEqualTo("20 Main Street, Ward, City");
+    }
+
+    @Test
     void onlyManagersCanReadBookingReviewCommentsFromManagerEndpoint() throws Exception {
         activeManager();
         var caregiver = new Caregiver();
@@ -294,6 +321,11 @@ class ApiSecurityTest {
                         LocalDateTime.of(2026, 12, 17, 10, 0), "ON_TIME", null)),
                 0, 20, 1, 1));
 
+        for (String id : List.of("me", CAREGIVER_ID)) {
+            mvc.perform(get("/api/v1/caregiver-reviews/{id}", id)
+                            .header("Authorization", bearerFor(CAREGIVER_ID, UserRole.CAREGIVER)))
+                    .andExpect(status().isForbidden());
+        }
         mvc.perform(get("/api/v1/manager/caregiver-reviews")
                         .header("Authorization", bearerFor(CAREGIVER_ID, UserRole.CAREGIVER)))
                 .andExpect(status().isForbidden());

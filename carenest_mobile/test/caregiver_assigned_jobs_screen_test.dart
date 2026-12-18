@@ -45,6 +45,19 @@ class _JobsClient extends ApiClient {
 }
 
 void main() {
+  testWidgets('assigned jobs offer history without a reviews shortcut', (
+    tester,
+  ) async {
+    final client = _JobsClient();
+    addTearDown(client.close);
+    await tester.pumpWidget(
+      MaterialApp(home: CaregiverAssignedJobsScreen(client: client)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.history), findsOneWidget);
+    expect(find.byIcon(Icons.star_outline), findsNothing);
+  });
+
   testWidgets(
     'scheduled job shows Vietnamese action at large text on a narrow phone',
     (tester) async {
