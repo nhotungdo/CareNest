@@ -1650,7 +1650,7 @@ function BookingReviews({ needsReview, onNeedsReviewCount, reviewRevision, onRev
 }
 
 export function CaregiverFeedback() {
-  const { feedbacks, acknowledgeFb, resolveAndDeleteFb, match, notify } = useStore();
+  const { feedbacks, acknowledgeFb, resolveAndDeleteFb, downloadFeedbackArchiveSheet, match, notify } = useStore();
   const [tab, setTab] = useState('booking');
   const [busyId, setBusyId] = useState(null);
   const [needsReviewCount, setNeedsReviewCount] = useState(null);
@@ -1706,18 +1706,28 @@ export function CaregiverFeedback() {
     <>
       <PageHead
         title="Tiếp nhận & Xử lý Feedback Dịch vụ & Caregiver"
+        sub="Bấm Đã xử lý để lưu đầy đủ thông tin feedback vào sheet trên Docker trước khi xóa khỏi database"
       >
-        <Tabs
-          value={tab}
-          onChange={setTab}
-          items={[
-            ['booking', 'Đánh giá ca chăm sóc'],
-            ['needsReview', needsReviewCount === null ? 'Cần xem xét' : `Cần xem xét (${needsReviewCount})`],
-            ['all', `Tất cả (${feedbacks.length})`],
-            ['wait', `Chờ ghi nhận (${pendingCount})`],
-            ['done', `Đã ghi nhận (${doneCount})`],
-          ]}
-        />
+        <div className="row wrap">
+          <Button
+            variant="outline"
+            icon="download"
+            onClick={() => downloadFeedbackArchiveSheet().catch((err) => notify(err?.message || 'Không thể tải sheet lưu trữ.'))}
+          >
+            Tải Sheet lưu trữ (.xlsx)
+          </Button>
+          <Tabs
+            value={tab}
+            onChange={setTab}
+            items={[
+              ['booking', 'Đánh giá ca chăm sóc'],
+              ['needsReview', needsReviewCount === null ? 'Cần xem xét' : `Cần xem xét (${needsReviewCount})`],
+              ['all', `Tất cả (${feedbacks.length})`],
+              ['wait', `Chờ ghi nhận (${pendingCount})`],
+              ['done', `Đã ghi nhận (${doneCount})`],
+            ]}
+          />
+        </div>
       </PageHead>
       {tab === 'booking' || tab === 'needsReview' ? (
         <BookingReviews

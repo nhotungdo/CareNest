@@ -8,6 +8,7 @@ import com.carenest.backend.dto.response.PageResponse;
 import com.carenest.backend.enums.FeedbackCategory;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.FeedbackService;
+import com.carenest.backend.service.impl.FeedbackSheetArchiveService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -15,7 +16,11 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Pattern;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -71,6 +76,22 @@ public class FeedbackController {
             @PathVariable @Pattern(regexp = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}") String id) {
         service.deleteResolved(actor, id);
         return ApiResponse.ok(null);
+    }
+
+    @GetMapping("/archive-sheet")
+    @Operation(summary = "Download archived feedbacks Excel sheet stored in Docker GCS")
+    public ResponseEntity<byte[]> downloadArchiveSheet(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor) {
+        byte[] bytes = service.downloadArchiveSheet(actor);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(FeedbackSheetArchiveService.XLSX_CONTENT_TYPE))
+                .header(
+                        HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment()
+                                .filename(FeedbackSheetArchiveService.ARCHIVE_FILE_NAME)
+                                .build()
+                                .toString())
+                .body(bytes);
     }
 
     @GetMapping("/{id}")
