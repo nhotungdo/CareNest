@@ -56,8 +56,11 @@ public class ServiceRequestController {
     }
 
     @PutMapping("/watch/rejections/{id}/ack")
-    public ApiResponse<Void> acknowledgeRejection(@AuthenticationPrincipal CustomUserDetails actor, @PathVariable String id) {
-        service.acknowledgeRejection(actor, id);
+    public ApiResponse<Void> acknowledgeRejection(
+            @AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable String id,
+            @RequestParam(required = false) String noticeType) {
+        service.acknowledgeRejection(actor, id, noticeType);
         return ApiResponse.ok(null);
     }
 

@@ -15,6 +15,7 @@ import com.carenest.backend.exception.BadRequestException;
 import com.carenest.backend.exception.ConflictException;
 import com.carenest.backend.exception.ForbiddenException;
 import com.carenest.backend.exception.ResourceNotFoundException;
+import com.carenest.backend.integration.gemini.GeminiClient;
 import com.carenest.backend.integration.googlecloud.GoogleCloudSpeechClient;
 import com.carenest.backend.repository.AiCompanionSettingRepository;
 import com.carenest.backend.repository.AiVoiceProfileRepository;
@@ -33,6 +34,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -61,6 +63,11 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
     @Autowired(required = false)
     private BookingPaymentAttemptRepository paymentAttempts;
 
+    @Autowired(required = false)
+    private GeminiClient geminiClient;
+
+    private final ConcurrentHashMap<String, String> assignedVoicePromptCache = new ConcurrentHashMap<>();
+
     public void setWatchNotificationDependencies(
             AiCompanionSettingRepository companionSettings,
             AiVoiceProfileRepository voiceProfiles,
@@ -70,6 +77,10 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
         this.voiceProfiles = voiceProfiles;
         this.speechClient = speechClient;
         this.paymentAttempts = paymentAttempts;
+    }
+
+    public void setGeminiClient(GeminiClient geminiClient) {
+        this.geminiClient = geminiClient;
     }
 
     @Override
@@ -179,6 +190,12 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
     @Override
     @Transactional
     public void acknowledgeRejection(CustomUserDetails actor, String id) {
+        acknowledgeRejection(actor, id, null);
+    }
+
+    @Override
+    @Transactional
+    public void acknowledgeRejection(CustomUserDetails actor, String id, String noticeType) {
         requireRole(actor, UserRole.ELDER);
         var request = repository.findForAssignment(id).orElseThrow(ResourceNotFoundException::new);
         if (!actor.id().equals(request.getElder().getId())
@@ -186,6 +203,12 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
                         && !isWatchStaffBusyNotice(request)
                         && !isWatchBookingProgressNotice(request))) {
             throw new ResourceNotFoundException();
+        }
+        // If elder dismisses an older BOOKING_PAID banner after caregiver already accepted,
+        // keep watchRejectionSeenAt unset so CAREGIVER_ASSIGNED is still announced on watch.
+        if ("BOOKING_PAID".equalsIgnoreCase(noticeType)
+                && request.getStatus() == ServiceRequestStatus.ASSIGNED) {
+            return;
         }
         if (request.getWatchRejectionSeenAt() == null) {
             request.setWatchRejectionSeenAt(now());
@@ -268,16 +291,23 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
 
         if (request.getStatus() == ServiceRequestStatus.ASSIGNED && request.getCaregiver() != null) {
             String caregiverName = request.getCaregiver().getFullName();
+            String cacheKey = request.getId() + "|" + request.getCaregiver().getId()
+                    + "|" + honorific + "|" + pronoun;
+            if (assignedVoicePromptCache.size() > 256) {
+                assignedVoicePromptCache.clear();
+            }
+            String voicePrompt = assignedVoicePromptCache.computeIfAbsent(cacheKey, key ->
+                    CareAssignmentAiCopy.buildWatchVoicePrompt(
+                            geminiClient, setting, elder, request,
+                            honorific, pronoun, caregiverName, serviceName, timeText));
             String reason = "Nhân viên " + caregiverName + " đã nhận lịch " + serviceName + " lúc " + timeText + ".";
-            String voicePrompt = "Dạ " + honorific + " ơi, nhân viên chăm sóc " + caregiverName
-                    + " đã nhận lịch " + serviceName + " lúc " + timeText + " cho " + honorific + " rồi ạ.";
             String audioBase64 = synthesizeVoice(setting, voicePrompt);
             return new RejectionNotice(
                     request.getId(),
                     serviceName,
                     reason,
                     "CAREGIVER_ASSIGNED",
-                    "Đã có người chăm sóc nhận ca",
+                    "Trợ lý AI báo đã có người nhận ca",
                     voicePrompt,
                     audioBase64);
         }

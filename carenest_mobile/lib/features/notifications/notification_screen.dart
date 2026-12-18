@@ -224,7 +224,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
     );
   }
 
-  Widget _refundAndPaymentNotices() =>
+  Widget _serverNotificationsSection({required bool caregiverAssignedOnly}) =>
       FutureBuilder<List<Map<String, dynamic>>>(
         future: _myNotifications,
         builder: (context, snapshot) {
@@ -233,18 +233,28 @@ class _NotificationScreenState extends State<NotificationScreen> {
             return const SizedBox.shrink();
           }
           if (snapshot.hasError) {
+            if (caregiverAssignedOnly) {
+              return const SizedBox.shrink();
+            }
             return Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: TextButton.icon(
                 onPressed: () =>
                     setState(() => _myNotifications = _loadMyNotifications()),
                 icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: const Text('Tải lại thông báo hoàn tiền'),
+                label: const Text('Tải lại thông báo hệ thống'),
               ),
             );
           }
           final List<Map<String, dynamic>> items =
-              snapshot.data ?? const <Map<String, dynamic>>[];
+              (snapshot.data ?? const <Map<String, dynamic>>[])
+                  .where(
+                    (Map<String, dynamic> item) =>
+                        (item['category']?.toString() ==
+                            'CAREGIVER_ASSIGNED') ==
+                        caregiverAssignedOnly,
+                  )
+                  .toList();
           if (items.isEmpty) {
             return const SizedBox.shrink();
           }
@@ -252,35 +262,78 @@ class _NotificationScreenState extends State<NotificationScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               for (final Map<String, dynamic> item in items) ...[
-                InkWell(
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const TransactionHistoryScreen(),
-                      ),
-                    );
-                  },
-                  borderRadius: BorderRadius.circular(20),
-                  child: _SimpleNoticeCard(
-                    icon: Icons.payments_outlined,
-                    iconBg: const Color(0xFFDCFCE7),
-                    iconColor: const Color(0xFF15803D),
-                    meta:
-                        '${_formatNoticeTime(item['createdAt'])} · Hoàn tiền thiết bị',
-                    metaColor: const Color(0xFF15803D),
-                    badgeText: item['isRead'] == true || _allRead
-                        ? 'Hoàn tiền thành công'
-                        : 'Mới · Đã hoàn tiền',
-                    title: item['title']?.toString() ?? 'Hoàn tiền thành công',
-                    body: item['body']?.toString() ?? '',
-                  ),
-                ),
+                _buildServerNotificationCard(context, item),
                 const SizedBox(height: 12),
               ],
             ],
           );
         },
       );
+
+  Widget _buildServerNotificationCard(
+    BuildContext context,
+    Map<String, dynamic> item,
+  ) {
+    final String category = (item['category']?.toString() ?? '').toUpperCase();
+    final bool isAssigned = category == 'CAREGIVER_ASSIGNED';
+    final bool isPayment = category.isEmpty || category == 'PAYMENT';
+    final bool isRead = item['isRead'] == true || _allRead;
+    final String? referenceCode = item['referenceCode']?.toString();
+
+    final IconData icon = isAssigned
+        ? Icons.auto_awesome_rounded
+        : (isPayment
+              ? Icons.payments_outlined
+              : Icons.notifications_active_outlined);
+    final Color iconBg = isAssigned
+        ? const Color(0xFFE0F2FE)
+        : (isPayment ? const Color(0xFFDCFCE7) : const Color(0xFFF1F5F9));
+    final Color accentColor = isAssigned
+        ? const Color(0xFF0284C7)
+        : (isPayment ? const Color(0xFF15803D) : AppColors.primary);
+    final String sourceLabel = isAssigned
+        ? 'Trợ lý AI CareNest'
+        : (isPayment ? 'Hoàn tiền thiết bị' : 'Thông báo hệ thống');
+    final String badgeText = isAssigned
+        ? (isRead ? 'Đã nhận lịch' : 'Mới · Đã nhận lịch')
+        : (isPayment
+              ? (isRead ? 'Hoàn tiền thành công' : 'Mới · Đã hoàn tiền')
+              : (isRead ? 'Đã xem' : 'Mới'));
+    final String fallbackTitle = isAssigned
+        ? 'Đã có người chăm sóc nhận lịch'
+        : (isPayment ? 'Hoàn tiền thành công' : 'Thông báo CareNest');
+
+    return InkWell(
+      onTap: () {
+        if (isAssigned && referenceCode != null && referenceCode.isNotEmpty) {
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => CareBookingScreen(requestId: referenceCode),
+            ),
+          );
+          return;
+        }
+        if (isPayment) {
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => const TransactionHistoryScreen(),
+            ),
+          );
+        }
+      },
+      borderRadius: BorderRadius.circular(20),
+      child: _SimpleNoticeCard(
+        icon: icon,
+        iconBg: iconBg,
+        iconColor: accentColor,
+        meta: '${_formatNoticeTime(item['createdAt'])} · $sourceLabel',
+        metaColor: accentColor,
+        badgeText: badgeText,
+        title: item['title']?.toString() ?? fallbackTitle,
+        body: item['body']?.toString() ?? '',
+      ),
+    );
+  }
 
   void _jumpToTab(int tabIndex) {
     Navigator.of(context).maybePop();
@@ -431,7 +484,14 @@ class _NotificationScreenState extends State<NotificationScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          if (showPayment) _refundAndPaymentNotices(),
+                          if (_filter == 'all')
+                            _serverNotificationsSection(
+                              caregiverAssignedOnly: true,
+                            ),
+                          if (showPayment)
+                            _serverNotificationsSection(
+                              caregiverAssignedOnly: false,
+                            ),
                           if (!widget.isSoloElder && _filter == 'all')
                             _careActivity(),
                           if (_filter == 'all') ...[

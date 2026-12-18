@@ -207,4 +207,29 @@ class Iteration2VoiceAndReminderTest {
         ));
         assertThat(transcript).isEqualTo("đặt lịch trong vòng 2 tiếng dọn dẹp phòng khách và phòng vệ sinh");
     }
+
+    @Test
+    void voiceCareRequestParserHandlesTimeRangesAndDayBoundaries() {
+        LocalDateTime now = LocalDateTime.of(2026, 12, 10, 9, 0);
+
+        var crossMeridiem = parser.parse("đặt dọn nhà từ 11 giờ đến 1 giờ chiều", now);
+        assertThat(crossMeridiem.hasExplicitTime()).isTrue();
+        assertThat(crossMeridiem.requestedTime()).isEqualTo(LocalDateTime.of(2026, 12, 10, 11, 0));
+        assertThat(crossMeridiem.durationMinutes()).isEqualTo(120);
+
+        var explicitPeriods = parser.parse("đặt nấu ăn ngày mai từ 9 giờ sáng đến 1 giờ chiều", now);
+        assertThat(explicitPeriods.hasExplicitTime()).isTrue();
+        assertThat(explicitPeriods.requestedTime()).isEqualTo(LocalDateTime.of(2026, 12, 11, 9, 0));
+        assertThat(explicitPeriods.durationMinutes()).isEqualTo(240);
+
+        var afternoonRange = parser.parse("đặt dọn nhà ngày mai từ 2 giờ đến 4 giờ chiều", now);
+        assertThat(afternoonRange.requestedTime()).isEqualTo(LocalDateTime.of(2026, 12, 11, 14, 0));
+        assertThat(afternoonRange.durationMinutes()).isEqualTo(120);
+
+        var leadingNay = parser.parse("nay lúc 4 giờ chiều qua dọn nhà 1 tiếng", now);
+        assertThat(leadingNay.requestedTime()).isEqualTo(LocalDateTime.of(2026, 12, 10, 16, 0));
+
+        var genericHienNay = parser.parse("hiện nay bà hay quên, đặt nhắc uống thuốc lúc 8 giờ sáng", now);
+        assertThat(genericHienNay.requestedTime()).isEqualTo(LocalDateTime.of(2026, 12, 11, 8, 0));
+    }
 }

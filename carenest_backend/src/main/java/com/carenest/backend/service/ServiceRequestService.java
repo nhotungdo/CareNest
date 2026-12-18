@@ -34,6 +34,9 @@ public interface ServiceRequestService {
             LocalDateTime startsAt);
     java.util.List<RejectionNotice> rejections(CustomUserDetails actor);
     void acknowledgeRejection(CustomUserDetails actor, String id);
+    default void acknowledgeRejection(CustomUserDetails actor, String id, String noticeType) {
+        acknowledgeRejection(actor, id);
+    }
 
     PageResponse<ServiceRequestResponse> list(CustomUserDetails actor, int page, int size, boolean pendingFirst);
 }

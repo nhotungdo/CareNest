@@ -7,17 +7,23 @@ import com.carenest.backend.entity.ServiceRequest;
 import com.carenest.backend.entity.ServiceRequest.MatchingState;
 import com.carenest.backend.enums.*;
 import com.carenest.backend.exception.*;
+import com.carenest.backend.integration.gemini.GeminiClient;
 import com.carenest.backend.repository.*;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.AutomaticAssignmentService;
 import com.fasterxml.jackson.databind.JsonNode;
+import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -26,6 +32,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -45,6 +52,13 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
     private final CaregiverSchedule schedule;
     private final JdbcTemplate jdbc;
     private final CareLocationStore careLocations;
+
+    @Autowired(required = false)
+    private GeminiClient geminiClient;
+
+    public void setGeminiClient(GeminiClient geminiClient) {
+        this.geminiClient = geminiClient;
+    }
 
     private record Coordinates(double latitude, double longitude, boolean approximate) {}
 
@@ -220,6 +234,7 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
             request.setMatchingReason(null);
             request.setMatchingNextAt(null);
             request.setWatchRejectionSeenAt(null);
+            recordCaregiverAssignedNotification(request, caregiver, time);
         } else {
             complete(offer, accept ? State.UNAVAILABLE : State.REJECTED, time);
             if (pending(request).isEmpty()) {
@@ -503,5 +518,32 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
 
     private LocalDateTime now() {
         return LocalDateTime.now(CaregiverSchedule.WORK_ZONE).withNano(0);
+    }
+
+    private void recordCaregiverAssignedNotification(ServiceRequest request, Caregiver caregiver, LocalDateTime time) {
+        if (request.getFamilyMember() == null && request.getElder() == null) {
+            return;
+        }
+        String title = CareAssignmentAiCopy.buildFamilyNotificationTitle(caregiver);
+        String body = CareAssignmentAiCopy.buildFamilyNotificationBody(geminiClient, request, caregiver);
+        String familyMemberId = request.getFamilyMember() != null ? request.getFamilyMember().getId() : null;
+        String elderId = request.getElder() != null ? request.getElder().getId() : null;
+        try {
+            jdbc.update("""
+                    INSERT INTO user_notifications (
+                        id, family_member_id, elder_id, category, title, body,
+                        reference_code, amount_vnd, is_read, created_at
+                    ) VALUES (?, ?, ?, 'CAREGIVER_ASSIGNED', ?, ?, ?, 0, FALSE, ?)
+                    """,
+                    UUID.randomUUID().toString(),
+                    familyMemberId,
+                    elderId,
+                    title,
+                    body,
+                    request.getId(),
+                    Timestamp.valueOf(time));
+        } catch (DataAccessException ex) {
+            log.warn("Could not record AI caregiver notification for booking {}", request.getId(), ex);
+        }
     }
 }

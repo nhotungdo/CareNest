@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:carenest_watch/watch_server_discovery.dart';
 import 'package:carenest_watch/watch_session_store.dart';
 
 class WatchApiException implements Exception {
@@ -57,15 +58,22 @@ class WatchApiClient {
 
   String get baseUrl => _baseUrl;
 
-  String get displayServerHost {
-    final Uri? uri = Uri.tryParse(_baseUrl);
-    if (uri == null || uri.host.isEmpty) return _baseUrl;
+  String get displayServerHost => formatDisplayHost(_baseUrl);
+
+  static String formatDisplayHost(String baseUrl) {
+    final Uri? uri = Uri.tryParse(baseUrl);
+    if (uri == null || uri.host.isEmpty) return baseUrl;
     if (uri.hasPort &&
         !((uri.scheme == 'http' && uri.port == 80) ||
             (uri.scheme == 'https' && uri.port == 443))) {
       return '${uri.host}:${uri.port}';
     }
     return uri.host;
+  }
+
+  /// Tự động dò IP Backend trên mạng Wi-Fi/LAN mà đồng hồ đang kết nối.
+  Future<WatchLanDiscoveryResult> discoverLanServer() {
+    return discoverCareNestWatchBackend(currentBaseUrl: _baseUrl);
   }
 
   /// Chuẩn hóa địa chỉ máy chủ người dùng nhập trên đồng hồ (VD: `192.168.43.5` -> `http://192.168.43.5:8080/api/v1`).
@@ -453,11 +461,17 @@ class WatchApiClient {
         .toList(growable: false);
   }
 
-  Future<void> acknowledgeCareRequestRejection(String id) async {
+  Future<void> acknowledgeCareRequestRejection(
+    String id, {
+    String? noticeType,
+  }) async {
     await ensurePairedSession();
+    final String query = (noticeType != null && noticeType.isNotEmpty)
+        ? '?noticeType=${Uri.encodeQueryComponent(noticeType)}'
+        : '';
     await _send(
       'PUT',
-      '/service-requests/watch/rejections/${Uri.encodeComponent(id)}/ack',
+      '/service-requests/watch/rejections/${Uri.encodeComponent(id)}/ack$query',
     );
   }
 
