@@ -4,14 +4,17 @@ import com.carenest.backend.dto.request.FeedbackCreateRequest;
 import com.carenest.backend.dto.request.FeedbackResolveRequest;
 import com.carenest.backend.dto.response.FeedbackResponse;
 import com.carenest.backend.dto.response.PageResponse;
+import com.carenest.backend.entity.Admin;
 import com.carenest.backend.entity.Caregiver;
 import com.carenest.backend.entity.FamilyMember;
 import com.carenest.backend.entity.Feedback;
+import com.carenest.backend.entity.Manager;
 import com.carenest.backend.entity.Staff;
 import com.carenest.backend.enums.FeedbackCategory;
 import com.carenest.backend.enums.FeedbackSenderType;
 import com.carenest.backend.enums.FeedbackStatus;
 import com.carenest.backend.enums.UserRole;
+import com.carenest.backend.exception.BadRequestException;
 import com.carenest.backend.exception.ForbiddenException;
 import com.carenest.backend.exception.ResourceNotFoundException;
 import com.carenest.backend.repository.AdminRepository;
@@ -25,6 +28,7 @@ import com.carenest.backend.service.FeedbackService;
 import java.time.LocalDateTime;
 import java.util.EnumSet;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,6 +42,13 @@ public class FeedbackServiceImpl implements FeedbackService {
     private final FamilyMemberRepository familyMembers;
     private final CaregiverRepository caregivers;
     private final StaffRepository staffs;
+
+    @Autowired(required = false)
+    private FeedbackSheetArchiveService archiveSheetService;
+
+    void setArchiveSheetService(FeedbackSheetArchiveService archiveSheetService) {
+        this.archiveSheetService = archiveSheetService;
+    }
 
     @Override
     public FeedbackResponse get(CustomUserDetails actor, String id) {
@@ -127,7 +138,66 @@ public class FeedbackServiceImpl implements FeedbackService {
         if (!allowed.contains(entity.getCategory())) {
             throw new ForbiddenException();
         }
+        if (archiveSheetService != null) {
+            String handlerName = resolveHandlerName(actor, entity);
+            String details = entity.getContent() != null ? entity.getContent().trim() : "";
+            if (entity.getResolutionNote() != null && !entity.getResolutionNote().isBlank()) {
+                details = details.isEmpty()
+                        ? "Ghi chú xử lý: " + entity.getResolutionNote().trim()
+                        : details + " | Ghi chú xử lý: " + entity.getResolutionNote().trim();
+            }
+            archiveSheetService.appendFeedback(new FeedbackSheetArchiveService.FeedbackArchiveRow(
+                    entity.getId(),
+                    FeedbackSheetArchiveService.formatFeedbackCategory(entity.getCategory()),
+                    entity.getSenderId(),
+                    resolveSenderName(entity),
+                    details,
+                    FeedbackSheetArchiveService.formatStatus(FeedbackStatus.RESOLVED),
+                    FeedbackSheetArchiveService.formatHandlerWithRole(handlerName, actor.role())));
+        }
         repository.delete(entity);
+    }
+
+    @Override
+    public byte[] downloadArchiveSheet(CustomUserDetails actor) {
+        if (actor == null) {
+            throw new ForbiddenException();
+        }
+        allowedCategories(actor.role());
+        if (archiveSheetService == null) {
+            throw new BadRequestException("Dịch vụ lưu trữ sheet feedback trên Docker chưa được kích hoạt");
+        }
+        return archiveSheetService.downloadArchiveSheet();
+    }
+
+    private String resolveHandlerName(CustomUserDetails actor, Feedback entity) {
+        if (actor.role() == UserRole.ADMIN) {
+            String fromDb = adminRepository.findById(actor.id())
+                    .map(Admin::getFullName)
+                    .filter(name -> name != null && !name.isBlank())
+                    .orElse(null);
+            if (fromDb != null) {
+                return fromDb;
+            }
+            if (entity.getHandledByAdmin() != null && entity.getHandledByAdmin().getFullName() != null) {
+                return entity.getHandledByAdmin().getFullName();
+            }
+        } else if (actor.role() == UserRole.MANAGER) {
+            String fromDb = managerRepository.findById(actor.id())
+                    .map(Manager::getFullName)
+                    .filter(name -> name != null && !name.isBlank())
+                    .orElse(null);
+            if (fromDb != null) {
+                return fromDb;
+            }
+            if (entity.getHandledByManager() != null && entity.getHandledByManager().getFullName() != null) {
+                return entity.getHandledByManager().getFullName();
+            }
+        }
+        if (actor.fullName() != null && !actor.fullName().isBlank()) {
+            return actor.fullName();
+        }
+        return actor.id();
     }
 
     private EnumSet<FeedbackCategory> allowedCategories(UserRole role) {

@@ -17,4 +17,6 @@ public interface FeedbackService {
     FeedbackResponse acknowledge(CustomUserDetails actor, String id, FeedbackResolveRequest request);
 
     void deleteResolved(CustomUserDetails actor, String id);
+
+    byte[] downloadArchiveSheet(CustomUserDetails actor);
 }

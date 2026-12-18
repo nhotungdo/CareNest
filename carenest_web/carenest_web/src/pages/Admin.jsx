@@ -1271,7 +1271,7 @@ function FeedbackResolutionModal({ feedbackId, initialData, onResolve, onResolve
 }
 
 export function AiFeedback() {
-  const { feedbacks, acknowledgeFb, resolveAndDeleteFb, match, setModal, notify } = useStore();
+  const { feedbacks, acknowledgeFb, resolveAndDeleteFb, downloadFeedbackArchiveSheet, match, setModal, notify } = useStore();
   const [catTab, setCatTab] = useState('all');
   const [statusTab, setStatusTab] = useState('all');
   const [busyId, setBusyId] = useState(null);
@@ -1315,9 +1315,16 @@ export function AiFeedback() {
     <>
       <PageHead
         title="Tiếp nhận & Xử lý Feedback AI / Hệ thống"
-        sub="Admin xem phản hồi về AI và Hệ thống trong bảng feedbacks; bấm Đã xử lý để xóa khỏi database"
+        sub="Bấm Đã xử lý để lưu đầy đủ thông tin feedback vào sheet trên Docker trước khi xóa khỏi database"
       >
         <div className="row wrap">
+          <Button
+            variant="outline"
+            icon="download"
+            onClick={() => downloadFeedbackArchiveSheet().catch((err) => notify(err?.message || 'Không thể tải sheet lưu trữ.'))}
+          >
+            Tải Sheet lưu trữ (.xlsx)
+          </Button>
           <Tabs
             value={catTab}
             onChange={setCatTab}
