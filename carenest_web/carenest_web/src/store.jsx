@@ -647,10 +647,37 @@ export function StoreProvider({ children }) {
     async (feedbackId) => {
       await apiRequest(`/feedbacks/${feedbackId}`, { method: 'DELETE' });
       setFeedbacks((prev) => prev.filter((item) => item.id !== feedbackId));
-      notify('Đã xử lý xong và xóa phản hồi khỏi database.');
+      notify('Đã lưu feedback vào sheet trên Docker và xóa khỏi database.');
     },
     [notify]
   );
+
+  const downloadFeedbackArchiveSheet = useCallback(async () => {
+    const token = getAuthToken();
+    const res = await fetch('/api/v1/feedbacks/archive-sheet', {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) {
+      let msg = `Không thể tải sheet lưu trữ feedback (HTTP ${res.status}).`;
+      try {
+        const body = await res.json();
+        if (body?.message) msg = body.message;
+      } catch {
+        // ignore JSON parse errors
+      }
+      throw new Error(msg);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'feedback_archive.xlsx';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    notify('Đã tải file feedback_archive.xlsx từ Docker.');
+  }, [notify]);
 
   const resolveAndDeleteDeviceRequest = useCallback(
     async (requestId) => {
@@ -748,6 +775,7 @@ export function StoreProvider({ children }) {
     removeElderGuardian,
     acknowledgeFb,
     resolveAndDeleteFb,
+    downloadFeedbackArchiveSheet,
     resolveAndDeleteDeviceRequest,
     runMaintenance,
     selectedElderId,

@@ -74,7 +74,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         VerificationTemplateServiceImpl.class, ShiftHandoverServiceImpl.class, VoiceSupportServiceImpl.class,
         ReminderServiceImpl.class, CaregiverServiceImpl.class, CaregiverProfileServiceImpl.class,
         CaregiverDocServiceImpl.class,
-        ServiceRequestServiceImpl.class, ServerMaintenanceServiceImpl.class, DeviceRequestServiceImpl.class, FeedbackServiceImpl.class,
+        ServiceRequestServiceImpl.class, ServerMaintenanceServiceImpl.class, DeviceRequestServiceImpl.class,
+        FeedbackSheetArchiveService.class, FeedbackServiceImpl.class,
         CompanionSafetyClassifier.class, FewShotDatasetLoader.class, CompanionResponseGuardrail.class,
         VoiceCareRequestParser.class, WatchReminderDeliveryService.class,
         CompanionServiceImpl.class, AdminAiConfigServiceImpl.class})
@@ -138,6 +139,7 @@ class ApiSecurityTest {
     @MockitoBean com.carenest.backend.service.CareJobService careJobService;
     @MockitoBean com.carenest.backend.service.JobHistoryService jobHistoryService;
     @MockitoBean FeedbackRepository feedbacks;
+    @MockitoBean FeedbackArchiveStorage feedbackArchiveStorage;
     @MockitoBean DeviceRequestRepository deviceRequests;
     @MockitoBean ServerMaintenanceRepository serverMaintenances;
     @MockitoBean AiVoiceProfileRepository voiceProfiles;
@@ -248,7 +250,7 @@ class ApiSecurityTest {
                 "/server-maintenances", "/server-maintenances/health",
                 "/server-maintenances/backups", "/server-maintenances/backups/{id}/restore",
                 "/server-maintenances/{id}",
-                "/feedbacks", "/feedbacks/{id}/acknowledge", "/feedbacks/{id}",
+                "/feedbacks", "/feedbacks/archive-sheet", "/feedbacks/{id}/acknowledge", "/feedbacks/{id}",
                 "/device-requests", "/device-requests/{id}",
                 "/companion/elders/{elderId}/options",
                 "/companion/elders/{elderId}/settings",
@@ -1003,7 +1005,16 @@ class ApiSecurityTest {
                 .andExpect(status().isForbidden());
         mvc.perform(delete("/api/v1/feedbacks/{id}", feedbackId).header("Authorization", adminBearer))
                 .andExpect(status().isOk());
-        org.mockito.Mockito.verify(feedbacks).delete(aiFeedback);
+        org.mockito.InOrder archiveThenDelete = org.mockito.Mockito.inOrder(feedbackArchiveStorage, feedbacks);
+        archiveThenDelete.verify(feedbackArchiveStorage).store(
+                eq(FeedbackSheetArchiveService.ARCHIVE_OBJECT_KEY),
+                eq(FeedbackSheetArchiveService.XLSX_CONTENT_TYPE),
+                any(byte[].class));
+        archiveThenDelete.verify(feedbacks).delete(aiFeedback);
+        mvc.perform(get("/api/v1/feedbacks/archive-sheet").header("Authorization", adminBearer))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/feedbacks/archive-sheet").header("Authorization", bearer()))
+                .andExpect(status().isForbidden());
 
         mvc.perform(patch("/api/v1/admins/accounts/ADMIN/{id}/status", adminId)
                         .header("Authorization", adminBearer)
