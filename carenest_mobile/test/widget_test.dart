@@ -550,7 +550,7 @@ void main() {
     expect(find.text('Người cao tuổi được theo dõi'), findsOneWidget);
     expect(
       find.byKey(const ValueKey<String>('elder-phone-field')),
-      findsOneWidget,
+      findsNothing,
     );
     expect(
       find.byKey(const ValueKey<String>('family-phone-field')),
@@ -605,10 +605,10 @@ void main() {
     await tester.ensureVisible(addressField);
     await tester.enterText(addressField, '128 Võ Văn Tần, Quận 3, TP.HCM');
 
-    final Finder elderPhoneField =
-        find.byKey(const ValueKey<String>('elder-phone-field'));
-    await tester.ensureVisible(elderPhoneField);
-    await tester.enterText(elderPhoneField, '0918800001');
+    expect(
+      find.byKey(const ValueKey<String>('elder-phone-field')),
+      findsNothing,
+    );
 
     final Finder familySubmitBtn = find.widgetWithText(
       ElevatedButton,
@@ -630,7 +630,7 @@ void main() {
     expect(capturedPayload!['familyMemberName'], 'Nguyễn Minh Anh');
     expect(capturedPayload!['phone'], '0905556666');
     expect(capturedPayload!['familyMemberPhone'], '0905556666');
-    expect(capturedPayload!['elderPhone'], '0918800001');
+    expect(capturedPayload!.containsKey('elderPhone'), isFalse);
   });
 
   testWidgets('UC-01 Register with optional 2nd Guardian includes secondary fields', (
