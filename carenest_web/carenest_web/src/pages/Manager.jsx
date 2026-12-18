@@ -835,7 +835,6 @@ function ElderProfileModal({ existing, elders, staffs, onSave, onAddGuardian, on
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
           />
-          {previewName && <small className="ok-text">Tên chuẩn lưu CSDL: {previewName}</small>}
         </label>
         <label>
           Ngày sinh *
