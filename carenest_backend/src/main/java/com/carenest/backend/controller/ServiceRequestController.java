@@ -66,7 +66,8 @@ public class ServiceRequestController {
     public ApiResponse<PageResponse<ServiceRequestResponse>> list(
             @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(service.list(actor, page, size));
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(defaultValue = "false") boolean pendingFirst) {
+        return ApiResponse.ok(service.list(actor, page, size, pendingFirst));
     }
 }

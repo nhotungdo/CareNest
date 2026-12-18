@@ -71,7 +71,7 @@ class _DraftRequestsScreenState extends State<DraftRequestsScreen> {
   Future<Map<String, dynamic>> _fetch() async {
     _refreshTimer?.cancel();
     final page = _page;
-    final data = await _client.get('$_path?page=$page&size=20');
+    final data = await _client.get('$_path?page=$page&size=20&pendingFirst=true');
     if (!mounted || page != _page) return data;
     final now = DateTime.now();
     DateTime? nextUpdate;

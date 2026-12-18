@@ -117,7 +117,7 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, 
                 r.requestedTime))
             """;
 
-    @Query("""
+    String GUARDIAN_REQUESTS = """
             select r from ServiceRequest r
             where r.familyMember.id = :familyId
               and exists (
@@ -126,8 +126,16 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, 
               )
               and (r.status <> DRAFT_WAITING_FAMILY or
                    (r.scheduledEnd is null and r.catalogService is null) or
-            """ + DRAFT_END + " > :now)")
+            """ + DRAFT_END + " > :now)";
+
+    @Query(GUARDIAN_REQUESTS)
     Page<ServiceRequest> findByGuardianRequestAndElder(String familyId, LocalDateTime now, Pageable page);
+
+    @Query(GUARDIAN_REQUESTS + " " + """
+            order by case when r.status = DRAFT_WAITING_FAMILY then 0 else 1 end,
+                     r.requestedTime asc
+            """)
+    Page<ServiceRequest> findForGuardianReview(String familyId, LocalDateTime now, Pageable page);
 
     @Modifying
     @Query("delete from ServiceRequest r where r.status = DRAFT_WAITING_FAMILY and "
