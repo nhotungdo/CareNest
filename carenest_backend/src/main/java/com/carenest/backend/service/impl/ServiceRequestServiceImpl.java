@@ -34,11 +34,12 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
     private final CatalogServiceRepository catalog;
 
     @Override
-    public PageResponse<ServiceRequestResponse> list(CustomUserDetails actor, int page, int size) {
+    public PageResponse<ServiceRequestResponse> list(CustomUserDetails actor, int page, int size, boolean pendingFirst) {
         var pageRequest = ApiPage.of(page, size);
         var requests = switch (actor.role()) {
-            case FAMILY_MEMBER -> repository.findByGuardianRequestAndElder(
-                    actor.id(), now(), pageRequest);
+            case FAMILY_MEMBER -> pendingFirst
+                    ? repository.findForGuardianReview(actor.id(), now(), pageRequest)
+                    : repository.findByGuardianRequestAndElder(actor.id(), now(), pageRequest);
             case MANAGER -> repository.findByManager_IdAndElder_ManagedByManager_Id(
                     actor.id(), actor.id(), pageRequest);
             case CAREGIVER -> repository.findByCaregiver_IdAndStatusIn(actor.id(),

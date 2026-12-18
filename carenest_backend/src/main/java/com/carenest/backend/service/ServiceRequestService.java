@@ -24,5 +24,5 @@ public interface ServiceRequestService {
     java.util.List<RejectionNotice> rejections(CustomUserDetails actor);
     void acknowledgeRejection(CustomUserDetails actor, String id);
 
-    PageResponse<ServiceRequestResponse> list(CustomUserDetails actor, int page, int size);
+    PageResponse<ServiceRequestResponse> list(CustomUserDetails actor, int page, int size, boolean pendingFirst);
 }
