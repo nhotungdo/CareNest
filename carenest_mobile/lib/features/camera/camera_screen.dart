@@ -739,65 +739,6 @@ class _CameraScreenState extends State<CameraScreen> {
                             ),
                           ),
                         ),
-                        const SizedBox(height: 16),
-
-                        // 2. Emergency Actions Card
-                        Container(
-                          padding: const EdgeInsets.all(17),
-                          decoration: BoxDecoration(
-                            color: AppColors.card,
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: AppColors.cardBorder),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              const Text(
-                                'Liên hệ & Xử lý khẩn cấp',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 14),
-                              _EmergencyActionBtn(
-                                bgColor: AppColors.primary,
-                                fgColor: Colors.white,
-                                icon: Icons.volume_up_rounded,
-                                label: 'Nói chuyện qua Camera',
-                                trailingText: 'Phòng khách',
-                                trailingBg: const Color(0x26FFFFFF),
-                                onTap: () => _showActionFeedback(
-                                  'Đang mở đàm thoại 2 chiều qua Camera Phòng khách...',
-                                ),
-                              ),
-                              const SizedBox(height: 10),
-                              _EmergencyActionBtn(
-                                bgColor: AppColors.mintBadge,
-                                fgColor: AppColors.primary,
-                                icon: Icons.support_agent_rounded,
-                                label: 'Gọi Staff trực camera',
-                                trailingText: 'Trực 24/7',
-                                onTap: () => _showActionFeedback(
-                                  'Đang kết nối tới trạm Staff trực camera 24/7...',
-                                ),
-                              ),
-                              const SizedBox(height: 10),
-                              _EmergencyActionBtn(
-                                bgColor: const Color(0xFFC82323),
-                                fgColor: Colors.white,
-                                icon: Icons.emergency_rounded,
-                                label: 'Gọi cấp cứu 115',
-                                trailingText: 'Khẩn cấp',
-                                trailingBg: const Color(0x26FFFFFF),
-                                onTap: () => _showActionFeedback(
-                                  'Đang quay số khẩn cấp 115...',
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
                       ],
                     ),
                   ),
@@ -1296,73 +1237,6 @@ class _RecordedVideoPlayerDialogState
               ],
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _EmergencyActionBtn extends StatelessWidget {
-  const _EmergencyActionBtn({
-    required this.bgColor,
-    required this.fgColor,
-    required this.icon,
-    required this.label,
-    required this.trailingText,
-    this.trailingBg,
-    required this.onTap,
-  });
-
-  final Color bgColor;
-  final Color fgColor;
-  final IconData icon;
-  final String label;
-  final String trailingText;
-  final Color? trailingBg;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: bgColor,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          height: 52,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          child: Row(
-            children: [
-              Icon(icon, size: 20, color: fgColor),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w700,
-                    color: fgColor,
-                  ),
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                decoration: BoxDecoration(
-                  color: trailingBg ?? Colors.transparent,
-                  borderRadius: BorderRadius.circular(99),
-                ),
-                child: Text(
-                  trailingText,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: fgColor,
-                  ),
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );
