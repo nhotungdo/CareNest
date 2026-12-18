@@ -61,10 +61,11 @@ public class CaregiverProfileController {
     }
 
     @PutMapping("/me/work-area")
-    @Operation(summary = "Update own work area after profile approval")
+    @Operation(summary = "Update own work area after profile approval",
+            description = "Send the detailed address and confirmed map point together when updating the location.")
     public ApiResponse<CaregiverProfileResponse> updateWorkArea(@AuthenticationPrincipal CustomUserDetails actor,
             @Valid @RequestBody CaregiverWorkAreaRequest request) {
-        return ApiResponse.ok(profiles.updateWorkArea(actor, request.preferredWorkArea()));
+        return ApiResponse.ok(profiles.updateWorkArea(actor, request));
     }
 
     @PutMapping(value = "/me/documents/{type}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

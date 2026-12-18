@@ -78,11 +78,10 @@ class _CaregiverWorkHomeState extends State<CaregiverWorkHome> {
     await _client.get(CaregiverWorkAreaScreen.profilePath),
   );
 
-  Future<void> _editWorkArea(String currentArea) async {
+  Future<void> _editWorkArea() async {
     final updated = await Navigator.of(context).push<String>(
       MaterialPageRoute<String>(
-        builder: (_) =>
-            CaregiverWorkAreaScreen(client: _client, currentArea: currentArea),
+        builder: (_) => CaregiverWorkAreaScreen(client: _client),
       ),
     );
     if (!mounted || updated == null) return;
@@ -362,7 +361,7 @@ class _CaregiverWorkHomeState extends State<CaregiverWorkHome> {
                 ),
                 if (area != null)
                   TextButton(
-                    onPressed: () => _editWorkArea(area),
+                    onPressed: _editWorkArea,
                     child: const Text('Chỉnh sửa'),
                   ),
               ],

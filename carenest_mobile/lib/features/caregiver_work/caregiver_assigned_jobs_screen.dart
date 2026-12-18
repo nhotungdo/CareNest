@@ -119,16 +119,6 @@ class _CaregiverAssignedJobsScreenState
                       ),
                     ),
                   ),
-                  OutlinedButton.icon(
-                    icon: const Icon(Icons.star_outline),
-                    label: const Text('Đánh giá của tôi'),
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) =>
-                            CaregiverReviewsScreen(client: widget.client),
-                      ),
-                    ),
-                  ),
                 ],
               ),
               const SizedBox(height: 16),

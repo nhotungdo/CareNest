@@ -132,17 +132,17 @@ class CaregiverReviewsScreen extends StatelessWidget {
   const CaregiverReviewsScreen({
     super.key,
     required this.client,
-    this.caregiverId,
+    required this.caregiverId,
   });
 
   final ApiClient client;
-  final String? caregiverId;
+  final String caregiverId;
 
   @override
   Widget build(BuildContext context) => _PagedCareScreen(
-    title: caregiverId == null ? 'Đánh giá của tôi' : 'Hồ sơ người chăm sóc',
+    title: 'Hồ sơ người chăm sóc',
     load: (page) => client.get(
-      '/caregiver-reviews/${Uri.encodeComponent(caregiverId ?? 'me')}?page=$page',
+      '/caregiver-reviews/${Uri.encodeComponent(caregiverId)}?page=$page',
     ),
     items: (data) => data['reviews'] as Map<String, dynamic>,
     empty: 'Chưa có đánh giá',
@@ -308,7 +308,7 @@ class _HistoryDetail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final report = job['careReport'] as Map<String, dynamic>?;
-    final review = job['review'] as Map<String, dynamic>?;
+    final review = family ? job['review'] as Map<String, dynamic>? : null;
     return Scaffold(
       appBar: _careBar('Chi tiết ca chăm sóc'),
       backgroundColor: AppColors.background,
@@ -372,9 +372,7 @@ class _HistoryDetail extends StatelessWidget {
           else if (review != null)
             AuthCard(
               padding: const EdgeInsets.all(16),
-              child: family
-                  ? _ReviewBody(review: review)
-                  : _ReviewStars(stars: review['stars']),
+              child: _ReviewBody(review: review),
             ),
         ],
       ),

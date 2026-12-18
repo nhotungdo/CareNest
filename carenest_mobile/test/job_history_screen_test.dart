@@ -23,7 +23,7 @@ class _JobHistoryClient extends ApiClient {
         ],
       };
     }
-    expect(path, '/caregiver-reviews/me?page=0');
+    expect(path, '/caregiver-reviews/caregiver?page=0');
     return {
       'caregiverName': 'Nguyễn Văn An',
       'average': 4.5,
@@ -110,13 +110,15 @@ void main() {
     expect(find.byType(TextField), findsNothing);
   });
 
-  testWidgets('caregiver reviews show stars and hide family comments', (
+  testWidgets('family caregiver profiles show stars and hide family comments', (
     tester,
   ) async {
     final client = _JobHistoryClient();
     addTearDown(client.close);
     await tester.pumpWidget(
-      MaterialApp(home: CaregiverReviewsScreen(client: client)),
+      MaterialApp(
+        home: CaregiverReviewsScreen(client: client, caregiverId: 'caregiver'),
+      ),
     );
     await tester.pumpAndSettle();
     expect(find.text('4,5/5 sao'), findsOneWidget);

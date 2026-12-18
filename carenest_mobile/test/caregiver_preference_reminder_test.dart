@@ -1,12 +1,15 @@
 import 'package:carenest_mobile/core/network/api_client.dart';
 import 'package:carenest_mobile/features/caregiver_work/caregiver_preferred_jobs_screen.dart';
 import 'package:carenest_mobile/features/caregiver_work/caregiver_work_home.dart';
+import 'package:carenest_mobile/shared/widgets/care_location_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _PreferencesClient extends ApiClient {
   List<String> jobs = [];
   String area = 'Khu vực cũ';
+  Map<String, dynamic>? savedLocation;
   Map<String, dynamic> get profile => {
     'data': {
       'fullName': 'Caregiver Test',
@@ -17,6 +20,7 @@ class _PreferencesClient extends ApiClient {
       'skills': ['Hỗ trợ vận động'],
       'specialtyGroups': ['PERSONAL_CARE'],
       'preferredWorkArea': area,
+      ...?savedLocation,
       'documents': ['CERTIFICATE'],
     },
   };
@@ -52,6 +56,7 @@ class _PreferencesClient extends ApiClient {
   }) async {
     if (path == '/caregiver-profiles/me/work-area') {
       area = body!['preferredWorkArea'] as String;
+      savedLocation = body;
       return profile;
     }
     jobs = List<String>.from(body!['desiredJobs'] as List);
@@ -174,12 +179,50 @@ void main() {
     await tester.pumpAndSettle();
     tester.widget<DropdownButton<String>>(ward).onChanged!('Phường Bến Thành');
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Lưu khu vực nhận việc'));
+    final address = find.byKey(const ValueKey('caregiver-work-address'));
+    final map = find.byType(CareLocationButton);
+    final save = find.widgetWithText(FilledButton, 'Lưu khu vực nhận việc');
+    expect(tester.widget<FilledButton>(save).onPressed, isNull);
+    await tester.enterText(address, '12 Le Loi');
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<CareLocationButton>(map).lookupAddress!(),
+      '12 Le Loi, ' +
+          tester.widget<DropdownButton<String>>(ward).value! +
+          ', ' +
+          tester.widget<DropdownButton<String>>(province).value!,
+    );
+    tester.widget<CareLocationButton>(map).onConfirmed!(
+      const LatLng(10.77, 106.69),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(address, '20 Le Loi');
+    await tester.pumpAndSettle();
+    expect(tester.widget<CareLocationButton>(map).point, isNull);
+    expect(tester.widget<FilledButton>(save).onPressed, isNull);
+    tester.widget<CareLocationButton>(map).onConfirmed!(
+      const LatLng(10.78, 106.70),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(save);
+    await tester.tap(save);
     await tester.pumpAndSettle();
     expect(
       find.text('Phường Bến Thành, Thành phố Hồ Chí Minh'),
       findsOneWidget,
     );
     expect(find.text('Khu vực cũ'), findsNothing);
+    expect(client.savedLocation?['workAddressDetail'], '20 Le Loi');
+    expect(client.savedLocation?['workPoint'], {
+      'latitude': 10.78,
+      'longitude': 106.70,
+    });
+    await tester.tap(find.text('Chỉnh sửa').last);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(address).controller!.text, '20 Le Loi');
+    expect(
+      tester.widget<CareLocationButton>(map).point,
+      const LatLng(10.78, 106.70),
+    );
   });
 }

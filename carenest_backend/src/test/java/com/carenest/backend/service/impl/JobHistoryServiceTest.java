@@ -5,6 +5,7 @@ import com.carenest.backend.entity.CaregiverJobReview;
 import com.carenest.backend.entity.Elder;
 import com.carenest.backend.entity.FamilyMember;
 import com.carenest.backend.entity.ServiceRequest;
+import com.carenest.backend.enums.RecruitmentStatus;
 import com.carenest.backend.enums.ServiceRequestStatus;
 import com.carenest.backend.enums.UserRole;
 import com.carenest.backend.exception.BadRequestException;
@@ -57,7 +58,9 @@ class JobHistoryServiceTest {
     }
 
     @Test
-    void blocksCrossCaregiverReviewsAndWatchHistory() {
+    void blocksCaregiverReviewsAndWatchHistory() {
+        assertThatThrownBy(() -> service.reviews(actor("caregiver", UserRole.CAREGIVER), "caregiver", 0, 20))
+                .isInstanceOf(ForbiddenException.class);
         assertThatThrownBy(() -> service.reviews(actor("caregiver", UserRole.CAREGIVER), "other", 0, 20))
                 .isInstanceOf(ForbiddenException.class);
         assertThatThrownBy(() -> service.history(actor("elder", UserRole.ELDER), 0, 20))
@@ -66,30 +69,23 @@ class JobHistoryServiceTest {
     }
 
     @Test
-    void caregiverHistoryReturnsStarsWithoutReviewDetails() {
+    void caregiverHistoryOmitsReviews() {
         var request = booking();
         request.setId("job");
-        var rating = new CaregiverJobReview();
-        rating.setBookingId("job");
-        rating.setStars((byte) 5);
-        rating.setComment("Private feedback");
-        rating.setReviewedAt(request.getCheckedOutAt());
         when(requests.jobHistory(eq("caregiver"), eq(false), any(), any(), eq(PageRequest.of(0, 20))))
                 .thenReturn(new PageImpl<>(List.of(request)));
-        when(ratings.findAllById(List.of("job"))).thenReturn(List.of(rating));
 
         var review = service.history(actor("caregiver", UserRole.CAREGIVER), 0, 20).items().getFirst().review();
 
-        assertThat(review.stars()).isEqualTo(5);
-        assertThat(review.comment()).isNull();
-        assertThat(review.reviewedAt()).isNull();
-        assertThat(review.reviewerName()).isNull();
+        assertThat(review).isNull();
+        verifyNoInteractions(ratings);
     }
 
     @Test
-    void caregiverRatingListReturnsStarsWithoutReviewDetails() {
+    void familyCaregiverRatingListReturnsStarsWithoutReviewDetails() {
         var caregiver = new Caregiver();
         caregiver.setFullName("Caregiver");
+        caregiver.setRecruitmentStatus(RecruitmentStatus.APPROVED);
         var rating = new CaregiverJobReview();
         rating.setStars((byte) 5);
         rating.setComment("Private feedback");
@@ -101,7 +97,7 @@ class JobHistoryServiceTest {
         when(ratings.totals("caregiver")).thenReturn(totals);
         when(ratings.reviews("caregiver", PageRequest.of(0, 20))).thenReturn(new PageImpl<>(List.of(rating)));
 
-        var review = service.reviews(actor("caregiver", UserRole.CAREGIVER), "caregiver", 0, 20)
+        var review = service.reviews(actor, "caregiver", 0, 20)
                 .reviews().items().getFirst();
 
         assertThat(review.stars()).isEqualTo(5);
