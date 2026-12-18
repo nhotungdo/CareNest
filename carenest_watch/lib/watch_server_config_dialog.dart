@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:carenest_watch/watch_api_client.dart';
+import 'package:carenest_watch/watch_server_discovery.dart';
 
 /// Hộp thoại cho phép đổi IP Hotspot / URL Tunnel của Backend ngay trên đồng hồ Wear OS.
 Future<bool> showWatchServerConfigDialog(
@@ -28,6 +29,7 @@ class _WatchServerConfigDialogState extends State<_WatchServerConfigDialog> {
   late final TextEditingController _controller;
   bool _testing = false;
   bool _saving = false;
+  bool _discovering = false;
   String? _statusMessage;
   bool _statusIsError = false;
 
@@ -44,7 +46,7 @@ class _WatchServerConfigDialogState extends State<_WatchServerConfigDialog> {
   }
 
   Future<void> _handleTest() async {
-    if (_testing || _saving) return;
+    if (_testing || _saving || _discovering) return;
     setState(() {
       _testing = true;
       _statusMessage = null;
@@ -71,8 +73,48 @@ class _WatchServerConfigDialogState extends State<_WatchServerConfigDialog> {
     }
   }
 
+  Future<void> _handleDiscover() async {
+    if (_discovering || _testing || _saving) return;
+    setState(() {
+      _discovering = true;
+      _statusMessage = 'Đang dò mạng Wi-Fi đồng hồ...';
+      _statusIsError = false;
+    });
+    try {
+      final WatchLanDiscoveryResult result =
+          await widget.api.discoverLanServer();
+      if (!mounted) return;
+      if (result.found) {
+        final String display = WatchApiClient.formatDisplayHost(result.foundUrl!);
+        _controller.text = display;
+        setState(() {
+          _statusMessage = 'Tìm thấy: $display (Bấm Lưu)';
+          _statusIsError = false;
+        });
+      } else {
+        final String netInfo = result.scannedSubnets.isNotEmpty
+            ? ' trên ${result.scannedSubnets.join(', ')}'
+            : ' (đồng hồ chưa nối Wi-Fi/LAN)';
+        setState(() {
+          _statusMessage = 'Không thấy BE cổng 8080$netInfo.';
+          _statusIsError = true;
+        });
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _statusMessage = 'Không dò được IP trên mạng hiện tại.';
+        _statusIsError = true;
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _discovering = false);
+      }
+    }
+  }
+
   Future<void> _handleSave() async {
-    if (_saving || _testing) return;
+    if (_saving || _testing || _discovering) return;
     setState(() {
       _saving = true;
       _statusMessage = null;
@@ -96,7 +138,7 @@ class _WatchServerConfigDialogState extends State<_WatchServerConfigDialog> {
   }
 
   Future<void> _handleReset() async {
-    if (_saving || _testing) return;
+    if (_saving || _testing || _discovering) return;
     await widget.api.resetServerUrl();
     if (!mounted) return;
     Navigator.of(context).pop(true);
@@ -104,7 +146,7 @@ class _WatchServerConfigDialogState extends State<_WatchServerConfigDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final bool busy = _testing || _saving;
+    final bool busy = _testing || _saving || _discovering;
     return AlertDialog(
       backgroundColor: const Color(0xFF13201E),
       insetPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -187,6 +229,22 @@ class _WatchServerConfigDialogState extends State<_WatchServerConfigDialog> {
           spacing: 4,
           runSpacing: 2,
           children: [
+            TextButton(
+              key: const ValueKey<String>('watch-server-url-discover'),
+              onPressed: busy ? null : _handleDiscover,
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                minimumSize: const Size(0, 26),
+              ),
+              child: Text(
+                _discovering ? 'Đang dò...' : 'Dò IP',
+                style: const TextStyle(
+                  fontSize: 10,
+                  color: Color(0xFF5EEAD4),
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
             TextButton(
               key: const ValueKey<String>('watch-server-url-test'),
               onPressed: busy ? null : _handleTest,

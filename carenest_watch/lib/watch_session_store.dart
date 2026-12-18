@@ -17,6 +17,16 @@ class WatchStoredSession {
   bool get hasCredentials => elderPhone.isNotEmpty && token.isNotEmpty;
 }
 
+class WatchAutoVitalsConfig {
+  const WatchAutoVitalsConfig({
+    this.enabled = true,
+    this.intervalSeconds = 15,
+  });
+
+  final bool enabled;
+  final int intervalSeconds;
+}
+
 /// Lưu và khôi phục phiên đăng nhập qua Android SharedPreferences (không cần plugin ngoài).
 class WatchSessionStore {
   const WatchSessionStore();
@@ -90,4 +100,33 @@ class WatchSessionStore {
   }
 
   Future<void> clearServerUrl() => saveServerUrl('');
+
+  Future<WatchAutoVitalsConfig> loadAutoVitalsConfig() async {
+    try {
+      final Object? raw =
+          await _channel.invokeMethod<Object?>('loadAutoVitalsConfig');
+      if (raw is Map<Object?, Object?>) {
+        final bool enabled = raw['enabled'] != false;
+        final int interval =
+            ((raw['intervalSeconds'] as num?)?.toInt() ?? 15).clamp(10, 30);
+        return WatchAutoVitalsConfig(
+          enabled: enabled,
+          intervalSeconds: interval,
+        );
+      }
+    } catch (_) {}
+    return const WatchAutoVitalsConfig();
+  }
+
+  Future<void> saveAutoVitalsConfig(WatchAutoVitalsConfig config) async {
+    try {
+      await _channel.invokeMethod<void>(
+        'saveAutoVitalsConfig',
+        <String, dynamic>{
+          'enabled': config.enabled,
+          'intervalSeconds': config.intervalSeconds.clamp(10, 30),
+        },
+      );
+    } catch (_) {}
+  }
 }

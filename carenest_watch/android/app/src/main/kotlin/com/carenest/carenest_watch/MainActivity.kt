@@ -23,6 +23,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Base64
 import android.util.Log
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -39,9 +40,12 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
         private const val TAG = "CareNestWatchVoice"
         private const val CHANNEL = "carenest.watch/audio"
         private const val STORAGE_CHANNEL = "carenest.watch/storage"
+        private const val APP_CHANNEL = "carenest.watch/app"
         private const val PREFS_NAME = "carenest_watch_session"
         private const val REQ_RECORD_AUDIO = 2041
     }
+
+    private var keepScreenOnEnabled: Boolean = true
 
     private var tts: TextToSpeech? = null
     private var ttsReady: Boolean = false
@@ -67,6 +71,7 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applyKeepScreenOn(keepScreenOnEnabled)
         tts = TextToSpeech(applicationContext, this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val decor = window.decorView
@@ -75,6 +80,20 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
                     decor.systemGestureExclusionRects = listOf(Rect(0, 0, decor.width, decor.height))
                 }
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyKeepScreenOn(keepScreenOnEnabled)
+    }
+
+    private fun applyKeepScreenOn(enabled: Boolean) {
+        keepScreenOnEnabled = enabled
+        if (enabled) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
 
@@ -226,6 +245,46 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
                         }
                         editor.apply()
                         result.success(true)
+                    }
+                    "loadAutoVitalsConfig" -> {
+                        result.success(
+                            mapOf(
+                                "enabled" to prefs.getBoolean("autoVitalsEnabled", true),
+                                "intervalSeconds" to prefs.getInt("autoVitalsIntervalSeconds", 15)
+                            )
+                        )
+                    }
+                    "saveAutoVitalsConfig" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: true
+                        val intervalSeconds = (call.argument<Int>("intervalSeconds") ?: 15).coerceIn(10, 30)
+                        prefs.edit()
+                            .putBoolean("autoVitalsEnabled", enabled)
+                            .putInt("autoVitalsIntervalSeconds", intervalSeconds)
+                            .apply()
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, APP_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "setKeepScreenOn" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: true
+                        applyKeepScreenOn(enabled)
+                        result.success(true)
+                    }
+                    "exitApp" -> {
+                        applyKeepScreenOn(false)
+                        result.success(true)
+                        mainHandler.post {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                                finishAndRemoveTask()
+                            } else {
+                                finish()
+                            }
+                        }
                     }
                     else -> result.notImplemented()
                 }

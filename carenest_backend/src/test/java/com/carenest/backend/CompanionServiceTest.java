@@ -154,9 +154,9 @@ class CompanionServiceTest {
 
     @ParameterizedTest
     @CsvSource({
-        "Mai lúc 8 giờ nhờ người nhắc bà uống thuốc, MEDICATION_REMINDER, Nhắc nhở uống thuốc",
-        "Chiều mai nhờ người qua trò chuyện với ông, COMPANIONSHIP, Đồng hành và trò chuyện",
-        "Sáng mai nhờ người đi dạo cùng bà, TRAVEL_COMPANION, Đồng hành đi dạo và đi chơi"
+        "Mai lúc 8 giờ sáng nhờ người nhắc bà uống thuốc 30 phút, MEDICATION_REMINDER, Nhắc nhở uống thuốc",
+        "Chiều mai lúc 3 giờ nhờ người qua trò chuyện với ông 1 tiếng, COMPANIONSHIP, Đồng hành và trò chuyện",
+        "Sáng mai lúc 7 giờ rưỡi nhờ người đi dạo cùng bà 2 tiếng, TRAVEL_COMPANION, Đồng hành đi dạo và đi chơi"
     })
     void voiceBookingCreatesFamilyDraft(String utterance, String code, String serviceName) {
         var elder = new Elder();
@@ -360,9 +360,26 @@ class CompanionServiceTest {
 
         LocalDateTime tomorrow9Am = LocalDateTime.now(WatchReminderDeliveryService.VN_ZONE)
                 .toLocalDate().plusDays(1).atTime(9, 0);
-        var res = service.processVoiceTurn(
-                familyActor(), SESSION_ID, new byte[0], "Đặt dọn cả nhà lúc 9 giờ sáng mai", false);
+        List<com.carenest.backend.entity.AiConversationTurn> turnHistory = new ArrayList<>();
+        when(turns.findBySessionIdOrderByTurnIndexAsc(SESSION_ID)).thenAnswer(inv -> new ArrayList<>(turnHistory));
+        when(turns.save(any())).thenAnswer(inv -> {
+            com.carenest.backend.entity.AiConversationTurn t = inv.getArgument(0);
+            turnHistory.add(t);
+            return t;
+        });
 
+        // Turn 1: workload mentioned without explicit hours -> AI suggests 3 tiếng and asks before creating draft
+        var askRes = service.processVoiceTurn(
+                familyActor(), SESSION_ID, new byte[0], "Đặt dọn cả nhà lúc 9 giờ sáng mai", false);
+        assertThat(askRes.replyText())
+                .contains("3 tiếng")
+                .contains("muốn đặt mấy tiếng")
+                .doesNotContain("Đã lên lịch thành công");
+        assertThat(savedDrafts).isEmpty();
+
+        // Turn 2: elder confirms 3 hours -> AI creates the draft
+        var res = service.processVoiceTurn(
+                familyActor(), SESSION_ID, new byte[0], "Đặt 3 tiếng nhé", false);
         assertThat(res.replyText())
                 .contains("đã lên lịch")
                 .contains("3 tiếng")
@@ -374,6 +391,65 @@ class CompanionServiceTest {
         assertThat(savedDrafts.getFirst().getRequestedTime()).isEqualTo(tomorrow9Am);
         assertThat(savedDrafts.getFirst().getScheduledEnd()).isEqualTo(tomorrow9Am.plusMinutes(180));
         assertThat(savedDrafts.getFirst().getBookedPriceVnd()).isEqualTo(300_000L);
+    }
+
+    @Test
+    void bookingAsksForExactHourAndDurationWhenOnlyVaguePeriodGiven() {
+        var setting = defaultSetting();
+        var session = activeSession();
+        var familyMember = new FamilyMember();
+        familyMember.setId(FAMILY_ID);
+        var elder = new Elder();
+        elder.setId(ELDER_ID);
+        elder.linkGuardian(familyMember, "Con trai", true);
+
+        var bathing = new CatalogService();
+        bathing.setId("cat-bath");
+        bathing.setCode("BATHING");
+        bathing.setName("Tắm rửa & vệ sinh cá nhân");
+        bathing.setDurationMinutes(60);
+        bathing.setPriceVnd(120_000L);
+        bathing.setActive(true);
+
+        List<ServiceRequest> savedDrafts = new ArrayList<>();
+        List<com.carenest.backend.entity.AiConversationTurn> turnHistory = new ArrayList<>();
+        when(sessions.findById(SESSION_ID)).thenReturn(Optional.of(session));
+        when(settings.findByElderId(ELDER_ID)).thenReturn(Optional.of(setting));
+        when(voices.findById(VOICE_ID)).thenReturn(Optional.of(defaultVoice()));
+        when(templates.findById(TEMPLATE_ID)).thenReturn(Optional.of(defaultTemplate()));
+        when(elders.findById(ELDER_ID)).thenReturn(Optional.of(elder));
+        when(catalogServices.resolveRequestService("Tắm rửa & vệ sinh cá nhân")).thenReturn(Optional.of(bathing));
+        when(turns.findBySessionIdOrderByTurnIndexAsc(SESSION_ID)).thenAnswer(inv -> new ArrayList<>(turnHistory));
+        when(turns.save(any())).thenAnswer(inv -> {
+            com.carenest.backend.entity.AiConversationTurn t = inv.getArgument(0);
+            turnHistory.add(t);
+            return t;
+        });
+        when(serviceRequests.save(any())).thenAnswer(inv -> {
+            ServiceRequest req = inv.getArgument(0);
+            savedDrafts.add(req);
+            return req;
+        });
+
+        // Turn 1: "chiều mai" without exact hour or duration -> AI must ask, NOT auto-book 1 tiếng
+        var firstTurn = service.processVoiceTurn(
+                familyActor(), SESSION_ID, new byte[0], "Đặt người đến vệ sinh cá nhân chiều mai", false);
+        assertThat(firstTurn.replyText())
+                .contains("muốn đặt mấy tiếng")
+                .contains("mấy giờ")
+                .doesNotContain("Đã lên lịch thành công");
+        assertThat(savedDrafts).isEmpty();
+
+        // Turn 2: elder answers "3 giờ, làm 2 tiếng" -> inherits "chiều mai" => 15:00 tomorrow, 120 mins
+        var secondTurn = service.processVoiceTurn(
+                familyActor(), SESSION_ID, new byte[0], "3 giờ, làm 2 tiếng", false);
+        LocalDateTime tomorrow3Pm = LocalDateTime.now(WatchReminderDeliveryService.VN_ZONE)
+                .toLocalDate().plusDays(1).atTime(15, 0);
+        assertThat(secondTurn.replyText())
+                .contains("Đã lên lịch thành công");
+        assertThat(savedDrafts).hasSize(1);
+        assertThat(savedDrafts.getFirst().getRequestedTime()).isEqualTo(tomorrow3Pm);
+        assertThat(savedDrafts.getFirst().getScheduledEnd()).isEqualTo(tomorrow3Pm.plusMinutes(120));
     }
 
     private static CustomUserDetails familyActor() {

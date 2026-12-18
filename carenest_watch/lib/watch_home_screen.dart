@@ -4,11 +4,13 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import 'package:carenest_watch/watch_api_client.dart';
+import 'package:carenest_watch/watch_app_bridge.dart';
 import 'package:carenest_watch/watch_audio_bridge.dart';
 import 'package:carenest_watch/watch_emergency_voice_intent.dart';
 import 'package:carenest_watch/watch_login_screen.dart';
 import 'package:carenest_watch/watch_sensor_bridge.dart';
 import 'package:carenest_watch/watch_server_config_dialog.dart';
+import 'package:carenest_watch/watch_session_store.dart';
 
 /// Màn hình chính của thiết bị Smartwatch độc lập (Wear OS Round / UC-22).
 class WatchHomeScreen extends StatefulWidget {
@@ -17,11 +19,15 @@ class WatchHomeScreen extends StatefulWidget {
     this.apiClient,
     this.audioBridge,
     this.sensorBridge,
+    this.appBridge,
+    this.sessionStore,
   });
 
   final WatchApiClient? apiClient;
   final WatchAudioBridge? audioBridge;
   final WatchSensorBridge? sensorBridge;
+  final WatchAppBridge? appBridge;
+  final WatchSessionStore? sessionStore;
 
   @override
   State<WatchHomeScreen> createState() => _WatchHomeScreenState();
@@ -29,9 +35,13 @@ class WatchHomeScreen extends StatefulWidget {
 
 class _WatchHomeScreenState extends State<WatchHomeScreen>
     with WidgetsBindingObserver {
+  static const List<int> _autoMeasureIntervalsSec = <int>[10, 15, 20, 30];
+
   late final WatchApiClient _api;
   late final WatchAudioBridge _audio;
   late final WatchSensorBridge _sensors;
+  late final WatchAppBridge _appBridge;
+  late final WatchSessionStore _sessionStore;
   final PageController _pageController = PageController();
 
   int _pageIndex = 0;
@@ -47,11 +57,16 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
   bool _isMeasuringVitals = false;
   bool _sosTriggered = false;
   bool _didInitialWearMeasure = false;
+  bool _hasHeartRateSensor = false;
+  bool _autoMeasureEnabled = true;
+  int _autoMeasureIntervalSec = 15;
   int _batteryPercent = 100;
   String _vitalStatus = 'Đang kết nối cảm biến...';
   Timer? _reminderTimer;
+  Timer? _careNoticeTimer;
   Timer? _emergencyVoiceTimer;
   Timer? _autoVitalsTimer;
+  bool _isPollingCareNotices = false;
   Map<String, dynamic>? _activeReminder;
   final Set<String> _deliveredReminderIds = <String>{};
   final Set<String> _spokenCareNoticeIds = <String>{};
@@ -98,10 +113,18 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
     _audio = widget.audioBridge ?? const WatchAudioBridge();
     _honorific = _fallbackHonorificFromName(_api.elderName);
     _sensors = widget.sensorBridge ?? WatchSensorBridge();
+    _appBridge = widget.appBridge ?? const WatchAppBridge();
+    _sessionStore = widget.sessionStore ?? const WatchSessionStore();
+    unawaited(_appBridge.setKeepScreenOn(true));
+    unawaited(_loadAutoMeasureConfig());
     _bootstrapWatch();
     _reminderTimer = Timer.periodic(
       const Duration(seconds: 15),
       (_) => unawaited(_pollDueReminders()),
+    );
+    _careNoticeTimer = Timer.periodic(
+      const Duration(seconds: 5),
+      (_) => unawaited(_pollCareRequestRejections()),
     );
     _emergencyVoiceTimer = Timer.periodic(
       const Duration(seconds: 3),
@@ -112,7 +135,9 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
+      unawaited(_appBridge.setKeepScreenOn(true));
       unawaited(_pollEmergencyVoice());
+      unawaited(_pollCareRequestRejections());
       unawaited(_pollDueReminders());
     }
   }
@@ -121,6 +146,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _reminderTimer?.cancel();
+    _careNoticeTimer?.cancel();
     _emergencyVoiceTimer?.cancel();
     _autoVitalsTimer?.cancel();
     final String? sid = _sessionId;
@@ -259,74 +285,121 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
   }
 
   Future<void> _pollCareRequestRejections() async {
-    final notices = await _api.getCareRequestRejections();
-    if (!mounted ||
-        notices.isEmpty ||
+    if (_isPollingCareNotices ||
+        !mounted ||
         _isEmergencyVoiceActive ||
         _isBusy ||
-        _isListening ||
-        _activeReminder != null) {
+        _isListening) {
       return;
     }
-    final notice = notices.first;
-    final String noticeId = (notice['id'] ?? '').toString();
-    final String noticeType = (notice['noticeType'] ?? '').toString();
-    final bool isStaffBusy = noticeType == 'STAFF_BUSY_REBOOK';
-    final bool isBookingPaid = noticeType == 'BOOKING_PAID';
-    final bool isCaregiverAssigned = noticeType == 'CAREGIVER_ASSIGNED';
-    final bool hasAssistantNotice =
-        isStaffBusy || isBookingPaid || isCaregiverAssigned;
-    final String title = switch (noticeType) {
-      'STAFF_BUSY_REBOOK' =>
-        (notice['title'] as String?) ?? 'Thông báo lịch chăm sóc',
-      'BOOKING_PAID' => (notice['title'] as String?) ?? 'Đã thanh toán dịch vụ',
-      'CAREGIVER_ASSIGNED' =>
-        (notice['title'] as String?) ?? 'Đã có người chăm sóc nhận ca',
-      _ => 'Gia đình đã từ chối',
-    };
-    final String badge = switch (noticeType) {
-      'STAFF_BUSY_REBOOK' => 'TRỢ LÝ CARENEST',
-      'BOOKING_PAID' => 'ĐÃ THANH TOÁN',
-      'CAREGIVER_ASSIGNED' => 'ĐÃ CÓ NHÂN VIÊN',
-      _ => 'YÊU CẦU CHĂM SÓC',
-    };
-    final String voicePrompt =
-        ((notice['voicePromptText'] as String?) ?? '').trim();
-    final String displayPrompt = hasAssistantNotice
-        ? (voicePrompt.isNotEmpty
-            ? voicePrompt
-            : (notice['reason']?.toString() ?? ''))
-        : "${notice['serviceName']}\nLý do: ${notice['reason']}";
-    final String speakText = voicePrompt.isNotEmpty
-        ? voicePrompt
-        : (hasAssistantNotice
-            ? displayPrompt
-            : 'Gia đình đã từ chối dịch vụ ${notice['serviceName']}, lý do: ${notice['reason']}');
-    final String audioB64 = (notice['audioBase64'] as String?) ?? '';
-
-    setState(() {
-      _activeReminder = {
-        'careRequestRejectionId': noticeId,
-        'noticeBadge': badge,
-        'reminderTitle': title,
-        'voicePromptText': displayPrompt,
-      };
-      if (hasAssistantNotice && speakText.isNotEmpty) {
-        _lastAiReply = speakText;
+    if (_activeReminder != null &&
+        _activeReminder!['careRequestRejectionId'] == null) {
+      return;
+    }
+    _isPollingCareNotices = true;
+    try {
+      final notices = await _api.getCareRequestRejections();
+      if (!mounted ||
+          notices.isEmpty ||
+          _isEmergencyVoiceActive ||
+          _isBusy ||
+          _isListening) {
+        return;
       }
-    });
+      if (_activeReminder != null &&
+          _activeReminder!['careRequestRejectionId'] == null) {
+        return;
+      }
 
-    final String spokenKey = '$noticeId|$noticeType';
-    if (noticeId.isNotEmpty && !_spokenCareNoticeIds.contains(spokenKey)) {
-      _spokenCareNoticeIds.add(spokenKey);
-      await _audio.playChime('greeting');
-      if (!mounted) return;
-      await _audio.speak(
-        speakText,
-        speechRate: _speechRate,
-        volumeLevel: _volumeLevel,
-        audioBase64: audioB64,
+      String keyOf(Map<String, dynamic> item) =>
+          '${item['id'] ?? ''}|${item['noticeType'] ?? ''}';
+
+      Map<String, dynamic>? chosen;
+      for (final item in notices) {
+        if (item['noticeType'] == 'CAREGIVER_ASSIGNED' &&
+            !_spokenCareNoticeIds.contains(keyOf(item))) {
+          chosen = item;
+          break;
+        }
+      }
+      chosen ??= notices.cast<Map<String, dynamic>?>().firstWhere(
+        (item) => item != null && !_spokenCareNoticeIds.contains(keyOf(item)),
+        orElse: () => null,
       );
+      final Map<String, dynamic> notice = chosen ?? notices.first;
+      final String noticeId = (notice['id'] ?? '').toString();
+      final String noticeType = (notice['noticeType'] ?? '').toString();
+      final String spokenKey = '$noticeId|$noticeType';
+      final String activeKey = _activeReminder != null
+          ? "${_activeReminder!['careRequestRejectionId'] ?? ''}|${_activeReminder!['noticeType'] ?? ''}"
+          : '';
+      if (_activeReminder != null &&
+          (activeKey == spokenKey || _spokenCareNoticeIds.contains(spokenKey))) {
+        return;
+      }
+
+      final bool isStaffBusy = noticeType == 'STAFF_BUSY_REBOOK';
+      final bool isBookingPaid = noticeType == 'BOOKING_PAID';
+      final bool isCaregiverAssigned = noticeType == 'CAREGIVER_ASSIGNED';
+      final bool hasAssistantNotice =
+          isStaffBusy || isBookingPaid || isCaregiverAssigned;
+      final String title = switch (noticeType) {
+        'STAFF_BUSY_REBOOK' =>
+          (notice['title'] as String?) ?? 'Thông báo lịch chăm sóc',
+        'BOOKING_PAID' =>
+          (notice['title'] as String?) ?? 'Đã thanh toán dịch vụ',
+        'CAREGIVER_ASSIGNED' =>
+          (notice['title'] as String?) ?? 'Đã có người chăm sóc nhận ca',
+        _ => 'Gia đình đã từ chối',
+      };
+      final String badge = switch (noticeType) {
+        'STAFF_BUSY_REBOOK' => 'TRỢ LÝ CARENEST',
+        'BOOKING_PAID' => 'ĐÃ THANH TOÁN',
+        'CAREGIVER_ASSIGNED' => 'ĐÃ CÓ NHÂN VIÊN',
+        _ => 'YÊU CẦU CHĂM SÓC',
+      };
+      final String voicePrompt =
+          ((notice['voicePromptText'] as String?) ?? '').trim();
+      final String displayPrompt = hasAssistantNotice
+          ? (voicePrompt.isNotEmpty
+              ? voicePrompt
+              : (notice['reason']?.toString() ?? ''))
+          : "${notice['serviceName']}\nLý do: ${notice['reason']}";
+      final String speakText = voicePrompt.isNotEmpty
+          ? voicePrompt
+          : (hasAssistantNotice
+              ? displayPrompt
+              : 'Gia đình đã từ chối dịch vụ ${notice['serviceName']}, lý do: ${notice['reason']}');
+      final String audioB64 = (notice['audioBase64'] as String?) ?? '';
+
+      setState(() {
+        _activeReminder = {
+          'careRequestRejectionId': noticeId,
+          'noticeType': noticeType,
+          'noticeBadge': badge,
+          'reminderTitle': title,
+          'voicePromptText': displayPrompt,
+        };
+        if (hasAssistantNotice && speakText.isNotEmpty) {
+          _lastAiReply = speakText;
+        }
+      });
+
+      if (noticeId.isNotEmpty && !_spokenCareNoticeIds.contains(spokenKey)) {
+        _spokenCareNoticeIds.add(spokenKey);
+        await _audio.playChime('greeting');
+        if (!mounted) return;
+        await _audio.speak(
+          speakText,
+          speechRate: _speechRate,
+          volumeLevel: _volumeLevel,
+          audioBase64: audioB64,
+        );
+      }
+    } catch (_) {
+      // Thử lại ở chu kỳ polling tiếp theo.
+    } finally {
+      _isPollingCareNotices = false;
     }
   }
 
@@ -761,8 +834,12 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
       _vitalStatus = violated
           ? 'Vượt ngưỡng! Đã báo Staff'
           : (spo2FromSensor
-              ? 'Watch 4 thực · Pin $batteryPct%'
-              : 'HR Watch 4 · SpO2 nền · Pin $batteryPct%');
+                ? (_autoMeasureEnabled
+                      ? 'Tự đo ${_autoMeasureIntervalSec}s · Pin $batteryPct%'
+                      : 'Watch 4 thực · Pin $batteryPct%')
+                : (_autoMeasureEnabled
+                      ? 'Tự đo ${_autoMeasureIntervalSec}s · Pin $batteryPct%'
+                      : 'HR Watch 4 · SpO2 nền · Pin $batteryPct%'));
       if (violated) {
         _statusText = 'Vượt ngưỡng! Đã báo Staff';
       } else if (userInitiated) {
@@ -770,6 +847,81 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
       }
       _isMeasuringVitals = false;
     });
+  }
+
+  int _normalizeAutoInterval(int raw) {
+    int closest = _autoMeasureIntervalsSec.first;
+    int bestDist = (raw - closest).abs();
+    for (final int option in _autoMeasureIntervalsSec) {
+      final int dist = (raw - option).abs();
+      if (dist < bestDist) {
+        closest = option;
+        bestDist = dist;
+      }
+    }
+    return closest;
+  }
+
+  Future<void> _loadAutoMeasureConfig() async {
+    final WatchAutoVitalsConfig config =
+        await _sessionStore.loadAutoVitalsConfig();
+    if (!mounted) return;
+    setState(() {
+      _autoMeasureEnabled = config.enabled;
+      _autoMeasureIntervalSec = _normalizeAutoInterval(config.intervalSeconds);
+    });
+    _restartAutoVitalsTimer();
+  }
+
+  void _restartAutoVitalsTimer() {
+    _autoVitalsTimer?.cancel();
+    _autoVitalsTimer = null;
+    if (!_autoMeasureEnabled || !_hasHeartRateSensor) {
+      return;
+    }
+    _autoVitalsTimer = Timer.periodic(
+      Duration(seconds: _autoMeasureIntervalSec),
+      (_) => unawaited(_measureAndSyncFromWatch(userInitiated: false)),
+    );
+  }
+
+  Future<void> _cycleAutoMeasureSetting() async {
+    final int currentIdx =
+        _autoMeasureIntervalsSec.indexOf(_autoMeasureIntervalSec);
+    late final bool nextEnabled;
+    late final int nextInterval;
+    if (!_autoMeasureEnabled) {
+      nextEnabled = true;
+      nextInterval = _autoMeasureIntervalsSec.first;
+    } else if (currentIdx >= 0 &&
+        currentIdx < _autoMeasureIntervalsSec.length - 1) {
+      nextEnabled = true;
+      nextInterval = _autoMeasureIntervalsSec[currentIdx + 1];
+    } else {
+      nextEnabled = false;
+      nextInterval = _autoMeasureIntervalSec;
+    }
+
+    setState(() {
+      _autoMeasureEnabled = nextEnabled;
+      _autoMeasureIntervalSec = nextInterval;
+      if (!_isMeasuringVitals) {
+        _vitalStatus = nextEnabled
+            ? 'Tự đo mỗi ${nextInterval}s · Pin $_batteryPercent%'
+            : 'Đã tắt tự động đo · Pin $_batteryPercent%';
+      }
+    });
+
+    await _sessionStore.saveAutoVitalsConfig(
+      WatchAutoVitalsConfig(
+        enabled: nextEnabled,
+        intervalSeconds: nextInterval,
+      ),
+    );
+    _restartAutoVitalsTimer();
+    if (nextEnabled && _hasHeartRateSensor) {
+      unawaited(_measureAndSyncFromWatch(userInitiated: false));
+    }
   }
 
   Future<void> _loadVitals({
@@ -791,7 +943,10 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
     } catch (_) {}
     if (!mounted) return;
     if (caps != null) {
-      setState(() => _batteryPercent = caps!.batteryPercent);
+      setState(() {
+        _batteryPercent = caps!.batteryPercent;
+        _hasHeartRateSensor = caps.hasHeartRateSensor;
+      });
     }
 
     try {
@@ -806,7 +961,9 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
           _spo2 = '$rawSpo2%';
           if (!_isMeasuringVitals) {
             _vitalStatus = caps?.hasHeartRateSensor == true
-                ? 'Đang theo dõi · Pin $_batteryPercent%'
+                ? (_autoMeasureEnabled
+                      ? 'Tự đo ${_autoMeasureIntervalSec}s · Pin $_batteryPercent%'
+                      : 'Đang theo dõi · Pin $_batteryPercent%')
                 : 'Dữ liệu gần nhất · Pin $_batteryPercent%';
           }
         });
@@ -818,16 +975,17 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
     } catch (_) {
       if (!mounted) return;
       if (caps?.hasHeartRateSensor == true && !_isMeasuringVitals) {
-        setState(() => _vitalStatus = 'Đang theo dõi · Pin $_batteryPercent%');
+        setState(
+          () => _vitalStatus = _autoMeasureEnabled
+              ? 'Tự đo ${_autoMeasureIntervalSec}s · Pin $_batteryPercent%'
+              : 'Đang theo dõi · Pin $_batteryPercent%',
+        );
       }
     }
 
     if (caps?.hasHeartRateSensor == true) {
-      _autoVitalsTimer ??= Timer.periodic(
-        const Duration(seconds: 30),
-        (_) => unawaited(_measureAndSyncFromWatch(userInitiated: false)),
-      );
-      if (!_didInitialWearMeasure) {
+      _restartAutoVitalsTimer();
+      if (!_didInitialWearMeasure && caps!.bodySensorsGranted) {
         _didInitialWearMeasure = true;
         unawaited(_measureAndSyncFromWatch(userInitiated: false));
       }
@@ -1440,6 +1598,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
 
   Widget _buildReminderOverlay(bool compact, Map<String, dynamic> reminder) {
     final rejectionId = reminder['careRequestRejectionId'] as String?;
+    final noticeType = reminder['noticeType'] as String?;
     final String noticeBadge =
         (reminder['noticeBadge'] as String?) ?? 'YÊU CẦU CHĂM SÓC';
     final String time = (reminder['remindTime'] as String?) ?? '';
@@ -1519,7 +1678,10 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
                 if (rejectionId != null) {
                   unawaited(
                     _api
-                        .acknowledgeCareRequestRejection(rejectionId)
+                        .acknowledgeCareRequestRejection(
+                          rejectionId,
+                          noticeType: noticeType,
+                        )
                         .catchError((_) {}),
                   );
                 }
@@ -1616,9 +1778,70 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
     if (!mounted) return;
     await Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
-        builder: (_) => const WatchLoginScreen(),
+        builder: (_) => WatchLoginScreen(appBridge: _appBridge),
       ),
     );
+  }
+
+  /// Yêu cầu xác nhận rõ ràng trước khi cho phép thoát ứng dụng đồng hồ.
+  Future<void> _confirmAndExitApp() async {
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF13201E),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        contentPadding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
+        actionsPadding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+        content: const Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Thoát ứng dụng CareNest?',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            SizedBox(height: 4),
+            Text(
+              'Đồng hồ sẽ ngừng giữ màn hình và đóng app.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white60, fontSize: 9.5),
+            ),
+          ],
+        ),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Ở lại', style: TextStyle(fontSize: 11)),
+          ),
+          FilledButton(
+            key: const ValueKey<String>('watch-confirm-exit-app'),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              minimumSize: const Size(0, 28),
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Thoát app', style: TextStyle(fontSize: 11)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    _reminderTimer?.cancel();
+    _careNoticeTimer?.cancel();
+    _emergencyVoiceTimer?.cancel();
+    _autoVitalsTimer?.cancel();
+    unawaited(_sensors.stopMeasurement());
+    unawaited(_audio.stopListening());
+    unawaited(_audio.stopAudio());
+    await _appBridge.exitApp();
   }
 
   Widget _buildHeartFace(bool compact) {
@@ -1889,118 +2112,174 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
   }
 
   Widget _buildVitalsFace(bool compact) {
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        compact ? 24 : 30,
-        compact ? 14 : 20,
-        compact ? 24 : 30,
-        compact ? 22 : 28,
-      ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                _api.elderName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: const Color(0xFF81D4C3),
-                  fontWeight: FontWeight.w700,
-                  fontSize: compact ? 11 : 13,
-                ),
-              ),
-              Text(
-                _vitalStatus,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Colors.white60,
-                  fontSize: compact ? 8.5 : 9.5,
-                ),
-              ),
-            ],
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        return SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+            compact ? 20 : 26,
+            compact ? 12 : 18,
+            compact ? 20 : 26,
+            compact ? 20 : 26,
           ),
-          Column(
-            children: [
-              _VitalRow(
-                icon: Icons.favorite_rounded,
-                color: const Color(0xFFFCA5A5),
-                label: 'Nhịp tim',
-                value: _isMeasuringVitals ? '...' : '$_heartRate bpm',
-                compact: compact,
-              ),
-              const SizedBox(height: 6),
-              _VitalRow(
-                icon: Icons.water_drop_rounded,
-                color: const Color(0xFF7CC0F8),
-                label: 'SpO2',
-                value: _isMeasuringVitals ? '...' : _spo2,
-                compact: compact,
-              ),
-            ],
-          ),
-          Wrap(
-            alignment: WrapAlignment.center,
-            spacing: 5,
-            runSpacing: 5,
-            children: [
-              _MiniWatchAction(
-                label: _isMeasuringVitals ? 'Đang đo...' : 'Đo lại',
-                compact: compact,
-                onTap: () => _loadVitals(manualRemeasure: true),
-                onLongPress: () => _loadVitals(
-                  manualRemeasure: true,
-                  simulateAbnormal: true,
-                ),
-              ),
-              _MiniWatchAction(
-                key: const ValueKey<String>('watch-home-server-config-button'),
-                label: 'Đổi IP',
-                compact: compact,
-                onTap: _openServerConfig,
-              ),
-              GestureDetector(
-                key: const ValueKey<String>('watch-logout-button'),
-                onTap: _confirmAndLogout,
-                child: Container(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: compact ? 8 : 10,
-                    vertical: compact ? 4 : 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF2B171C),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: const Color(0xFF7F1D1D)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.logout_rounded,
-                        size: compact ? 10 : 12,
-                        color: const Color(0xFFFCA5A5),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: (constraints.maxHeight - (compact ? 32 : 44))
+                  .clamp(0.0, double.infinity),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _api.elderName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: const Color(0xFF81D4C3),
+                        fontWeight: FontWeight.w700,
+                        fontSize: compact ? 11 : 13,
                       ),
-                      const SizedBox(width: 3),
-                      Text(
-                        'Đăng xuất',
-                        style: TextStyle(
-                          color: const Color(0xFFFCA5A5),
-                          fontSize: compact ? 9 : 10.5,
-                          fontWeight: FontWeight.w700,
+                    ),
+                    Text(
+                      _vitalStatus,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Colors.white60,
+                        fontSize: compact ? 8.5 : 9.5,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Column(
+                  children: [
+                    _VitalRow(
+                      icon: Icons.favorite_rounded,
+                      color: const Color(0xFFFCA5A5),
+                      label: 'Nhịp tim',
+                      value: _isMeasuringVitals ? '...' : '$_heartRate bpm',
+                      compact: compact,
+                    ),
+                    const SizedBox(height: 6),
+                    _VitalRow(
+                      icon: Icons.water_drop_rounded,
+                      color: const Color(0xFF7CC0F8),
+                      label: 'SpO2',
+                      value: _isMeasuringVitals ? '...' : _spo2,
+                      compact: compact,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 5,
+                  runSpacing: 5,
+                  children: [
+                    _MiniWatchAction(
+                      label: _isMeasuringVitals ? 'Đang đo...' : 'Đo lại',
+                      compact: compact,
+                      onTap: () => _loadVitals(manualRemeasure: true),
+                      onLongPress: () => _loadVitals(
+                        manualRemeasure: true,
+                        simulateAbnormal: true,
+                      ),
+                    ),
+                    _MiniWatchAction(
+                      key: const ValueKey<String>('watch-auto-measure-toggle'),
+                      label: _autoMeasureEnabled
+                          ? 'Tự đo: ${_autoMeasureIntervalSec}s'
+                          : 'Tự đo: Tắt',
+                      compact: compact,
+                      onTap: _cycleAutoMeasureSetting,
+                    ),
+                    _MiniWatchAction(
+                      key: const ValueKey<String>(
+                        'watch-home-server-config-button',
+                      ),
+                      label: 'Đổi IP',
+                      compact: compact,
+                      onTap: _openServerConfig,
+                    ),
+                    GestureDetector(
+                      key: const ValueKey<String>('watch-logout-button'),
+                      onTap: _confirmAndLogout,
+                      child: Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: compact ? 8 : 10,
+                          vertical: compact ? 4 : 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF2B171C),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: const Color(0xFF7F1D1D)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.logout_rounded,
+                              size: compact ? 10 : 12,
+                              color: const Color(0xFFFCA5A5),
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              'Đăng xuất',
+                              style: TextStyle(
+                                color: const Color(0xFFFCA5A5),
+                                fontSize: compact ? 9 : 10.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                    GestureDetector(
+                      key: const ValueKey<String>('watch-exit-app-button'),
+                      onTap: _confirmAndExitApp,
+                      child: Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: compact ? 8 : 10,
+                          vertical: compact ? 4 : 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF1A1F24),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: Colors.white24),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.power_settings_new_rounded,
+                              size: compact ? 10 : 12,
+                              color: Colors.white70,
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              'Thoát',
+                              style: TextStyle(
+                                color: Colors.white70,
+                                fontSize: compact ? 9 : 10.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -2058,8 +2337,8 @@ class _MiniWatchAction extends StatelessWidget {
       onLongPress: onLongPress,
       child: Container(
         padding: EdgeInsets.symmetric(
-          horizontal: compact ? 12 : 16,
-          vertical: compact ? 5 : 7,
+          horizontal: compact ? 9 : 11,
+          vertical: compact ? 4 : 5,
         ),
         decoration: BoxDecoration(
           color: const Color(0xFF1A2524),
@@ -2070,7 +2349,7 @@ class _MiniWatchAction extends StatelessWidget {
           label,
           style: TextStyle(
             color: Colors.white,
-            fontSize: compact ? 10 : 12,
+            fontSize: compact ? 9.5 : 11,
             fontWeight: FontWeight.w600,
           ),
         ),

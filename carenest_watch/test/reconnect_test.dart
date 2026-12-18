@@ -5,14 +5,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:carenest_watch/watch_api_client.dart';
+import 'package:carenest_watch/watch_app_bridge.dart';
 import 'package:carenest_watch/watch_audio_bridge.dart';
 import 'package:carenest_watch/watch_home_screen.dart';
 import 'package:carenest_watch/watch_login_screen.dart';
+import 'package:carenest_watch/watch_sensor_bridge.dart';
+import 'package:carenest_watch/watch_server_discovery.dart';
 import 'package:carenest_watch/watch_session_store.dart';
 
 class _InMemorySessionStore extends WatchSessionStore {
   WatchStoredSession? saved;
   String? savedServerUrl;
+  WatchAutoVitalsConfig savedVitalsConfig = const WatchAutoVitalsConfig();
 
   @override
   Future<WatchStoredSession?> load() async => saved;
@@ -35,6 +39,58 @@ class _InMemorySessionStore extends WatchSessionStore {
     final String trimmed = serverUrl.trim();
     savedServerUrl = trimmed.isEmpty ? null : trimmed;
   }
+
+  @override
+  Future<WatchAutoVitalsConfig> loadAutoVitalsConfig() async =>
+      savedVitalsConfig;
+
+  @override
+  Future<void> saveAutoVitalsConfig(WatchAutoVitalsConfig config) async {
+    savedVitalsConfig = config;
+  }
+}
+
+class _FakeWatchAppBridge extends WatchAppBridge {
+  bool keepScreenOn = false;
+  int exitCalls = 0;
+
+  @override
+  Future<void> setKeepScreenOn(bool enabled) async {
+    keepScreenOn = enabled;
+  }
+
+  @override
+  Future<void> exitApp() async {
+    exitCalls++;
+  }
+}
+
+class _FakeSensorBridge extends WatchSensorBridge {
+  int measureCalls = 0;
+
+  @override
+  Future<WatchSensorCapabilities?> getCapabilities() async {
+    return const WatchSensorCapabilities(
+      hasHeartRateSensor: true,
+      hasSpo2Sensor: true,
+      bodySensorsGranted: true,
+      batteryPercent: 92,
+    );
+  }
+
+  @override
+  Future<WatchSensorReading> measureVitals({
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
+    measureCalls++;
+    return WatchSensorReading(
+      heartRate: 74 + measureCalls,
+      spo2: 98,
+      batteryPercent: 92,
+      hasHeartRateSensor: true,
+      spo2Available: true,
+    );
+  }
 }
 
 class _FakeToggleBackendApiClient extends WatchApiClient {
@@ -44,6 +100,10 @@ class _FakeToggleBackendApiClient extends WatchApiClient {
   int settingsCalls = 0;
   List<Map<String, dynamic>> rejectionsToReturn = const <Map<String, dynamic>>[];
   final List<String> ackedRejectionIds = <String>[];
+  WatchLanDiscoveryResult discoveryResult = const WatchLanDiscoveryResult();
+
+  @override
+  Future<WatchLanDiscoveryResult> discoverLanServer() async => discoveryResult;
 
   @override
   String get elderName => 'Nguyễn Văn An';
@@ -90,7 +150,10 @@ class _FakeToggleBackendApiClient extends WatchApiClient {
   }
 
   @override
-  Future<void> acknowledgeCareRequestRejection(String id) async {
+  Future<void> acknowledgeCareRequestRejection(
+    String id, {
+    String? noticeType,
+  }) async {
     ackedRejectionIds.add(id);
   }
 
@@ -450,5 +513,228 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(api.ackedRejectionIds, <String>['req-expired-1']);
+  });
+
+  testWidgets('WatchHomeScreen speaks CAREGIVER_ASSIGNED notice even while BOOKING_PAID overlay is open',
+      (WidgetTester tester) async {
+    final List<String> spoken = <String>[];
+    final _FakeToggleBackendApiClient api = _FakeToggleBackendApiClient();
+    api.backendOnline = true;
+    api.rejectionsToReturn = <Map<String, dynamic>>[
+      <String, dynamic>{
+        'id': 'req-flow-1',
+        'serviceName': 'Dọn dẹp nhà cửa',
+        'noticeType': 'BOOKING_PAID',
+        'title': 'Đã thanh toán dịch vụ',
+        'reason': 'Đã thanh toán.',
+        'voicePromptText': 'Dạ mẹ ơi, gia đình đã thanh toán lịch Dọn dẹp nhà cửa rồi ạ.',
+        'audioBase64': '',
+      },
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(useMaterial3: true),
+        home: WatchHomeScreen(
+          apiClient: api,
+          audioBridge: _SilentAudioBridge(spoken),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('ĐÃ THANH TOÁN'), findsOneWidget);
+    expect(spoken.any((s) => s.contains('đã thanh toán')), isTrue);
+
+    // Caregiver accepts before elder dismisses BOOKING_PAID card
+    api.rejectionsToReturn = <Map<String, dynamic>>[
+      <String, dynamic>{
+        'id': 'req-flow-1',
+        'serviceName': 'Dọn dẹp nhà cửa',
+        'noticeType': 'CAREGIVER_ASSIGNED',
+        'title': 'Trợ lý AI báo đã có người nhận ca',
+        'reason': 'Nhân viên Chị Hoa đã nhận lịch.',
+        'voicePromptText': 'Dạ mẹ ơi, cô Chị Hoa đã nhận lịch Dọn dẹp nhà cửa rồi ạ.',
+        'audioBase64': '',
+      },
+    ];
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
+    expect(find.text('ĐÃ CÓ NHÂN VIÊN'), findsOneWidget);
+    expect(spoken.any((s) => s.contains('Chị Hoa đã nhận lịch')), isTrue);
+  });
+
+  test('discoverCareNestWatchBackend verifies /auth/ping on local server', () async {
+    await HttpOverrides.runWithHttpOverrides(() async {
+      final HttpServer server =
+          await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((HttpRequest req) async {
+        if (req.uri.path == '/api/v1/auth/ping') {
+          req.response.statusCode = 200;
+          req.response.headers.contentType = ContentType.json;
+          req.response.write(jsonEncode(<String, dynamic>{
+            'data': <String, dynamic>{'service': 'carenest-backend', 'status': 'UP'},
+          }));
+        } else {
+          req.response.statusCode = 404;
+        }
+        await req.response.close();
+      });
+
+      try {
+        final String target = 'http://127.0.0.1:${server.port}/api/v1';
+        final WatchLanDiscoveryResult res = await discoverCareNestWatchBackend(
+          port: server.port,
+          currentBaseUrl: target,
+        );
+        expect(res.found, isTrue);
+        expect(res.foundUrl, target);
+      } finally {
+        await server.close(force: true);
+      }
+    }, _RealHttpOverrides());
+  });
+
+  testWidgets('WatchServerConfigDialog Discover IP button finds and saves server URL',
+      (WidgetTester tester) async {
+    final _InMemorySessionStore store = _InMemorySessionStore();
+    final _FakeToggleBackendApiClient api =
+        _FakeToggleBackendApiClient(sessionStore: store);
+    api.discoveryResult = const WatchLanDiscoveryResult(
+      foundUrl: 'http://192.168.1.88:8080/api/v1',
+      watchIps: <String>['192.168.1.45'],
+      scannedSubnets: <String>['192.168.1.x'],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(useMaterial3: true),
+        home: WatchLoginScreen(apiClient: api),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey<String>('watch-server-config-button')),
+    );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('watch-server-config-button')),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('watch-server-url-discover')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Tìm thấy: 192.168.1.88:8080'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('watch-server-url-save')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(api.baseUrl, 'http://192.168.1.88:8080/api/v1');
+    expect(store.savedServerUrl, 'http://192.168.1.88:8080/api/v1');
+  });
+
+  testWidgets('Watch keeps screen awake, blocks system back, and requires confirmation to exit',
+      (WidgetTester tester) async {
+    final _FakeToggleBackendApiClient api = _FakeToggleBackendApiClient();
+    api.backendOnline = true;
+    final _FakeWatchAppBridge appBridge = _FakeWatchAppBridge();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(useMaterial3: true),
+        home: WatchHomeScreen(
+          apiClient: api,
+          audioBridge: const _SilentAudioBridge(),
+          appBridge: appBridge,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(appBridge.keepScreenOn, isTrue);
+    expect(appBridge.exitCalls, 0);
+
+    // System back at page 0 must not exit
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(appBridge.exitCalls, 0);
+
+    // Move to page 2 (Vitals) and tap Exit -> must require explicit confirmation
+    await tester.fling(find.byType(PageView), const Offset(-300, 0), 800);
+    await tester.pumpAndSettle();
+    await tester.fling(find.byType(PageView), const Offset(-300, 0), 800);
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey<String>('watch-exit-app-button')),
+    );
+    await tester.tap(find.byKey(const ValueKey<String>('watch-exit-app-button')));
+    await tester.pumpAndSettle();
+    expect(appBridge.exitCalls, 0);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('watch-confirm-exit-app')),
+    );
+    await tester.pumpAndSettle();
+    expect(appBridge.exitCalls, 1);
+  });
+
+  testWidgets('Watch auto-measures vitals periodically and cycles 10s-30s interval',
+      (WidgetTester tester) async {
+    final _InMemorySessionStore store = _InMemorySessionStore();
+    store.savedVitalsConfig = const WatchAutoVitalsConfig(
+      enabled: true,
+      intervalSeconds: 10,
+    );
+    final _FakeToggleBackendApiClient api =
+        _FakeToggleBackendApiClient(sessionStore: store);
+    api.backendOnline = true;
+    final _FakeSensorBridge sensors = _FakeSensorBridge();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(useMaterial3: true),
+        home: WatchHomeScreen(
+          apiClient: api,
+          audioBridge: const _SilentAudioBridge(),
+          sensorBridge: sensors,
+          sessionStore: store,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final int afterInitial = sensors.measureCalls;
+    expect(afterInitial, greaterThanOrEqualTo(1));
+
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+    expect(sensors.measureCalls, greaterThan(afterInitial));
+
+    // Open Vitals page and cycle interval: 10s -> 15s
+    await tester.fling(find.byType(PageView), const Offset(-300, 0), 800);
+    await tester.pumpAndSettle();
+    await tester.fling(find.byType(PageView), const Offset(-300, 0), 800);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Tự đo: 10s'), findsOneWidget);
+    await tester.ensureVisible(
+      find.byKey(const ValueKey<String>('watch-auto-measure-toggle')),
+    );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('watch-auto-measure-toggle')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Tự đo: 15s'), findsOneWidget);
+    expect(store.savedVitalsConfig.intervalSeconds, 15);
+    expect(store.savedVitalsConfig.enabled, isTrue);
   });
 }

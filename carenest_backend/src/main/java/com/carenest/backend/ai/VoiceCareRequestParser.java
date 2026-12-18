@@ -58,6 +58,19 @@ public class VoiceCareRequestParser {
     private static final Pattern HOUR_MINUTE_PATTERN =
             Pattern.compile("(\\d{1,2})\\s*(?:giờ|h|:)\\s*(\\d{1,2}|rưỡi)?");
 
+    private static final Pattern TIME_RANGE_PATTERN = Pattern.compile(
+            "(?:từ\\s+)?(\\d{1,2})\\s*(?:giờ|h|:)\\s*(\\d{1,2}|rưỡi)?(?:\\s*(sáng|trưa|chiều|tối|đêm))?"
+                    + "\\s*(?:đến|tới|->|-)\\s*(\\d{1,2})\\s*(?:giờ|h|:)\\s*(\\d{1,2}|rưỡi)?(?:\\s*(sáng|trưa|chiều|tối|đêm))?");
+
+    private static final Pattern DAY_AFTER_TOMORROW_PATTERN = Pattern.compile(
+            "(?<![\\p{L}\\p{M}])(?:ngày kia|mốt)(?![\\p{L}\\p{M}])");
+
+    private static final Pattern TOMORROW_PATTERN = Pattern.compile(
+            "(?<![\\p{L}\\p{M}])(?:ngày mai|sáng mai|trưa mai|chiều mai|tối mai|mai)(?![\\p{L}\\p{M}])");
+
+    private static final Pattern TODAY_PATTERN = Pattern.compile(
+            "(?<![\\p{L}\\p{M}])(?:hôm nay|sáng nay|trưa nay|chiều nay|tối nay|(?<!hiện\\s)(?<!xưa\\s)(?<!lâu\\s)nay)(?![\\p{L}\\p{M}])");
+
     private static final Pattern WORD_HOUR_MINUTE_PATTERN = Pattern.compile(
             "(?<![\\p{L}\\p{M}])(mười hai|mười một|mười|chín|tám|bảy|sáu|năm|bốn|ba|hai|một)\\s*giờ(?:\\s*(rưỡi|\\d{1,2}))?(?![\\p{L}\\p{M}])");
 
@@ -120,6 +133,9 @@ public class VoiceCareRequestParser {
 
         TimeExtraction timeExtraction = extractDateTime(text, now);
         Integer durationMinutes = extractDurationMinutes(text);
+        if (durationMinutes == null && timeExtraction.rangeDurationMinutes() != null) {
+            durationMinutes = timeExtraction.rangeDurationMinutes();
+        }
         String workloadSummary = extractWorkloadSummary(text);
 
         return new ParsedDraftCommand(
@@ -130,6 +146,77 @@ public class VoiceCareRequestParser {
                 timeExtraction.explicit(),
                 durationMinutes,
                 workloadSummary);
+    }
+
+    /**
+     * Parses sequential voice utterances from one booking conversation, carrying forward
+     * date/period hints (e.g. "chiều mai") when a later turn supplies only the clock hour ("3 giờ").
+     */
+    public ParsedDraftCommand parseConversation(List<String> utterances, LocalDateTime now) {
+        if (utterances == null || utterances.isEmpty()) {
+            return parse("", now);
+        }
+        Operation operation = Operation.CREATE;
+        String serviceName = null;
+        boolean hasExplicitService = false;
+        LocalDate inheritedDate = null;
+        boolean hasInheritedDate = false;
+        String inheritedPeriod = null; // "sáng", "trưa", "chiều", "tối"
+        LocalDateTime resolvedTime = null;
+        boolean hasExplicitTime = false;
+        Integer durationMinutes = null;
+        java.util.LinkedHashSet<String> workloads = new java.util.LinkedHashSet<>();
+
+        for (String raw : utterances) {
+            String text = normalize(raw);
+            if (text.isBlank()) {
+                continue;
+            }
+            ParsedDraftCommand cmd = parse(raw, now);
+            operation = cmd.operation();
+            if (cmd.hasExplicitService()) {
+                serviceName = cmd.serviceName();
+                hasExplicitService = true;
+            }
+            TimeContext ctx = extractTimeContext(text, now);
+            if (ctx.hasDayKeyword()) {
+                inheritedDate = ctx.date();
+                hasInheritedDate = true;
+            }
+            String turnPeriod = ctx.periodKeyword();
+            if (turnPeriod != null) {
+                inheritedPeriod = turnPeriod;
+            }
+            if (cmd.hasExplicitTime()) {
+                if ((hasInheritedDate && !ctx.hasDayKeyword())
+                        || (inheritedPeriod != null && turnPeriod == null)) {
+                    LocalDate effectiveDate = hasInheritedDate ? inheritedDate : now.toLocalDate();
+                    String effectivePeriod = turnPeriod != null ? turnPeriod : inheritedPeriod;
+                    TimeExtraction reResolved = extractDateTimeWithContext(
+                            text, now, effectiveDate, hasInheritedDate || ctx.hasDayKeyword(), effectivePeriod);
+                    resolvedTime = reResolved.dateTime();
+                } else {
+                    resolvedTime = cmd.requestedTime();
+                }
+                hasExplicitTime = resolvedTime != null;
+            }
+            if (cmd.hasExplicitDuration()) {
+                durationMinutes = cmd.durationMinutes();
+            }
+            if (cmd.hasWorkload()) {
+                workloads.add(cmd.workloadSummary());
+            }
+        }
+
+        String mergedWorkload = workloads.isEmpty() ? null : String.join(", ", workloads);
+        return new ParsedDraftCommand(
+                operation,
+                hasExplicitService ? serviceName : "Chăm sóc tại nhà",
+                resolvedTime,
+                hasExplicitService,
+                hasExplicitTime,
+                durationMinutes,
+                mergedWorkload);
     }
 
     public String formatDisplayTime(LocalDateTime time) {
@@ -418,59 +505,76 @@ public class VoiceCareRequestParser {
         return Math.max(30, Math.min(720, minutes));
     }
 
-    private record TimeExtraction(LocalDateTime dateTime, boolean explicit) {}
+    private record TimeExtraction(LocalDateTime dateTime, boolean explicit, Integer rangeDurationMinutes) {
+        TimeExtraction(LocalDateTime dateTime, boolean explicit) {
+            this(dateTime, explicit, null);
+        }
+    }
 
-    private TimeExtraction extractDateTime(String text, LocalDateTime now) {
+    private record TimeContext(LocalDate date, boolean hasDayKeyword, String periodKeyword) {}
+
+    private static TimeContext extractTimeContext(String text, LocalDateTime now) {
         LocalDate date = now.toLocalDate();
         boolean hasDayKeyword = false;
 
-        if (containsAny(text, List.of("ngày kia", "mốt"))) {
+        if (DAY_AFTER_TOMORROW_PATTERN.matcher(text).find()) {
             date = date.plusDays(2);
             hasDayKeyword = true;
-        } else if (containsAny(text, List.of("ngày mai", "sáng mai", "trưa mai", "chiều mai", "tối mai", " mai"))) {
+        } else if (TOMORROW_PATTERN.matcher(text).find()) {
             date = date.plusDays(1);
             hasDayKeyword = true;
-        } else if (containsAny(text, List.of("hôm nay", "sáng nay", "trưa nay", "chiều nay", "tối nay"))) {
+        } else if (TODAY_PATTERN.matcher(text).find()) {
             hasDayKeyword = true;
         }
 
-        boolean isAfternoonOrEvening = containsAny(text, List.of("chiều", "tối", "đêm"));
-        boolean isMorning = text.contains("sáng");
-        boolean isNoon = text.contains("trưa");
+        String period = null;
+        if (containsAny(text, List.of("chiều", "tối", "đêm"))) {
+            period = text.contains("tối") ? "tối" : (text.contains("đêm") ? "đêm" : "chiều");
+        } else if (text.contains("trưa")) {
+            period = "trưa";
+        } else if (text.contains("sáng")) {
+            period = "sáng";
+        }
+        return new TimeContext(date, hasDayKeyword, period);
+    }
+
+    private TimeExtraction extractDateTime(String text, LocalDateTime now) {
+        TimeContext ctx = extractTimeContext(text, now);
+        return extractDateTimeWithContext(text, now, ctx.date(), ctx.hasDayKeyword(), ctx.periodKeyword());
+    }
+
+    private TimeExtraction extractDateTimeWithContext(
+            String text,
+            LocalDateTime now,
+            LocalDate date,
+            boolean hasDayKeyword,
+            String periodKeyword) {
+        boolean isAfternoonOrEvening = isAfternoonOrEveningPeriod(periodKeyword);
+        boolean isNoon = "trưa".equals(periodKeyword);
+        boolean isMorning = "sáng".equals(periodKeyword);
+
+        Matcher rangeMatcher = TIME_RANGE_PATTERN.matcher(text);
+        if (rangeMatcher.find()) {
+            return parseTimeRange(rangeMatcher, date, now, hasDayKeyword, periodKeyword);
+        }
 
         Matcher matcher = HOUR_MINUTE_PATTERN.matcher(text);
         while (matcher.find()) {
             String matched = matcher.group(0);
-            int start = matcher.start();
-            int end = matcher.end();
-            String before = text.substring(Math.max(0, start - 26), start);
-            String after = text.substring(end, Math.min(text.length(), end + 12));
-            boolean isDurationGio = (before.matches(".*(?:thời gian làm việc(?:\\s+là)?|làm việc(?:\\s+là)?|trong vòng|làm|thuê|trong|khoảng|tầm|mất|kéo dài)\\s*$")
-                    || after.matches("^\\s*(đồng hồ|liền).*"))
-                    && !after.matches("^\\s*(sáng|trưa|chiều|tối|đêm|mai|kia|nay).*")
-                    && !before.matches(".*(?:lúc|vào)\\s*$");
-            if (isDurationGio && !matched.contains(":")) {
+            if (!matched.contains(":")
+                    && isDurationGioExpression(text, matcher.start(), matcher.end())) {
                 continue;
             }
 
             int hour = Integer.parseInt(matcher.group(1));
-            String minRaw = matcher.group(2);
-            int minute = parseMinuteToken(minRaw);
+            int minute = parseMinuteToken(matcher.group(2));
             LocalDateTime result = resolveClockDateTime(date, now, hasDayKeyword, isAfternoonOrEvening, isNoon, hour, minute);
             return new TimeExtraction(result, true);
         }
 
         Matcher wordClockMatcher = WORD_HOUR_MINUTE_PATTERN.matcher(text);
         while (wordClockMatcher.find()) {
-            int start = wordClockMatcher.start();
-            int end = wordClockMatcher.end();
-            String before = text.substring(Math.max(0, start - 26), start);
-            String after = text.substring(end, Math.min(text.length(), end + 12));
-            boolean isDurationGio = (before.matches(".*(?:thời gian làm việc(?:\\s+là)?|làm việc(?:\\s+là)?|trong vòng|làm|thuê|trong|khoảng|tầm|mất|kéo dài)\\s*$")
-                    || after.matches("^\\s*(đồng hồ|liền).*"))
-                    && !after.matches("^\\s*(sáng|trưa|chiều|tối|đêm|mai|kia|nay).*")
-                    && !before.matches(".*(?:lúc|vào)\\s*$");
-            if (isDurationGio) {
+            if (isDurationGioExpression(text, wordClockMatcher.start(), wordClockMatcher.end())) {
                 continue;
             }
             int hour = parseCountToken(wordClockMatcher.group(1));
@@ -479,35 +583,95 @@ public class VoiceCareRequestParser {
             return new TimeExtraction(result, true);
         }
 
+        // Day/period mentions without an explicit clock hour ("chiều nay", "ngày mai")
+        // are not yet an exact booking time: keep explicit=false so AI asks the exact hour.
         if (isMorning) {
             LocalDateTime result = LocalDateTime.of(hasDayKeyword ? date : date.plusDays(1), LocalTime.of(8, 30));
-            return new TimeExtraction(result, true);
+            return new TimeExtraction(result, false);
         }
         if (isNoon) {
-            LocalDateTime result = LocalDateTime.of(date, LocalTime.of(11, 30));
-            if (!hasDayKeyword && !result.isAfter(now)) {
-                result = result.plusDays(1);
-            }
-            return new TimeExtraction(result, true);
+            return new TimeExtraction(defaultPeriodDateTime(date, now, hasDayKeyword, 11, 30), false);
         }
-        if (text.contains("chiều")) {
-            LocalDateTime result = LocalDateTime.of(date, LocalTime.of(15, 0));
-            if (!hasDayKeyword && !result.isAfter(now)) {
-                result = result.plusDays(1);
-            }
-            return new TimeExtraction(result, true);
+        if ("chiều".equals(periodKeyword)) {
+            return new TimeExtraction(defaultPeriodDateTime(date, now, hasDayKeyword, 15, 0), false);
         }
-        if (text.contains("tối")) {
-            LocalDateTime result = LocalDateTime.of(date, LocalTime.of(19, 0));
-            if (!hasDayKeyword && !result.isAfter(now)) {
-                result = result.plusDays(1);
-            }
-            return new TimeExtraction(result, true);
+        if ("tối".equals(periodKeyword) || "đêm".equals(periodKeyword)) {
+            return new TimeExtraction(defaultPeriodDateTime(date, now, hasDayKeyword, 19, 0), false);
         }
         if (hasDayKeyword) {
-            return new TimeExtraction(LocalDateTime.of(date, LocalTime.of(9, 0)), true);
+            return new TimeExtraction(LocalDateTime.of(date, LocalTime.of(9, 0)), false);
         }
         return new TimeExtraction(LocalDateTime.of(now.toLocalDate().plusDays(1), LocalTime.of(9, 0)), false);
+    }
+
+    private static boolean isAfternoonOrEveningPeriod(String period) {
+        return "chiều".equals(period) || "tối".equals(period) || "đêm".equals(period);
+    }
+
+    private static TimeExtraction parseTimeRange(
+            Matcher rangeMatcher,
+            LocalDate date,
+            LocalDateTime now,
+            boolean hasDayKeyword,
+            String inheritedPeriod) {
+        int startRawHour = Integer.parseInt(rangeMatcher.group(1));
+        int startMin = parseMinuteToken(rangeMatcher.group(2));
+        String startPeriodToken = rangeMatcher.group(3);
+        int endRawHour = Integer.parseInt(rangeMatcher.group(4));
+        int endMin = parseMinuteToken(rangeMatcher.group(5));
+        String endPeriodToken = rangeMatcher.group(6);
+
+        String effectiveEndPeriod = endPeriodToken != null ? endPeriodToken : inheritedPeriod;
+        boolean endPm = isAfternoonOrEveningPeriod(effectiveEndPeriod);
+        boolean endNoon = "trưa".equals(effectiveEndPeriod);
+
+        // When only the end carries an afternoon/evening period (e.g. "từ 11 giờ đến 1 giờ chiều"),
+        // keep start in AM/noon if startRawHour > endRawHour (11 > 1 -> 11:00..13:00).
+        boolean startPm;
+        boolean startNoon;
+        if (startPeriodToken != null) {
+            startPm = isAfternoonOrEveningPeriod(startPeriodToken);
+            startNoon = "trưa".equals(startPeriodToken);
+        } else {
+            boolean crossesMeridiem = endPm && startRawHour >= endRawHour && startRawHour <= 12 && endRawHour < 12;
+            startPm = endPm && !crossesMeridiem;
+            startNoon = endNoon || (crossesMeridiem && startRawHour >= 11);
+        }
+
+        LocalDateTime startDt = resolveClockDateTime(
+                date, now, hasDayKeyword, startPm, startNoon, startRawHour, startMin);
+
+        int endHour24 = endRawHour;
+        if (endPm && endRawHour >= 1 && endRawHour < 12) {
+            endHour24 += 12;
+        } else if (endNoon && endRawHour >= 1 && endRawHour <= 3) {
+            endHour24 += 12;
+        }
+        if (endHour24 < startDt.getHour() && endRawHour >= 1 && endRawHour < 12) {
+            endHour24 += 12;
+        }
+        int diffMinutes = (endHour24 * 60 + endMin) - (startDt.getHour() * 60 + startDt.getMinute());
+        Integer rangeDuration = diffMinutes >= 15 ? clampDuration(diffMinutes) : null;
+        return new TimeExtraction(startDt, true, rangeDuration);
+    }
+
+    private static boolean isDurationGioExpression(String text, int start, int end) {
+        String before = text.substring(Math.max(0, start - 26), start);
+        String after = text.substring(end, Math.min(text.length(), end + 12));
+        boolean hasDurationCue = before.matches(".*(?:thời gian làm việc(?:\\s+là)?|làm việc(?:\\s+là)?|trong vòng|làm|thuê|trong|khoảng|tầm|mất|kéo dài)\\s*$")
+                || after.matches("^\\s*(đồng hồ|liền).*");
+        return hasDurationCue
+                && !after.matches("^\\s*(sáng|trưa|chiều|tối|đêm|mai|kia|nay).*")
+                && !before.matches(".*(?:lúc|vào)\\s*$");
+    }
+
+    private static LocalDateTime defaultPeriodDateTime(
+            LocalDate date, LocalDateTime now, boolean hasDayKeyword, int hour, int minute) {
+        LocalDateTime result = LocalDateTime.of(date, LocalTime.of(hour, minute));
+        if (!hasDayKeyword && !result.isAfter(now)) {
+            result = result.plusDays(1);
+        }
+        return result;
     }
 
     private static int parseMinuteToken(String minRaw) {

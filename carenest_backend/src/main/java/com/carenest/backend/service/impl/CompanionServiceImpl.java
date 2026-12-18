@@ -73,9 +73,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class CompanionServiceImpl implements CompanionService {
     private static final String INTENT_BOOKING_AWAITING = "DAT_DICH_VU_CHO_BO_SUNG";
-    private static final Set<String> FLEXIBLE_WORKLOAD_SERVICE_CODES = Set.of(
-            "HOUSE_CLEANING", "MEAL_PREPARATION", "GROCERY_SHOPPING",
-            "COMPANIONSHIP", "MEDICAL_ESCORT", "TRAVEL_COMPANION", "MOBILITY_ASSISTANCE");
     private static final Set<String> MALE_HONORIFICS = Set.of(
             "bố", "ba", "cha", "ông", "chú", "cậu", "bác trai");
     private static final Set<String> FEMALE_HONORIFICS = Set.of(
@@ -631,27 +628,11 @@ public class CompanionServiceImpl implements CompanionService {
         }
         elderUtterances.add(currentUtterance);
 
-        String serviceName = null;
-        LocalDateTime requestedTime = null;
-        Integer durationMinutes = null;
-        Set<String> workloads = new LinkedHashSet<>();
-
-        for (String utterance : elderUtterances) {
-            VoiceCareRequestParser.ParsedDraftCommand cmd = careRequestParser.parse(utterance, now);
-            if (cmd.hasExplicitService()) {
-                serviceName = cmd.serviceName();
-            }
-            if (cmd.hasExplicitTime()) {
-                requestedTime = cmd.requestedTime();
-            }
-            if (cmd.hasExplicitDuration()) {
-                durationMinutes = cmd.durationMinutes();
-            }
-            if (cmd.hasWorkload()) {
-                workloads.add(cmd.workloadSummary());
-            }
-        }
-        String mergedWorkload = workloads.isEmpty() ? null : String.join(", ", workloads);
+        VoiceCareRequestParser.ParsedDraftCommand merged = careRequestParser.parseConversation(elderUtterances, now);
+        String serviceName = merged.hasExplicitService() ? merged.serviceName() : null;
+        LocalDateTime requestedTime = merged.hasExplicitTime() ? merged.requestedTime() : null;
+        Integer durationMinutes = merged.hasExplicitDuration() ? merged.durationMinutes() : null;
+        String mergedWorkload = merged.hasWorkload() ? merged.workloadSummary() : null;
         String combinedTranscript = String.join(" | ", elderUtterances);
         return new MergedBookingSlots(serviceName, requestedTime, durationMinutes, mergedWorkload, combinedTranscript);
     }
@@ -709,42 +690,53 @@ public class CompanionServiceImpl implements CompanionService {
                     INTENT_BOOKING_AWAITING);
         }
 
-        boolean missingTime = slots.requestedTime() == null || !slots.requestedTime().isAfter(now);
-        boolean needsScope = requiresScopeClarification(service);
-        boolean missingDurationAndWorkload = needsScope && slots.durationMinutes() == null && slots.workloadSummary() == null;
+        boolean pastExplicitTime = slots.requestedTime() != null && !slots.requestedTime().isAfter(now);
+        boolean missingTime = slots.requestedTime() == null || pastExplicitTime;
+        boolean missingDuration = slots.durationMinutes() == null;
         String hourlyPriceText = formatHourlyPriceVnd(service);
 
-        if (missingTime && missingDurationAndWorkload) {
+        if (pastExplicitTime) {
+            String extraDurationAsk = missingDuration ? " và làm trong mấy tiếng ạ?" : " ạ?";
             return new DraftTurnOutcome(
-                    "Dạ gói dịch vụ " + service.getName() + " 1 tiếng giá " + hourlyPriceText + " ạ. "
-                            + setting.getElderHonorific()
-                            + " muốn đặt mấy tiếng và vào lúc mấy giờ sáng hay chiều ạ?",
+                    "Dạ " + elderTitle + " chọn giúp " + aiSelf + " một giờ thực hiện trong tương lai" + extraDurationAsk,
                     INTENT_BOOKING_AWAITING);
         }
 
-        if (missingDurationAndWorkload) {
+        if (missingTime && missingDuration) {
+            String estimated = formatEstimatedDuration(service, slots.workloadSummary());
+            String workloadHint = estimated != null
+                    ? " (với khối lượng " + slots.workloadSummary() + ", dự kiến khoảng " + estimated + ")"
+                    : "";
             return new DraftTurnOutcome(
-                    "Dạ gói dịch vụ " + service.getName() + " 1 tiếng giá " + hourlyPriceText + " ạ. "
+                    "Dạ gói dịch vụ " + service.getName() + " 1 tiếng giá " + hourlyPriceText + " ạ"
+                            + workloadHint + ". "
+                            + setting.getElderHonorific()
+                            + " muốn đặt mấy tiếng và vào lúc mấy giờ sáng hay chiều ngày nào ạ?",
+                    INTENT_BOOKING_AWAITING);
+        }
+
+        if (missingDuration) {
+            String estimated = formatEstimatedDuration(service, slots.workloadSummary());
+            String workloadHint = estimated != null
+                    ? " Với khối lượng " + slots.workloadSummary() + ", dự kiến khoảng " + estimated + "."
+                    : "";
+            return new DraftTurnOutcome(
+                    "Dạ gói dịch vụ " + service.getName() + " 1 tiếng giá " + hourlyPriceText + " ạ."
+                            + workloadHint + " "
                             + setting.getElderHonorific()
                             + " muốn đặt mấy tiếng vào lúc "
                             + careRequestParser.formatDisplayTime(slots.requestedTime()) + " ạ?",
                     INTENT_BOOKING_AWAITING);
         }
 
-        int finalDuration = resolveBookingDurationMinutes(service, slots);
+        int finalDuration = slots.durationMinutes();
         long estimatedPrice = CareBookingServiceImpl.calculatePriceForDuration(service, finalDuration);
 
-        if (slots.requestedTime() == null) {
+        if (missingTime) {
             return new DraftTurnOutcome(
                     "Dạ đặt " + formatDurationText(finalDuration)
                             + " giá là " + formatVnd(estimatedPrice) + " đồng ạ. "
                             + setting.getElderHonorific() + " muốn người tới lúc mấy giờ sáng hay chiều ngày nào ạ?",
-                    INTENT_BOOKING_AWAITING);
-        }
-
-        if (!slots.requestedTime().isAfter(now)) {
-            return new DraftTurnOutcome(
-                    "Dạ " + elderTitle + " chọn giúp " + aiSelf + " một giờ thực hiện trong tương lai nhé.",
                     INTENT_BOOKING_AWAITING);
         }
 
@@ -773,18 +765,6 @@ public class CompanionServiceImpl implements CompanionService {
         draft.setBookedPriceVnd(estimatedPrice);
         draft.setStatus(ServiceRequestStatus.DRAFT_WAITING_FAMILY);
         serviceRequests.save(draft);
-
-        boolean estimatedFromWorkload = slots.durationMinutes() == null && slots.workloadSummary() != null;
-        if (estimatedFromWorkload) {
-            return new DraftTurnOutcome(
-                    "Dạ với khối lượng " + slots.workloadSummary() + ", " + aiSelf
-                            + " đã lên lịch " + draft.getServiceName()
-                            + " lúc " + careRequestParser.formatDisplayTime(draft.getRequestedTime())
-                            + ", đặt " + formatDurationText(finalDuration)
-                            + " giá là " + formatVnd(estimatedPrice) + " đồng. Đã lên lịch thành công, "
-                            + elderTitle + " hãy chờ bên " + aiSelf + " báo lại khi có người nhận lịch ạ.",
-                    CompanionIntent.DAT_DICH_VU.code());
-        }
 
         String workloadPart = slots.workloadSummary() != null
                 ? " (" + slots.workloadSummary() + ")"
@@ -874,26 +854,13 @@ public class CompanionServiceImpl implements CompanionService {
                 CompanionIntent.DAT_DICH_VU.code());
     }
 
-    private int resolveBookingDurationMinutes(CatalogService service, MergedBookingSlots slots) {
-        if (slots.durationMinutes() != null) {
-            return slots.durationMinutes();
+    private String formatEstimatedDuration(CatalogService service, String workloadSummary) {
+        if (workloadSummary == null || workloadSummary.isBlank()) {
+            return null;
         }
-        if (slots.workloadSummary() != null) {
-            return careRequestParser.estimateDurationMinutes(
-                    service.getName(), slots.workloadSummary(), service.getDurationMinutes());
-        }
-        return Math.max(30, service.getDurationMinutes());
-    }
-
-    private static boolean requiresScopeClarification(CatalogService service) {
-        String code = service.getCode();
-        if (code != null && FLEXIBLE_WORKLOAD_SERVICE_CODES.contains(code)) {
-            return true;
-        }
-        return !"BATHING".equals(code)
-                && !"MEAL_ASSISTANCE".equals(code)
-                && !"MEDICATION_REMINDER".equals(code)
-                && service.getDurationMinutes() >= 60;
+        int estimatedMinutes = careRequestParser.estimateDurationMinutes(
+                service.getName(), workloadSummary, service.getDurationMinutes());
+        return formatDurationText(estimatedMinutes);
     }
 
     private static String formatHourlyPriceVnd(CatalogService service) {

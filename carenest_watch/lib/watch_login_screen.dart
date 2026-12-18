@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:carenest_watch/watch_api_client.dart';
+import 'package:carenest_watch/watch_app_bridge.dart';
 import 'package:carenest_watch/watch_home_screen.dart';
 import 'package:carenest_watch/watch_server_config_dialog.dart';
 
@@ -9,9 +10,11 @@ class WatchLoginScreen extends StatefulWidget {
   const WatchLoginScreen({
     super.key,
     this.apiClient,
+    this.appBridge,
   });
 
   final WatchApiClient? apiClient;
+  final WatchAppBridge? appBridge;
 
   @override
   State<WatchLoginScreen> createState() => _WatchLoginScreenState();
@@ -19,6 +22,7 @@ class WatchLoginScreen extends StatefulWidget {
 
 class _WatchLoginScreenState extends State<WatchLoginScreen> {
   late final WatchApiClient _api;
+  late final WatchAppBridge _appBridge;
   final TextEditingController _phoneController = TextEditingController();
   bool _restoring = true;
   bool _submitting = false;
@@ -28,6 +32,8 @@ class _WatchLoginScreenState extends State<WatchLoginScreen> {
   void initState() {
     super.initState();
     _api = widget.apiClient ?? WatchApiClient();
+    _appBridge = widget.appBridge ?? const WatchAppBridge();
+    _appBridge.setKeepScreenOn(true);
     _restoreSavedSession();
   }
 
@@ -40,7 +46,10 @@ class _WatchLoginScreenState extends State<WatchLoginScreen> {
     if (restored) {
       await Navigator.of(context).pushReplacement(
         MaterialPageRoute<void>(
-          builder: (_) => WatchHomeScreen(apiClient: _api),
+          builder: (_) => WatchHomeScreen(
+            apiClient: _api,
+            appBridge: _appBridge,
+          ),
         ),
       );
       return;
@@ -74,7 +83,10 @@ class _WatchLoginScreenState extends State<WatchLoginScreen> {
       if (!mounted) return;
       await Navigator.of(context).pushReplacement(
         MaterialPageRoute<void>(
-          builder: (_) => WatchHomeScreen(apiClient: _api),
+          builder: (_) => WatchHomeScreen(
+            apiClient: _api,
+            appBridge: _appBridge,
+          ),
         ),
       );
     } on WatchApiException catch (e) {
@@ -106,12 +118,56 @@ class _WatchLoginScreenState extends State<WatchLoginScreen> {
     setState(() => _errorText = null);
   }
 
+  Future<void> _confirmAndExitApp() async {
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF13201E),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        contentPadding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
+        actionsPadding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+        content: const Text(
+          'Thoát ứng dụng CareNest?',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Ở lại', style: TextStyle(fontSize: 11)),
+          ),
+          FilledButton(
+            key: const ValueKey<String>('watch-login-confirm-exit'),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              minimumSize: const Size(0, 28),
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Thoát', style: TextStyle(fontSize: 11)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await _appBridge.exitApp();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final Size size = MediaQuery.sizeOf(context);
     final bool compact = size.shortestSide < 220;
 
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      child: Scaffold(
       backgroundColor: Colors.black,
       body: SafeArea(
         child: Center(
@@ -291,6 +347,27 @@ class _WatchLoginScreenState extends State<WatchLoginScreen> {
                           ),
                         ),
                       ),
+                      const SizedBox(height: 6),
+                      TextButton(
+                        key: const ValueKey<String>('watch-login-exit-button'),
+                        onPressed: _submitting ? null : _confirmAndExitApp,
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 2,
+                          ),
+                          minimumSize: const Size(0, 24),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: Text(
+                          'Thoát app',
+                          style: TextStyle(
+                            color: Colors.white54,
+                            fontSize: compact ? 9 : 10,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -298,6 +375,7 @@ class _WatchLoginScreenState extends State<WatchLoginScreen> {
             ),
           ),
         ),
+      ),
       ),
     );
   }
