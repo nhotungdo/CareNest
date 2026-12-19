@@ -59,29 +59,6 @@ function ElderDeviceModal({
     onChanged();
   };
 
-  const handleUnlinkWatch = async (w) => {
-    await actions.unlinkSmartwatch(w);
-    if (isLive) {
-      await reloadDetail();
-    } else {
-      setWatch(null);
-    }
-    onChanged();
-  };
-
-  const handleRecallAll = async () => {
-    if (!window.confirm(`Thu hồi toàn bộ thiết bị đang gắn của ${elder.fullName} về lại kho?`)) {
-      return;
-    }
-    try {
-      await actions.cancelPackage(elder.id);
-      await reloadDetail();
-      onChanged();
-    } catch (err) {
-      notify(err?.message || 'Không thể thu hồi thiết bị.');
-    }
-  };
-
   const hasAnyDevice = Boolean(watch) || cameras.length > 0;
 
   return (
@@ -93,11 +70,6 @@ function ElderDeviceModal({
           </small>
         </div>
         <div className="row tight wrap">
-          {hasAnyDevice && (
-            <Button variant="danger-soft" icon="undo" onClick={handleRecallAll}>
-              Thu hồi thiết bị về kho
-            </Button>
-          )}
           <Button variant="outline" onClick={onClose}>Đóng</Button>
         </div>
       </div>
@@ -180,11 +152,6 @@ function ElderDeviceModal({
               <div className="kv"><span>Người cao tuổi sử dụng</span><b>{elder.fullName}</b></div>
               <div className="kv"><span>Mức pin hiện tại</span><b><Badge tone={watch.batteryPercent <= 20 ? 'red' : 'teal'}>{watch.batteryPercent}%</Badge></b></div>
               <div className="kv"><span>Lần đồng bộ gần nhất</span><b>{fmtTime(watch.lastSyncAt)}</b></div>
-              <div className="row right wrap" style={{ marginTop: 4 }}>
-                <Button variant="danger-soft" onClick={() => handleUnlinkWatch(watch)}>
-                  Gỡ liên kết Smartwatch
-                </Button>
-              </div>
             </div>
           ) : (
             <p className="muted">Hồ sơ {elder.fullName} chưa gắn Smartwatch.</p>
@@ -198,8 +165,8 @@ function ElderDeviceModal({
 export default function Devices() {
   const { match, setModal, mockCameras, mockWatches, setElders } = useStore();
   const {
-    isLive, elders, cancelPackage,
-    toggleCameraStatus, unlinkCamera, unlinkSmartwatch,
+    isLive, elders,
+    toggleCameraStatus, unlinkCamera,
   } = useDeviceScope();
 
   const [deviceMap, setDeviceMap] = useState({});
@@ -281,10 +248,8 @@ export default function Devices() {
           initialWatch={watch}
           isLive={isLive}
           actions={{
-            cancelPackage,
             toggleCameraStatus,
             unlinkCamera,
-            unlinkSmartwatch,
           }}
           onChanged={loadAllElderDevices}
           onClose={() => setModal(null)}
