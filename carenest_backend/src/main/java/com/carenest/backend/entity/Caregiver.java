@@ -88,6 +88,9 @@ public class Caregiver {
     @Column(name = "documents_json", columnDefinition = "JSON")
     private String documentsJson;
 
+    @Column(name = "wallet_balance_vnd", nullable = false)
+    private Long walletBalanceVnd = 0L;
+
     @Generated
     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
     private LocalDateTime createdAt;

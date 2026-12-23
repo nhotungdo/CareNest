@@ -28,6 +28,9 @@ import org.springframework.web.bind.annotation.RestController;
 public class PackagePolicyAndRevenueController {
     private final PackagePolicyAndRevenueService service;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.carenest.backend.service.CaregiverWalletService walletService;
+
     @GetMapping("/device-packages/policy")
     @Operation(summary = "Get service package policy config and depreciation schedule")
     public ApiResponse<PolicyResponse> getPolicy() {
@@ -78,5 +81,31 @@ public class PackagePolicyAndRevenueController {
             @PathVariable String id,
             @RequestBody UpdateTransactionStatusRequest request) {
         return ApiResponse.ok(service.updateTransactionStatus(actor, id, request));
+    }
+
+    @GetMapping("/manager/revenue/caregiver-policy")
+    @Operation(summary = "Get Caregiver commission % and minimum wallet deposit policy (MANAGER or ADMIN)")
+    public ApiResponse<com.carenest.backend.service.CaregiverWalletService.CaregiverPolicyConfig> getCaregiverPolicy(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor) {
+        if (actor == null || (actor.role() != com.carenest.backend.enums.UserRole.MANAGER
+                && actor.role() != com.carenest.backend.enums.UserRole.ADMIN)) {
+            throw new com.carenest.backend.exception.ForbiddenException();
+        }
+        return ApiResponse.ok(walletService.getPolicy());
+    }
+
+    @PutMapping("/manager/revenue/caregiver-policy")
+    @Operation(summary = "Update Caregiver commission % and minimum wallet deposit policy (MANAGER or ADMIN)")
+    public ApiResponse<com.carenest.backend.service.CaregiverWalletService.CaregiverPolicyConfig> updateCaregiverPolicy(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
+            @RequestBody com.carenest.backend.service.CaregiverWalletService.CaregiverPolicyUpdateRequest request) {
+        return ApiResponse.ok(walletService.updatePolicy(actor, request));
+    }
+
+    @GetMapping("/manager/revenue/caregivers")
+    @Operation(summary = "List revenue & wallet settlement breakdown per Caregiver (MANAGER or ADMIN)")
+    public ApiResponse<List<com.carenest.backend.service.CaregiverWalletService.CaregiverRevenueItem>> listCaregiverRevenue(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor) {
+        return ApiResponse.ok(walletService.listCaregiverRevenue(actor));
     }
 }

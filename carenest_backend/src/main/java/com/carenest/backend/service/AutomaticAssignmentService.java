@@ -15,7 +15,15 @@ public interface AutomaticAssignmentService {
     record Progress(MatchingState state, String reason, List<Offer> history) {}
     record CaregiverJob(String id, String serviceName, LocalDateTime startsAt, LocalDateTime endsAt,
             LocalDateTime expiresAt, State state, Long priceVnd, String elderName,
-            String address, String contactPhone) {}
+            String address, String contactPhone, Long platformFeeVnd, Long caregiverPayoutVnd,
+            Integer commissionPercent) {
+        public CaregiverJob(String id, String serviceName, LocalDateTime startsAt, LocalDateTime endsAt,
+                LocalDateTime expiresAt, State state, Long priceVnd, String elderName,
+                String address, String contactPhone) {
+            this(id, serviceName, startsAt, endsAt, expiresAt, state, priceVnd, elderName, address, contactPhone,
+                    null, null, null);
+        }
+    }
     record CaregiverJobs(List<CaregiverJob> offers, List<CaregiverJob> scheduled) {}
 
     Progress progress(CustomUserDetails actor, String id);

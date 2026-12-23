@@ -23,6 +23,9 @@ public class CaregiverWorkSettingsController {
     private final CaregiverWorkSettingsService settings;
     private final AutomaticAssignmentService assignment;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.carenest.backend.service.CaregiverWalletService wallet;
+
     public record OfferResponse(@NotNull Boolean accept) {}
 
     @GetMapping("/jobs")
@@ -89,5 +92,25 @@ public class CaregiverWorkSettingsController {
     public ApiResponse<Jobs> saveJobs(@AuthenticationPrincipal CustomUserDetails actor,
             @Valid @RequestBody JobsInput input) {
         return ApiResponse.ok(settings.saveJobs(actor, input));
+    }
+
+    @GetMapping("/wallet")
+    public ApiResponse<com.carenest.backend.service.CaregiverWalletService.CaregiverWalletResponse> wallet(
+            @AuthenticationPrincipal CustomUserDetails actor) {
+        return ApiResponse.ok(wallet.getWallet(actor));
+    }
+
+    @PostMapping("/wallet/topup")
+    public ApiResponse<com.carenest.backend.service.CaregiverWalletService.CaregiverWalletResponse> topUp(
+            @AuthenticationPrincipal CustomUserDetails actor,
+            @RequestBody com.carenest.backend.service.CaregiverWalletService.WalletTopUpRequest input) {
+        return ApiResponse.ok(wallet.topUp(actor, input));
+    }
+
+    @PostMapping("/wallet/withdraw")
+    public ApiResponse<com.carenest.backend.service.CaregiverWalletService.CaregiverWalletResponse> withdraw(
+            @AuthenticationPrincipal CustomUserDetails actor,
+            @RequestBody com.carenest.backend.service.CaregiverWalletService.WalletWithdrawRequest input) {
+        return ApiResponse.ok(wallet.withdraw(actor, input));
     }
 }

@@ -45,3 +45,40 @@ Future<DateTime?> pickBookingTime(
   if (time == null) return null;
   return DateTime(day.year, day.month, day.day, time.hour, time.minute);
 }
+
+Future<DateTime?> pickBookingEndTime(
+  BuildContext context, {
+  required DateTime start,
+  DateTime? selectedEnd,
+  int fallbackMinutes = 60,
+}) async {
+  final initial = selectedEnd != null && selectedEnd.isAfter(start)
+      ? selectedEnd
+      : start.add(Duration(minutes: fallbackMinutes > 0 ? fallbackMinutes : 60));
+  final sameDayInitial =
+      initial.year == start.year &&
+          initial.month == start.month &&
+          initial.day == start.day
+      ? initial
+      : DateTime(start.year, start.month, start.day, 23, 59);
+  final time = await showTimePicker(
+    context: context,
+    initialTime: TimeOfDay.fromDateTime(sameDayInitial),
+  );
+  if (time == null) return null;
+  return DateTime(start.year, start.month, start.day, time.hour, time.minute);
+}
+
+int calculateCarePriceVnd(
+  int basePriceVnd,
+  int baseDurationMinutes,
+  int selectedMinutes,
+) {
+  final safeBaseMinutes = baseDurationMinutes < 1 ? 1 : baseDurationMinutes;
+  if (selectedMinutes == safeBaseMinutes) {
+    return basePriceVnd;
+  }
+  final double raw = basePriceVnd * (selectedMinutes / safeBaseMinutes);
+  final int rounded = (raw / 1000.0).round() * 1000;
+  return rounded < 1000 ? 1000 : rounded;
+}

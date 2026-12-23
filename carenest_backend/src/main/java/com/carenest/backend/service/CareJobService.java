@@ -24,7 +24,16 @@ public interface CareJobService {
     record Job(String id, String elderName, String caregiverName, ServiceRequestStatus status,
             LocalDateTime startsAt, LocalDateTime endsAt, LocalDateTime serverTime,
             LocalDateTime checkedInAt, String checkInCategory, String progress,
-            LocalDateTime checkedOutAt, String checkOutCategory, JsonNode careReport) {}
+            LocalDateTime checkedOutAt, String checkOutCategory, JsonNode careReport,
+            Long bookedPriceVnd, Long platformFeeVnd, Long caregiverPayoutVnd, LocalDateTime payoutSettledAt) {
+        public Job(String id, String elderName, String caregiverName, ServiceRequestStatus status,
+                LocalDateTime startsAt, LocalDateTime endsAt, LocalDateTime serverTime,
+                LocalDateTime checkedInAt, String checkInCategory, String progress,
+                LocalDateTime checkedOutAt, String checkOutCategory, JsonNode careReport) {
+            this(id, elderName, caregiverName, status, startsAt, endsAt, serverTime, checkedInAt, checkInCategory,
+                    progress, checkedOutAt, checkOutCategory, careReport, null, null, null, null);
+        }
+    }
 
     Job read(CustomUserDetails actor, String id);
     Job checkIn(CustomUserDetails actor, String id, CheckIn input);

@@ -37,6 +37,7 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
   String? _requestId;
   List<Map<String, dynamic>> _elders = [];
   DateTime? _starts;
+  DateTime? _ends;
   bool _busy = false;
   String? _error;
 
@@ -93,6 +94,7 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
       _catalog = service == null ? [] : [service];
       _serviceId = service?['id'] as String?;
       _starts = DateTime.tryParse(booking['startsAt']?.toString() ?? '');
+      _ends = DateTime.tryParse(booking['endsAt']?.toString() ?? '');
       _address.text = booking['address']?.toString() ?? '';
       _servicePoint = carePointFromJson(booking['servicePoint']);
     }
@@ -120,18 +122,104 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
   String _formatMoney(Object? amount) =>
       "${amount.toString().replaceAllMapped(_money, (_) => '.')} ₫";
 
-  String _formatTime(Object? value) {
-    final date = value is DateTime
-        ? value
-        : DateTime.tryParse(value?.toString() ?? '');
-    if (date == null) return 'Chưa chọn';
+  DateTime? _parseDate(Object? value) => value is DateTime
+      ? value
+      : DateTime.tryParse(value?.toString() ?? '');
+
+  String _formatClock(DateTime date) {
     String two(int n) => n.toString().padLeft(2, '0');
-    return '${two(date.hour)}:${two(date.minute)} · ${two(date.day)}/${two(date.month)}/${date.year}';
+    return '${two(date.hour)}:${two(date.minute)}';
+  }
+
+  String _formatDate(DateTime date) {
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(date.day)}/${two(date.month)}/${date.year}';
+  }
+
+  String _formatTime(Object? value) {
+    final date = _parseDate(value);
+    if (date == null) return 'Chưa chọn';
+    return '${_formatClock(date)} · ${_formatDate(date)}';
+  }
+
+  String _formatRange(Object? startsValue, Object? endsValue) {
+    final starts = _parseDate(startsValue);
+    final ends = _parseDate(endsValue);
+    if (starts == null) return 'Chưa chọn';
+    if (ends == null || !ends.isAfter(starts)) return _formatTime(starts);
+    return '${_formatClock(starts)} – ${_formatClock(ends)} · ${_formatDate(starts)}';
+  }
+
+  int get _baseDurationMinutes =>
+      (_service?['durationMinutes'] as num?)?.toInt() ?? 0;
+
+  int get _basePriceVnd => (_service?['priceVnd'] as num?)?.toInt() ?? 0;
+
+  int get _effectiveDurationMinutes {
+    if (_creating && _starts != null && _ends != null && _ends!.isAfter(_starts!)) {
+      return _ends!.difference(_starts!).inMinutes;
+    }
+    return _baseDurationMinutes;
+  }
+
+  int get _effectivePriceVnd {
+    if (_service == null) return 0;
+    if (_creating && _starts != null && _ends != null && _ends!.isAfter(_starts!)) {
+      return calculateCarePriceVnd(
+        _basePriceVnd,
+        _baseDurationMinutes,
+        _effectiveDurationMinutes,
+      );
+    }
+    return _basePriceVnd;
+  }
+
+  DateTime _defaultEndForStart(DateTime start, int durationMinutes) {
+    final safeMinutes = durationMinutes > 0 ? durationMinutes : 60;
+    final candidate = start.add(Duration(minutes: safeMinutes));
+    if (candidate.year == start.year &&
+        candidate.month == start.month &&
+        candidate.day == start.day) {
+      return candidate;
+    }
+    return DateTime(start.year, start.month, start.day, 23, 59);
   }
 
   Future<void> _pickTime() async {
     final value = await pickBookingTime(context, _starts);
-    if (value != null && mounted) setState(() => _starts = value);
+    if (value == null || !mounted) return;
+    final previousMinutes =
+        _starts != null && _ends != null && _ends!.isAfter(_starts!)
+            ? _ends!.difference(_starts!).inMinutes
+            : (_baseDurationMinutes > 0 ? _baseDurationMinutes : 60);
+    setState(() {
+      _starts = value;
+      final candidateEnd = _defaultEndForStart(value, previousMinutes);
+      _ends = candidateEnd.isAfter(value) ? candidateEnd : null;
+      _error = null;
+    });
+  }
+
+  Future<void> _pickEndTime() async {
+    if (_starts == null) {
+      await _pickTime();
+      if (_starts == null || !mounted) return;
+    }
+    final picked = await pickBookingEndTime(
+      context,
+      start: _starts!,
+      selectedEnd: _ends,
+      fallbackMinutes: _baseDurationMinutes > 0 ? _baseDurationMinutes : 60,
+    );
+    if (picked == null || !mounted) return;
+    if (!picked.isAfter(_starts!)) {
+      setState(() => _error = 'Giờ kết thúc phải sau giờ bắt đầu.');
+      return;
+    }
+    setState(() {
+      _ends = picked;
+      _error = null;
+    });
   }
 
   Map<String, dynamic>? get _service =>
@@ -148,9 +236,14 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
   void _confirm(Map<String, dynamic> booking) {
     final service = _service;
     final starts = _starts;
+    final ends = _ends;
     if (!_formKey.currentState!.validate() || service == null) return;
     if (starts == null) {
       setState(() => _error = 'Chọn thời gian thực hiện.');
+      return;
+    }
+    if (_creating && (ends == null || !ends.isAfter(starts))) {
+      setState(() => _error = 'Chọn giờ kết thúc sau giờ bắt đầu.');
       return;
     }
     if (!canConfirmBookingAt(starts)) {
@@ -167,8 +260,8 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
     final body = <String, dynamic>{
       'catalogServiceId': service['id'],
       'version': booking['version'] ?? 0,
-      'priceVnd': service['priceVnd'],
-      'durationMinutes': service['durationMinutes'],
+      'priceVnd': _effectivePriceVnd,
+      'durationMinutes': _effectiveDurationMinutes,
       'startsAt': starts.toIso8601String(),
       'address': _address.text.trim(),
       if (!_usesDraftHomePoint) 'servicePoint': carePointJson(point),
@@ -332,19 +425,39 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
                   ? null
                   : (point) => setState(() => _servicePoint = point),
             ),
-          if (_creating)
+          if (_creating) ...[
             OutlinedButton.icon(
               onPressed: _busy ? null : _pickTime,
               icon: const Icon(Icons.calendar_month_outlined),
-              label: Text(_formatTime(_starts)),
-            )
-          else
-            Text('Giờ thực hiện · ${_formatTime(_starts)}'),
+              label: Text(
+                _starts == null
+                    ? 'Chưa chọn'
+                    : 'Bắt đầu · ${_formatTime(_starts)}',
+              ),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: _busy ? null : _pickEndTime,
+              icon: const Icon(Icons.schedule_outlined),
+              label: Text(
+                _ends == null
+                    ? 'Chọn giờ kết thúc'
+                    : 'Kết thúc · ${_formatTime(_ends)}',
+              ),
+            ),
+          ] else
+            Text(
+              _ends != null
+                  ? 'Giờ thực hiện · ${_formatRange(_starts, _ends)}'
+                  : 'Giờ thực hiện · ${_formatTime(_starts)}',
+            ),
           if (service != null) ...[
             const SizedBox(height: 12),
             _card([
-              Text("Thời lượng · ${service['durationMinutes']} phút"),
-              Text('Tổng thanh toán · ${_formatMoney(service['priceVnd'])}'),
+              if (_creating && _starts != null && _ends != null && _ends!.isAfter(_starts!))
+                Text('Khung giờ · ${_formatRange(_starts, _ends)}'),
+              Text('Thời lượng · $_effectiveDurationMinutes phút'),
+              Text('Tổng thanh toán · ${_formatMoney(_effectivePriceVnd)}'),
             ]),
           ],
           const SizedBox(height: 16),
@@ -377,6 +490,8 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
             booking['serviceName'] as String,
             style: const TextStyle(fontWeight: FontWeight.bold),
           ),
+          if (booking['startsAt'] != null && booking['endsAt'] != null)
+            Text('Khung giờ · ${_formatRange(booking['startsAt'], booking['endsAt'])}'),
           Text('Tổng thanh toán · $amount'),
           const Text('Chờ thanh toán'),
         ]),
@@ -402,15 +517,7 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
           const SizedBox(height: 8),
           FilledButton(
             onPressed: _busy ? null : () => _resolve(attempt!, 'SUCCESS'),
-            child: const Text('Giả lập thành công'),
-          ),
-          OutlinedButton(
-            onPressed: _busy ? null : () => _resolve(attempt!, 'FAILURE'),
-            child: const Text('Giả lập thất bại'),
-          ),
-          TextButton(
-            onPressed: _busy ? null : _load,
-            child: const Text('Kiểm tra trạng thái'),
+            child: const Text('Xác nhận thanh toán'),
           ),
         ] else if (demo) ...[
           const SizedBox(height: 16),
@@ -477,7 +584,7 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
           const Divider(height: 1, color: AppColors.cardBorder),
           _receiptLine(
             Icons.calendar_today_outlined,
-            'Lịch hẹn · ${_formatTime(booking['startsAt'])}',
+            'Lịch hẹn · ${booking['endsAt'] != null ? _formatRange(booking['startsAt'], booking['endsAt']) : _formatTime(booking['startsAt'])}',
           ),
           if (checkedIn != null)
             _receiptLine(

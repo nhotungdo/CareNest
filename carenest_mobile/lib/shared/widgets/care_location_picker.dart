@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geocoding/geocoding.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
 LatLng? carePointFromJson(Object? value) {
@@ -23,12 +26,14 @@ class CareLocationButton extends StatelessWidget {
     required this.point,
     required this.onConfirmed,
     this.lookupAddress,
+    this.currentLocationLoader,
   });
 
   final TextEditingController address;
   final LatLng? point;
   final ValueChanged<LatLng>? onConfirmed;
   final String Function()? lookupAddress;
+  final Future<LatLng> Function()? currentLocationLoader;
 
   Future<void> _open(BuildContext context) async {
     final text = address.text.trim();
@@ -41,7 +46,11 @@ class CareLocationButton extends StatelessWidget {
     final query = lookupAddress?.call() ?? text;
     final result = await showDialog<LatLng>(
       context: context,
-      builder: (_) => _CareLocationDialog(address: query, initialPoint: point),
+      builder: (_) => _CareLocationDialog(
+        address: query,
+        initialPoint: point,
+        currentLocationLoader: currentLocationLoader,
+      ),
     );
     if (context.mounted &&
         result != null &&
@@ -69,10 +78,15 @@ class CareLocationButton extends StatelessWidget {
 }
 
 class _CareLocationDialog extends StatefulWidget {
-  const _CareLocationDialog({required this.address, this.initialPoint});
+  const _CareLocationDialog({
+    required this.address,
+    this.initialPoint,
+    this.currentLocationLoader,
+  });
 
   final String address;
   final LatLng? initialPoint;
+  final Future<LatLng> Function()? currentLocationLoader;
 
   @override
   State<_CareLocationDialog> createState() => _CareLocationDialogState();
@@ -84,15 +98,24 @@ class _CareLocationDialogState extends State<_CareLocationDialog> {
     'CARE_MAP_TILE_URL',
     defaultValue: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
   );
+  final MapController _mapController = MapController();
   late LatLng? _point = widget.initialPoint;
   late bool _loading = _point == null;
+  bool _locating = false;
   bool _hasSuggestion = true;
+  String? _locationError;
   double _zoom = 17;
 
   @override
   void initState() {
     super.initState();
     if (_loading) _lookup();
+  }
+
+  @override
+  void dispose() {
+    _mapController.dispose();
+    super.dispose();
   }
 
   Future<void> _lookup() async {
@@ -108,7 +131,7 @@ class _CareLocationDialogState extends State<_CareLocationDialog> {
     } catch (_) {
       // Manual placement stays available when the platform lookup fails.
     }
-    if (!mounted) return;
+    if (!mounted || _point != null) return;
     setState(() {
       _loading = false;
       _point = suggestion;
@@ -117,12 +140,77 @@ class _CareLocationDialogState extends State<_CareLocationDialog> {
     });
   }
 
+  Future<LatLng> _readDeviceGps() async {
+    if (!await Geolocator.isLocationServiceEnabled()) {
+      throw const FormatException('Hãy bật định vị (GPS) trên thiết bị.');
+    }
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
+    if (permission == LocationPermission.deniedForever) {
+      throw const FormatException(
+        'Hãy mở Cài đặt và cấp quyền vị trí chính xác cho CareNest.',
+      );
+    }
+    if (permission != LocationPermission.whileInUse &&
+        permission != LocationPermission.always) {
+      throw const FormatException('Cần cấp quyền vị trí để lấy GPS.');
+    }
+    final position = await Geolocator.getCurrentPosition(
+      locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
+    ).timeout(const Duration(seconds: 15));
+    return LatLng(position.latitude, position.longitude);
+  }
+
+  Future<void> _useCurrentLocation() async {
+    if (_locating) return;
+    setState(() {
+      _locating = true;
+      _locationError = null;
+    });
+    try {
+      final loader = widget.currentLocationLoader ?? _readDeviceGps;
+      final current = await loader();
+      if (!mounted) return;
+      final wasLoading = _loading;
+      setState(() {
+        _loading = false;
+        _point = current;
+        _zoom = 18;
+        _hasSuggestion = true;
+        _locating = false;
+      });
+      if (!wasLoading) {
+        _mapController.move(current, 18);
+      }
+    } on FormatException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _locating = false;
+        _locationError = e.message;
+      });
+    } on TimeoutException {
+      if (!mounted) return;
+      setState(() {
+        _locating = false;
+        _locationError = 'Hết thời gian lấy GPS. Hãy thử lại ở nơi thoáng.';
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _locating = false;
+        _locationError = 'Không lấy được vị trí hiện tại. Hãy thử lại.';
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: const Text('Xác nhận vị trí'),
     content: SizedBox(
       width: 500,
-      height: 355,
+      height: 410,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -134,6 +222,30 @@ class _CareLocationDialogState extends State<_CareLocationDialog> {
                 : 'Chưa tìm thấy địa chỉ. Phóng to và kéo bản đồ đến đúng lối vào.',
           ),
           const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _locating ? null : _useCurrentLocation,
+            icon: _locating
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.my_location_rounded, size: 18),
+            label: Text(
+              _locating ? 'Đang lấy GPS...' : 'Vị trí hiện tại của tôi',
+            ),
+          ),
+          if (_locationError != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              _locationError!,
+              style: TextStyle(
+                fontSize: 12.5,
+                color: Theme.of(context).colorScheme.error,
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
           Expanded(
             child: _loading
                 ? const Center(child: CircularProgressIndicator())
@@ -141,6 +253,7 @@ class _CareLocationDialogState extends State<_CareLocationDialog> {
                     fit: StackFit.expand,
                     children: [
                       FlutterMap(
+                        mapController: _mapController,
                         options: MapOptions(
                           initialCenter: _point ?? _vietnam,
                           initialZoom: _point == null ? 5 : 17,

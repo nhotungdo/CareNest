@@ -75,7 +75,12 @@ public interface PackagePolicyAndRevenueService {
             String status,
             String paymentMethod,
             String note,
-            LocalDateTime createdAt) {}
+            LocalDateTime createdAt,
+            String caregiverId,
+            String caregiverName,
+            String serviceRequestId,
+            long platformFeeVnd,
+            long caregiverNetVnd) {}
 
     record RevenueSummaryResponse(
             long totalGrossRevenueVnd,
@@ -91,6 +96,7 @@ public interface PackagePolicyAndRevenueService {
             int completedCount,
             int pendingCount,
             int refundedCount,
+            long caregiverEscrowWalletVnd,
             List<FinancialTransactionView> transactions) {}
 
     record CreateTransactionRequest(

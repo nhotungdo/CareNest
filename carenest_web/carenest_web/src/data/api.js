@@ -168,6 +168,15 @@ export const carenestApi = {
   getManagerRevenue: () =>
     request('/manager/revenue'),
 
+  getCaregiverWalletPolicy: () =>
+    request('/manager/revenue/caregiver-policy'),
+
+  updateCaregiverWalletPolicy: (payload) =>
+    request('/manager/revenue/caregiver-policy', { method: 'PUT', body: payload }),
+
+  getManagerCaregiverRevenue: () =>
+    request('/manager/revenue/caregivers'),
+
   createManagerTransaction: (payload) =>
     request('/manager/revenue/transactions', { method: 'POST', body: payload }),
 

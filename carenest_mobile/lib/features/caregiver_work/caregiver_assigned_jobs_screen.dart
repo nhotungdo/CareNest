@@ -7,6 +7,7 @@ import 'package:carenest_mobile/features/booking/job_history_screen.dart';
 import 'package:carenest_mobile/shared/widgets/auth_ui.dart';
 
 import 'care_job_screen.dart';
+import 'caregiver_wallet_screen.dart';
 
 const caregiverJobsPath = '/caregiver-work-settings/me/jobs';
 
@@ -148,20 +149,28 @@ class _CaregiverAssignedJobsScreenState
     );
   }
 
-  Widget _tile(Map<String, dynamic> job, {required bool offer}) => Card(
-    color: AppColors.card,
-    elevation: 0,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(14),
-      side: const BorderSide(color: AppColors.cardBorder),
-    ),
-    child: ListTile(
-      title: Text(_name(job), style: AppTextStyles.fieldLabel),
-      subtitle: Text(_time(job['startsAt']), style: AppTextStyles.caption),
-      trailing: const Icon(Icons.chevron_right, color: AppColors.primary),
-      onTap: () => _open(job, offer: offer),
-    ),
-  );
+  Widget _tile(Map<String, dynamic> job, {required bool offer}) {
+    final payout = job['caregiverPayoutVnd'] ?? job['priceVnd'];
+    return Card(
+      color: AppColors.card,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: const BorderSide(color: AppColors.cardBorder),
+      ),
+      child: ListTile(
+        title: Text(_name(job), style: AppTextStyles.fieldLabel),
+        subtitle: Text(
+          payout != null
+              ? '${_time(job['startsAt'])}\nTiền dịch vụ: ${formatCaregiverVnd(payout)}'
+              : _time(job['startsAt']),
+          style: AppTextStyles.caption,
+        ),
+        trailing: const Icon(Icons.chevron_right, color: AppColors.primary),
+        onTap: () => _open(job, offer: offer),
+      ),
+    );
+  }
 }
 
 class CaregiverJobDetailScreen extends StatefulWidget {
@@ -201,6 +210,18 @@ class _CaregiverJobDetailScreenState extends State<CaregiverJobDetailScreen> {
       if (mounted) {
         setState(() {
           _detail = Future.value(result);
+        });
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.message),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+        setState(() {
+          _detail = widget.client.get(_path);
         });
       }
     } catch (_) {
@@ -244,10 +265,6 @@ class _CaregiverJobDetailScreenState extends State<CaregiverJobDetailScreen> {
           );
         }
         final job = snapshot.requireData;
-        final price = job['priceVnd']?.toString().replaceAllMapped(
-          RegExp(r'\B(?=(\d{3})+(?!\d))'),
-          (_) => '.',
-        );
         final state = job['state'];
         final status = switch (state) {
           'PENDING' => 'Chờ phản hồi',
@@ -274,7 +291,11 @@ class _CaregiverJobDetailScreenState extends State<CaregiverJobDetailScreen> {
                   const Divider(height: 1, color: AppColors.cardBorder),
                   _info('Bắt đầu', _time(job['startsAt'])),
                   _info('Kết thúc', _time(job['endsAt'])),
-                  if (price != null) _info('Giá dịch vụ', '$price ₫'),
+                  if (job['caregiverPayoutVnd'] != null)
+                    _info(
+                      'Tiền dịch vụ',
+                      '+${formatCaregiverVnd(job['caregiverPayoutVnd'])}',
+                    ),
                   if (state == 'PENDING')
                     _info('Hạn phản hồi', _time(job['expiresAt'])),
                 ],

@@ -299,4 +299,28 @@ class CareBookingServiceTest {
         assertThat(request.getManager()).isNotNull();
         assertThat(request.getBookingConfirmedAt()).isNotNull();
     }
+
+    @Test
+    void createsCustomTimeRangeBookingWithProportionalHourlyPrice() {
+        option.setDurationMinutes(60);
+        option.setPriceVnd(90_000);
+        when(elders.findByIdAndFamilyMember_Id("elder", "family")).thenReturn(Optional.of(request.getElder()));
+        when(requests.saveAndFlush(any(ServiceRequest.class))).thenAnswer(invocation -> {
+            ServiceRequest created = invocation.getArgument(0);
+            created.setId("custom-range-booking");
+            return created;
+        });
+
+        assertThatThrownBy(() -> service.create(actor, "elder",
+                new Confirmation("catalog", 0, 90_000, 120, start, "Địa chỉ mẫu", point)))
+                .isInstanceOf(ConflictException.class);
+
+        var booking = service.create(actor, "elder",
+                new Confirmation("catalog", 0, 180_000, 120, start, "Địa chỉ mẫu", point));
+        assertThat(booking.id()).isEqualTo("custom-range-booking");
+        assertThat(booking.startsAt()).isEqualTo(start);
+        assertThat(booking.endsAt()).isEqualTo(start.plusMinutes(120));
+        assertThat(booking.priceVnd()).isEqualTo(180_000L);
+        assertThat(booking.payment().amountVnd()).isEqualTo(180_000L);
+    }
 }

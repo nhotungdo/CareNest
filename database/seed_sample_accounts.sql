@@ -83,7 +83,7 @@ INSERT INTO caregivers (
     recruitment_status, account_status, submitted_at, reviewed_at
 )
 VALUES (
-    'g0000000-0000-0000-0000-000000000001',
+    'f0000000-0000-0000-0000-000000000001',
     'c0000000-0000-0000-0000-000000000001',
     '0904000444',
     @CARENEST_SAMPLE_HASH,
