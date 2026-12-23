@@ -20,14 +20,13 @@ The source of truth is [database/schema_mysql.sql](../database/schema_mysql.sql)
 | `vital_records` | `VitalRecord` |
 | `emergency_alerts` | `EmergencyAlert` |
 | `problem_solvings` | `ProblemSolving` |
-| `reminders` | `Reminder` |
 | `caregivers` | `Caregiver` |
 | `caregiver_docs` | `CaregiverDoc` |
 | `service_requests` | `ServiceRequest` |
 | `server_maintenances` | `ServerMaintenance` |
 | `feedbacks` | `Feedback` |
 
-Hibernate generates lowercase UUID strings for entity primary keys. IDs and foreign keys correspond to MySQL `CHAR(36)` columns. CHECK-constrained enums are stored as uppercase strings in `VARCHAR`. The four JSON fields map to Jackson `JsonNode` with Hibernate JSON JDBC mapping. Reminder times use `VARCHAR(5)` and are validated as `HH:mm`.
+Hibernate generates lowercase UUID strings for entity primary keys. IDs and foreign keys correspond to MySQL `CHAR(36)` columns. CHECK-constrained enums are stored as uppercase strings in `VARCHAR`. The four JSON fields map to Jackson `JsonNode` with Hibernate JSON JDBC mapping.
 
 Connect to a pre-provisioned, authorized schema that matches the SQL. The supplied SQL includes destructive statements and sample inserts. The application validates mappings at startup with `ddl-auto=validate`, keeps SQL initialization disabled and uses `open-in-view=false`. Legacy migrations apply to the old database.
 
@@ -91,7 +90,6 @@ Send `identifier`, `password` and uppercase `accountType` to `POST /api/v1/auth/
 | `/services`, `/bookings` | Removed. `/service-requests` is the scoped read for the new workflow. |
 | `/devices` and Mobile `GET /cameras` | The new `/cameras/{id}` and `/smartwatches/{id}` routes remain unopened scaffolds. |
 | `/health-records` | Use `GET /vital-records?elderId=…`. The old health-record write has no replacement in this phase. |
-| `/medications` and Mobile `/medication-schedules` | The new reminder routes are scaffolds. There is no taken action in this phase. |
 | `/emergency-alerts` | List requires `elderId` and returns the new alert DTO. The old create, resolve and Mobile SOS calls have no replacement in this phase. |
 | `/notifications` and public caregiver discovery | Notification routes and the public caregiver listing were removed. Caregivers can read their own account. |
 | Mobile reset PIN and password-reset calls | These routes are unavailable. The new schema has no reset PIN fields. |
@@ -99,4 +97,4 @@ Send `identifier`, `password` and uppercase `accountType` to `POST /api/v1/auth/
 
 ## Pending features
 
-Registration, account administration, elder profile writes, camera and watch access, incident handling, reminder delivery, caregiver document handling, service assignment, maintenance and feedback workflows remain pending. The skeleton has no device communication, AI detection, medical diagnosis, emergency dispatch, notification delivery or file upload implementation.
+Registration, account administration, elder profile writes, camera and watch access, incident handling, caregiver document handling, service assignment, maintenance and feedback workflows remain pending. The skeleton has no device communication, AI detection, medical diagnosis, emergency dispatch, notification delivery or file upload implementation.

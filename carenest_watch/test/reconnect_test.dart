@@ -177,14 +177,6 @@ class _FakeToggleBackendApiClient extends WatchApiClient {
   }
 
   @override
-  Future<List<Map<String, dynamic>>> getDueReminders() async {
-    if (!backendOnline) {
-      throw const WatchApiException(message: 'Backend offline', statusCode: 503);
-    }
-    return const <Map<String, dynamic>>[];
-  }
-
-  @override
   Future<List<Map<String, dynamic>>> getCareRequestRejections() async {
     if (!backendOnline) {
       throw const WatchApiException(message: 'Backend offline', statusCode: 503);
@@ -551,7 +543,7 @@ void main() {
     );
 
     await tester.tap(
-      find.byKey(const ValueKey<String>('watch-reminder-dismiss-button')),
+      find.byKey(const ValueKey<String>('watch-care-notice-dismiss-button')),
     );
     await tester.pumpAndSettle();
 

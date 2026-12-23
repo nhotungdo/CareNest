@@ -11,10 +11,8 @@ import 'package:carenest_mobile/features/emergency/emergency_alert_popup.dart';
 import 'package:carenest_mobile/features/emergency/emergency_screen.dart';
 import 'package:carenest_mobile/features/emergency/emergency_service.dart';
 import 'package:carenest_mobile/features/health/health_screen.dart';
-import 'package:carenest_mobile/features/medication/medication_screen.dart';
 import 'package:carenest_mobile/features/notifications/notification_screen.dart';
 import 'package:carenest_mobile/features/profile/profile_screen.dart';
-import 'package:carenest_mobile/features/watch/companion_settings_screen.dart';
 import 'package:carenest_mobile/shared/widgets/bottom_nav_bar.dart';
 
 /// Màn hình chính CareNest Mobile chuẩn Figma gốc (78:1804) với 4 tab: Trang chủ · Chỉ số · Cảnh báo · Hồ sơ.
@@ -667,44 +665,6 @@ class _HomeDashboardTabState extends State<_HomeDashboardTab> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.all(15),
-                      decoration: BoxDecoration(
-                        color: AppColors.card,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: AppColors.cardBorder),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 46,
-                            height: 46,
-                            decoration: BoxDecoration(
-                              color: AppColors.mintBadge,
-                              borderRadius: BorderRadius.circular(15),
-                            ),
-                            child: const Icon(
-                              Icons.graphic_eq_rounded,
-                              color: AppColors.primary,
-                              size: 24,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          const Expanded(
-                            child: Text(
-                              'AI Đồng hồ đã trò chuyện và nhắc Bác uống thuốc sáng lúc 08:30.',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                                color: AppColors.textPrimary,
-                                height: 1.4,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
                     const SizedBox(height: 16),
 
                     Container(
@@ -759,130 +719,6 @@ class _HomeDashboardTabState extends State<_HomeDashboardTab> {
                             child: const Text('Duyệt lịch'),
                           ),
                         ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Lịch AI tự nhắc
-                    Container(
-                      padding: const EdgeInsets.all(17),
-                      decoration: BoxDecoration(
-                        color: AppColors.card,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: AppColors.cardBorder),
-                      ),
-                      child: Column(
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Expanded(
-                                child: Text(
-                                  'Lịch AI tự nhắc',
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.textPrimary,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              GestureDetector(
-                                onTap: () {
-                                  Navigator.of(context).push(
-                                    MaterialPageRoute<void>(
-                                      builder: (_) => const MedicationScreen(),
-                                    ),
-                                  );
-                                },
-                                child: const Text(
-                                  'Cài đặt lịch',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.primary,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          Container(
-                            padding: const EdgeInsets.all(13),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF1F4F3),
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 44,
-                                  height: 44,
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFEDE9FE),
-                                    borderRadius: BorderRadius.circular(14),
-                                  ),
-                                  child: const Icon(
-                                    Icons.event_note_rounded,
-                                    color: Color(0xFF7C3AED),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                const Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        '18:00 · Uống thuốc huyết áp',
-                                        style: TextStyle(
-                                          fontSize: 14.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: AppColors.textPrimary,
-                                        ),
-                                      ),
-                                      SizedBox(height: 3),
-                                      Text(
-                                        'Đồng hồ AI tự phát giọng nói nhắc Bác',
-                                        style: TextStyle(
-                                          fontSize: 12.5,
-                                          color: AppColors.textSecondary,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 13,
-                          ),
-                        ),
-                        onPressed: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => const CompanionSettingsScreen(),
-                            ),
-                          );
-                        },
-                        icon: const Icon(Icons.tune_rounded, size: 18),
-                        label: const Text(
-                          'Cài đặt AI Bạn đồng hành',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
                       ),
                     ),
                   ],

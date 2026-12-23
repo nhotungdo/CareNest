@@ -5,9 +5,7 @@ import com.carenest.backend.ai.CompanionResponseGuardrail;
 import com.carenest.backend.ai.CompanionSafetyClassifier;
 import com.carenest.backend.ai.FewShotDatasetLoader;
 import com.carenest.backend.ai.VoiceCareRequestParser;
-import com.carenest.backend.entity.Reminder;
 import com.carenest.backend.integration.googlecloud.GoogleCloudSpeechClient;
-import com.carenest.backend.service.impl.WatchReminderDeliveryService;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -18,34 +16,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 class Iteration2VoiceAndReminderTest {
     private final CompanionSafetyClassifier classifier = new CompanionSafetyClassifier();
     private final VoiceCareRequestParser parser = new VoiceCareRequestParser();
-
-    @Test
-    void uc26IsDueNowMatchesWithinTwoMinuteWindowAndPreventsSameDayDuplicate() {
-        Reminder reminder = new Reminder();
-        reminder.setRemindTime("08:00");
-        reminder.setIsActive(true);
-        reminder.setIsDailyFixed(true);
-
-        LocalDateTime before = LocalDateTime.of(2026, 12, 10, 7, 59, 0);
-        LocalDateTime exact = LocalDateTime.of(2026, 12, 10, 8, 1, 0);
-        LocalDateTime late = LocalDateTime.of(2026, 12, 10, 8, 3, 0);
-
-        assertThat(WatchReminderDeliveryService.isDueNow(reminder, before)).isFalse();
-        assertThat(WatchReminderDeliveryService.isDueNow(reminder, exact)).isTrue();
-        assertThat(WatchReminderDeliveryService.isDueNow(reminder, late)).isFalse();
-
-        // Already reminded today -> must not fire again today
-        reminder.setLastRemindedAt(LocalDateTime.of(2026, 12, 10, 8, 0, 20));
-        assertThat(WatchReminderDeliveryService.isDueNow(reminder, exact)).isFalse();
-
-        // Reminded yesterday -> fires again today
-        reminder.setLastRemindedAt(LocalDateTime.of(2026, 12, 9, 8, 0, 20));
-        assertThat(WatchReminderDeliveryService.isDueNow(reminder, exact)).isTrue();
-
-        // Inactive reminder -> never fires
-        reminder.setIsActive(false);
-        assertThat(WatchReminderDeliveryService.isDueNow(reminder, exact)).isFalse();
-    }
 
     @Test
     void uc29VoiceCareRequestParserHandlesCreateReviseAndCancel() {

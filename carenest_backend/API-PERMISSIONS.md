@@ -154,14 +154,10 @@ Profile saves and submissions may send `workAddressDetail` and `workPoint` toget
 | `PUT /admins/roles-permissions/{role}` | `ADMIN` only. Toggles fixed page permissions for `STAFF` or `MANAGER` only (rejects adding unknown permissions or editing `USER`/`ADMIN`, UC-43). |
 | `GET /auth/permissions` | `ADMIN`, `MANAGER`, or `STAFF`. Returns active page permissions and fixed page catalog for the authenticated role. |
 
-## AI Voice Companion (UC-21 & UC-22)
+## AI Voice Companion (UC-22)
 
 | Route | Required role and data scope |
 | --- | --- |
-| `GET /companion/elders/{elderId}/options` | `FAMILY_MEMBER`, `STAFF` or `MANAGER` with access to `elderId` via `elders` relationship. |
-| `GET /companion/elders/{elderId}/settings` | `FAMILY_MEMBER`, `STAFF` or `MANAGER` with access to `elderId`. Auto-initializes default settings if missing. |
-| `PUT /companion/elders/{elderId}/settings` | `FAMILY_MEMBER` or `MANAGER` with access to `elderId`. Updates settings and syncs `smartwatches.companion_role_title`. |
-| `POST /companion/elders/{elderId}/settings/preview` | `FAMILY_MEMBER` or `MANAGER` with access to `elderId`. Synthesizes TTS greeting preview. |
 | `GET /companion/elders/{elderId}/sessions` | `FAMILY_MEMBER`, `STAFF` or `MANAGER` with access to `elderId`. |
 | `GET /watch/companion/bootstrap?elderId=…` | `FAMILY_MEMBER`, `STAFF` or `MANAGER` with access to `elderId`. |
 | `POST /watch/companion/sessions` | `FAMILY_MEMBER`, `STAFF` or `MANAGER` with access to `elderId` (and matching `smartwatchId` ownership if provided). |
@@ -187,10 +183,8 @@ IDs supplied by clients use lowercase canonical UUID strings. List endpoints acc
 ## Unopened scaffolds
 
 - `GET /problem-solvings/{id}`
-- `GET /reminders/{id}`
 - `GET /caregiver-docs/{id}`
 - `GET /server-maintenances/{id}`
 - `GET /feedbacks/{id}`
-- `POST /reminders`
 
-These paths remain behind the deny-by-default rule. Their service placeholders return 501 if reached. The reminder request uses `HH:mm`. Swagger is public only in the `dev` profile with `prod` inactive.
+These paths remain behind the deny-by-default rule. Their service placeholders return 501 if reached. Swagger is public only in the `dev` profile with `prod` inactive.

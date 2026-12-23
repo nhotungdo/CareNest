@@ -2,7 +2,6 @@ package com.carenest.backend;
 
 import com.carenest.backend.controller.OperationalReportController;
 import com.carenest.backend.dto.request.DeviceInventoryImportRequest;
-import com.carenest.backend.dto.request.ReminderRequest;
 import com.carenest.backend.dto.request.SmartwatchThresholdRequest;
 import com.carenest.backend.dto.request.VitalSyncRequest;
 import com.carenest.backend.entity.DeviceInventory;
@@ -28,7 +27,6 @@ import com.carenest.backend.service.PackagePolicyAndRevenueService;
 import com.carenest.backend.service.impl.DevicePackageServiceImpl;
 import com.carenest.backend.service.impl.SmartwatchServiceImpl;
 import com.carenest.backend.service.impl.VitalRecordServiceImpl;
-import jakarta.validation.Validation;
 import org.springframework.jdbc.core.JdbcTemplate;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -68,14 +66,7 @@ class MapperAndServiceTest {
     }
 
     @Test
-    void reminderTimeUsesStrictHoursAndMinutesAndSmartwatchRequiresScope() {
-        try (var factory = Validation.buildDefaultValidatorFactory()) {
-            var validator = factory.getValidator();
-            assertThat(validator.validate(new ReminderRequest(ELDER, ACCOUNT, "Reminder", "Prompt", "08:00")))
-                    .isEmpty();
-            assertThat(validator.validate(new ReminderRequest(ELDER, ACCOUNT, "Reminder", "Prompt", "24:00")))
-                    .extracting(v -> v.getPropertyPath().toString()).containsExactly("remindTime");
-        }
+    void smartwatchRequiresScope() {
         var elders = mock(ElderRepository.class);
         var watches = mock(SmartwatchRepository.class);
         var inventory = mock(DeviceInventoryRepository.class);

@@ -72,12 +72,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         HospitalMonitoringConfigServiceImpl.class, VitalDigestServiceImpl.class,
         AlertStreamServiceImpl.class, EmergencyAlertServiceImpl.class, ProblemSolvingServiceImpl.class,
         VerificationTemplateServiceImpl.class, ShiftHandoverServiceImpl.class, VoiceSupportServiceImpl.class,
-        ReminderServiceImpl.class, CaregiverServiceImpl.class, CaregiverProfileServiceImpl.class,
+        CaregiverServiceImpl.class, CaregiverProfileServiceImpl.class,
         CaregiverDocServiceImpl.class,
         ServiceRequestServiceImpl.class, ServerMaintenanceServiceImpl.class, DeviceRequestServiceImpl.class,
         FeedbackSheetArchiveService.class, FeedbackServiceImpl.class,
         CompanionSafetyClassifier.class, FewShotDatasetLoader.class, CompanionResponseGuardrail.class,
-        VoiceCareRequestParser.class, WatchReminderDeliveryService.class,
+        VoiceCareRequestParser.class,
         CompanionServiceImpl.class, AdminAiConfigServiceImpl.class})
 class ApiSecurityTest {
     private static final String ACCOUNT_ID = "96c79a18-9ced-4a6f-8826-d45a923dcfac";
@@ -129,7 +129,6 @@ class ApiSecurityTest {
     @MockitoBean ProblemSolvingRepository problemSolvings;
     @MockitoBean VerificationQuestionTemplateRepository verificationTemplates;
     @MockitoBean EmergencyDispatchLogRepository dispatchLogs;
-    @MockitoBean ReminderRepository reminders;
     @MockitoBean ServiceRequestRepository serviceRequests;
     @MockitoBean CatalogServiceRepository catalogServices;
     @MockitoBean com.carenest.backend.service.CareBookingService careBookingService;
@@ -217,9 +216,7 @@ class ApiSecurityTest {
                 "/voice-support/{id}/messages", "/voice-support/{id}/voice",
                 "/voice-support/messages/{messageId}/audio", "/voice-support/{id}/end",
                 "/voice-support/{id}/escalate",
-                "/problem-solvings/{id}", "/reminders/{id}", "/reminders",
-                "/reminders/{id}/toggle", "/reminders/{id}/trigger-now",
-                "/watch/config", "/watch/reminders", "/watch/reminders/due", "/watch/reminders/{id}/ack",
+"/problem-solvings/{id}", "/watch/config",
                 "/caregivers", "/caregivers/{id}", "/caregivers/{id}/recruitment",
                 "/caregiver-profiles/me", "/caregiver-profiles/{id}", "/caregiver-profiles/pending",
                 "/caregiver-profiles/me/documents/{type}", "/caregiver-profiles/{id}/documents/{type}",
@@ -243,9 +240,6 @@ class ApiSecurityTest {
                 "/server-maintenances/{id}",
                 "/feedbacks", "/feedbacks/archive-sheet", "/feedbacks/{id}/acknowledge", "/feedbacks/{id}",
                 "/device-requests", "/device-requests/{id}",
-                "/companion/elders/{elderId}/options",
-                "/companion/elders/{elderId}/settings",
-                "/companion/elders/{elderId}/settings/preview",
                 "/companion/elders/{elderId}/sessions",
                 "/watch/companion/bootstrap",
                 "/watch/companion/sessions",
@@ -866,12 +860,12 @@ class ApiSecurityTest {
     }
 
     @Test
-    void companionSettingsAndWatchTurnsRequireOwnershipAndEscalateDistress() throws Exception {
+    void watchBootstrapAndTurnsRequireOwnershipAndEscalateDistress() throws Exception {
         activeFamily();
-        mvc.perform(get("/api/v1/companion/elders/{elderId}/settings", ELDER_ID))
+        mvc.perform(get("/api/v1/watch/companion/bootstrap?elderId={elderId}", ELDER_ID))
                 .andExpect(status().isUnauthorized());
 
-        mvc.perform(get("/api/v1/companion/elders/{elderId}/settings", ELDER_ID)
+        mvc.perform(get("/api/v1/watch/companion/bootstrap?elderId={elderId}", ELDER_ID)
                         .header("Authorization", bearer()))
                 .andExpect(status().isForbidden());
 
@@ -886,7 +880,7 @@ class ApiSecurityTest {
         setting.setVoiceProfileId(VOICE_ID);
         when(companionSettings.findByElderId(ELDER_ID)).thenReturn(Optional.of(setting));
 
-        mvc.perform(get("/api/v1/companion/elders/{elderId}/settings", ELDER_ID)
+        mvc.perform(get("/api/v1/watch/companion/bootstrap?elderId={elderId}", ELDER_ID)
                         .header("Authorization", bearer()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.companionName").value("An Nhiên"));
