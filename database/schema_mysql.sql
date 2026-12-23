@@ -167,6 +167,7 @@ CREATE TABLE `caregivers` (
   `registration_work_address` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `availability_json` json DEFAULT NULL,
   `documents_json` json DEFAULT NULL,
+  `wallet_balance_vnd` bigint NOT NULL DEFAULT '0',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_caregivers_phone` (`phone`),
   KEY `fk_caregivers_manager` (`approved_by_manager_id`),
@@ -365,6 +366,11 @@ CREATE TABLE `financial_transactions` (
   `missing_accessories` int NOT NULL DEFAULT '0',
   `status` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'COMPLETED',
   `payment_method` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'QR_TRANSFER',
+  `caregiver_id` char(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `caregiver_name` varchar(120) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `service_request_id` char(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `platform_fee_vnd` bigint NOT NULL DEFAULT '0',
+  `caregiver_net_vnd` bigint NOT NULL DEFAULT '0',
   `note` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -372,6 +378,8 @@ CREATE TABLE `financial_transactions` (
   UNIQUE KEY `transaction_code` (`transaction_code`),
   KEY `ix_fin_tx_family` (`family_member_id`,`created_at`),
   KEY `ix_fin_tx_elder` (`elder_id`,`created_at`),
+  KEY `ix_fin_tx_caregiver` (`caregiver_id`,`created_at`),
+  KEY `ix_fin_tx_request` (`service_request_id`),
   KEY `ix_fin_tx_status` (`status`,`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE `guardian` (
@@ -500,6 +508,9 @@ CREATE TABLE `service_requests` (
   `catalog_service_id` char(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `scheduled_end` datetime DEFAULT NULL,
   `booked_price_vnd` bigint DEFAULT NULL,
+  `platform_fee_vnd` bigint DEFAULT NULL,
+  `caregiver_payout_vnd` bigint DEFAULT NULL,
+  `payout_settled_at` datetime DEFAULT NULL,
   `paid_at` datetime DEFAULT NULL,
   `assigned_at` datetime DEFAULT NULL,
   `service_address` text COLLATE utf8mb4_unicode_ci,
@@ -734,6 +745,19 @@ VALUES (
         'gradeCDeductionPercent', 50,
         'missingAccessoryFeeVnd', 150000,
         'lostDeviceDeductionPercent', 100
+    ),
+    TRUE
+)
+ON DUPLICATE KEY UPDATE updated_at = CURRENT_TIMESTAMP;
+
+INSERT INTO system_configs (id, config_group, config_key, payload_json, is_active)
+VALUES (
+    UUID(),
+    'CAREGIVER_WALLET_POLICY',
+    'DEFAULT',
+    JSON_OBJECT(
+        'commissionPercent', 10,
+        'minWalletVnd', 100000
     ),
     TRUE
 )

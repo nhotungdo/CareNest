@@ -1,4 +1,5 @@
 import 'package:carenest_mobile/core/network/api_client.dart';
+import 'package:carenest_mobile/features/booking/booking_time.dart';
 import 'package:carenest_mobile/features/booking/care_booking_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +15,13 @@ class _BookingClient extends ApiClient {
     'priceVnd': 60000,
     'durationMinutes': 30,
   };
+  static const _mealPrepService = {
+    'id': 'meal-prep',
+    'name': 'Chuẩn bị bữa ăn',
+    'priceVnd': 90000,
+    'durationMinutes': 60,
+  };
+  Map<String, dynamic>? lastCreatedBody;
 
   final booking = <String, dynamic>{
     'id': 'request-1',
@@ -54,7 +62,7 @@ class _BookingClient extends ApiClient {
 
   @override
   Future<ApiHttpResult> getResult(String path) async =>
-      const ApiHttpResult(statusCode: 200, data: [_service]);
+      const ApiHttpResult(statusCode: 200, data: [_service, _mealPrepService]);
 
   Map<String, dynamic> _payment(String id, String status) => {
     'id': id,
@@ -74,13 +82,10 @@ class _BookingClient extends ApiClient {
       booking['confirmed'] = true;
       booking['priceVnd'] = 60000;
       booking['payment'] = _payment('attempt-1', 'PENDING');
-    } else if (body?['outcome'] == 'FAILURE') {
-      expect(path, endsWith('/attempt-1/demo-result'));
-      booking['payment'] = _payment('attempt-1', 'FAILED');
     } else {
-      expect(path, endsWith('/attempt-2/demo-result'));
+      expect(path, endsWith('/attempt-1/demo-result'));
       expect(body?['outcome'], 'SUCCESS');
-      booking['payment'] = _payment('attempt-2', 'SUCCEEDED');
+      booking['payment'] = _payment('attempt-1', 'SUCCEEDED');
       booking['paidAt'] = '2029-12-31T08:00:00';
       booking['matchingState'] = 'INVITING';
     }
@@ -95,6 +100,24 @@ class _BookingClient extends ApiClient {
   }) async {
     if (path == _reviewPath) {
       return review = {...body!, 'reviewedAt': '2030-01-01T09:35:00'};
+    }
+    if (path.startsWith('/service-requests/booking?elderId=')) {
+      lastCreatedBody = body;
+      final startsAt = DateTime.parse(body!['startsAt'] as String);
+      final durationMinutes = body['durationMinutes'] as int;
+      return {
+        'id': 'new-booking-1',
+        'version': 0,
+        'serviceName': 'Chuẩn bị bữa ăn',
+        'elderName': 'Người cao tuổi mẫu',
+        'startsAt': startsAt.toIso8601String(),
+        'endsAt': startsAt.add(Duration(minutes: durationMinutes)).toIso8601String(),
+        'address': body['address'],
+        'priceVnd': body['priceVnd'],
+        'confirmed': true,
+        'demoEnabled': true,
+        'payment': _payment('attempt-new', 'PENDING'),
+      };
     }
     expect(path, endsWith('/payment-attempts'));
     booking['payment'] = _payment('attempt-2', 'PENDING');
@@ -223,12 +246,13 @@ void main() {
     expect(find.text('Dùng vị trí nhà đã xác nhận.'), findsOneWidget);
     await press('Xác nhận booking');
     expect(find.text('QR demo — không chuyển tiền'), findsOneWidget);
-    await press('Giả lập thất bại');
-    expect(find.text('Thanh toán thất bại.'), findsOneWidget);
-    await press('Thử lại thanh toán');
-    await press('Giả lập thành công');
+    expect(find.text('Xác nhận thanh toán'), findsOneWidget);
+    expect(find.text('Quay lại'), findsOneWidget);
+    expect(find.text('Giả lập thất bại'), findsNothing);
+    expect(find.text('Kiểm tra trạng thái'), findsNothing);
+    await press('Xác nhận thanh toán');
     expect(find.text('Biên nhận'), findsOneWidget);
-    expect(find.text('Mã giao dịch demo · attempt-2'), findsOneWidget);
+    expect(find.text('Mã giao dịch demo · attempt-1'), findsOneWidget);
     expect(find.text('Đang tìm người chăm sóc.'), findsOneWidget);
 
     client.booking['matchingState'] = 'MATCHING_FAILED';
@@ -237,5 +261,84 @@ void main() {
       find.text('Đã hết hạn tìm người chăm sóc cho ca này.'),
       findsOneWidget,
     );
+  });
+
+  test('calculateCarePriceVnd scales price proportionally and rounds to 1,000d', () {
+    expect(calculateCarePriceVnd(90000, 60, 60), 90000);
+    expect(calculateCarePriceVnd(90000, 60, 120), 180000);
+    expect(calculateCarePriceVnd(90000, 60, 90), 135000);
+  });
+
+  testWidgets('new booking supports start-to-end time range and updates price', (
+    tester,
+  ) async {
+    final client = _BookingClient();
+    addTearDown(client.close);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+          child: child!,
+        ),
+        home: CareBookingScreen(client: client),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(DropdownButtonFormField<String>).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Chuẩn bị bữa ăn').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Thời lượng · 60 phút'), findsOneWidget);
+    expect(find.text('Tổng thanh toán · 90.000 ₫'), findsOneWidget);
+
+    await tester.tap(find.text('Chưa chọn'));
+    await tester.pumpAndSettle();
+
+    final tomorrow = DateTime.now().add(const Duration(days: 1));
+    await tester.tap(find.text('${tomorrow.day}').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.keyboard_outlined));
+    await tester.pumpAndSettle();
+    final startFields = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(TextFormField),
+    );
+    await tester.enterText(startFields.at(0), '15');
+    await tester.enterText(startFields.at(1), '00');
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.textContaining('Kết thúc ·'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.keyboard_outlined));
+    await tester.pumpAndSettle();
+    final endFields = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(TextFormField),
+    );
+    await tester.enterText(endFields.at(0), '17');
+    await tester.enterText(endFields.at(1), '00');
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Thời lượng · 120 phút'), findsOneWidget);
+    expect(find.text('Tổng thanh toán · 180.000 ₫'), findsOneWidget);
+
+    await tester.drag(find.byType(ListView), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    final confirmBtn = find.text('Xác nhận booking');
+    await tester.ensureVisible(confirmBtn);
+    await tester.tap(confirmBtn);
+    await tester.pumpAndSettle();
+
+    expect(client.lastCreatedBody?['durationMinutes'], 120);
+    expect(client.lastCreatedBody?['priceVnd'], 180000);
+    expect(find.text('Tổng thanh toán · 180.000 ₫'), findsOneWidget);
   });
 }

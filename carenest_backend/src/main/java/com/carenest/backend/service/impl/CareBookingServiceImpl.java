@@ -50,6 +50,9 @@ public class CareBookingServiceImpl implements CareBookingService {
     @Autowired(required = false)
     private ManagerRepository managers;
 
+    @Autowired(required = false)
+    private com.carenest.backend.service.CaregiverWalletService walletService;
+
     @Override
     public List<MatchingNotice> matchingNotices(CustomUserDetails actor) {
         requireFamily(actor);
@@ -137,6 +140,12 @@ public class CareBookingServiceImpl implements CareBookingService {
         if (agreedMinutes != null) {
             long expectedPrice = calculatePriceForDuration(service, agreedMinutes);
             if (!service.isActive() || agreedMinutes.intValue() != input.durationMinutes()
+                    || expectedPrice != input.priceVnd()) {
+                throw new ConflictException("Dịch vụ, giá hoặc thời lượng đã thay đổi. Vui lòng tải lại.");
+            }
+        } else if (existing == null) {
+            long expectedPrice = calculatePriceForDuration(service, input.durationMinutes());
+            if (!service.isActive() || input.durationMinutes() < 1 || input.durationMinutes() > 1440
                     || expectedPrice != input.priceVnd()) {
                 throw new ConflictException("Dịch vụ, giá hoặc thời lượng đã thay đổi. Vui lòng tải lại.");
             }
@@ -267,6 +276,9 @@ public class CareBookingServiceImpl implements CareBookingService {
                 }
             }
             request.setWatchRejectionSeenAt(null);
+            if (walletService != null) {
+                walletService.recordBookingPayment(request, time);
+            }
             events.publishEvent(new Paid(request.getId()));
         } else {
             attempt.setStatus(Status.FAILED);

@@ -56,8 +56,15 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
     @Autowired(required = false)
     private GeminiClient geminiClient;
 
+    @Autowired(required = false)
+    private com.carenest.backend.service.CaregiverWalletService walletService;
+
     public void setGeminiClient(GeminiClient geminiClient) {
         this.geminiClient = geminiClient;
+    }
+
+    public void setWalletService(com.carenest.backend.service.CaregiverWalletService walletService) {
+        this.walletService = walletService;
     }
 
     private record Coordinates(double latitude, double longitude, boolean approximate) {}
@@ -194,10 +201,30 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
         var family = request.getFamilyMember();
         String contact = family == null ? null : family.getPhone();
         if (contact == null || contact.isBlank()) contact = elder.getLocalEmergencyPhone();
+        Long price = request.getBookedPriceVnd();
+        Long fee = request.getPlatformFeeVnd();
+        Long payout = request.getCaregiverPayoutVnd();
+        Integer pct = null;
+        if (price != null && price > 0) {
+            if (fee == null || payout == null) {
+                if (walletService != null) {
+                    var split = walletService.calculateSplit(price);
+                    fee = split.platformFeeVnd();
+                    payout = split.caregiverNetVnd();
+                    pct = split.commissionPercent();
+                } else {
+                    fee = Math.round(price * 0.10);
+                    payout = Math.max(0L, price - fee);
+                    pct = 10;
+                }
+            } else {
+                pct = (int) Math.round((fee * 100.0) / price);
+            }
+        }
         return new CaregiverJob(id, request.getServiceName(), request.getRequestedTime(), request.getScheduledEnd(),
-                expires, state, request.getBookedPriceVnd(), disclose ? elder.getFullName() : null,
+                expires, state, price, disclose ? elder.getFullName() : null,
                 disclose ? (address == null || address.isBlank() ? elder.getHomeAddress() : address) : null,
-                disclose ? contact : null);
+                disclose ? contact : null, fee, payout, pct);
     }
 
     private void requireApprovedCaregiver(CustomUserDetails actor) {
@@ -224,6 +251,11 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
             fail(request, time);
         } else if (!time.isBefore(offer.getExpiresAt())) {
             process(request, time);
+        } else if (accept && ready(request) && !hasRequiredWalletBalance(caregiver)) {
+            long minWallet = requiredMinWalletVnd();
+            throw new ConflictException(String.format(
+                    "Ví ký quỹ của bạn đang dưới mức tối thiểu %,dđ. Vui lòng nạp thêm để nhận đơn.",
+                    minWallet).replace(',', '.'));
         } else if (accept && ready(request) && eligible(caregiver, request)) {
             complete(offer, State.ACCEPTED, time);
             closePending(request, State.UNAVAILABLE, time);
@@ -366,6 +398,9 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
         request.setMatchingFailedAt(time);
         request.setMatchingNextAt(null);
         request.setWatchRejectionSeenAt(null);
+        if (walletService != null && request.getPaidAt() != null) {
+            walletService.recordBookingRefund(request, time, "Hoàn 100% do quá hạn tìm Caregiver");
+        }
     }
 
     private void pauseForManager(ServiceRequest request, LocalDateTime time, String reason) {
@@ -450,7 +485,21 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
     private boolean eligible(Caregiver caregiver, ServiceRequest request) {
         return caregiver.getAccountStatus() == AccountStatus.ACTIVE
                 && caregiver.getRecruitmentStatus() == RecruitmentStatus.APPROVED
+                && hasRequiredWalletBalance(caregiver)
                 && schedule.available(caregiver.getId(), request.getRequestedTime(), request.getScheduledEnd());
+    }
+
+    private long requiredMinWalletVnd() {
+        return walletService != null ? walletService.getPolicy().minWalletVnd() : 0L;
+    }
+
+    private boolean hasRequiredWalletBalance(Caregiver caregiver) {
+        long minWallet = requiredMinWalletVnd();
+        if (minWallet <= 0) {
+            return true;
+        }
+        long balance = caregiver.getWalletBalanceVnd() == null ? 0L : caregiver.getWalletBalanceVnd();
+        return balance >= minWallet;
     }
 
     private boolean ready(ServiceRequest request) {

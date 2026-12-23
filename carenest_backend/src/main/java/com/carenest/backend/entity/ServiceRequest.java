@@ -64,6 +64,15 @@ public class ServiceRequest {
     @Column(name = "booked_price_vnd")
     private Long bookedPriceVnd;
 
+    @Column(name = "platform_fee_vnd")
+    private Long platformFeeVnd;
+
+    @Column(name = "caregiver_payout_vnd")
+    private Long caregiverPayoutVnd;
+
+    @Column(name = "payout_settled_at")
+    private LocalDateTime payoutSettledAt;
+
     @Column(name = "paid_at")
     private LocalDateTime paidAt;
 

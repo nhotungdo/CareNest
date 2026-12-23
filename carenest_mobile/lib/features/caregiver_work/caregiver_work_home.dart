@@ -8,6 +8,7 @@ import 'package:carenest_mobile/core/network/api_client.dart';
 import 'package:carenest_mobile/features/caregiver_work/caregiver_availability_screen.dart';
 import 'package:carenest_mobile/features/caregiver_work/caregiver_assigned_jobs_screen.dart';
 import 'package:carenest_mobile/features/caregiver_work/caregiver_preferred_jobs_screen.dart';
+import 'package:carenest_mobile/features/caregiver_work/caregiver_wallet_screen.dart';
 import 'package:carenest_mobile/features/caregiver_work/caregiver_work_area_screen.dart';
 import 'package:carenest_mobile/features/profile/caregiver_profile_view_screen.dart';
 
@@ -32,6 +33,7 @@ class CaregiverWorkHome extends StatefulWidget {
 class _CaregiverWorkHomeState extends State<CaregiverWorkHome> {
   late Future<List<String>> _jobs = _loadJobs();
   late Future<({String area, String detail})> _workArea = _loadWorkArea();
+  late Future<Map<String, dynamic>> _wallet = _loadWallet();
   int _selectedTab = 0;
   int _offerCount = 0;
   bool _loadingOffers = false;
@@ -82,6 +84,26 @@ class _CaregiverWorkHomeState extends State<CaregiverWorkHome> {
       area: CaregiverWorkAreaScreen.parseArea(response),
       detail: (profile['workAddressDetail'] as String?)?.trim() ?? '',
     );
+  }
+
+  Future<Map<String, dynamic>> _loadWallet() async {
+    final res = await _client.get(CaregiverWalletScreen.walletPath);
+    return res['data'] is Map<String, dynamic>
+        ? res['data'] as Map<String, dynamic>
+        : res;
+  }
+
+  Future<void> _openWallet() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CaregiverWalletScreen(client: _client),
+      ),
+    );
+    if (mounted) {
+      setState(() {
+        _wallet = _loadWallet();
+      });
+    }
   }
 
   Future<void> _editWorkArea() async {
@@ -188,6 +210,8 @@ class _CaregiverWorkHomeState extends State<CaregiverWorkHome> {
                       children: _selectedTab == 3
                           ? [_accountCard()]
                           : [
+                              _walletCard(),
+                              const SizedBox(height: 16),
                               _preferencesCard(),
                               const SizedBox(height: 16),
                               _workAreaCard(),
@@ -278,6 +302,58 @@ class _CaregiverWorkHomeState extends State<CaregiverWorkHome> {
       ),
     );
   }
+
+  Widget _walletCard() => _surface(
+    FutureBuilder<Map<String, dynamic>>(
+      future: _wallet,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Text('Đang tải số dư ví ký quỹ…');
+        }
+        if (snapshot.hasError) {
+          return Row(
+            children: [
+              const Expanded(child: Text('Ví ký quỹ Caregiver')),
+              TextButton(
+                onPressed: () => setState(() => _wallet = _loadWallet()),
+                child: const Text('Tải lại'),
+              ),
+            ],
+          );
+        }
+        final wallet = snapshot.requireData;
+        final bool eligible = wallet['eligibleForJobs'] == true;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Expanded(
+                  child: Text('Ví CareNest', style: AppTextStyles.heading2),
+                ),
+                _WorkBadge(
+                  label: eligible ? 'Đang nhận đơn' : 'Cần nạp ký quỹ',
+                  background: eligible ? const Color(0xFFDCFCE7) : const Color(0xFFFFEADC),
+                  foreground: eligible ? const Color(0xFF166534) : const Color(0xFF9A3412),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              formatCaregiverVnd(wallet['walletBalanceVnd']),
+              style: AppTextStyles.heading1.copyWith(color: AppColors.primary),
+            ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: _openWallet,
+              icon: const Icon(Icons.account_balance_wallet_outlined),
+              label: const Text('Nạp/Rút Tiền'),
+            ),
+          ],
+        );
+      },
+    ),
+  );
 
   Widget _availabilityCard() {
     return Container(

@@ -17,6 +17,9 @@ class _CareClient extends ApiClient {
     'serverTime': '2030-01-01T10:30:00',
     'checkedInAt': '2030-01-01T08:00:00',
     'progress': 'Đã ghi tiến độ',
+    'bookedPriceVnd': 90000,
+    'platformFeeVnd': 9000,
+    'caregiverPayoutVnd': 81000,
   };
 
   @override
@@ -46,6 +49,11 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.text('Giá khách thanh toán'), findsNothing);
+    expect(find.text('Phí hệ thống'), findsNothing);
+    expect(find.text('Caregiver thực nhận'), findsNothing);
+    expect(find.text('Tiền dịch vụ'), findsOneWidget);
+    expect(find.text('+81.000 ₫'), findsOneWidget);
     final finish = find.text('Kết thúc chăm sóc');
     await tester.scrollUntilVisible(
       finish,

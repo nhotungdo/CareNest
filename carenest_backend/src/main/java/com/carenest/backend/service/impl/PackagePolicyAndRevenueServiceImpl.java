@@ -31,6 +31,9 @@ public class PackagePolicyAndRevenueServiceImpl implements PackagePolicyAndReven
     private final ElderRepository elders;
     private final AtomicBoolean schemaReady = new AtomicBoolean(false);
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.carenest.backend.service.CaregiverWalletService walletService;
+
     private void ensureSchema() {
         if (schemaReady.get()) {
             return;
@@ -79,15 +82,36 @@ public class PackagePolicyAndRevenueServiceImpl implements PackagePolicyAndReven
                         missing_accessories INT NOT NULL DEFAULT 0,
                         status VARCHAR(20) NOT NULL DEFAULT 'COMPLETED',
                         payment_method VARCHAR(32) NOT NULL DEFAULT 'QR_TRANSFER',
+                        caregiver_id CHAR(36) NULL,
+                        caregiver_name VARCHAR(120) NULL,
+                        service_request_id CHAR(36) NULL,
+                        platform_fee_vnd BIGINT NOT NULL DEFAULT 0,
+                        caregiver_net_vnd BIGINT NOT NULL DEFAULT 0,
                         note VARCHAR(500) NULL,
                         created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                         updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                         KEY ix_fin_tx_family (family_member_id, created_at),
                         KEY ix_fin_tx_elder (elder_id, created_at),
+                        KEY ix_fin_tx_caregiver (caregiver_id, created_at),
+                        KEY ix_fin_tx_request (service_request_id),
                         KEY ix_fin_tx_status (status, created_at)
                     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
                     """);
+            ensureFinancialColumn("caregiver_id", "CHAR(36) NULL");
+            ensureFinancialColumn("caregiver_name", "VARCHAR(120) NULL");
+            ensureFinancialColumn("service_request_id", "CHAR(36) NULL");
+            ensureFinancialColumn("platform_fee_vnd", "BIGINT NOT NULL DEFAULT 0");
+            ensureFinancialColumn("caregiver_net_vnd", "BIGINT NOT NULL DEFAULT 0");
             schemaReady.set(true);
+        }
+    }
+
+    private void ensureFinancialColumn(String columnName, String definition) {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'financial_transactions' AND COLUMN_NAME = ?",
+                Integer.class, columnName);
+        if (count != null && count == 0) {
+            jdbc.execute("ALTER TABLE financial_transactions ADD COLUMN " + columnName + " " + definition);
         }
     }
 
@@ -280,7 +304,7 @@ public class PackagePolicyAndRevenueServiceImpl implements PackagePolicyAndReven
         }
         ensureSchema();
         List<FinancialTransactionView> all = new ArrayList<>();
-        all.addAll(queryFinancialTransactions(""));
+        all.addAll(queryFinancialTransactions("WHERE category <> 'BOOKING_PAYMENT'"));
         all.sort(Comparator.comparing(FinancialTransactionView::createdAt,
                 Comparator.nullsLast(Comparator.reverseOrder())));
 
@@ -321,6 +345,7 @@ public class PackagePolicyAndRevenueServiceImpl implements PackagePolicyAndReven
 
         long totalOutflow = totalRefunds + totalOperatingOutflow;
         long netRevenue = totalGross - totalOutflow;
+        long heldWallets = walletService != null ? walletService.sumHeldCaregiverWallets() : 0L;
         return new RevenueSummaryResponse(
                 totalGross,
                 totalRefunds,
@@ -335,6 +360,7 @@ public class PackagePolicyAndRevenueServiceImpl implements PackagePolicyAndReven
                 completed,
                 pending,
                 refunded,
+                heldWallets,
                 all);
     }
 
@@ -562,7 +588,10 @@ public class PackagePolicyAndRevenueServiceImpl implements PackagePolicyAndReven
                        gross_amount_vnd, depreciation_amount_vnd, damage_deduction_vnd,
                        accessory_deduction_vnd, upgrade_fund_vnd, net_amount_vnd,
                        months_used, condition_grade, missing_accessories,
-                       status, payment_method, note, created_at
+                       status, payment_method, note, created_at,
+                       caregiver_id, caregiver_name, service_request_id,
+                       COALESCE(platform_fee_vnd, 0) AS platform_fee_vnd,
+                       COALESCE(caregiver_net_vnd, 0) AS caregiver_net_vnd
                 FROM financial_transactions
                 """ + " " + whereClause + " ORDER BY created_at DESC";
         return jdbc.query(sql, (rs, rowNum) -> {
@@ -597,7 +626,12 @@ public class PackagePolicyAndRevenueServiceImpl implements PackagePolicyAndReven
                     rs.getString("status"),
                     rs.getString("payment_method"),
                     note,
-                    ts == null ? null : ts.toLocalDateTime());
+                    ts == null ? null : ts.toLocalDateTime(),
+                    rs.getString("caregiver_id"),
+                    rs.getString("caregiver_name"),
+                    rs.getString("service_request_id"),
+                    rs.getLong("platform_fee_vnd"),
+                    rs.getLong("caregiver_net_vnd"));
         }, args);
     }
 }

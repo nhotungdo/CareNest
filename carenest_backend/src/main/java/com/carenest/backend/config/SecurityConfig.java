@@ -216,7 +216,10 @@ public class SecurityConfig {
                             .hasAnyRole("STAFF", "MANAGER", "ADMIN")
                             .requestMatchers(HttpMethod.POST, "/api/v1/package-cancel-requests/{id}/resolve")
                             .hasAnyRole("STAFF", "MANAGER", "ADMIN")
-                            .requestMatchers(HttpMethod.GET, "/api/v1/manager/revenue")
+                            .requestMatchers(HttpMethod.GET, "/api/v1/manager/revenue", "/api/v1/manager/revenue/caregivers",
+                                    "/api/v1/manager/revenue/caregiver-policy")
+                            .hasAnyRole("MANAGER", "ADMIN")
+                            .requestMatchers(HttpMethod.PUT, "/api/v1/manager/revenue/caregiver-policy")
                             .hasAnyRole("MANAGER", "ADMIN")
                             .requestMatchers(HttpMethod.POST, "/api/v1/manager/revenue/transactions")
                             .hasAnyRole("MANAGER", "ADMIN")

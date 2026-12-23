@@ -27,7 +27,10 @@ class _JobsClient extends ApiClient {
       'endsAt': '2030-01-01T10:00:00',
       'expiresAt': '2030-01-01T07:00:00',
       'state': 'PENDING',
-      'priceVnd': 150000,
+      'priceVnd': 180000,
+      'platformFeeVnd': 18000,
+      'commissionPercent': 10,
+      'caregiverPayoutVnd': 162000,
       'elderName': 'Ông Bình',
       'address': '12 Đường Mẫu',
       'contactPhone': '0900000030',
@@ -160,6 +163,10 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      expect(find.text('Khách thanh toán'), findsNothing);
+      expect(find.textContaining('Phí nền tảng'), findsNothing);
+      expect(find.text('Tiền dịch vụ'), findsOneWidget);
+      expect(find.text('+162.000 ₫'), findsOneWidget);
       final decline = find.text('Từ chối');
       final contact = find.text('0900000030');
       await tester.scrollUntilVisible(contact, 100);

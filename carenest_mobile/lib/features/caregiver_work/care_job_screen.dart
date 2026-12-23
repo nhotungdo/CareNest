@@ -8,6 +8,7 @@ import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_text_styles.dart';
 import '../../core/network/api_client.dart';
 import '../../shared/widgets/auth_ui.dart';
+import 'caregiver_wallet_screen.dart';
 
 const carePhysical = {
   'STABLE': 'Ổn định',
@@ -204,27 +205,66 @@ class _CareJobScreenState extends State<CareJobScreen> {
   }
 
   Future<Position> _waitForFreshPosition() async {
-    const maxWait = Duration(seconds: 30);
+    const maxWait = Duration(seconds: 20);
     final settings = defaultTargetPlatform == TargetPlatform.android
         ? AndroidSettings(
             accuracy: LocationAccuracy.high,
             intervalDuration: const Duration(seconds: 1),
           )
         : const LocationSettings(accuracy: LocationAccuracy.high);
+
+    Position? bestSample;
+    try {
+      final quick = await Geolocator.getCurrentPosition(
+        locationSettings: settings,
+      ).timeout(const Duration(seconds: 8));
+      final age = DateTime.now().difference(quick.timestamp);
+      if (age <= const Duration(seconds: 25) &&
+          age >= const Duration(seconds: -5)) {
+        if (quick.accuracy <= 80) {
+          return quick;
+        }
+        bestSample = quick;
+      }
+    } catch (_) {
+      // Fall back to stream sampling below.
+    }
+
     final positions = StreamIterator(
       Geolocator.getPositionStream(locationSettings: settings),
     );
     _checkInPositions = positions;
     final elapsed = Stopwatch()..start();
     try {
-      while (elapsed.elapsed < maxWait &&
-          await positions.moveNext().timeout(maxWait - elapsed.elapsed)) {
+      while (elapsed.elapsed < maxWait) {
+        final Duration waitStep = bestSample != null
+            ? const Duration(seconds: 3)
+            : maxWait - elapsed.elapsed;
+        final bool hasNext;
+        try {
+          hasNext = await positions.moveNext().timeout(waitStep);
+        } on TimeoutException {
+          if (bestSample != null) {
+            return bestSample;
+          }
+          rethrow;
+        }
+        if (!hasNext) break;
         final sample = positions.current;
         final age = DateTime.now().difference(sample.timestamp);
-        if (age <= const Duration(seconds: 30) &&
+        if (age <= const Duration(seconds: 25) &&
             age >= const Duration(seconds: -5)) {
-          return sample;
+          if (bestSample == null || sample.accuracy < bestSample.accuracy) {
+            bestSample = sample;
+          }
+          if (sample.accuracy <= 80 ||
+              elapsed.elapsed >= const Duration(seconds: 5)) {
+            return bestSample;
+          }
         }
+      }
+      if (bestSample != null) {
+        return bestSample;
       }
     } finally {
       _checkInPositions = null;
@@ -362,6 +402,27 @@ class _CareJobScreenState extends State<CareJobScreen> {
                       Icons.check_circle_outline,
                       'Check-in thực tế',
                       _date(job['checkedInAt']),
+                    ),
+                  if (job['caregiverPayoutVnd'] != null)
+                    _detail(
+                      Icons.payments_outlined,
+                      'Tiền dịch vụ',
+                      '+${formatCaregiverVnd(job['caregiverPayoutVnd'])}',
+                    ),
+                  if (job['status'] == 'COMPLETED' && job['payoutSettledAt'] != null)
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFDCFCE7),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        'Đã hoàn thành đơn · Đã cộng +${formatCaregiverVnd(job['caregiverPayoutVnd'])} vào Ví Caregiver.',
+                        style: const TextStyle(
+                          color: Color(0xFF166534),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
                   const Divider(height: 6, color: AppColors.cardBorder),
                   _detail(Icons.tag, 'Mã booking', job['id'], subtle: true),

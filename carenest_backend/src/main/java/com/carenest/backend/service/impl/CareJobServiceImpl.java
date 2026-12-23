@@ -26,6 +26,13 @@ public class CareJobServiceImpl implements CareJobService {
     private final ObjectMapper mapper;
     private final SystemConfigRepository configs;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.carenest.backend.service.CaregiverWalletService walletService;
+
+    public void setWalletService(com.carenest.backend.service.CaregiverWalletService walletService) {
+        this.walletService = walletService;
+    }
+
     @Override
     @Transactional(readOnly = true)
     public Job read(CustomUserDetails actor, String id) {
@@ -93,7 +100,8 @@ public class CareJobServiceImpl implements CareJobService {
             double meters = AutomaticAssignmentServiceImpl.distanceKm(
                     latitude, longitude, location.latitude(), location.longitude()) * 1000;
             if (meters > 100) {
-                throw new ConflictException("Bạn đang ngoài bán kính 100 m của địa điểm chăm sóc.");
+                throw new ConflictException(
+                        "Bạn đang ngoài bán kính 100 m của địa điểm chăm sóc (cách " + Math.round(meters) + " m).");
             }
         } catch (JsonProcessingException error) {
             throw missingCheckInPoint();
@@ -158,6 +166,9 @@ public class CareJobServiceImpl implements CareJobService {
         request.setCheckedOutAt(time);
         request.setCheckOutCategory(timing.name());
         request.setStatus(ServiceRequestStatus.COMPLETED);
+        if (walletService != null) {
+            walletService.settleCompletedJob(request.getCaregiver(), request, time);
+        }
         return view(request, time);
     }
 
@@ -209,10 +220,19 @@ public class CareJobServiceImpl implements CareJobService {
     }
 
     private Job view(ServiceRequest request, LocalDateTime time) {
+        Long price = request.getBookedPriceVnd();
+        Long fee = request.getPlatformFeeVnd();
+        Long payout = request.getCaregiverPayoutVnd();
+        if (price != null && price > 0 && (fee == null || payout == null) && walletService != null) {
+            var split = walletService.calculateSplit(price);
+            fee = split.platformFeeVnd();
+            payout = split.caregiverNetVnd();
+        }
         return new Job(request.getId(), request.getElder().getFullName(), request.getCaregiver().getFullName(),
                 request.getStatus(), request.getRequestedTime(), request.getScheduledEnd(), time,
                 request.getCheckedInAt(), request.getCheckInCategory(), request.getCareProgress(),
-                request.getCheckedOutAt(), request.getCheckOutCategory(), request.getCareReport());
+                request.getCheckedOutAt(), request.getCheckOutCategory(), request.getCareReport(),
+                price, fee, payout, request.getPayoutSettledAt());
     }
 
     LocalDateTime now() {
