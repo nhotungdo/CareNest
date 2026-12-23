@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/constants/app_text_styles.dart';
 import 'package:carenest_mobile/core/network/api_client.dart';
-import 'package:carenest_mobile/features/camera/camera_screen.dart';
 import 'package:carenest_mobile/features/emergency/emergency_service.dart';
 
 /// Mở BottomSheet xem chi tiết báo cáo & timeline xử lý của 1 sự cố (dùng chung cho EmergencyScreen & IncidentReportScreen).
@@ -876,18 +875,6 @@ class _IncidentDetailSheetState extends State<_IncidentDetailSheet> {
     );
   }
 
-  void _openCamera(String? elderId, String elderName) {
-    Navigator.of(context).pop();
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => CameraScreen(
-          elderId: elderId,
-          elderName: elderName,
-        ),
-      ),
-    );
-  }
-
   Widget _buildSectionTitle(IconData icon, String title, {Color? color}) {
     final Color c = color ?? AppColors.textPrimary;
     return Padding(
@@ -973,15 +960,9 @@ class _IncidentDetailSheetState extends State<_IncidentDetailSheet> {
   Widget build(BuildContext context) {
     final EmergencyAlertResult alert = _detail?.alert ?? widget.initialAlert;
     final IncidentElderInfo? elder = _detail?.elder;
-    final IncidentCameraInfo? camera = _detail?.camera;
     final IncidentVitalSnapshot? vitals = _detail?.latestVitals;
     final PendingVerification? activeVer = _detail?.activeVerification;
 
-    final String elderId = (elder?.id.isNotEmpty ?? false)
-        ? elder!.id
-        : (alert.elderId.isNotEmpty
-            ? alert.elderId
-            : (widget.fallbackElderId ?? ''));
     final String elderName = (elder?.fullName.isNotEmpty ?? false)
         ? elder!.fullName
         : (alert.elderFullName?.isNotEmpty ?? false)
@@ -1204,7 +1185,7 @@ class _IncidentDetailSheetState extends State<_IncidentDetailSheet> {
                       )
                     else ...[
                       // Khối 2: Chỉ số Sinh tồn & Thiết bị lúc xảy ra sự cố
-                      if (vitals != null || camera != null || elder != null) ...[
+                      if (vitals != null || elder != null) ...[
                         _buildSectionTitle(
                           Icons.monitor_heart_outlined,
                           'Chỉ số sinh tồn & Thiết bị giám sát',
@@ -1301,7 +1282,13 @@ class _IncidentDetailSheetState extends State<_IncidentDetailSheet> {
                               ],
                             ),
                           ),
-                        if (camera != null || elder != null)
+                        if (elder != null &&
+                            ((elder.homeAddress != null &&
+                                    elder.homeAddress!.trim().isNotEmpty) ||
+                                (elder.localEmergencyPhone != null &&
+                                    elder.localEmergencyPhone!
+                                        .trim()
+                                        .isNotEmpty)))
                           Container(
                             width: double.infinity,
                             margin: const EdgeInsets.only(bottom: 16),
@@ -1314,37 +1301,22 @@ class _IncidentDetailSheetState extends State<_IncidentDetailSheet> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                if (camera != null) ...[
-                                  _buildInfoRow(
-                                    'Camera AI',
-                                    '${camera.roomName ?? 'Phòng sinh hoạt'} · ${camera.serialNumber ?? '—'}',
-                                  ),
-                                  _buildInfoRow(
-                                    'Trạng thái Cam',
-                                    camera.status == 'ONLINE'
-                                        ? 'Đang trực tuyến'
-                                        : (camera.status ?? '—'),
-                                    valueColor: camera.status == 'ONLINE'
-                                        ? AppColors.success
-                                        : AppColors.warning,
-                                  ),
-                                ],
-                                if (elder?.homeAddress != null &&
-                                    elder!.homeAddress!.trim().isNotEmpty)
+                                if (elder.homeAddress != null &&
+                                    elder.homeAddress!.trim().isNotEmpty)
                                   _buildInfoRow(
                                     'Địa chỉ hộ',
                                     elder.homeAddress!.trim(),
                                   ),
-                                if (elder?.localEmergencyPhone != null &&
-                                    elder!.localEmergencyPhone!
+                                if (elder.localEmergencyPhone != null &&
+                                    elder.localEmergencyPhone!
                                         .trim()
                                         .isNotEmpty)
                                   _buildInfoRow(
                                     'SĐT khẩn cấp',
                                     elder.localEmergencyPhone!.trim(),
                                   ),
-                                if (elder?.medicalHistoryNotes != null &&
-                                    elder!.medicalHistoryNotes!
+                                if (elder.medicalHistoryNotes != null &&
+                                    elder.medicalHistoryNotes!
                                         .trim()
                                         .isNotEmpty)
                                   _buildInfoRow(
@@ -1795,54 +1767,23 @@ class _IncidentDetailSheetState extends State<_IncidentDetailSheet> {
               ),
               child: SafeArea(
                 top: false,
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: 44,
-                        child: ElevatedButton.icon(
-                          key: const ValueKey<String>(
-                            'incident-detail-open-camera',
-                          ),
-                          onPressed: () => _openCamera(
-                            elderId.isEmpty ? null : elderId,
-                            elderName,
-                          ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primary,
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                          icon: const Icon(Icons.videocam_outlined, size: 18),
-                          label: const Text(
-                            'Xem Camera trực tiếp',
-                            style: TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                        ),
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 44,
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.textSecondary,
+                      side: const BorderSide(color: AppColors.cardBorder),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    SizedBox(
-                      height: 44,
-                      child: OutlinedButton(
-                        onPressed: () => Navigator.of(context).pop(),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.textSecondary,
-                          side: const BorderSide(color: AppColors.cardBorder),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        child: const Text(
-                          'Đóng',
-                          style: TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                      ),
+                    child: const Text(
+                      'Đóng',
+                      style: TextStyle(fontWeight: FontWeight.w700),
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),

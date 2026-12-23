@@ -3,11 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
-import 'package:carenest_mobile/core/constants/app_text_styles.dart';
 import 'package:carenest_mobile/core/network/api_client.dart';
 import 'package:carenest_mobile/core/network/carenest_session.dart';
 import 'package:carenest_mobile/features/booking/draft_requests_screen.dart';
-import 'package:carenest_mobile/features/camera/camera_screen.dart';
 import 'package:carenest_mobile/features/elder/elder_profile_model.dart';
 import 'package:carenest_mobile/features/emergency/emergency_alert_popup.dart';
 import 'package:carenest_mobile/features/emergency/emergency_screen.dart';
@@ -36,7 +34,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   int _currentIndex = 0;
   List<ElderProfileModel> _elders = <ElderProfileModel>[];
   ElderProfileModel? _activeElder;
-  bool _hasCameraAlert = false;
   int _openAlertCount = 0;
   int? _latestHeartRate;
   int? _latestSpo2;
@@ -182,18 +179,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         }
       }
 
-      final bool cameraActive = openAlerts.any(
-        (({EmergencyAlertResult alert, String elderName}) entry) =>
-            entry.alert.triggerSource == 'CAMERA_STROKE' &&
-            (entry.alert.latestActionTaken == 'DISPATCH_AMBULANCE' ||
-                entry.alert.latestActionTaken == 'FIRST_AID_GUIDE'),
-      );
-
-      if (mounted &&
-          (cameraActive != _hasCameraAlert ||
-              openAlerts.length != _openAlertCount)) {
+      if (mounted && openAlerts.length != _openAlertCount) {
         setState(() {
-          _hasCameraAlert = cameraActive;
           _openAlertCount = openAlerts.length;
         });
       }
@@ -264,16 +251,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (!mounted) return;
       if (action == EmergencyAlertPopupAction.viewDetails) {
         _switchTab(2);
-      } else if (action == EmergencyAlertPopupAction.openCamera) {
-        await Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => CameraScreen(
-              elderId: alert.elderId,
-              elderName: elderName,
-            ),
-          ),
-        );
-        unawaited(_checkOpenAlerts());
       }
     } finally {
       _isAlertPopupOpen = false;
@@ -348,12 +325,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final List<Widget> tabs = <Widget>[
       _HomeDashboardTab(
         elderName: elderName,
-        hasCameraAlert: _hasCameraAlert,
         latestHeartRate: _latestHeartRate,
         latestSpo2: _latestSpo2,
         hrViolated: _hrViolated,
         spo2Violated: _spo2Violated,
-        onReturnFromCamera: _checkOpenAlerts,
         elders: _elders,
         activeElder: _activeElder,
         onSelectElder: _selectActiveElder,
@@ -386,12 +361,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 class _HomeDashboardTab extends StatefulWidget {
   const _HomeDashboardTab({
     required this.elderName,
-    required this.hasCameraAlert,
     this.latestHeartRate,
     this.latestSpo2,
     this.hrViolated = false,
     this.spo2Violated = false,
-    required this.onReturnFromCamera,
     this.elders = const <ElderProfileModel>[],
     this.activeElder,
     this.onSelectElder,
@@ -399,12 +372,10 @@ class _HomeDashboardTab extends StatefulWidget {
   });
 
   final String elderName;
-  final bool hasCameraAlert;
   final int? latestHeartRate;
   final int? latestSpo2;
   final bool hrViolated;
   final bool spo2Violated;
-  final Future<void> Function() onReturnFromCamera;
   final List<ElderProfileModel> elders;
   final ElderProfileModel? activeElder;
   final ValueChanged<ElderProfileModel>? onSelectElder;
@@ -630,59 +601,6 @@ class _HomeDashboardTabState extends State<_HomeDashboardTab> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // 1. Nút mở Camera trực tiếp (viền đỏ nổi bật khi có cảnh báo Camera từ Staff)
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: widget.hasCameraAlert
-                            ? const Color(0xFFFEF2F2)
-                            : AppColors.card,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: widget.hasCameraAlert
-                              ? const Color(0xFFC82323)
-                              : AppColors.cardBorder,
-                          width: widget.hasCameraAlert ? 2.2 : 1,
-                        ),
-                      ),
-                      child: SizedBox(
-                        height: 50,
-                        child: ElevatedButton.icon(
-                          onPressed: () async {
-                            await Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => CameraScreen(
-                                  elderName: widget.elderName,
-                                ),
-                              ),
-                            );
-                            await widget.onReturnFromCamera();
-                          },
-                          icon: const Icon(
-                            Icons.videocam_outlined,
-                            size: 20,
-                          ),
-                          label: const Text('Xem Camera trực tiếp'),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primary,
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            side: widget.hasCameraAlert
-                                ? const BorderSide(
-                                    color: Color(0xFFC82323),
-                                    width: 2,
-                                  )
-                                : null,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            textStyle: AppTextStyles.button,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-
                     // 2. Đồng hồ AI của Mẹ
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,

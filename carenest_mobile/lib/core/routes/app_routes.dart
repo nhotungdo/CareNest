@@ -13,7 +13,6 @@ import 'package:carenest_mobile/features/auth/register_role_screen.dart';
 import 'package:carenest_mobile/features/auth/security_pin_screen.dart';
 import 'package:carenest_mobile/features/auth/server_connect_screen.dart';
 import 'package:carenest_mobile/features/booking/draft_requests_screen.dart';
-import 'package:carenest_mobile/features/camera/camera_screen.dart';
 import 'package:carenest_mobile/features/elder/elder_list_screen.dart';
 import 'package:carenest_mobile/features/elder/medical_record_screen.dart';
 import 'package:carenest_mobile/features/emergency/emergency_screen.dart';
@@ -48,7 +47,6 @@ abstract final class AppRoutes {
   static const String elders = '/elders';
   static const String medicalRecords = '/medical-records';
   static const String health = '/health';
-  static const String camera = '/camera';
   static const String booking = '/booking';
   static const String medication = '/medication';
   static const String emergency = '/emergency';
@@ -157,11 +155,6 @@ abstract final class AppRoutes {
       case health:
         return MaterialPageRoute<void>(
           builder: (_) => const HealthScreen(),
-          settings: settings,
-        );
-      case camera:
-        return MaterialPageRoute<void>(
-          builder: (_) => const CameraScreen(),
           settings: settings,
         );
       case booking:

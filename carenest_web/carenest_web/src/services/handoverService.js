@@ -1,9 +1,9 @@
 import { ApiError, apiRequest } from './apiClient.js';
 
 export const DEFAULT_HANDOVER_CHECKLIST = [
-  { label: 'Đã rà soát toàn bộ cảnh báo SOS / Camera AI còn mở', checked: false },
+  { label: 'Đã rà soát toàn bộ cảnh báo SOS / Sinh hiệu còn mở', checked: false },
   { label: 'Đã bàn giao các ca đã điều phối 115 và liên hệ Người giám hộ', checked: false },
-  { label: 'Đã kiểm tra kết nối Camera AI và pin Đồng hồ các hộ trực', checked: false },
+  { label: 'Đã kiểm tra kết nối và pin Đồng hồ AI các hộ trực', checked: false },
   { label: 'Đã ghi chú các hộ cần đo lại chỉ số hoặc theo dõi sát', checked: false },
   { label: 'Đã xác nhận nhân sự nhận ca kế tiếp sẵn sàng trực', checked: false },
 ];

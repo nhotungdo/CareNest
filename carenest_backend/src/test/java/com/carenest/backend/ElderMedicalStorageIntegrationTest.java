@@ -55,7 +55,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         StaffServiceImpl.class, MonitoringShiftServiceImpl.class, ManagerServiceImpl.class, FamilyMemberServiceImpl.class,
         ElderServiceImpl.class, ElderMedicalDocumentStorage.class, MedicalRecordParserService.class,
         MedicalSheetExportService.class, ElderMedicalRecordServiceImpl.class,
-        CameraServiceImpl.class, com.carenest.backend.service.CameraStreamService.class, SmartwatchServiceImpl.class,
+        SmartwatchServiceImpl.class,
         DevicePackageServiceImpl.class, DeviceReturnInspectionServiceImpl.class, VitalRecordServiceImpl.class,
         AlertStreamServiceImpl.class, EmergencyAlertServiceImpl.class, ProblemSolvingServiceImpl.class,
         VerificationTemplateServiceImpl.class, ShiftHandoverServiceImpl.class, VoiceSupportServiceImpl.class,
@@ -196,8 +196,6 @@ class ElderMedicalStorageIntegrationTest {
     @MockitoBean ElderMedicalRecordRepository elderMedicalRecords;
     @MockitoBean ElderMedicalAttachmentRepository elderMedicalAttachments;
     @MockitoBean CameraRepository cameras;
-    @MockitoBean com.carenest.backend.service.CameraRecordingService cameraRecordingService;
-    @MockitoBean com.carenest.backend.service.CameraAiVisionService cameraAiVisionService;
     @MockitoBean org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
     @MockitoBean SmartwatchRepository smartwatches;
     @MockitoBean VitalRecordRepository vitalRecords;

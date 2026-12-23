@@ -96,18 +96,17 @@ export default function OperationalReports() {
         </div>
         <div className="card stat">
           <div>
-            <small>Thiết bị &amp; Lưu trữ</small>
-            <strong>{devices.camerasOnline ?? 0}/{devices.camerasTotal ?? 0} Cam</strong>
-            <small>Watch: {devices.watchesConnected ?? 0}/{devices.watchesTotal ?? 0} · {devices.recordingsCount ?? 0} clip</small>
+            <small>Smartwatch &amp; Sinh hiệu</small>
+            <strong>{devices.watchesConnected ?? 0}/{devices.watchesTotal ?? 0} Watch</strong>
+            <small>{devices.vitalsCount ?? 0} bản ghi sinh hiệu đã đồng bộ</small>
           </div>
-          <span className="square teal"><Icon name="devices" /></span>
+          <span className="square teal"><Icon name="watch" /></span>
         </div>
       </div>
 
       <div className="grid-2" style={{ marginBottom: 16 }}>
         <div className="card" style={{ padding: 18 }}>
           <h3 style={{ marginTop: 0 }}>Phân loại nguồn cảnh báo</h3>
-          <BarRow label="Cam AI phát hiện đột quỵ / té ngã" value={Number(incidents.cameraStroke || 0)} max={incidentTotal} color="#dc2626" />
           <BarRow label="Đồng hồ vượt ngưỡng sinh hiệu" value={Number(incidents.watchVital || 0)} max={incidentTotal} color="#d97706" />
           <BarRow label="Người cao tuổi bấm SOS" value={Number(incidents.watchSos || 0)} max={incidentTotal} color="#0f766e" />
         </div>
@@ -117,7 +116,6 @@ export default function OperationalReports() {
           <BarRow label="Yêu cầu dịch vụ đã hủy" value={Number(services.cancelled || 0)} max={Number(services.total || 0)} color="#94a3b8" />
           <div style={{ marginTop: 14, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <Badge tone="teal">Tổng bản ghi sinh hiệu: {devices.vitalsCount ?? 0}</Badge>
-            <Badge tone="green">Tổng clip Camera 30 ngày: {devices.recordingsCount ?? 0}</Badge>
           </div>
         </div>
       </div>

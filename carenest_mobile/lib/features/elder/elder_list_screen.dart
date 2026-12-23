@@ -158,8 +158,8 @@ class _ElderListScreenState extends State<ElderListScreen> {
           ),
           const SizedBox(height: 8),
           _infoRow(
-            Icons.videocam_outlined,
-            'Staff trực Camera',
+            Icons.support_agent_outlined,
+            'Staff giám sát',
             elder.assignedStaffName ?? 'Chờ Manager phân công ca trực',
           ),
           if (elder.guardians.isNotEmpty) ...[

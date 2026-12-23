@@ -551,7 +551,7 @@ export function ShiftPlanner() {
                 <tr>
                   <th style={{ width: 38 }}>#</th>
                   <th>Người cao tuổi & Địa chỉ</th>
-                  <th>Camera & Phòng</th>
+                  <th>Phòng / Khu vực</th>
                   <th>Liên hệ khẩn cấp</th>
                   <th style={{ width: 88 }}>Đồng hồ</th>
                 </tr>
@@ -1076,13 +1076,13 @@ export function ShiftPlanner() {
                   setCoverageQuery(e.target.value);
                   setCoveragePage(1);
                 }}
-                placeholder="Tìm tên, địa chỉ, SĐT, mã Camera..."
+                placeholder="Tìm tên, địa chỉ, SĐT..."
               />
             </label>
           </div>
 
           <Table
-            head={['Người cao tuổi & Địa chỉ', 'Camera & Liên hệ khẩn cấp', `Ca trực ngày ${selectedDate}`, 'Trạng thái phủ', 'Thao tác']}
+            head={['Người cao tuổi & Địa chỉ', 'Liên hệ khẩn cấp', `Ca trực ngày ${selectedDate}`, 'Trạng thái phủ', 'Thao tác']}
             empty="Không tìm thấy người cao tuổi phù hợp bộ lọc."
           >
             {pagedCoverage.map(({ elder, covering }) => (
@@ -1100,7 +1100,7 @@ export function ShiftPlanner() {
                   </div>
                 </td>
                 <td>
-                  <b>{elder.cam} · {elder.room}</b>
+                  <b>{elder.relative || 'Người giám hộ'}</b>
                   <small>Khẩn cấp: {elder.phone}</small>
                 </td>
                 <td>
@@ -1217,7 +1217,7 @@ export function ShiftPlanner() {
                         autoFocus
                         value={staffQuery}
                         onChange={(e) => setStaffQuery(e.target.value)}
-                        placeholder="Gõ tên, mã STF, SĐT, cụm Camera..."
+                        placeholder="Gõ tên, mã STF, SĐT, khu vực trực..."
                       />
                       {staffQuery && (
                         <button type="button" className="link" onClick={() => setStaffQuery('')}>Xóa</button>
@@ -1402,7 +1402,7 @@ export function ShiftPlanner() {
                   <input
                     value={elderQuery}
                     onChange={(e) => setElderQuery(e.target.value)}
-                    placeholder="Tìm tên, địa chỉ, SĐT, camera..."
+                    placeholder="Tìm tên, địa chỉ, SĐT..."
                   />
                 </label>
 

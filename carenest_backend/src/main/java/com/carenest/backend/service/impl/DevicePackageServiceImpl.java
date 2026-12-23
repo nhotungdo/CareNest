@@ -3,17 +3,14 @@ package com.carenest.backend.service.impl;
 import com.carenest.backend.dto.request.DeviceInventoryImportRequest;
 import com.carenest.backend.dto.request.DeviceInventoryUpsertRequest;
 import com.carenest.backend.dto.request.PackagePurchaseRequest;
-import com.carenest.backend.dto.response.CameraResponse;
 import com.carenest.backend.dto.response.DeviceInventoryImportResponse;
 import com.carenest.backend.dto.response.DeviceInventoryResponse;
 import com.carenest.backend.dto.response.DeviceInventorySummaryResponse;
 import com.carenest.backend.dto.response.PackagePurchaseResponse;
 import com.carenest.backend.dto.response.SmartwatchResponse;
-import com.carenest.backend.entity.Camera;
 import com.carenest.backend.entity.DeviceInventory;
 import com.carenest.backend.entity.Elder;
 import com.carenest.backend.entity.Smartwatch;
-import com.carenest.backend.enums.CameraStatus;
 import com.carenest.backend.enums.DeviceInventoryStatus;
 import com.carenest.backend.enums.DeviceInventoryType;
 import com.carenest.backend.enums.UserRole;
@@ -21,7 +18,6 @@ import com.carenest.backend.exception.BadRequestException;
 import com.carenest.backend.exception.ConflictException;
 import com.carenest.backend.exception.ForbiddenException;
 import com.carenest.backend.exception.ResourceNotFoundException;
-import com.carenest.backend.repository.CameraRepository;
 import com.carenest.backend.repository.DeviceInventoryRepository;
 import com.carenest.backend.repository.ElderRepository;
 import com.carenest.backend.repository.SmartwatchRepository;
@@ -40,7 +36,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -48,13 +43,8 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class DevicePackageServiceImpl implements DevicePackageService {
-    private static final List<String> DEFAULT_ROOMS = List.of(
-            "Phòng khách", "Phòng ngủ", "Phòng bếp", "Hành lang",
-            "Phòng sinh hoạt", "Phòng ngủ 2", "Ban công", "Cổng trước");
-
     private final DeviceInventoryRepository inventoryRepository;
     private final ElderRepository elders;
-    private final CameraRepository cameras;
     private final SmartwatchRepository smartwatches;
     private final UserDataAccess access;
     private final PackagePolicyAndRevenueService policyAndRevenueService;
@@ -67,29 +57,21 @@ public class DevicePackageServiceImpl implements DevicePackageService {
         if (actor.role() != UserRole.MANAGER && actor.role() != UserRole.ADMIN) {
             throw new ForbiddenException();
         }
-        List<DeviceInventory> all = inventoryRepository.findAllByOrderByDeviceTypeAscSerialNumberAsc();
-        long totalCam = all.stream().filter(i -> i.getDeviceType() == DeviceInventoryType.CAMERA).count();
-        long inStockCam = all.stream()
-                .filter(i -> i.getDeviceType() == DeviceInventoryType.CAMERA
-                        && i.getInventoryStatus() == DeviceInventoryStatus.IN_STOCK)
+        List<DeviceInventory> allWatches = inventoryRepository.findAllByOrderByDeviceTypeAscSerialNumberAsc()
+                .stream()
+                .filter(i -> i.getDeviceType() == DeviceInventoryType.SMARTWATCH)
+                .toList();
+        long totalWatch = allWatches.size();
+        long inStockWatch = allWatches.stream()
+                .filter(i -> i.getInventoryStatus() == DeviceInventoryStatus.IN_STOCK)
                 .count();
-        long assignedCam = all.stream()
-                .filter(i -> i.getDeviceType() == DeviceInventoryType.CAMERA
-                        && i.getInventoryStatus() == DeviceInventoryStatus.ASSIGNED)
-                .count();
-        long totalWatch = all.stream().filter(i -> i.getDeviceType() == DeviceInventoryType.SMARTWATCH).count();
-        long inStockWatch = all.stream()
-                .filter(i -> i.getDeviceType() == DeviceInventoryType.SMARTWATCH
-                        && i.getInventoryStatus() == DeviceInventoryStatus.IN_STOCK)
-                .count();
-        long assignedWatch = all.stream()
-                .filter(i -> i.getDeviceType() == DeviceInventoryType.SMARTWATCH
-                        && i.getInventoryStatus() == DeviceInventoryStatus.ASSIGNED)
+        long assignedWatch = allWatches.stream()
+                .filter(i -> i.getInventoryStatus() == DeviceInventoryStatus.ASSIGNED)
                 .count();
 
-        List<DeviceInventoryResponse> items = all.stream().map(this::toInventoryResponse).toList();
+        List<DeviceInventoryResponse> items = allWatches.stream().map(this::toInventoryResponse).toList();
         return new DeviceInventorySummaryResponse(
-                totalCam, inStockCam, assignedCam, totalWatch, inStockWatch, assignedWatch, items);
+                0, 0, 0, totalWatch, inStockWatch, assignedWatch, items);
     }
 
     @Override
@@ -131,6 +113,7 @@ public class DevicePackageServiceImpl implements DevicePackageService {
         }
 
         List<DeviceInventory> filtered = selected.stream()
+                .filter(i -> i.getDeviceType() == DeviceInventoryType.SMARTWATCH)
                 .filter(i -> deviceType == null || i.getDeviceType() == deviceType)
                 .filter(i -> status == null || i.getInventoryStatus() == status)
                 .toList();
@@ -141,6 +124,9 @@ public class DevicePackageServiceImpl implements DevicePackageService {
     @Transactional
     public DeviceInventoryResponse createInventoryItem(CustomUserDetails actor, DeviceInventoryUpsertRequest request) {
         requireInventoryAccess(actor);
+        if (request.deviceType() == DeviceInventoryType.CAMERA) {
+            throw new BadRequestException("Hệ thống hiện chỉ hỗ trợ thiết bị Smartwatch AI.");
+        }
         String serial = request.serialNumber().trim();
         if (isSerialDuplicateInSystem(serial)) {
             throw new ConflictException("Mã Serial \"" + serial + "\" đã tồn tại trong kho hoặc đang hoạt động trên hệ thống");
@@ -148,7 +134,7 @@ public class DevicePackageServiceImpl implements DevicePackageService {
         LocalDateTime now = LocalDateTime.now();
         DeviceInventory item = new DeviceInventory();
         item.setCreatedAt(now);
-        applyUpsert(item, request.deviceType(), serial, request.modelName().trim(),
+        applyUpsert(item, DeviceInventoryType.SMARTWATCH, serial, request.modelName().trim(),
                 request.inventoryStatus(), request.assignedElderId(), now);
         return toInventoryResponse(inventoryRepository.save(item));
     }
@@ -158,6 +144,9 @@ public class DevicePackageServiceImpl implements DevicePackageService {
     public DeviceInventoryResponse updateInventoryItem(
             CustomUserDetails actor, String id, DeviceInventoryUpsertRequest request) {
         requireInventoryAccess(actor);
+        if (request.deviceType() == DeviceInventoryType.CAMERA) {
+            throw new BadRequestException("Hệ thống hiện chỉ hỗ trợ thiết bị Smartwatch AI.");
+        }
         DeviceInventory item = inventoryRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thiết bị trong kho"));
         String serial = request.serialNumber().trim();
@@ -167,10 +156,10 @@ public class DevicePackageServiceImpl implements DevicePackageService {
                     throw new ConflictException("Mã Serial \"" + serial + "\" đã thuộc về thiết bị khác");
                 });
         if (!serial.equalsIgnoreCase(item.getSerialNumber())
-                && (cameras.existsBySerialNumberIgnoreCase(serial) || smartwatches.existsBySerialNumberIgnoreCase(serial))) {
+                && smartwatches.existsBySerialNumberIgnoreCase(serial)) {
             throw new ConflictException("Mã Serial \"" + serial + "\" đang được gắn cho hồ sơ khác");
         }
-        applyUpsert(item, request.deviceType(), serial, request.modelName().trim(),
+        applyUpsert(item, DeviceInventoryType.SMARTWATCH, serial, request.modelName().trim(),
                 request.inventoryStatus(), request.assignedElderId(), LocalDateTime.now());
         return toInventoryResponse(inventoryRepository.save(item));
     }
@@ -220,11 +209,12 @@ public class DevicePackageServiceImpl implements DevicePackageService {
 
         int created = 0;
         for (DeviceInventoryImportRequest.Item row : request.items()) {
+            if (row.deviceType() == DeviceInventoryType.CAMERA) {
+                throw new BadRequestException("Hệ thống hiện chỉ hỗ trợ nhập kho thiết bị Smartwatch AI.");
+            }
             String serial = row.serialNumber().trim();
             String modelName = row.modelName().trim();
-            DeviceInventoryType type = row.deviceType() != null
-                    ? row.deviceType()
-                    : inferDeviceType(modelName, serial);
+            DeviceInventoryType type = inferDeviceType(modelName, serial);
 
             DeviceInventory item = new DeviceInventory();
             item.setDeviceType(type);
@@ -263,8 +253,6 @@ public class DevicePackageServiceImpl implements DevicePackageService {
     private boolean isSerialDuplicateInSystem(String serial) {
         return inventoryRepository.findFirstBySerialNumberIgnoreCase(serial).isPresent()
                 || inventoryRepository.findBySerialNumber(serial).isPresent()
-                || cameras.existsBySerialNumberIgnoreCase(serial)
-                || cameras.existsBySerialNumber(serial)
                 || smartwatches.existsBySerialNumberIgnoreCase(serial)
                 || smartwatches.existsBySerialNumber(serial);
     }
@@ -304,12 +292,6 @@ public class DevicePackageServiceImpl implements DevicePackageService {
                                 + item.getAssignedElder().getFullName()
                                 + "\". Không thể gắn trùng 1 thiết bị cho 2 người, vui lòng gỡ gán trước.");
             }
-            cameras.findFirstBySerialNumberIgnoreCase(item.getSerialNumber())
-                    .filter(cam -> cam.getElder() != null && !targetElderId.equals(cam.getElder().getId()))
-                    .ifPresent(cam -> {
-                        throw new ConflictException(
-                                "Thiết bị \"" + item.getSerialNumber() + "\" đang liên kết với hồ sơ khác.");
-                    });
             smartwatches.findFirstBySerialNumberIgnoreCase(item.getSerialNumber())
                     .filter(watch -> watch.getElder() != null && !targetElderId.equals(watch.getElder().getId()))
                     .ifPresent(watch -> {
@@ -362,20 +344,7 @@ public class DevicePackageServiceImpl implements DevicePackageService {
 
     private void syncActiveDeviceForElder(DeviceInventory item, Elder elder, LocalDateTime now) {
         String serial = item.getSerialNumber();
-        if (item.getDeviceType() == DeviceInventoryType.CAMERA) {
-            if (cameras.findFirstBySerialNumberIgnoreCase(serial).isEmpty()) {
-                Camera camera = new Camera();
-                camera.setElder(elder);
-                camera.setSerialNumber(serial);
-                camera.setRoomName("Phòng khách");
-                camera.setStreamRtspOrWebrtcUrl(
-                        "webrtc://stream.eldercare.vn/live/" + serial.toLowerCase(Locale.ROOT));
-                camera.setSendToMobileEnabled(true);
-                camera.setSendToWebEnabled(true);
-                camera.setStatus(CameraStatus.ONLINE);
-                cameras.save(camera);
-            }
-        } else if (item.getDeviceType() == DeviceInventoryType.SMARTWATCH) {
+        if (item.getDeviceType() == DeviceInventoryType.SMARTWATCH) {
             var existingBySerial = smartwatches.findFirstBySerialNumberIgnoreCase(serial);
             if (existingBySerial.isEmpty()) {
                 smartwatches.findByElder_Id(elder.getId()).ifPresent(other -> {
@@ -403,16 +372,11 @@ public class DevicePackageServiceImpl implements DevicePackageService {
         if (serial == null || serial.isBlank()) {
             return;
         }
-        cameras.findFirstBySerialNumberIgnoreCase(serial).ifPresent(cameras::delete);
         smartwatches.findFirstBySerialNumberIgnoreCase(serial).ifPresent(smartwatches::delete);
     }
 
     private DeviceInventoryType inferDeviceType(String modelName, String serial) {
-        String combined = (modelName + " " + serial).toLowerCase(Locale.ROOT);
-        if (combined.contains("watch") || combined.contains("đồng hồ") || combined.contains("dong ho")) {
-            return DeviceInventoryType.SMARTWATCH;
-        }
-        return DeviceInventoryType.CAMERA;
+        return DeviceInventoryType.SMARTWATCH;
     }
 
     @Override
@@ -422,65 +386,15 @@ public class DevicePackageServiceImpl implements DevicePackageService {
         Elder elder = elders.findById(request.elderId())
                 .orElseThrow(() -> new ResourceNotFoundException("Elder not found"));
 
-        int camCount = request.cameraCount() == null ? 1 : request.cameraCount();
         boolean withWatch = request.includeSmartwatch() == null || request.includeSmartwatch();
-        if (camCount == 0 && !withWatch) {
-            throw new BadRequestException("Gói thiết bị phải bao gồm ít nhất 1 Camera hoặc 1 Smartwatch");
+        if (!withWatch) {
+            throw new BadRequestException("Gói thiết bị phải bao gồm Smartwatch AI");
         }
-        if (withWatch && smartwatches.existsByElder_Id(elder.getId())) {
+        if (smartwatches.existsByElder_Id(elder.getId())) {
             throw new ConflictException("Hồ sơ này đã được cấp Smartwatch rồi");
         }
 
         LocalDateTime now = LocalDateTime.now();
-        List<CameraResponse> provisionedCameras = new ArrayList<>();
-
-        if (camCount > 0) {
-            List<DeviceInventory> availableCams = new ArrayList<>(
-                    inventoryRepository.findByDeviceTypeAndInventoryStatusOrderBySerialNumberAsc(
-                            DeviceInventoryType.CAMERA, DeviceInventoryStatus.IN_STOCK)
-                            .stream()
-                            .filter(item -> item.getAssignedElder() == null
-                                    && !cameras.existsBySerialNumberIgnoreCase(item.getSerialNumber())
-                                    && !cameras.existsBySerialNumber(item.getSerialNumber())
-                                    && !smartwatches.existsBySerialNumberIgnoreCase(item.getSerialNumber()))
-                            .toList());
-            if (availableCams.size() < camCount) {
-                throw new ConflictException(
-                        "Kho Camera không đủ số lượng (còn " + availableCams.size() + " chiếc sẵn sàng)");
-            }
-            Collections.shuffle(availableCams);
-            List<String> rooms = request.roomNames();
-
-            for (int i = 0; i < camCount; i++) {
-                DeviceInventory picked = availableCams.get(i);
-                if (picked.getInventoryStatus() != DeviceInventoryStatus.IN_STOCK
-                        || picked.getAssignedElder() != null
-                        || cameras.existsBySerialNumberIgnoreCase(picked.getSerialNumber())
-                        || cameras.existsBySerialNumber(picked.getSerialNumber())) {
-                    throw new ConflictException("Mã Camera " + picked.getSerialNumber() + " đã được gắn cho người khác");
-                }
-                picked.setInventoryStatus(DeviceInventoryStatus.ASSIGNED);
-                picked.setAssignedElder(elder);
-                picked.setAssignedAt(resolveAssignedAt(picked, now));
-                inventoryRepository.save(picked);
-
-                String room = (rooms != null && i < rooms.size() && rooms.get(i) != null && !rooms.get(i).isBlank())
-                        ? rooms.get(i).trim()
-                        : DEFAULT_ROOMS.get(i % DEFAULT_ROOMS.size());
-
-                Camera camera = new Camera();
-                camera.setElder(elder);
-                camera.setSerialNumber(picked.getSerialNumber());
-                camera.setRoomName(room);
-                camera.setStreamRtspOrWebrtcUrl(
-                        "webrtc://stream.eldercare.vn/live/" + picked.getSerialNumber().toLowerCase(Locale.ROOT));
-                camera.setSendToMobileEnabled(true);
-                camera.setSendToWebEnabled(true);
-                camera.setStatus(CameraStatus.ONLINE);
-                provisionedCameras.add(toCameraResponse(cameras.save(camera)));
-            }
-        }
-
         SmartwatchResponse provisionedWatch = null;
         if (withWatch) {
             List<DeviceInventory> availableWatches = new ArrayList<>(
@@ -489,8 +403,7 @@ public class DevicePackageServiceImpl implements DevicePackageService {
                             .stream()
                             .filter(item -> item.getAssignedElder() == null
                                     && !smartwatches.existsBySerialNumberIgnoreCase(item.getSerialNumber())
-                                    && !smartwatches.existsBySerialNumber(item.getSerialNumber())
-                                    && !cameras.existsBySerialNumberIgnoreCase(item.getSerialNumber()))
+                                    && !smartwatches.existsBySerialNumber(item.getSerialNumber()))
                             .toList());
             if (availableWatches.isEmpty()) {
                 throw new ConflictException("Kho Smartwatch đã hết thiết bị sẵn sàng");
@@ -522,7 +435,7 @@ public class DevicePackageServiceImpl implements DevicePackageService {
 
         String packageTitle = (request.packageName() != null && !request.packageName().isBlank())
                 ? request.packageName().trim()
-                : String.format("Gói %d Camera%s", camCount, withWatch ? " + 1 Smartwatch" : "");
+                : "Gói Smartwatch AI";
 
         String familyId = elder.getFamilyMember() != null ? elder.getFamilyMember().getId()
                 : (actor.role() == UserRole.FAMILY_MEMBER ? actor.id() : null);
@@ -533,14 +446,13 @@ public class DevicePackageServiceImpl implements DevicePackageService {
                 packageTitle,
                 request.packageCode(),
                 request.amountPaidVnd(),
-                camCount,
+                0,
                 withWatch);
 
         return new PackagePurchaseResponse(
                 elder.getId(),
                 elder.getFullName(),
                 packageTitle,
-                provisionedCameras,
                 provisionedWatch);
     }
 
@@ -549,16 +461,6 @@ public class DevicePackageServiceImpl implements DevicePackageService {
     public void cancelPackage(CustomUserDetails actor, String elderId) {
         access.requireElderAccess(actor, elderId);
         Elder elder = elders.findById(elderId).orElseThrow(() -> new ResourceNotFoundException("Elder not found"));
-
-        List<Camera> linkedCameras = cameras.findByElder_Id(elderId, Pageable.unpaged()).getContent();
-        List<String> camSerials = new ArrayList<>();
-        for (Camera cam : linkedCameras) {
-            camSerials.add(cam.getSerialNumber());
-            if (deviceReturnInspectionService == null) {
-                releaseInventorySerial(cam.getSerialNumber());
-            }
-            cameras.delete(cam);
-        }
 
         final String[] watchSerialHolder = {null};
         smartwatches.findByElder_Id(elderId).ifPresent(watch -> {
@@ -576,7 +478,7 @@ public class DevicePackageServiceImpl implements DevicePackageService {
                     familyId,
                     elder.getId(),
                     elder.getFullName(),
-                    camSerials,
+                    Collections.emptyList(),
                     watchSerialHolder[0],
                     null,
                     null);
@@ -612,18 +514,6 @@ public class DevicePackageServiceImpl implements DevicePackageService {
                 assigned == null ? null : assigned.getFullName(),
                 item.getAssignedAt(),
                 item.getCreatedAt());
-    }
-
-    private CameraResponse toCameraResponse(Camera entity) {
-        return new CameraResponse(
-                entity.getId(),
-                entity.getElder().getId(),
-                entity.getSerialNumber(),
-                entity.getRoomName(),
-                entity.getSendToMobileEnabled(),
-                entity.getSendToWebEnabled(),
-                entity.getStatus(),
-                entity.getInstalledAt());
     }
 
     private SmartwatchResponse toSmartwatchResponse(Smartwatch entity) {

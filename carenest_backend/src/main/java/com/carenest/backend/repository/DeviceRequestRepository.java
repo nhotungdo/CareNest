@@ -104,7 +104,7 @@ public class DeviceRequestRepository {
         d.setResolvedAt(fb.getResolvedAt());
         if (fb.getMetadataJson() != null && !fb.getMetadataJson().isBlank()) {
             DeviceReqMeta meta = JsonPayloadCodec.fromJson(fb.getMetadataJson(), DeviceReqMeta.class);
-            d.setDeviceType(meta.deviceType() != null ? meta.deviceType() : DeviceRequestType.CAMERA);
+            d.setDeviceType(meta.deviceType() != null ? meta.deviceType() : DeviceRequestType.SMARTWATCH);
             d.setIssueSummary(meta.issueSummary());
             d.setContactPhone(meta.contactPhone());
             d.setElderAddress(meta.elderAddress());

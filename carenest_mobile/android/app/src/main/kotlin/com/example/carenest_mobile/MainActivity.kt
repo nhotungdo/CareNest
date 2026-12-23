@@ -8,11 +8,14 @@ import android.media.MediaPlayer
 import android.media.ToneGenerator
 import android.net.Uri
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.RenderMode
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 class MainActivity : FlutterActivity() {
+    override fun getRenderMode(): RenderMode = RenderMode.texture
+
     companion object {
         private const val CHANNEL = "carenest/session_cache"
         private const val AUDIO_CHANNEL = "carenest/watch_audio"

@@ -68,7 +68,7 @@ public class DeviceRequestServiceImpl implements DeviceRequestService {
         DeviceRequest entity = new DeviceRequest();
         entity.setElder(elder);
         entity.setFamilyMember(guardian);
-        entity.setDeviceType(request.deviceType() != null ? request.deviceType() : DeviceRequestType.CAMERA);
+        entity.setDeviceType(request.deviceType() != null ? request.deviceType() : DeviceRequestType.SMARTWATCH);
         entity.setIssueSummary(request.issueSummary() != null && !request.issueSummary().isBlank()
                 ? request.issueSummary().trim()
                 : null);

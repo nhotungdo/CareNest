@@ -3,14 +3,6 @@ import { carenestApi } from './api.js';
 import { getAuthToken } from '../services/apiClient.js';
 import { useStore } from '../store.jsx';
 
-export const CAM_NEXT_STATUS = { ONLINE: 'MAINTENANCE', MAINTENANCE: 'ONLINE', OFFLINE: 'ONLINE' };
-export const CAM_STATUS_LABEL = { ONLINE: 'ONLINE', OFFLINE: 'OFFLINE', MAINTENANCE: 'Bảo trì' };
-export const CAM_ACTION_LABEL = {
-  ONLINE: 'Bảo trì',
-  MAINTENANCE: 'Kết thúc bảo trì',
-  OFFLINE: 'Đặt lại ONLINE',
-};
-
 export function fmtTime(iso) {
   if (!iso) return 'Chưa đồng bộ';
   const d = new Date(iso);
@@ -20,13 +12,12 @@ export function fmtTime(iso) {
 export function useDeviceScope() {
   const {
     elders, setElders, selectedElderId, setSelectedElderId,
-    mockCameras, setMockCameras, mockWatches, setMockWatches,
+    mockWatches, setMockWatches,
     mockVitals, setMockVitals, mockVitalAlerts, setMockVitalAlerts,
     session, notify,
   } = useStore();
 
   const isLive = (session?.mode === 'api' && Boolean(session?.token)) || Boolean(getAuthToken());
-  const [cameras, setCameras] = useState([]);
   const [watches, setWatches] = useState([]);
   const [vitals, setVitals] = useState([]);
   const [vitalAlerts, setVitalAlerts] = useState([]);
@@ -38,12 +29,11 @@ export function useDeviceScope() {
   const activeWatch = watches.find((w) => !activeElder || w.elderId === activeElder.id) || null;
 
   const loadLocal = useCallback((elderId = selectedElderId) => {
-    setCameras(mockCameras.filter((c) => c.elderId === elderId));
     setWatches(mockWatches.filter((w) => w.elderId === elderId));
     setVitals(mockVitals.filter((v) => v.elderId === elderId));
     setVitalAlerts(mockVitalAlerts.filter((a) => a.elderId === elderId));
     setLatestSheetMetrics(null);
-  }, [selectedElderId, mockCameras, mockWatches, mockVitals, mockVitalAlerts]);
+  }, [selectedElderId, mockWatches, mockVitals, mockVitalAlerts]);
 
   const refreshLive = useCallback(async (elderId = selectedElderId) => {
     setLoading(true);
@@ -54,22 +44,19 @@ export function useDeviceScope() {
       const targetId = elderItems.some((e) => e.id === elderId) ? elderId : (elderItems[0]?.id || elderId);
       setSelectedElderId(targetId);
 
-      const [camRes, watchRes, vitalRes, alertRes, invRes, sheetRes] = await Promise.all([
-        carenestApi.listCameras(targetId, 0, 50),
+      const [watchRes, vitalRes, alertRes, invRes, sheetRes] = await Promise.all([
         carenestApi.listSmartwatches(targetId, 0, 10),
         carenestApi.listVitalRecords(targetId, 0, 20),
         carenestApi.listEmergencyAlerts(targetId, 0, 20),
         carenestApi.getDeviceInventory().catch(() => null),
         carenestApi.getLatestMedicalSheetMetrics(targetId).catch(() => null),
       ]);
-      setCameras(camRes?.items || []);
       setWatches(watchRes?.items || []);
       setVitals(vitalRes?.items || []);
       setVitalAlerts(alertRes?.items || []);
       if (invRes) setInventory(invRes);
       setLatestSheetMetrics(sheetRes || null);
     } catch (err) {
-      setCameras([]);
       setWatches([]);
       setVitals([]);
       setVitalAlerts([]);
@@ -90,24 +77,6 @@ export function useDeviceScope() {
     }, 0);
     return () => clearTimeout(timer);
   }, [isLive, selectedElderId, refreshLive, loadLocal]);
-
-  const linkCamera = async (payload) => {
-    if (isLive) {
-      await carenestApi.linkCamera(payload);
-      await refreshLive(selectedElderId);
-    } else {
-      if (mockCameras.some((c) => c.serialNumber === payload.serialNumber)) {
-        throw new Error('Mã Serial Camera đã tồn tại.');
-      }
-      setMockCameras((prev) => [{
-        id: crypto.randomUUID(),
-        ...payload,
-        status: 'ONLINE',
-        installedAt: new Date().toISOString(),
-      }, ...prev]);
-    }
-    notify(`Đã gắn Camera ${payload.serialNumber}.`);
-  };
 
   const linkSmartwatch = async (payload) => {
     if (isLive) {
@@ -130,28 +99,6 @@ export function useDeviceScope() {
       }, ...prev]);
     }
     notify(`Đã gắn Smartwatch ${payload.serialNumber}.`);
-  };
-
-  const toggleCameraStatus = async (cam) => {
-    const nextStatus = CAM_NEXT_STATUS[cam.status] || 'ONLINE';
-    if (isLive) {
-      await carenestApi.updateCameraStatus(cam.id, { status: nextStatus });
-      await refreshLive(selectedElderId);
-    } else {
-      setMockCameras((prev) => prev.map((c) => (c.id === cam.id ? { ...c, status: nextStatus } : c)));
-    }
-    notify(`Camera ${cam.serialNumber} → ${CAM_STATUS_LABEL[nextStatus] || nextStatus}`);
-  };
-
-  const unlinkCamera = async (cam) => {
-    if (!window.confirm(`Gỡ Camera ${cam.serialNumber}?`)) return;
-    if (isLive) {
-      await carenestApi.unlinkCamera(cam.id);
-      await refreshLive(selectedElderId);
-    } else {
-      setMockCameras((prev) => prev.filter((c) => c.id !== cam.id));
-    }
-    notify(`Đã gỡ Camera ${cam.serialNumber}.`);
   };
 
   const toggleWatchConnection = async (watch, batteryOverride = null) => {
@@ -234,9 +181,8 @@ export function useDeviceScope() {
     if (isLive) {
       const res = await carenestApi.purchaseDevicePackage(payload);
       await refreshLive(payload.elderId || selectedElderId);
-      const camSerials = (res?.cameras || []).map((c) => c.serialNumber).join(', ');
       const watchSerial = res?.smartwatch?.serialNumber;
-      notify(`Đã cấp gói thiết bị (${[camSerials, watchSerial].filter(Boolean).join(' · ')})`);
+      notify(`Đã cấp gói Smartwatch AI${watchSerial ? ` (${watchSerial})` : ''}`);
       return res;
     }
     throw new Error('Cần kết nối Backend Spring Boot để cấp phát từ kho thiết bị.');
@@ -248,13 +194,13 @@ export function useDeviceScope() {
     }
     await carenestApi.cancelDevicePackage(elderId);
     await refreshLive(elderId);
-    notify('Đã hủy gói dịch vụ và thu hồi toàn bộ thiết bị về kho.');
+    notify('Đã hủy gói dịch vụ và thu hồi Smartwatch về kho.');
   };
 
   return {
     isLive, elders, selectedElderId, setSelectedElderId, activeElder, activeWatch,
-    cameras, watches, mockWatches, vitals, vitalAlerts, inventory, latestSheetMetrics, loading, refreshLive,
-    linkCamera, linkSmartwatch, purchasePackage, cancelPackage, toggleCameraStatus, unlinkCamera,
+    watches, mockWatches, vitals, vitalAlerts, inventory, latestSheetMetrics, loading, refreshLive,
+    linkSmartwatch, purchasePackage, cancelPackage,
     toggleWatchConnection, unlinkSmartwatch, updateThresholds, syncVitalSigns,
   };
 }

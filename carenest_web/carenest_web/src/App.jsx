@@ -2,7 +2,6 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import Layout from './components/Layout.jsx';
 import Login from './pages/Login.jsx';
 import { StaffAlerts, StaffFamilies } from './pages/Staff.jsx';
-import CameraWall from './pages/CameraWall.jsx';
 import { AlertDetail } from './pages/AlertDetail.jsx';
 import { StaffBriefing } from './pages/StaffBriefing.jsx';
 import { VoiceSupport } from './pages/VoiceSupport.jsx';
@@ -28,7 +27,6 @@ export default function App() {
         <Route index element={<StaffAlerts />} />
         <Route path="briefing" element={<StaffBriefing />} />
         <Route path="voice-support" element={<VoiceSupport />} />
-        <Route path="cameras" element={<CameraWall />} />
         <Route path="alerts/:id" element={<AlertDetail />} />
         <Route path="families" element={<StaffFamilies />} />
       </Route>

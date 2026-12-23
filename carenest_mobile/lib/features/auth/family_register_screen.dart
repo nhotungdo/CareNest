@@ -640,7 +640,7 @@ class _FamilyRegisterScreenState extends State<FamilyRegisterScreen> {
                       ),
                       const SizedBox(height: 4),
                       const Text(
-                        'Theo dõi Camera AI, đồng hồ sức khỏe và duyệt dịch vụ cho người thân.',
+                        'Theo dõi đồng hồ sức khỏe AI và đặt dịch vụ chăm sóc cho người thân.',
                         style: AppTextStyles.subtitle,
                       ),
                       const SizedBox(height: 16),
@@ -843,7 +843,7 @@ class _FamilyRegisterScreenState extends State<FamilyRegisterScreen> {
                           ),
                           const SizedBox(height: 12),
                           const AuthFieldLabel(
-                            'Địa chỉ lắp Camera & nhận dịch vụ',
+                            'Địa chỉ nơi ở & nhận dịch vụ',
                           ),
                           const SizedBox(height: 6),
                           TextFormField(

@@ -536,7 +536,7 @@ class _HealthScreenState extends State<HealthScreen> {
                                   SizedBox(width: 8),
                                   Expanded(
                                     child: Text(
-                                      'Tự động báo Staff trực camera khi chỉ số vượt ngưỡng an toàn.',
+                                      'Tự động báo Staff giám sát khi chỉ số vượt ngưỡng an toàn.',
                                       style: TextStyle(
                                         fontSize: 12.5,
                                         fontWeight: FontWeight.w500,

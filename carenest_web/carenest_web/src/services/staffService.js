@@ -71,7 +71,7 @@ export function validateStaffPayload(payload, existingStaffs = [], editingId = n
     throw new ApiError(400, 'Mã Staff là bắt buộc, chỉ gồm chữ, số, gạch ngang hoặc gạch dưới (tối đa 8 ký tự).');
   }
   if (!clusterName || clusterName.length > 120) {
-    throw new ApiError(400, 'Vui lòng nhập cụm Camera/địa bàn (tối đa 120 ký tự).');
+    throw new ApiError(400, 'Vui lòng nhập khu vực/địa bàn phụ trách (tối đa 120 ký tự).');
   }
   if (!skills || skills.length > 255) {
     throw new ApiError(400, 'Vui lòng nhập kỹ năng (tối đa 255 ký tự).');
@@ -103,8 +103,8 @@ export function validateStaffPayload(payload, existingStaffs = [], editingId = n
     letter,
     password,
     shiftPreference,
-    clusterName: clusterName || 'Cụm Camera AI Trung tâm',
-    skills: skills || 'Giám sát Camera AI, Xử lý SOS, Điều phối 115',
+    clusterName: clusterName || 'Trung tâm Giám sát Smartwatch AI',
+    skills: skills || 'Giám sát Smartwatch AI, Xử lý SOS, Điều phối 115',
     maxConcurrentElders,
     notes: String(payload.notes || '').trim(),
     dutyStatus: payload.dutyStatus === 'ONLINE' ? 'ONLINE' : 'OFFLINE',

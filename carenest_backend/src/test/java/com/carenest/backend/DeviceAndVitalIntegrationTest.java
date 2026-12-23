@@ -2,7 +2,6 @@ package com.carenest.backend;
 
 import com.carenest.backend.ai.*;
 import com.carenest.backend.config.SecurityConfig;
-import com.carenest.backend.entity.Camera;
 import com.carenest.backend.entity.DeviceInventory;
 import com.carenest.backend.entity.Elder;
 import com.carenest.backend.entity.EmergencyAlert;
@@ -10,7 +9,6 @@ import com.carenest.backend.entity.Manager;
 import com.carenest.backend.entity.Smartwatch;
 import com.carenest.backend.entity.VitalRecord;
 import com.carenest.backend.enums.AccountStatus;
-import com.carenest.backend.enums.CameraStatus;
 import com.carenest.backend.enums.DeviceInventoryStatus;
 import com.carenest.backend.enums.DeviceInventoryType;
 import com.carenest.backend.enums.UserRole;
@@ -44,7 +42,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         StaffServiceImpl.class, MonitoringShiftServiceImpl.class, ManagerServiceImpl.class, FamilyMemberServiceImpl.class,
         ElderServiceImpl.class, ElderMedicalDocumentStorage.class, MedicalRecordParserService.class,
         MedicalSheetExportService.class, ElderMedicalRecordServiceImpl.class,
-        CameraServiceImpl.class, com.carenest.backend.service.CameraStreamService.class,
         SmartwatchServiceImpl.class, DevicePackageServiceImpl.class, DeviceReturnInspectionServiceImpl.class, VitalRecordServiceImpl.class,
         AlertStreamServiceImpl.class, EmergencyAlertServiceImpl.class, ProblemSolvingServiceImpl.class,
         VerificationTemplateServiceImpl.class, ShiftHandoverServiceImpl.class, VoiceSupportServiceImpl.class,
@@ -85,8 +82,6 @@ class DeviceAndVitalIntegrationTest {
     @MockitoBean ElderMedicalRecordRepository elderMedicalRecords;
     @MockitoBean ElderMedicalAttachmentRepository elderMedicalAttachments;
     @MockitoBean CameraRepository cameras;
-    @MockitoBean com.carenest.backend.service.CameraRecordingService cameraRecordingService;
-    @MockitoBean com.carenest.backend.service.CameraAiVisionService cameraAiVisionService;
     @MockitoBean org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
     @MockitoBean SmartwatchRepository smartwatches;
     @MockitoBean DeviceInventoryRepository deviceInventory;
@@ -120,57 +115,6 @@ class DeviceAndVitalIntegrationTest {
     @MockitoBean DatabaseBackupRepository databaseBackups;
     @MockitoBean GeminiClient geminiClient;
     @MockitoBean GoogleCloudSpeechClient speechClient;
-
-    @Test
-    void managerLinksCameraWithoutLeakingStreamUrlAndRejectsDuplicateSerial() throws Exception {
-        activeManager();
-        var elder = elder();
-        when(elders.existsByIdAndManagedByManager_Id(ELDER_ID, MANAGER_ID)).thenReturn(true);
-        when(elders.findById(ELDER_ID)).thenReturn(Optional.of(elder));
-        when(cameras.existsBySerialNumber("CAM-AI-HN-002")).thenReturn(false);
-        when(cameras.save(any())).thenAnswer(inv -> {
-            Camera cam = inv.getArgument(0);
-            cam.setId(CAMERA_ID);
-            return cam;
-        });
-
-        mvc.perform(post("/api/v1/cameras")
-                        .header("Authorization", bearer(MANAGER_ID, UserRole.MANAGER))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"elderId":"%s","serialNumber":"CAM-AI-HN-002","roomName":"Phòng ngủ","streamRtspOrWebrtcUrl":"webrtc://secret/cam-002"}
-                                """.formatted(ELDER_ID)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.id").value(CAMERA_ID))
-                .andExpect(jsonPath("$.data.serialNumber").value("CAM-AI-HN-002"))
-                .andExpect(jsonPath("$.data.status").value("ONLINE"))
-                .andExpect(jsonPath("$.data.streamRtspOrWebrtcUrl").doesNotExist());
-
-        when(cameras.existsBySerialNumber("CAM-AI-HN-001")).thenReturn(true);
-        mvc.perform(post("/api/v1/cameras")
-                        .header("Authorization", bearer(MANAGER_ID, UserRole.MANAGER))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"elderId":"%s","serialNumber":"CAM-AI-HN-001","roomName":"Phòng khách","streamRtspOrWebrtcUrl":"webrtc://secret/cam-001"}
-                                """.formatted(ELDER_ID)))
-                .andExpect(status().isConflict());
-
-        var existingCam = new Camera();
-        existingCam.setId(CAMERA_ID);
-        existingCam.setElder(elder);
-        existingCam.setSerialNumber("CAM-AI-HN-002");
-        existingCam.setRoomName("Phòng ngủ");
-        existingCam.setStatus(CameraStatus.ONLINE);
-        when(cameras.findById(CAMERA_ID)).thenReturn(Optional.of(existingCam));
-        mvc.perform(patch("/api/v1/cameras/{id}/status", CAMERA_ID)
-                        .header("Authorization", bearer(MANAGER_ID, UserRole.MANAGER))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"status":"MAINTENANCE"}
-                                """))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status").value("MAINTENANCE"));
-    }
 
     @Test
     void managerUpdatesThresholdsAndValidatesBounds() throws Exception {
@@ -289,13 +233,6 @@ class DeviceAndVitalIntegrationTest {
         when(elders.findById(ELDER_ID)).thenReturn(Optional.of(elder));
         when(smartwatches.existsByElder_Id(ELDER_ID)).thenReturn(false);
 
-        var invCam = new DeviceInventory();
-        invCam.setId("inv-cam-1");
-        invCam.setDeviceType(DeviceInventoryType.CAMERA);
-        invCam.setSerialNumber("CAM-AI-007");
-        invCam.setModelName("CareNest Cam Pro 2K");
-        invCam.setInventoryStatus(DeviceInventoryStatus.IN_STOCK);
-
         var invWatch = new DeviceInventory();
         invWatch.setId("inv-watch-1");
         invWatch.setDeviceType(DeviceInventoryType.SMARTWATCH);
@@ -304,20 +241,11 @@ class DeviceAndVitalIntegrationTest {
         invWatch.setInventoryStatus(DeviceInventoryStatus.IN_STOCK);
 
         when(deviceInventory.findAllByOrderByDeviceTypeAscSerialNumberAsc())
-                .thenReturn(java.util.List.of(invCam, invWatch));
-        when(deviceInventory.findByDeviceTypeAndInventoryStatusOrderBySerialNumberAsc(
-                DeviceInventoryType.CAMERA, DeviceInventoryStatus.IN_STOCK))
-                .thenReturn(java.util.List.of(invCam));
+                .thenReturn(java.util.List.of(invWatch));
         when(deviceInventory.findByDeviceTypeAndInventoryStatusOrderBySerialNumberAsc(
                 DeviceInventoryType.SMARTWATCH, DeviceInventoryStatus.IN_STOCK))
                 .thenReturn(java.util.List.of(invWatch));
         when(deviceInventory.save(any())).thenAnswer(inv -> inv.getArgument(0));
-        when(cameras.existsBySerialNumber("CAM-AI-007")).thenReturn(false);
-        when(cameras.save(any())).thenAnswer(inv -> {
-            Camera c = inv.getArgument(0);
-            c.setId(CAMERA_ID);
-            return c;
-        });
         when(smartwatches.existsBySerialNumber("WATCH-AI-014")).thenReturn(false);
         when(smartwatches.save(any())).thenAnswer(inv -> {
             Smartwatch w = inv.getArgument(0);
@@ -328,7 +256,7 @@ class DeviceAndVitalIntegrationTest {
         mvc.perform(get("/api/v1/device-inventory")
                         .header("Authorization", bearer(MANAGER_ID, UserRole.MANAGER)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.inStockCameras").value(1))
+                .andExpect(jsonPath("$.data.inStockCameras").value(0))
                 .andExpect(jsonPath("$.data.inStockSmartwatches").value(1));
 
         mvc.perform(get("/api/v1/device-inventory/export")
@@ -339,47 +267,19 @@ class DeviceAndVitalIntegrationTest {
                         .header("Authorization", bearer(MANAGER_ID, UserRole.MANAGER))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"elderId":"%s","cameraCount":1,"includeSmartwatch":true}
+                                {"elderId":"%s","cameraCount":0,"includeSmartwatch":true}
                                 """.formatted(ELDER_ID)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.cameras[0].serialNumber").value("CAM-AI-007"))
                 .andExpect(jsonPath("$.data.smartwatch.serialNumber").value("WATCH-AI-014"));
 
-        var camEntity = new Camera();
-        camEntity.setId(CAMERA_ID);
-        camEntity.setElder(elder);
-        camEntity.setSerialNumber("CAM-AI-007");
         var watchEntity = watch(true);
         watchEntity.setSerialNumber("WATCH-AI-014");
-        when(cameras.findByElder_Id(org.mockito.ArgumentMatchers.eq(ELDER_ID), any()))
-                .thenReturn(new org.springframework.data.domain.PageImpl<>(java.util.List.of(camEntity)));
         when(smartwatches.findByElder_Id(ELDER_ID)).thenReturn(Optional.of(watchEntity));
-        when(deviceInventory.findBySerialNumber("CAM-AI-007")).thenReturn(Optional.of(invCam));
         when(deviceInventory.findBySerialNumber("WATCH-AI-014")).thenReturn(Optional.of(invWatch));
 
         mvc.perform(delete("/api/v1/device-packages/{elderId}", ELDER_ID)
                         .header("Authorization", bearer(MANAGER_ID, UserRole.MANAGER)))
                 .andExpect(status().isOk());
-    }
-
-    @Test
-    void cameraSnapshotRelayWorksForAuthorizedStaffAndFamily() throws Exception {
-        activeManager();
-        when(cameras.findFirstBySerialNumberIgnoreCase("CAM-AI-001")).thenReturn(Optional.empty());
-
-        mvc.perform(post("/api/v1/camera-streams/CAM-AI-001/snapshot")
-                        .header("Authorization", bearer(MANAGER_ID, UserRole.MANAGER))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"imageBase64":"dGVzdC1mcmFtZQ==","publisherPeerId":"pub-1"}
-                                """))
-                .andExpect(status().isOk());
-
-        mvc.perform(get("/api/v1/camera-streams/CAM-AI-001/snapshot")
-                        .header("Authorization", bearer(MANAGER_ID, UserRole.MANAGER)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.active").value(true))
-                .andExpect(jsonPath("$.data.imageBase64").value("dGVzdC1mcmFtZQ=="));
     }
 
     private void activeManager() {

@@ -5,7 +5,6 @@ import 'package:carenest_mobile/core/network/api_client.dart';
 import 'package:carenest_mobile/features/booking/care_booking_screen.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
-import 'package:carenest_mobile/features/camera/camera_screen.dart';
 import 'package:carenest_mobile/features/health/health_screen.dart';
 import 'package:carenest_mobile/features/package/transaction_history_screen.dart';
 import 'package:carenest_mobile/shared/widgets/bottom_nav_bar.dart';
@@ -612,7 +611,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
                                           ),
                                           const SizedBox(height: 4),
                                           const Text(
-                                            'Camera AI phát hiện hụt chân',
+                                            'Đồng hồ AI cảnh báo nhịp tim tăng nhẹ',
                                             style: TextStyle(
                                               fontSize: 15.5,
                                               fontWeight: FontWeight.w700,
@@ -621,7 +620,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
                                           ),
                                           const SizedBox(height: 4),
                                           const Text(
-                                            'Đồng hồ AI đã hỏi thăm và Bà Lan xác nhận ổn. Staff trực camera đã ghi nhận an toàn.',
+                                            'Đồng hồ AI đã hỏi thăm và Bà Lan xác nhận ổn. Staff giám sát đã ghi nhận an toàn.',
                                             style: TextStyle(
                                               fontSize: 13,
                                               color: AppColors.textSecondary,
@@ -632,46 +631,6 @@ class _NotificationScreenState extends State<NotificationScreen> {
                                       ),
                                     ),
                                   ],
-                                ),
-                                const SizedBox(height: 12),
-                                InkWell(
-                                  onTap: () {
-                                    Navigator.of(context).push(
-                                      MaterialPageRoute<void>(
-                                        builder: (_) => CameraScreen(
-                                          elderName: widget.elderName,
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                  borderRadius: BorderRadius.circular(13),
-                                  child: Container(
-                                    height: 42,
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFFEE2E2),
-                                      borderRadius: BorderRadius.circular(13),
-                                    ),
-                                    child: const Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        Icon(
-                                          Icons.videocam_outlined,
-                                          size: 18,
-                                          color: Color(0xFFC82323),
-                                        ),
-                                        SizedBox(width: 6),
-                                        Text(
-                                          'Xem lại Camera AI',
-                                          style: TextStyle(
-                                            fontSize: 13.5,
-                                            fontWeight: FontWeight.w700,
-                                            color: Color(0xFFC82323),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
                                 ),
                               ],
                             ),
@@ -858,7 +817,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
                             badgeText: 'Đã thanh toán',
                             title: '490.000đ · Gói AI Giám sát 24/7',
                             body:
-                                'Bao gồm Camera AI, Đồng hồ AI và đội Staff trực phản ứng khẩn cấp.',
+                                'Bao gồm Đồng hồ AI và đội Staff trực phản ứng khẩn cấp 24/7.',
                           ),
                         ],
                       ],

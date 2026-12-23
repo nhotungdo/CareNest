@@ -233,7 +233,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
                               Text(
                                 _tab == 0
                                     ? 'Đánh giá dịch vụ Người chăm sóc'
-                                    : 'Đánh giá Đồng hồ & Camera AI',
+                                    : 'Đánh giá Đồng hồ AI & Hệ thống',
                                 style: const TextStyle(
                                   fontSize: 16.5,
                                   fontWeight: FontWeight.w700,

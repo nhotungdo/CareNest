@@ -105,8 +105,8 @@ public class ServerMaintenanceServiceImpl implements ServerMaintenanceService {
                         "WEB_PORTAL", "API Gateway & Web Portal", "ONLINE",
                         "JVM Heap " + heapUsedMb + "/" + heapMaxMb + " MB · Uptime " + uptimeSeconds + "s"),
                 new ServerHealthResponse.ModuleHealthItem(
-                        "STREAM_SERVER", "Camera AI Stream Node", "ONLINE",
-                        "Luồng RTSP & phát hiện té ngã hoạt động"),
+                        "SMARTWATCH_PIPELINE", "Smartwatch AI & Vitals Node", "ONLINE",
+                        "Đồng bộ nhịp tim, SpO2, SOS & AI Companion"),
                 new ServerHealthResponse.ModuleHealthItem(
                         "AI_ENGINE", "AI Companion & Speech Pipeline", "ONLINE",
                         "Gemini LLM + Cloud STT/TTS sẵn sàng"),

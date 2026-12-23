@@ -4,10 +4,8 @@ import 'package:flutter/material.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/network/api_client.dart';
-import 'package:carenest_mobile/core/constants/app_text_styles.dart';
 import 'package:carenest_mobile/core/network/carenest_session.dart';
 import 'package:carenest_mobile/core/routes/app_routes.dart';
-import 'package:carenest_mobile/features/camera/camera_screen.dart';
 import 'package:carenest_mobile/features/elder/elder_form_screen.dart';
 import 'package:carenest_mobile/features/elder/elder_profile_model.dart';
 import 'package:carenest_mobile/features/feedback/feedback_screen.dart';
@@ -285,46 +283,6 @@ class _SoloElderDashboardTab extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // 1. Nút mở Camera trực tiếp (đồng bộ bố cục với màn hình Gia đình)
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: AppColors.card,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: AppColors.cardBorder),
-                      ),
-                      child: SizedBox(
-                        height: 50,
-                        child: ElevatedButton.icon(
-                          onPressed: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => CameraScreen(
-                                  elderName: elderName,
-                                  isSoloElder: true,
-                                ),
-                              ),
-                            );
-                          },
-                          icon: const Icon(
-                            Icons.videocam_outlined,
-                            size: 20,
-                          ),
-                          label: const Text('Xem Camera trực tiếp'),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primary,
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            textStyle: AppTextStyles.button,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-
                     // 2. Đồng hồ AI của tôi
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -653,7 +611,7 @@ class _SoloElderDashboardTab extends StatelessWidget {
                           ),
                           const SizedBox(height: 6),
                           const Text(
-                            'Bấm 1 chạm để kết nối ngay với nhân viên trực Camera CareNest hoặc tổng đài cấp cứu y tế.',
+                            'Bấm 1 chạm để kết nối ngay với nhân viên giám sát CareNest hoặc tổng đài cấp cứu y tế.',
                             style: TextStyle(
                               fontSize: 13.5,
                               color: Color(0xFF7F1D1D),
@@ -926,22 +884,6 @@ class _SoloElderProfileTab extends StatelessWidget {
                       ),
                       child: Column(
                         children: [
-                          _SoloMenuTile(
-                            icon: Icons.videocam_outlined,
-                            iconColor: const Color(0xFF15803D),
-                            title: 'Camera AI tại nhà của tôi',
-                            onTap: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => CameraScreen(
-                                    elderName: elderName,
-                                    isSoloElder: true,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                          const Divider(height: 1, color: Color(0x4DBDC9C6)),
                           _SoloMenuTile(
                             icon: Icons.watch_outlined,
                             iconColor: AppColors.primary,

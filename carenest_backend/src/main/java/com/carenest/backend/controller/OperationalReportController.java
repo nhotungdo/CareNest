@@ -57,10 +57,7 @@ public class OperationalReportController {
                 "SELECT COUNT(*) FROM emergency_alerts WHERE alert_status IN ('NEW', 'PROCESSING') AND created_at BETWEEN ? AND ?",
                 tsStart,
                 tsEnd);
-        int cameraStrokeAlerts = queryInt(
-                "SELECT COUNT(*) FROM emergency_alerts WHERE trigger_source = 'CAMERA_STROKE' AND created_at BETWEEN ? AND ?",
-                tsStart,
-                tsEnd);
+        int cameraStrokeAlerts = 0;
         int watchVitalAlerts = queryInt(
                 "SELECT COUNT(*) FROM emergency_alerts WHERE trigger_source = 'WATCH_VITAL_VIOLATION' AND created_at BETWEEN ? AND ?",
                 tsStart,
@@ -83,11 +80,11 @@ public class OperationalReportController {
                 tsStart,
                 tsEnd);
 
-        int camerasOnline = queryInt("SELECT COUNT(*) FROM cameras WHERE status = 'ONLINE'");
-        int camerasTotal = queryInt("SELECT COUNT(*) FROM cameras");
+        int camerasOnline = 0;
+        int camerasTotal = 0;
         int watchesConnected = queryInt("SELECT COUNT(*) FROM smartwatches WHERE is_connected = TRUE");
         int watchesTotal = queryInt("SELECT COUNT(*) FROM smartwatches");
-        int totalRecordings = queryInt("SELECT COUNT(*) FROM camera_recordings");
+        int totalRecordings = 0;
         int totalVitals = queryInt(
                 "SELECT COUNT(*) FROM vital_records WHERE measured_at BETWEEN ? AND ?",
                 tsStart,

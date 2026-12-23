@@ -423,7 +423,7 @@ void main() {
     // 1. Screen 1: Trang chủ Người giám hộ (Figma 78:1804)
     expect(find.text('CareNest · Người giám hộ'), findsOneWidget);
     expect(find.text('Bà Nguyễn Thị Lan'), findsOneWidget);
-    expect(find.text('Xem Camera trực tiếp'), findsOneWidget);
+    expect(find.text('Xem Camera trực tiếp'), findsNothing);
     expect(find.text('Đồng hồ AI của Mẹ'), findsOneWidget);
     expect(find.text('Yêu cầu cần duyệt'), findsOneWidget);
     expect(find.text('Duyệt lịch'), findsOneWidget);
@@ -928,7 +928,7 @@ void main() {
     );
     expect(
       find.byKey(const ValueKey<String>('alert-popup-open-camera')),
-      findsOneWidget,
+      findsNothing,
     );
 
     await tester.tap(find.byKey(const ValueKey<String>('alert-popup-dismiss')));
@@ -987,7 +987,7 @@ void main() {
     expect(find.text('112 bpm'), findsOneWidget);
     expect(find.text('93%'), findsOneWidget);
     expect(find.text('84%'), findsOneWidget);
-    expect(find.text('Phòng khách · CAM-AI-HN-001'), findsOneWidget);
+    expect(find.text('Phòng khách · CAM-AI-HN-001'), findsNothing);
     expect(find.text('Xác minh giọng nói với Đồng hồ'), findsOneWidget);
     expect(find.text('Nhật ký Điều phối Cấp cứu 115 (1)'), findsOneWidget);
     expect(find.text('Tiến trình xử lý của Nhân viên trực (1)'), findsOneWidget);
@@ -995,7 +995,7 @@ void main() {
     expect(find.text('Đã gọi 115'), findsOneWidget);
     expect(
       find.byKey(const ValueKey<String>('incident-detail-open-camera')),
-      findsOneWidget,
+      findsNothing,
     );
     expect(tester.takeException(), isNull);
   });

@@ -21,7 +21,6 @@ import com.carenest.backend.integration.gemini.GeminiClient;
 import com.carenest.backend.integration.googlecloud.GoogleCloudSpeechClient;
 import com.carenest.backend.repository.*;
 import com.carenest.backend.security.*;
-import com.carenest.backend.service.CameraStreamService;
 import com.carenest.backend.service.JobHistoryService.ManagedReview;
 import com.carenest.backend.service.impl.*;
 import java.time.LocalDate;
@@ -68,7 +67,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         StaffServiceImpl.class, MonitoringShiftServiceImpl.class, ManagerServiceImpl.class, FamilyMemberServiceImpl.class,
         ElderServiceImpl.class, ElderMedicalDocumentStorage.class, MedicalRecordParserService.class,
         MedicalSheetExportService.class, ElderMedicalRecordServiceImpl.class,
-        CameraServiceImpl.class, CameraStreamService.class, SmartwatchServiceImpl.class,
+        SmartwatchServiceImpl.class,
         DevicePackageServiceImpl.class, DeviceReturnInspectionServiceImpl.class, VitalRecordServiceImpl.class,
         AlertStreamServiceImpl.class, EmergencyAlertServiceImpl.class, ProblemSolvingServiceImpl.class,
         VerificationTemplateServiceImpl.class, ShiftHandoverServiceImpl.class, VoiceSupportServiceImpl.class,
@@ -123,8 +122,6 @@ class ApiSecurityTest {
     @MockitoBean ElderMedicalRecordRepository elderMedicalRecords;
     @MockitoBean ElderMedicalAttachmentRepository elderMedicalAttachments;
     @MockitoBean CameraRepository cameras;
-    @MockitoBean com.carenest.backend.service.CameraRecordingService cameraRecordingService;
-    @MockitoBean com.carenest.backend.service.CameraAiVisionService cameraAiVisionService;
     @MockitoBean org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
     @MockitoBean SmartwatchRepository smartwatches;
     @MockitoBean VitalRecordRepository vitalRecords;
@@ -198,14 +195,6 @@ class ApiSecurityTest {
                 "/elders/{elderId}/medical-records/{recordId}/file",
                 "/elders/{elderId}/medical-records/{recordId}/sheet",
                 "/elders/medical-records/{recordId}/file",
-                "/cameras", "/cameras/{id}", "/cameras/{id}/status",
-                "/cameras/{id}/monitor-info", "/cameras/serial/{serialNumber}/monitor-info",
-                "/camera-streams/{serialNumber}/snapshot", "/camera-streams/{serialNumber}/frame",
-                "/camera-streams/{serialNumber}/mjpeg",
-                "/camera-streams/{serialNumber}/recordings",
-                "/camera-streams/{serialNumber}/recordings/{recordingId}/video",
-                "/camera-streams/{serialNumber}/ai-analyze",
-                "/camera-streams/alerts/{alertId}/snapshot",
                 "/smartwatches", "/smartwatches/{id}", "/smartwatches/{id}/status", "/smartwatches/{id}/thresholds",
                 "/device-inventory", "/device-inventory/export", "/device-inventory/import", "/device-inventory/{id}",
                 "/device-returns", "/device-returns/{id}/inspect", "/device-returns/{id}/refund",
@@ -531,11 +520,11 @@ class ApiSecurityTest {
                 .andExpect(status().isForbidden());
         var otherElder = new Elder();
         otherElder.setId(ELDER_ID);
-        var otherCamera = new Camera();
-        otherCamera.setId(ELDER_ID);
-        otherCamera.setElder(otherElder);
-        when(cameras.findById(ELDER_ID)).thenReturn(Optional.of(otherCamera));
-        mvc.perform(get("/api/v1/cameras/{id}", ELDER_ID).header("Authorization", bearer()))
+        var otherWatch = new Smartwatch();
+        otherWatch.setId(ELDER_ID);
+        otherWatch.setElder(otherElder);
+        when(smartwatches.findById(ELDER_ID)).thenReturn(Optional.of(otherWatch));
+        mvc.perform(get("/api/v1/smartwatches/{id}", ELDER_ID).header("Authorization", bearer()))
                 .andExpect(status().isForbidden());
     }
 

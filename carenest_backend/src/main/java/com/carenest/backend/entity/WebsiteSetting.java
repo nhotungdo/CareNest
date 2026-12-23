@@ -19,7 +19,7 @@ public class WebsiteSetting {
     private String id;
 
     @Column(name = "site_name", nullable = false, length = 160)
-    private String siteName = "CareNest — Cổng Quản trị & Trực Camera";
+    private String siteName = "CareNest — Cổng Quản trị & Giám sát Smartwatch AI";
 
     @Column(name = "language_tz", nullable = false, length = 60)
     private String languageTz = "Tiếng Việt (UTC+07:00)";
