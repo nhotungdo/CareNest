@@ -22,7 +22,6 @@ import com.carenest.backend.enums.ShiftStatus;
 import com.carenest.backend.enums.UserRole;
 import com.carenest.backend.enums.WorkShift;
 import com.carenest.backend.exception.BadRequestException;
-import com.carenest.backend.repository.CameraRepository;
 import com.carenest.backend.repository.ElderRepository;
 import com.carenest.backend.repository.EmergencyAlertRepository;
 import com.carenest.backend.repository.EmergencyDispatchLogRepository;
@@ -69,7 +68,6 @@ class StaffAttendanceAndAlertResolutionTest {
     @Mock private EmergencyAlertRepository alertRepo;
     @Mock private ElderRepository elderRepo;
     @Mock private StaffRepository staffRepo;
-    @Mock private CameraRepository cameraRepo;
     @Mock private SmartwatchRepository smartwatchRepo;
     @Mock private VitalRecordRepository vitalRepo;
     @Mock private ProblemSolvingRepository psRepo;
@@ -92,7 +90,7 @@ class StaffAttendanceAndAlertResolutionTest {
     @BeforeEach
     void setUp() {
         alertService = new EmergencyAlertServiceImpl(
-                alertRepo, elderRepo, staffRepo, cameraRepo, smartwatchRepo, vitalRepo,
+                alertRepo, elderRepo, staffRepo, smartwatchRepo, vitalRepo,
                 psRepo, templateRepo, dispatchRepo, access, shiftService, streamService, new ObjectMapper());
         attendanceService = new StaffAttendanceServiceImpl(attendanceRepo, staffRepo, shiftRepo);
 
@@ -118,7 +116,6 @@ class StaffAttendanceAndAlertResolutionTest {
         when(elderRepo.findById(ELDER_ID)).thenReturn(Optional.of(elder));
         when(alertRepo.findFirstByElder_IdAndTriggerSourceAndAlertStatusInAndLastTriggeredAtAfterOrderByLastTriggeredAtDesc(
                 eq(ELDER_ID), eq(AlertTriggerSource.WATCH_SOS), any(), any())).thenReturn(Optional.empty());
-        when(cameraRepo.findFirstByElder_Id(ELDER_ID)).thenReturn(Optional.empty());
         when(smartwatchRepo.findByElder_Id(ELDER_ID)).thenReturn(Optional.empty());
         when(shiftService.findResponsibleStaffForElder(ELDER_ID)).thenReturn(Optional.empty());
         when(alertRepo.save(any(EmergencyAlert.class))).thenAnswer(inv -> {
@@ -181,7 +178,6 @@ class StaffAttendanceAndAlertResolutionTest {
         assertThat(lock.getActionTaken()).isEqualTo(ProblemSolvingAction.DANGEROUS_CONFIRMED);
 
         when(psRepo.findByAlert_IdOrderBySolvedAtDesc(ALERT_ID)).thenReturn(List.of(lock));
-        when(cameraRepo.findFirstByElder_Id(ELDER_ID)).thenReturn(Optional.empty());
         when(smartwatchRepo.findByElder_Id(ELDER_ID)).thenReturn(Optional.empty());
         when(vitalRepo.findFirstByElder_IdOrderByMeasuredAtDesc(ELDER_ID)).thenReturn(Optional.empty());
         when(dispatchRepo.findByAlert_IdOrderByDispatchedAtDesc(ALERT_ID)).thenReturn(List.of());

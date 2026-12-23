@@ -35,7 +35,7 @@ VALUES (
     '0902000222',
     'MORNING',
     'Trung tâm Giám sát Smartwatch AI',
-    'Giám sát Smartwatch AI, Xử lý SOS, Điều phối 115',
+    'Xử lý SOS, Điều phối 115',
     10,
     TRUE,
     'ACTIVE'

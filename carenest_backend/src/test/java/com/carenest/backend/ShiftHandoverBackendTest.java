@@ -2,7 +2,6 @@ package com.carenest.backend;
 
 import com.carenest.backend.config.SecurityConfig;
 import com.carenest.backend.controller.ShiftHandoverController;
-import com.carenest.backend.entity.Camera;
 import com.carenest.backend.entity.Elder;
 import com.carenest.backend.entity.EmergencyAlert;
 import com.carenest.backend.entity.FamilyMember;
@@ -14,7 +13,6 @@ import com.carenest.backend.entity.VitalRecord;
 import com.carenest.backend.enums.AccountStatus;
 import com.carenest.backend.enums.AlertStatus;
 import com.carenest.backend.enums.AlertTriggerSource;
-import com.carenest.backend.enums.CameraStatus;
 import com.carenest.backend.enums.ElderProfileStatus;
 import com.carenest.backend.enums.Gender;
 import com.carenest.backend.enums.HandoverStatus;
@@ -79,7 +77,6 @@ class ShiftHandoverBackendTest {
     @MockitoBean EmergencyAlertRepository alerts;
     @MockitoBean ProblemSolvingRepository problemSolvings;
     @MockitoBean EmergencyDispatchLogRepository dispatchLogs;
-    @MockitoBean CameraRepository cameras;
     @MockitoBean SmartwatchRepository smartwatches;
     @MockitoBean VitalRecordRepository vitalRecords;
 
@@ -136,11 +133,6 @@ class ShiftHandoverBackendTest {
         openAlert.setOccurrenceCount(1);
         openAlert.setLastTriggeredAt(LocalDateTime.now());
 
-        Camera cam = new Camera();
-        cam.setSerialNumber("CAM-AI-HN-001");
-        cam.setRoomName("Phong khach");
-        cam.setStatus(CameraStatus.OFFLINE);
-
         Smartwatch watch = new Smartwatch();
         watch.setBatteryPercent(18);
         watch.setIsConnected(true);
@@ -157,7 +149,6 @@ class ShiftHandoverBackendTest {
                 .thenReturn(List.of());
         when(shifts.findByShiftDateAndShiftStatusNot(any(), any())).thenReturn(List.of());
         when(elders.findAll()).thenReturn(List.of(elder));
-        when(cameras.findFirstByElder_Id(ELDER_ID)).thenReturn(Optional.of(cam));
         when(smartwatches.findByElder_Id(ELDER_ID)).thenReturn(Optional.of(watch));
         when(vitalRecords.findFirstByElder_IdOrderByMeasuredAtDesc(ELDER_ID)).thenReturn(Optional.of(vital));
         when(handovers.findByShiftDateOrderByCreatedAtDesc(today)).thenReturn(List.of());

@@ -55,7 +55,6 @@ class DeviceAndVitalIntegrationTest {
     private static final String MANAGER_ID = "c0000000-0000-0000-0000-000000000001";
     private static final String FAMILY_ID = "d0000000-0000-0000-0000-000000000001";
     private static final String ELDER_ID = "e0000000-0000-0000-0000-000000000001";
-    private static final String CAMERA_ID = "f0000000-0000-0000-0000-000000000001";
     private static final String WATCH_ID = "10000000-0000-0000-0000-000000000001";
 
     @Autowired MockMvc mvc;
@@ -81,7 +80,6 @@ class DeviceAndVitalIntegrationTest {
     @MockitoBean ElderGuardianRepository elderGuardians;
     @MockitoBean ElderMedicalRecordRepository elderMedicalRecords;
     @MockitoBean ElderMedicalAttachmentRepository elderMedicalAttachments;
-    @MockitoBean CameraRepository cameras;
     @MockitoBean org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
     @MockitoBean SmartwatchRepository smartwatches;
     @MockitoBean DeviceInventoryRepository deviceInventory;

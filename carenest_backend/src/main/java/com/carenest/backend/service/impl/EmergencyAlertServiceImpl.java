@@ -11,7 +11,6 @@ import com.carenest.backend.dto.response.EmergencyDispatchLogResponse;
 import com.carenest.backend.dto.response.PageResponse;
 import com.carenest.backend.dto.response.PendingVerificationResponse;
 import com.carenest.backend.dto.response.ProblemSolvingResponse;
-import com.carenest.backend.entity.Camera;
 import com.carenest.backend.entity.Elder;
 import com.carenest.backend.entity.EmergencyAlert;
 import com.carenest.backend.entity.EmergencyDispatchLog;
@@ -34,7 +33,6 @@ import com.carenest.backend.exception.BadRequestException;
 import com.carenest.backend.exception.ConflictException;
 import com.carenest.backend.exception.ForbiddenException;
 import com.carenest.backend.exception.ResourceNotFoundException;
-import com.carenest.backend.repository.CameraRepository;
 import com.carenest.backend.repository.ElderRepository;
 import com.carenest.backend.repository.EmergencyAlertRepository;
 import com.carenest.backend.repository.EmergencyDispatchLogRepository;
@@ -72,7 +70,6 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
     private final EmergencyAlertRepository repository;
     private final ElderRepository elders;
     private final StaffRepository staffs;
-    private final CameraRepository cameras;
     private final SmartwatchRepository smartwatches;
     private final VitalRecordRepository vitalRecords;
     private final ProblemSolvingRepository problemSolvings;
@@ -154,15 +151,6 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
                 family == null ? null : family.getFullName(),
                 family == null ? null : family.getPhone());
 
-        Camera cam = alert.getCamera() != null
-                ? alert.getCamera()
-                : cameras.findFirstByElder_Id(elder.getId()).orElse(null);
-        var cameraSummary = cam == null ? null : new EmergencyAlertDetailResponse.CameraSummary(
-                cam.getId(),
-                cam.getSerialNumber(),
-                cam.getRoomName(),
-                cam.getStatus() == null ? null : cam.getStatus().name());
-
         Smartwatch watch = alert.getSmartwatch() != null
                 ? alert.getSmartwatch()
                 : smartwatches.findByElder_Id(elder.getId()).orElse(null);
@@ -227,7 +215,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
                 ackStaff == null ? null : ackStaff.getId(),
                 ackStaff == null ? null : ackStaff.getFullName(),
                 elderSummary,
-                cameraSummary,
+                null,
                 vitalSummary,
                 solvingResponses,
                 activeVerification,
@@ -285,7 +273,6 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
         alert.setIsSimulated(Boolean.TRUE.equals(request.isSimulated()));
         alert.setDescription(trimOrNull(request.description()));
 
-        cameras.findFirstByElder_Id(elder.getId()).ifPresent(alert::setCamera);
         smartwatches.findByElder_Id(elder.getId()).ifPresent(alert::setSmartwatch);
         shiftService.findResponsibleStaffForElder(elder.getId()).ifPresent(alert::setAssignedStaff);
 

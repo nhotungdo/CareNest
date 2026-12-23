@@ -8,7 +8,6 @@ import com.carenest.backend.dto.request.CreateStaffRequest;
 import com.carenest.backend.dto.request.DutyStatusRequest;
 import com.carenest.backend.dto.request.ShiftRequest;
 import com.carenest.backend.dto.request.SosTriggerRequest;
-import com.carenest.backend.entity.Camera;
 import com.carenest.backend.entity.Elder;
 import com.carenest.backend.entity.EmergencyAlert;
 import com.carenest.backend.entity.FamilyMember;
@@ -22,7 +21,6 @@ import com.carenest.backend.entity.VitalRecord;
 import com.carenest.backend.enums.AccountStatus;
 import com.carenest.backend.enums.AlertStatus;
 import com.carenest.backend.enums.AlertTriggerSource;
-import com.carenest.backend.enums.CameraStatus;
 import com.carenest.backend.enums.ElderProfileStatus;
 import com.carenest.backend.enums.Gender;
 import com.carenest.backend.enums.ProblemSolvingAction;
@@ -110,7 +108,6 @@ class Iteration1BackendTest {
     @MockitoBean CaregiverRepository caregivers;
     @MockitoBean ElderRepository elders;
     @MockitoBean MonitoringShiftRepository shifts;
-    @MockitoBean CameraRepository cameras;
     @MockitoBean SmartwatchRepository smartwatches;
     @MockitoBean VitalRecordRepository vitalRecords;
     @MockitoBean EmergencyAlertRepository alerts;
@@ -303,7 +300,6 @@ class Iteration1BackendTest {
         MonitoringShift covering = makeShift(SHIFT_ID, staff1, today, WorkShift.AFTERNOON,
                 LocalTime.of(14, 0), LocalTime.of(22, 0), ShiftStatus.ACTIVE, elder1);
         when(shifts.findCoveringElder(eq(ELDER1_ID), any())).thenReturn(List.of(covering));
-        when(cameras.findFirstByElder_Id(ELDER1_ID)).thenReturn(Optional.empty());
         when(smartwatches.findByElder_Id(ELDER1_ID)).thenReturn(Optional.empty());
         when(alerts.findFirstByElder_IdAndTriggerSourceAndAlertStatusInAndLastTriggeredAtAfterOrderByLastTriggeredAtDesc(
                 eq(ELDER1_ID), eq(AlertTriggerSource.WATCH_SOS), any(), any())).thenReturn(Optional.empty());
@@ -344,33 +340,26 @@ class Iteration1BackendTest {
         assertThat(second.deduplicated()).isTrue();
     }
 
-    // --- UC-11: Camera Stroke Auto-Linkage & 120s Deduplication ---
+    // --- UC-11: Alert Auto-Linkage & 120s Deduplication ---
 
     @Test
-    void cameraStrokeAutoLinksCameraStaffAndDeduplicatesWithin120Seconds() {
+    void secondaryAlertSourceAutoLinksStaffAndDeduplicatesWithin120Seconds() {
         LocalDate today = LocalDate.of(2026, 12, 8);
         MonitoringShift covering = makeShift(SHIFT_ID, staff1, today, WorkShift.AFTERNOON,
                 LocalTime.of(14, 0), LocalTime.of(22, 0), ShiftStatus.ACTIVE, elder1);
-        var cam = new com.carenest.backend.entity.Camera();
-        cam.setId("cam-uc11-1");
-        cam.setElder(elder1);
-        cam.setSerialNumber("CAM-AI-001");
-        cam.setRoomName("Phòng khách");
 
         when(shifts.findCoveringElder(eq(ELDER1_ID), any())).thenReturn(List.of(covering));
-        when(cameras.findFirstByElder_Id(ELDER1_ID)).thenReturn(Optional.of(cam));
         when(smartwatches.findByElder_Id(ELDER1_ID)).thenReturn(Optional.empty());
         when(alerts.findFirstByElder_IdAndTriggerSourceAndAlertStatusInAndLastTriggeredAtAfterOrderByLastTriggeredAtDesc(
-                eq(ELDER1_ID), eq(AlertTriggerSource.CAMERA_STROKE), any(), any())).thenReturn(Optional.empty());
+                eq(ELDER1_ID), eq(AlertTriggerSource.NO_RESPONSE), any(), any())).thenReturn(Optional.empty());
         when(problemSolvings.findFirstByAlert_IdOrderBySolvedAtDesc(any())).thenReturn(Optional.empty());
 
         EmergencyAlert stored = new EmergencyAlert();
         when(alerts.save(any(EmergencyAlert.class))).thenAnswer(inv -> {
             EmergencyAlert a = inv.getArgument(0);
-            if (a.getId() == null) a.setId("alert-cam-1");
+            if (a.getId() == null) a.setId("alert-src-1");
             stored.setId(a.getId());
             stored.setElder(a.getElder());
-            stored.setCamera(a.getCamera());
             stored.setTriggerSource(a.getTriggerSource());
             stored.setSeverity(a.getSeverity());
             stored.setAlertStatus(a.getAlertStatus());
@@ -383,46 +372,36 @@ class Iteration1BackendTest {
 
         var staffActor = new CustomUserDetails(STAFF1_ID, staff1.getPhone(), UserRole.STAFF, true, false, null);
         var first = alertService.triggerSos(staffActor, new SosTriggerRequest(
-                ELDER1_ID, AlertTriggerSource.CAMERA_STROKE, true, true, false,
-                "[CAM-AI-001 · Phòng khách] Staff quan sát Camera: Phát hiện té ngã"));
-        assertThat(first.id()).isEqualTo("alert-cam-1");
-        assertThat(first.triggerSource()).isEqualTo(AlertTriggerSource.CAMERA_STROKE);
+                ELDER1_ID, AlertTriggerSource.NO_RESPONSE, true, true, false,
+                "Smartwatch cảnh báo: Không phản hồi xác minh"));
+        assertThat(first.id()).isEqualTo("alert-src-1");
+        assertThat(first.triggerSource()).isEqualTo(AlertTriggerSource.NO_RESPONSE);
         assertThat(first.assignedStaffId()).isEqualTo(STAFF1_ID);
-        assertThat(stored.getCamera()).isSameAs(cam);
         assertThat(first.occurrenceCount()).isEqualTo(1);
         assertThat(first.deduplicated()).isFalse();
 
         when(alerts.findFirstByElder_IdAndTriggerSourceAndAlertStatusInAndLastTriggeredAtAfterOrderByLastTriggeredAtDesc(
-                eq(ELDER1_ID), eq(AlertTriggerSource.CAMERA_STROKE), any(), any())).thenReturn(Optional.of(stored));
+                eq(ELDER1_ID), eq(AlertTriggerSource.NO_RESPONSE), any(), any())).thenReturn(Optional.of(stored));
 
         var second = alertService.triggerSos(staffActor, new SosTriggerRequest(
-                ELDER1_ID, AlertTriggerSource.CAMERA_STROKE, true, true, false, "Repeat Camera Stroke"));
-        assertThat(second.id()).isEqualTo("alert-cam-1");
+                ELDER1_ID, AlertTriggerSource.NO_RESPONSE, true, true, false, "Repeat No Response"));
+        assertThat(second.id()).isEqualTo("alert-src-1");
         assertThat(second.occurrenceCount()).isEqualTo(2);
         assertThat(second.deduplicated()).isTrue();
     }
 
-    // --- UC-16: Alert Detail (No RTSP Secret), Acknowledge Lock & Resolve ---
+    // --- UC-16: Alert Detail, Acknowledge Lock & Resolve ---
 
     @Test
-    void alertDetailOmitsCameraStreamSecretAndAcknowledgePreventsDoubleClaim() throws Exception {
+    void alertDetailAndAcknowledgePreventsDoubleClaim() throws Exception {
         EmergencyAlert alert = new EmergencyAlert();
         alert.setId(ALERT_ID);
         alert.setElder(elder1);
-        alert.setTriggerSource(AlertTriggerSource.CAMERA_STROKE);
+        alert.setTriggerSource(AlertTriggerSource.WATCH_SOS);
         alert.setAlertStatus(AlertStatus.NEW);
         alert.setOccurrenceCount(1);
         alert.setLastTriggeredAt(LocalDateTime.now());
         alert.setAssignedStaff(staff1);
-
-        Camera cam = new Camera();
-        cam.setId("f0000000-0000-0000-0000-000000000001");
-        cam.setElder(elder1);
-        cam.setSerialNumber("CAM-012");
-        cam.setRoomName("Phong khach");
-        cam.setStreamRtspOrWebrtcUrl("rtsp://secret-camera-url/live");
-        cam.setStatus(CameraStatus.ONLINE);
-        alert.setCamera(cam);
 
         Smartwatch watch = new Smartwatch();
         watch.setId("10000000-0000-0000-0000-000000000001");
@@ -443,15 +422,12 @@ class Iteration1BackendTest {
         when(problemSolvings.findByAlert_IdOrderBySolvedAtDesc(ALERT_ID)).thenReturn(List.of());
         when(problemSolvings.findFirstByAlert_IdOrderBySolvedAtDesc(ALERT_ID)).thenReturn(Optional.empty());
 
-        // 1. Alert detail omits secret RTSP URL
-        String detailJson = mvc.perform(get("/api/v1/emergency-alerts/{id}", ALERT_ID)
+        // 1. Alert detail returns elder & watch vital info
+        mvc.perform(get("/api/v1/emergency-alerts/{id}", ALERT_ID)
                         .header("Authorization", bearer(STAFF1_ID, UserRole.STAFF)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.elder.fullName").value("Bac Nguyen Thi Lan"))
-                .andExpect(jsonPath("$.data.camera.serialNumber").value("CAM-012"))
-                .andExpect(jsonPath("$.data.latestVitals.heartRate").value(122))
-                .andReturn().getResponse().getContentAsString();
-        assertThat(detailJson).doesNotContain("rtsp://");
+                .andExpect(jsonPath("$.data.latestVitals.heartRate").value(122));
 
         // 2. Staff 1 acknowledges -> 200 PROCESSING
         ProblemSolving lock = new ProblemSolving();
@@ -501,7 +477,6 @@ class Iteration1BackendTest {
         MonitoringShift covering = makeShift(SHIFT_ID, staff1, today, WorkShift.AFTERNOON,
                 LocalTime.of(14, 0), LocalTime.of(22, 0), ShiftStatus.ACTIVE, elder1);
         when(shifts.findCoveringElder(eq(ELDER1_ID), any())).thenReturn(List.of(covering));
-        when(cameras.findFirstByElder_Id(ELDER1_ID)).thenReturn(Optional.empty());
         when(smartwatches.findByElder_Id(ELDER1_ID)).thenReturn(Optional.empty());
         when(problemSolvings.findFirstByAlert_IdOrderBySolvedAtDesc(any())).thenReturn(Optional.empty());
 

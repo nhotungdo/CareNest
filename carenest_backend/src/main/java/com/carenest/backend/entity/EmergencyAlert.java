@@ -34,10 +34,6 @@ public class EmergencyAlert {
     private Elder elder;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "camera_id", columnDefinition = "CHAR(36)", foreignKey = @ForeignKey(name = "fk_alerts_camera"))
-    private Camera camera;
-
-    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "smartwatch_id", columnDefinition = "CHAR(36)", foreignKey = @ForeignKey(name = "fk_alerts_watch"))
     private Smartwatch smartwatch;
 
