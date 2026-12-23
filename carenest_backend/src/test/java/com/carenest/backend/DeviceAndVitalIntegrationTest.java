@@ -45,11 +45,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         SmartwatchServiceImpl.class, DevicePackageServiceImpl.class, DeviceReturnInspectionServiceImpl.class, VitalRecordServiceImpl.class,
         AlertStreamServiceImpl.class, EmergencyAlertServiceImpl.class, ProblemSolvingServiceImpl.class,
         VerificationTemplateServiceImpl.class, ShiftHandoverServiceImpl.class, VoiceSupportServiceImpl.class,
-        ReminderServiceImpl.class, CaregiverServiceImpl.class, CaregiverProfileServiceImpl.class,
+        CaregiverServiceImpl.class, CaregiverProfileServiceImpl.class,
         CaregiverDocServiceImpl.class,
         ServiceRequestServiceImpl.class, ServerMaintenanceServiceImpl.class, DeviceRequestServiceImpl.class, FeedbackServiceImpl.class,
         CompanionSafetyClassifier.class, FewShotDatasetLoader.class, CompanionResponseGuardrail.class,
-        VoiceCareRequestParser.class, WatchReminderDeliveryService.class,
+        VoiceCareRequestParser.class,
         CompanionServiceImpl.class, AdminAiConfigServiceImpl.class})
 class DeviceAndVitalIntegrationTest {
     private static final String MANAGER_ID = "c0000000-0000-0000-0000-000000000001";
@@ -92,7 +92,6 @@ class DeviceAndVitalIntegrationTest {
     @MockitoBean ProblemSolvingRepository problemSolvings;
     @MockitoBean VerificationQuestionTemplateRepository verificationTemplates;
     @MockitoBean EmergencyDispatchLogRepository dispatchLogs;
-    @MockitoBean ReminderRepository reminders;
     @MockitoBean ServiceRequestRepository serviceRequests;
     @MockitoBean CatalogServiceRepository catalogServices;
     @MockitoBean com.carenest.backend.service.CareBookingService careBookingService;

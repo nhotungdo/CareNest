@@ -4,7 +4,6 @@ import com.carenest.backend.ai.CompanionResponseGuardrail;
 import com.carenest.backend.ai.CompanionSafetyClassifier;
 import com.carenest.backend.ai.FewShotDatasetLoader;
 import com.carenest.backend.ai.VoiceCareRequestParser;
-import com.carenest.backend.dto.request.UpdateCompanionSettingRequest;
 import com.carenest.backend.entity.*;
 import com.carenest.backend.enums.AlertStatus;
 import com.carenest.backend.enums.AlertTriggerSource;
@@ -17,7 +16,6 @@ import com.carenest.backend.repository.*;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.security.UserDataAccess;
 import com.carenest.backend.service.impl.CompanionServiceImpl;
-import com.carenest.backend.service.impl.WatchReminderDeliveryService;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -97,28 +95,17 @@ class CompanionServiceTest {
     }
 
     @Test
-    void updateSettingsIncrementsConfigVersionAndSyncsWatchRoleTitle() {
-        var setting = defaultSetting();
-        var watch = watchFor(ELDER_ID);
-        var elder = new Elder();
-        elder.setId(ELDER_ID);
-        elder.setGender(com.carenest.backend.enums.Gender.FEMALE);
-        when(templates.findById(TEMPLATE_ID)).thenReturn(Optional.of(defaultTemplate()));
+    void watchVoiceReportsThatAutomaticRemindersWereRemoved() {
+        when(sessions.findById(SESSION_ID)).thenReturn(Optional.of(activeSession()));
+        when(settings.findByElderId(ELDER_ID)).thenReturn(Optional.of(defaultSetting()));
         when(voices.findById(VOICE_ID)).thenReturn(Optional.of(defaultVoice()));
-        when(elders.findById(ELDER_ID)).thenReturn(Optional.of(elder));
-        when(settings.findByElderId(ELDER_ID)).thenReturn(Optional.of(setting));
-        when(settings.save(any())).thenAnswer(inv -> inv.getArgument(0));
-        when(smartwatches.findByElder_Id(ELDER_ID)).thenReturn(Optional.of(watch));
+        when(templates.findById(TEMPLATE_ID)).thenReturn(Optional.of(defaultTemplate()));
 
-        var req = new UpdateCompanionSettingRequest(
-                TEMPLATE_ID, VOICE_ID, "Bình An", "Mẹ", "Cháu",
-                new BigDecimal("0.95"), 90, "HIGH", true, "Nhắc uống nước ấm", true);
-        var res = service.updateSettings(familyActor(), ELDER_ID, req);
+        var response = service.processVoiceTurn(familyActor(), SESSION_ID, new byte[0],
+                "Lịch uống thuốc hôm nay của tôi như thế nào", false);
 
-        assertThat(res.configVersion()).isEqualTo(2);
-        assertThat(res.companionName()).isEqualTo("Bình An");
-        assertThat(watch.getCompanionRoleTitle()).isEqualTo("Cháu (Bình An)");
-        verify(smartwatches).save(watch);
+        assertThat(response.replyText()).isEqualTo("CareNest đã ngừng tính năng nhắc thuốc tự động ạ.");
+        verifyNoInteractions(geminiClient);
     }
 
     @Test
@@ -358,7 +345,7 @@ class CompanionServiceTest {
             return req;
         });
 
-        LocalDateTime tomorrow9Am = LocalDateTime.now(WatchReminderDeliveryService.VN_ZONE)
+        LocalDateTime tomorrow9Am = LocalDateTime.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"))
                 .toLocalDate().plusDays(1).atTime(9, 0);
         List<com.carenest.backend.entity.AiConversationTurn> turnHistory = new ArrayList<>();
         when(turns.findBySessionIdOrderByTurnIndexAsc(SESSION_ID)).thenAnswer(inv -> new ArrayList<>(turnHistory));
@@ -443,7 +430,7 @@ class CompanionServiceTest {
         // Turn 2: elder answers "3 giờ, làm 2 tiếng" -> inherits "chiều mai" => 15:00 tomorrow, 120 mins
         var secondTurn = service.processVoiceTurn(
                 familyActor(), SESSION_ID, new byte[0], "3 giờ, làm 2 tiếng", false);
-        LocalDateTime tomorrow3Pm = LocalDateTime.now(WatchReminderDeliveryService.VN_ZONE)
+        LocalDateTime tomorrow3Pm = LocalDateTime.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"))
                 .toLocalDate().plusDays(1).atTime(15, 0);
         assertThat(secondTurn.replyText())
                 .contains("Đã lên lịch thành công");

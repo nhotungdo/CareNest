@@ -7,12 +7,9 @@ import com.carenest.backend.ai.CompanionSafetyClassifier;
 import com.carenest.backend.ai.CompanionSeverity;
 import com.carenest.backend.ai.FewShotDatasetLoader;
 import com.carenest.backend.ai.VoiceCareRequestParser;
-import com.carenest.backend.dto.request.UpdateCompanionSettingRequest;
-import com.carenest.backend.dto.response.CompanionOptionsResponse;
 import com.carenest.backend.dto.response.CompanionSessionResponse;
 import com.carenest.backend.dto.response.CompanionSettingResponse;
 import com.carenest.backend.dto.response.PromptTemplateResponse;
-import com.carenest.backend.dto.response.VoicePreviewResponse;
 import com.carenest.backend.dto.response.VoiceProfileResponse;
 import com.carenest.backend.dto.response.WatchTurnResponse;
 import com.carenest.backend.entity.AiCompanionSession;
@@ -105,83 +102,10 @@ public class CompanionServiceImpl implements CompanionService {
     }
 
     @Override
-    public CompanionOptionsResponse getOptions(CustomUserDetails actor, String elderId) {
-        access.requireElderAccess(actor, elderId);
-        List<PromptTemplateResponse> publishedTemplates = templates.findByStatus("PUBLISHED").stream()
-                .map(CompanionServiceImpl::toTemplateResponse)
-                .toList();
-        List<VoiceProfileResponse> activeVoices = voices.findByIsActiveTrue().stream()
-                .map(CompanionServiceImpl::toVoiceResponse)
-                .toList();
-        return new CompanionOptionsResponse(publishedTemplates, activeVoices);
-    }
-
-    @Override
     @Transactional
     public CompanionSettingResponse getSettings(CustomUserDetails actor, String elderId) {
         access.requireElderAccess(actor, elderId);
         return toSettingResponse(getOrCreateDefaultSetting(elderId, actor));
-    }
-
-    @Override
-    @Transactional
-    public CompanionSettingResponse updateSettings(
-            CustomUserDetails actor, String elderId, UpdateCompanionSettingRequest request) {
-        if (actor.role() != UserRole.FAMILY_MEMBER && actor.role() != UserRole.MANAGER) {
-            throw new ForbiddenException();
-        }
-        access.requireElderAccess(actor, elderId);
-        AiPromptTemplate template = templates.findById(request.promptTemplateId())
-                .orElseThrow(ResourceNotFoundException::new);
-        AiVoiceProfile voice = voices.findById(request.voiceProfileId())
-                .orElseThrow(ResourceNotFoundException::new);
-        Elder elder = elders.findById(elderId).orElseThrow(ResourceNotFoundException::new);
-        String trimmedHonorific = request.elderHonorific().trim();
-        validateHonorificMatchesGender(elder, trimmedHonorific);
-
-        AiCompanionSetting existing = getOrCreateDefaultSetting(elderId, actor);
-        existing.setPromptTemplateId(template.getId());
-        existing.setVoiceProfileId(voice.getId());
-        existing.setCompanionName(request.companionName().trim());
-        existing.setElderHonorific(trimmedHonorific);
-        existing.setAiSelfPronoun(request.aiSelfPronoun().trim());
-        existing.setSpeechRate(request.speechRate());
-        existing.setVolumeLevel(request.volumeLevel());
-        existing.setMicSensitivity(request.micSensitivity());
-        existing.setWakeWordEnabled(request.wakeWordEnabled());
-        existing.setCustomFamilyInstructions(request.customFamilyInstructions() != null
-                ? request.customFamilyInstructions().trim() : null);
-        existing.setAutoEscalateDistress(request.autoEscalateDistress());
-        existing.setConfigVersion(existing.getConfigVersion() + 1);
-        if (actor.role() == UserRole.FAMILY_MEMBER) {
-            existing.setUpdatedByFamilyId(actor.id());
-        }
-        existing.setUpdatedAt(LocalDateTime.now());
-        AiCompanionSetting saved = settings.save(existing);
-
-        smartwatches.findByElder_Id(elderId).ifPresent(watch -> {
-            watch.setCompanionRoleTitle(saved.getAiSelfPronoun() + " (" + saved.getCompanionName() + ")");
-            watch.setLastSyncAt(LocalDateTime.now());
-            smartwatches.save(watch);
-        });
-        return toSettingResponse(saved);
-    }
-
-    @Override
-    @Transactional
-    public VoicePreviewResponse previewVoice(CustomUserDetails actor, String elderId) {
-        if (actor.role() != UserRole.FAMILY_MEMBER && actor.role() != UserRole.MANAGER) {
-            throw new ForbiddenException();
-        }
-        access.requireElderAccess(actor, elderId);
-        AiCompanionSetting setting = getOrCreateDefaultSetting(elderId, actor);
-        AiVoiceProfile voice = voices.findById(setting.getVoiceProfileId())
-                .orElseThrow(ResourceNotFoundException::new);
-        String greeting = setting.getAiSelfPronoun() + " chào " + setting.getElderHonorific()
-                + ", hôm nay " + setting.getElderHonorific() + " thấy trong người thế nào ạ?";
-        String audioBase64 = speechClient.textToSpeechBase64(
-                greeting, voice.getProviderVoiceId(), setting.getSpeechRate().doubleValue());
-        return new VoicePreviewResponse(greeting, audioBase64);
     }
 
     @Override
@@ -254,7 +178,7 @@ public class CompanionServiceImpl implements CompanionService {
                 || (classification.severity() == CompanionSeverity.L3
                         && Boolean.TRUE.equals(setting.getAutoEscalateDistress()));
 
-        LocalDateTime nowVn = LocalDateTime.now(WatchReminderDeliveryService.VN_ZONE);
+        LocalDateTime nowVn = LocalDateTime.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
         VoiceCareRequestParser.ParsedDraftCommand currentBookingCmd = careRequestParser.parse(elderText, nowVn);
         boolean awaitingBookingFollowUp = isAwaitingBookingDetails(priorTurns);
         boolean handleAsBooking = !shouldEscalate && isBookingTurn(
@@ -297,6 +221,8 @@ public class CompanionServiceImpl implements CompanionService {
                     session, setting, priorTurns, awaitingBookingFollowUp, elderText, nowVn);
             replyText = outcome.replyText();
             assistantIntentTag = outcome.intentTag();
+        } else if (classification.intent() == CompanionIntent.NHAC_THUOC) {
+            replyText = "CareNest đã ngừng tính năng nhắc thuốc tự động ạ.";
         } else {
             FewShotDatasetLoader.ReplyStyle replyStyle = buildReplyStyle(setting, voice, session.getElderId());
             Optional<WeatherService.WeatherSnapshot> liveWeather =
@@ -436,21 +362,6 @@ public class CompanionServiceImpl implements CompanionService {
             return true;
         }
         return elder.getGender() == Gender.MALE && FEMALE_HONORIFICS.contains(normalized);
-    }
-
-    /** Validate danh xưng phải phù hợp với giới tính của người cao tuổi trước khi lưu cấu hình AI. */
-    private static void validateHonorificMatchesGender(Elder elder, String honorific) {
-        if (elder == null || elder.getGender() == null) {
-            return;
-        }
-        if (isHonorificMismatched(elder, honorific)) {
-            if (elder.getGender() == Gender.FEMALE) {
-                throw new BadRequestException(
-                        "Danh xưng không phù hợp với giới tính Nữ (gợi ý: Mẹ, Bà, Cô, Bác)");
-            }
-            throw new BadRequestException(
-                    "Danh xưng không phù hợp với giới tính Nam (gợi ý: Bố, Ông, Chú, Bác)");
-        }
     }
 
     private String resolveOwnedSmartwatchId(String elderId, String smartwatchId) {

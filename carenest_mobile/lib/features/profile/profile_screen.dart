@@ -8,7 +8,6 @@ import 'package:carenest_mobile/features/elder/elder_list_screen.dart';
 import 'package:carenest_mobile/features/elder/elder_profile_model.dart';
 import 'package:carenest_mobile/features/feedback/feedback_screen.dart';
 import 'package:carenest_mobile/features/health/health_screen.dart';
-import 'package:carenest_mobile/features/medication/medication_screen.dart';
 import 'package:carenest_mobile/features/notifications/notification_screen.dart';
 import 'package:carenest_mobile/features/package/service_package_screen.dart';
 import 'package:carenest_mobile/features/package/transaction_history_screen.dart';
@@ -395,19 +394,6 @@ class ProfileScreen extends StatelessWidget {
                                   builder: (_) => DraftRequestsScreen(
                                     initialElderId: activeElder?.id,
                                   ),
-                                ),
-                              );
-                            },
-                          ),
-                          const Divider(height: 1, color: Color(0x4DBDC9C6)),
-                          _SimpleMenuRow(
-                            icon: Icons.event_note_outlined,
-                            iconColor: const Color(0xFF7C3AED),
-                            title: 'Lịch AI tự nhắc uống thuốc',
-                            onTap: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => const MedicationScreen(),
                                 ),
                               );
                             },

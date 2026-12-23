@@ -538,7 +538,7 @@ class _QrPaymentScreenState extends State<QrPaymentScreen> {
                   title: receipt.smartwatch!.label,
                   serial: receipt.smartwatch!.serialNumber,
                   deviceId: receipt.smartwatch!.id,
-                  note: 'Đồng bộ nhịp tim, SpO2, nhắc thuốc & SOS cho ${receipt.elderName}',
+                  note: 'Đồng bộ nhịp tim, SpO2 và SOS cho ${receipt.elderName}',
                 ),
             ],
           ),

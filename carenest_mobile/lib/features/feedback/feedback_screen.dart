@@ -82,7 +82,6 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
     final List<String> tagChoices = _tab == 0
         ? const <String>['Đúng giờ', 'Chu đáo', 'Sạch sẽ', 'Thân thiện']
         : const <String>[
-            'Nhắc thuốc chuẩn',
             'Giọng nói rõ',
             'Cảnh báo nhanh',
             'Pin bền',

@@ -247,6 +247,61 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
     );
   }
 
+  InputDecoration _bookingField(String label, IconData icon) {
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: const BorderSide(color: AppColors.inputBorder),
+    );
+    return InputDecoration(
+      labelText: label,
+      prefixIcon: Icon(icon, color: AppColors.primary, size: 21),
+      filled: true,
+      fillColor: AppColors.card,
+      border: border,
+      enabledBorder: border,
+      focusedBorder: border.copyWith(
+        borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+      ),
+    );
+  }
+
+  Widget _costSummary(Map<String, dynamic> service) {
+    Widget line(String label, String value, TextStyle style) => Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 12,
+      runSpacing: 4,
+      children: [
+        Text(label, style: AppTextStyles.inputText),
+        Text(value, style: style),
+      ],
+    );
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.primaryLight,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          line(
+            'Thời lượng',
+            "${service['durationMinutes']} phút",
+            AppTextStyles.inputText.copyWith(fontWeight: FontWeight.w600),
+          ),
+          const Divider(height: 24, color: AppColors.cardBorder),
+          line(
+            'Tổng thanh toán',
+            _formatMoney(service['priceVnd']),
+            AppTextStyles.heading2.copyWith(color: AppColors.primary),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _confirmation(Map<String, dynamic> booking) {
     final service = _service;
     return Form(
@@ -270,10 +325,15 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
             const SizedBox(height: 14),
           ],
           if (_creating) ...[
+            const SizedBox(height: 6),
             DropdownButtonFormField<String>(
               initialValue: _elderId,
               isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Người cao tuổi'),
+              style: AppTextStyles.inputText,
+              decoration: _bookingField(
+                'Người cao tuổi',
+                Icons.person_outline_rounded,
+              ),
               items: [
                 for (final elder in _elders)
                   DropdownMenuItem(
@@ -287,12 +347,16 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
               validator: (value) =>
                   value == null ? 'Chọn người cao tuổi.' : null,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 18),
             DropdownButtonFormField<String>(
               key: ValueKey(_serviceId),
               initialValue: _serviceId,
               isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Dịch vụ'),
+              style: AppTextStyles.inputText,
+              decoration: _bookingField(
+                'Dịch vụ',
+                Icons.volunteer_activism_outlined,
+              ),
               items: [
                 for (final item in _catalog)
                   DropdownMenuItem(
@@ -308,7 +372,7 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
                   : null,
             ),
           ],
-          const SizedBox(height: 12),
+          SizedBox(height: _creating ? 18 : 12),
           TextFormField(
             controller: _address,
             onChanged: (_) {
@@ -318,34 +382,91 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
             readOnly: !_creating,
             maxLength: 500,
             maxLines: 2,
-            decoration: const InputDecoration(labelText: 'Địa chỉ thực hiện'),
+            style: _creating ? AppTextStyles.inputText : null,
+            decoration: _creating
+                ? _bookingField('Địa chỉ thực hiện', Icons.home_outlined)
+                : const InputDecoration(labelText: 'Địa chỉ thực hiện'),
             validator: (value) =>
                 (value ?? '').trim().isEmpty ? 'Nhập địa chỉ thực hiện.' : null,
           ),
           if (_usesDraftHomePoint)
             const Text('Dùng vị trí nhà đã xác nhận.')
           else
-            CareLocationButton(
-              address: _address,
-              point: _servicePoint,
-              onConfirmed: _busy
-                  ? null
-                  : (point) => setState(() => _servicePoint = point),
+            OutlinedButtonTheme(
+              data: _creating
+                  ? OutlinedButtonThemeData(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(46),
+                        foregroundColor: AppColors.primary,
+                        backgroundColor: AppColors.primaryLight,
+                        side: BorderSide.none,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    )
+                  : OutlinedButtonTheme.of(context),
+              child: CareLocationButton(
+                address: _address,
+                point: _servicePoint,
+                onConfirmed: _busy
+                    ? null
+                    : (point) => setState(() => _servicePoint = point),
+              ),
             ),
-          if (_creating)
-            OutlinedButton.icon(
+          if (_creating) ...[
+            const SizedBox(height: 16),
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                backgroundColor: AppColors.card,
+                side: const BorderSide(color: AppColors.inputBorder),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 15,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
               onPressed: _busy ? null : _pickTime,
-              icon: const Icon(Icons.calendar_month_outlined),
-              label: Text(_formatTime(_starts)),
-            )
-          else
+              child: Row(
+                children: [
+                  const Icon(Icons.calendar_month_outlined, size: 21),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        const Text(
+                          'Giờ thực hiện',
+                          style: AppTextStyles.inputText,
+                        ),
+                        Text(_formatTime(_starts)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  const Icon(Icons.chevron_right_rounded, size: 20),
+                ],
+              ),
+            ),
+          ] else
             Text('Giờ thực hiện · ${_formatTime(_starts)}'),
           if (service != null) ...[
-            const SizedBox(height: 12),
-            _card([
-              Text("Thời lượng · ${service['durationMinutes']} phút"),
-              Text('Tổng thanh toán · ${_formatMoney(service['priceVnd'])}'),
-            ]),
+            SizedBox(height: _creating ? 18 : 12),
+            if (_creating)
+              _costSummary(service)
+            else
+              _card([
+                Text("Thời lượng · ${service['durationMinutes']} phút"),
+                Text('Tổng thanh toán · ${_formatMoney(service['priceVnd'])}'),
+              ]),
           ],
           const SizedBox(height: 16),
           if (!_creating && service == null)
@@ -354,6 +475,18 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
             )
           else if (_creating || booking['demoEnabled'] == true)
             FilledButton(
+              style: _creating
+                  ? FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(52),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      textStyle: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    )
+                  : null,
               onPressed: _busy ? null : () => _confirm(booking),
               child: const Text('Xác nhận booking'),
             )

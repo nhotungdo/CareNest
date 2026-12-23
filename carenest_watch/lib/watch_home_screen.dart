@@ -62,16 +62,14 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
   int _autoMeasureIntervalSec = 15;
   int _batteryPercent = 100;
   String _vitalStatus = 'Đang kết nối cảm biến...';
-  Timer? _reminderTimer;
   Timer? _careNoticeTimer;
   Timer? _emergencyVoiceTimer;
   Timer? _autoVitalsTimer;
   bool _isPollingCareNotices = false;
-  Map<String, dynamic>? _activeReminder;
-  final Set<String> _deliveredReminderIds = <String>{};
+  Map<String, dynamic>? _activeCareNotice;
   final Set<String> _spokenCareNoticeIds = <String>{};
 
-  // Đồng bộ phạm vi Tùng (UC-17 & UC-23): ưu tiên âm thanh Mức 1 (ngắt AI/Reminder khi Staff xác minh hoặc nói trực tiếp).
+  // Đồng bộ phạm vi Tùng (UC-17 & UC-23): ưu tiên âm thanh Mức 1 (ngắt AI khi Staff xác minh hoặc nói trực tiếp).
   bool _isEmergencyVoiceActive = false;
   String _emergencyVoiceTitle = '';
   String _emergencyVoiceText = '';
@@ -118,10 +116,6 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
     unawaited(_appBridge.setKeepScreenOn(true));
     unawaited(_loadAutoMeasureConfig());
     _bootstrapWatch();
-    _reminderTimer = Timer.periodic(
-      const Duration(seconds: 15),
-      (_) => unawaited(_pollDueReminders()),
-    );
     _careNoticeTimer = Timer.periodic(
       const Duration(seconds: 5),
       (_) => unawaited(_pollCareRequestRejections()),
@@ -138,14 +132,12 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
       unawaited(_appBridge.setKeepScreenOn(true));
       unawaited(_pollEmergencyVoice());
       unawaited(_pollCareRequestRejections());
-      unawaited(_pollDueReminders());
     }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _reminderTimer?.cancel();
     _careNoticeTimer?.cancel();
     _emergencyVoiceTimer?.cancel();
     _autoVitalsTimer?.cancel();
@@ -240,60 +232,12 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
     }
   }
 
-  Future<void> _pollDueReminders() async {
-    if (!mounted ||
-        _isEmergencyVoiceActive ||
-        _isBusy ||
-        _isListening ||
-        _activeReminder != null) {
-      return;
-    }
-    try {
-      final List<Map<String, dynamic>> due = await _api.getDueReminders();
-      if (!mounted) return;
-      _markConnectionState(true);
-      for (final Map<String, dynamic> item in due) {
-        final String id = (item['id'] ?? '').toString();
-        final bool manual = item['triggeredManually'] == true;
-        if (id.isEmpty || (!manual && _deliveredReminderIds.contains(id))) {
-          continue;
-        }
-        _deliveredReminderIds.add(id);
-        final String prompt = (item['voicePromptText'] as String?) ??
-            (item['reminderTitle'] as String?) ??
-            'Đến giờ uống thuốc rồi ạ.';
-        final String audioB64 = (item['audioBase64'] as String?) ?? '';
-        setState(() {
-          _connected = true;
-          _activeReminder = item;
-        });
-        unawaited(_api.acknowledgeReminder(id).catchError((_) {}));
-        await _audio.playChime('greeting');
-        if (!mounted) return;
-        await _audio.speak(
-          prompt,
-          speechRate: _speechRate,
-          volumeLevel: _volumeLevel,
-          audioBase64: audioB64,
-        );
-        return;
-      }
-      await _pollCareRequestRejections();
-    } catch (_) {
-      _markConnectionState(false);
-    }
-  }
-
   Future<void> _pollCareRequestRejections() async {
     if (_isPollingCareNotices ||
         !mounted ||
         _isEmergencyVoiceActive ||
         _isBusy ||
         _isListening) {
-      return;
-    }
-    if (_activeReminder != null &&
-        _activeReminder!['careRequestRejectionId'] == null) {
       return;
     }
     _isPollingCareNotices = true;
@@ -306,11 +250,6 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
           _isListening) {
         return;
       }
-      if (_activeReminder != null &&
-          _activeReminder!['careRequestRejectionId'] == null) {
-        return;
-      }
-
       String keyOf(Map<String, dynamic> item) =>
           '${item['id'] ?? ''}|${item['noticeType'] ?? ''}';
 
@@ -330,10 +269,10 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
       final String noticeId = (notice['id'] ?? '').toString();
       final String noticeType = (notice['noticeType'] ?? '').toString();
       final String spokenKey = '$noticeId|$noticeType';
-      final String activeKey = _activeReminder != null
-          ? "${_activeReminder!['careRequestRejectionId'] ?? ''}|${_activeReminder!['noticeType'] ?? ''}"
+      final String activeKey = _activeCareNotice != null
+          ? "${_activeCareNotice!['careRequestRejectionId'] ?? ''}|${_activeCareNotice!['noticeType'] ?? ''}"
           : '';
-      if (_activeReminder != null &&
+      if (_activeCareNotice != null &&
           (activeKey == spokenKey || _spokenCareNoticeIds.contains(spokenKey))) {
         return;
       }
@@ -373,11 +312,11 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
       final String audioB64 = (notice['audioBase64'] as String?) ?? '';
 
       setState(() {
-        _activeReminder = {
+        _activeCareNotice = {
           'careRequestRejectionId': noticeId,
           'noticeType': noticeType,
           'noticeBadge': badge,
-          'reminderTitle': title,
+          'noticeTitle': title,
           'voicePromptText': displayPrompt,
         };
         if (hasAssistantNotice && speakText.isNotEmpty) {
@@ -584,7 +523,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
     setState(() {
       _isEmergencyVoiceActive = true;
       _activeVerifyAlertId = alertId;
-      _activeReminder = null;
+      _activeCareNotice = null;
       _emergencyVoiceTitle = 'Staff xác minh 1 lần';
       _emergencyVoiceText = spoken;
     });
@@ -658,7 +597,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
     if (!mounted) return;
     setState(() {
       _isEmergencyVoiceActive = true;
-      _activeReminder = null;
+      _activeCareNotice = null;
       _emergencyVoiceTitle = 'Staff đang nói...';
       _emergencyVoiceText = msgText;
     });
@@ -1405,8 +1344,8 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
       canPop: false,
       onPopInvokedWithResult: (bool didPop, Object? result) {
         if (didPop) return;
-        if (_activeReminder != null) {
-          setState(() => _activeReminder = null);
+        if (_activeCareNotice != null) {
+          setState(() => _activeCareNotice = null);
           return;
         }
         if (_pageIndex > 0) {
@@ -1480,8 +1419,8 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
                         ),
                       ),
                     ),
-                    if (_activeReminder != null)
-                      _buildReminderOverlay(compact, _activeReminder!),
+                    if (_activeCareNotice != null)
+                      _buildCareNoticeOverlay(compact, _activeCareNotice!),
                     if (_isEmergencyVoiceActive)
                       _buildEmergencyVoiceOverlay(compact),
                   ],
@@ -1596,15 +1535,14 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
     );
   }
 
-  Widget _buildReminderOverlay(bool compact, Map<String, dynamic> reminder) {
-    final rejectionId = reminder['careRequestRejectionId'] as String?;
-    final noticeType = reminder['noticeType'] as String?;
+  Widget _buildCareNoticeOverlay(bool compact, Map<String, dynamic> notice) {
+    final rejectionId = notice['careRequestRejectionId'] as String?;
+    final noticeType = notice['noticeType'] as String?;
     final String noticeBadge =
-        (reminder['noticeBadge'] as String?) ?? 'YÊU CẦU CHĂM SÓC';
-    final String time = (reminder['remindTime'] as String?) ?? '';
+        (notice['noticeBadge'] as String?) ?? 'YÊU CẦU CHĂM SÓC';
     final String title =
-        (reminder['reminderTitle'] as String?) ?? 'Nhắc uống thuốc';
-    final String prompt = (reminder['voicePromptText'] as String?) ?? '';
+        (notice['noticeTitle'] as String?) ?? 'Yêu cầu chăm sóc';
+    final String prompt = (notice['voicePromptText'] as String?) ?? '';
 
     return Positioned.fill(
       child: Container(
@@ -1620,17 +1558,13 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Icon(
-                  Icons.alarm_rounded,
+                  Icons.notifications_active_outlined,
                   color: const Color(0xFFFBBF24),
                   size: compact ? 16 : 20,
                 ),
                 const SizedBox(width: 4),
                 Text(
-                  rejectionId != null
-                      ? noticeBadge
-                      : time.isNotEmpty
-                      ? 'NHẮC $time'
-                      : 'NHẮC LỊCH',
+                  noticeBadge,
                   style: TextStyle(
                     color: const Color(0xFFFBBF24),
                     fontWeight: FontWeight.w800,
@@ -1672,7 +1606,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
               ),
             ),
             GestureDetector(
-              key: const ValueKey<String>('watch-reminder-dismiss-button'),
+              key: const ValueKey<String>('watch-care-notice-dismiss-button'),
               onTap: () {
                 unawaited(_audio.stopAudio());
                 if (rejectionId != null) {
@@ -1685,7 +1619,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
                         .catchError((_) {}),
                   );
                 }
-                setState(() => _activeReminder = null);
+                setState(() => _activeCareNotice = null);
               },
               child: Container(
                 padding: EdgeInsets.symmetric(
@@ -1727,7 +1661,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
     await _retryBootstrapSilently();
     if (!mounted) return;
     unawaited(_pollEmergencyVoice());
-    unawaited(_pollDueReminders());
+    unawaited(_pollCareRequestRejections());
   }
 
   /// Hiển thị hộp thoại xác nhận và đăng xuất khỏi đồng hồ, quay về màn hình đăng nhập.
@@ -1769,7 +1703,6 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
     );
     if (confirmed != true || !mounted) return;
 
-    _reminderTimer?.cancel();
     _emergencyVoiceTimer?.cancel();
     _autoVitalsTimer?.cancel();
     await _audio.stopListening();
@@ -1834,7 +1767,6 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
     );
     if (confirmed != true || !mounted) return;
 
-    _reminderTimer?.cancel();
     _careNoticeTimer?.cancel();
     _emergencyVoiceTimer?.cancel();
     _autoVitalsTimer?.cancel();

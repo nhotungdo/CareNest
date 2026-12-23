@@ -59,14 +59,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         DevicePackageServiceImpl.class, DeviceReturnInspectionServiceImpl.class, VitalRecordServiceImpl.class,
         AlertStreamServiceImpl.class, EmergencyAlertServiceImpl.class, ProblemSolvingServiceImpl.class,
         VerificationTemplateServiceImpl.class, ShiftHandoverServiceImpl.class, VoiceSupportServiceImpl.class,
-        ReminderServiceImpl.class, CaregiverServiceImpl.class, CaregiverProfileServiceImpl.class,
+        CaregiverServiceImpl.class, CaregiverProfileServiceImpl.class,
         CaregiverDocServiceImpl.class, ServiceRequestServiceImpl.class, ServerMaintenanceServiceImpl.class, DeviceRequestServiceImpl.class,
         FeedbackServiceImpl.class, CompanionServiceImpl.class, AdminAiConfigServiceImpl.class,
         com.carenest.backend.ai.CompanionResponseGuardrail.class,
         com.carenest.backend.ai.CompanionSafetyClassifier.class,
         com.carenest.backend.ai.FewShotDatasetLoader.class,
-        com.carenest.backend.ai.VoiceCareRequestParser.class,
-        WatchReminderDeliveryService.class})
+        com.carenest.backend.ai.VoiceCareRequestParser.class})
 class ElderMedicalStorageIntegrationTest {
     private static final String FAMILY_A_ID = "10000000-0000-4000-8000-000000000001";
     private static final String FAMILY_B_ID = "10000000-0000-4000-8000-000000000002";
@@ -221,7 +220,6 @@ class ElderMedicalStorageIntegrationTest {
     @MockitoBean WebsiteSettingRepository websiteSettings;
     @MockitoBean SystemUpdateRepository systemUpdates;
     @MockitoBean DatabaseBackupRepository databaseBackups;
-    @MockitoBean ReminderRepository reminders;
     @MockitoBean com.carenest.backend.integration.gemini.GeminiClient geminiClient;
     @MockitoBean com.carenest.backend.integration.googlecloud.GoogleCloudSpeechClient speechClient;
 

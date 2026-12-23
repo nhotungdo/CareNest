@@ -177,12 +177,6 @@ public class CompanionSafetyClassifier {
                     intent, CompanionSeverity.L0,
                     containsAny(text, DECEASED_MARKERS) ? CompanionAction.NONE : CompanionAction.DRAFT_MESSAGE,
                     false, false);
-            case NHAC_THUOC -> new ClassificationResult(
-                    intent, CompanionSeverity.L0,
-                    text.contains("uống rồi") || text.contains("đã uống")
-                            ? CompanionAction.CONFIRM_MEDICATION_TAKEN
-                            : CompanionAction.READ_REMINDER,
-                    false, false);
             case DAT_DICH_VU -> new ClassificationResult(
                     intent, CompanionSeverity.L0,
                     text.contains("hủy") ? CompanionAction.CREATE_CANCEL_DRAFT : CompanionAction.CREATE_BOOKING_DRAFT,

@@ -10,9 +10,7 @@ import 'package:carenest_mobile/features/elder/elder_form_screen.dart';
 import 'package:carenest_mobile/features/elder/elder_profile_model.dart';
 import 'package:carenest_mobile/features/feedback/feedback_screen.dart';
 import 'package:carenest_mobile/features/health/health_screen.dart';
-import 'package:carenest_mobile/features/medication/medication_screen.dart';
 import 'package:carenest_mobile/features/notifications/notification_screen.dart';
-import 'package:carenest_mobile/features/watch/companion_settings_screen.dart';
 
 /// Giao diện độc lập dành riêng cho Người cao tuổi tự đăng ký sử dụng (Người già cô đơn - không có Family Member):
 /// - Bỏ qua hoàn toàn các thẻ/bước chờ người thân phê duyệt.
@@ -345,44 +343,6 @@ class _SoloElderDashboardTab extends StatelessWidget {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.all(15),
-                      decoration: BoxDecoration(
-                        color: AppColors.card,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: AppColors.cardBorder),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 46,
-                            height: 46,
-                            decoration: BoxDecoration(
-                              color: AppColors.mintBadge,
-                              borderRadius: BorderRadius.circular(15),
-                            ),
-                            child: const Icon(
-                              Icons.graphic_eq_rounded,
-                              color: AppColors.primary,
-                              size: 24,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          const Expanded(
-                            child: Text(
-                              'Trợ lý AI trên đồng hồ đang đồng hành cùng bạn và đã nhắc uống thuốc sáng lúc 08:30.',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                                color: AppColors.textPrimary,
-                                height: 1.4,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
                     const SizedBox(height: 16),
 
                     // 3. Đặt Người chăm sóc trực tiếp (BỎ QUA hoàn toàn bước chờ Gia đình duyệt!)
@@ -448,132 +408,6 @@ class _SoloElderDashboardTab extends StatelessWidget {
                             ),
                           ),
                         ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // 4. Lịch uống thuốc hôm nay của tôi
-                    Container(
-                      padding: const EdgeInsets.all(17),
-                      decoration: BoxDecoration(
-                        color: AppColors.card,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: AppColors.cardBorder),
-                      ),
-                      child: Column(
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Expanded(
-                                child: Text(
-                                  'Lịch uống thuốc của tôi',
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.textPrimary,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              GestureDetector(
-                                onTap: () {
-                                  Navigator.of(context).push(
-                                    MaterialPageRoute<void>(
-                                      builder: (_) => const MedicationScreen(),
-                                    ),
-                                  );
-                                },
-                                child: const Text(
-                                  'Cài đặt lịch',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.primary,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          Container(
-                            padding: const EdgeInsets.all(13),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF1F4F3),
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 44,
-                                  height: 44,
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFEDE9FE),
-                                    borderRadius: BorderRadius.circular(14),
-                                  ),
-                                  child: const Icon(
-                                    Icons.event_note_rounded,
-                                    color: Color(0xFF7C3AED),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                const Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        '18:00 · Uống thuốc huyết áp',
-                                        style: TextStyle(
-                                          fontSize: 14.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: AppColors.textPrimary,
-                                        ),
-                                      ),
-                                      SizedBox(height: 3),
-                                      Text(
-                                        'Đồng hồ AI sẽ tự phát giọng nói nhắc bạn đúng giờ',
-                                        style: TextStyle(
-                                          fontSize: 12.5,
-                                          color: AppColors.textSecondary,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // 5. Cài đặt AI Bạn đồng hành (đồng bộ với màn hình Gia đình)
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 13,
-                          ),
-                        ),
-                        onPressed: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => const CompanionSettingsScreen(),
-                            ),
-                          );
-                        },
-                        icon: const Icon(Icons.tune_rounded, size: 18),
-                        label: const Text(
-                          'Cài đặt AI Bạn đồng hành',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
                       ),
                     ),
                     const SizedBox(height: 16),
@@ -913,19 +747,6 @@ class _SoloElderProfileTab extends StatelessWidget {
                       ),
                       child: Column(
                         children: [
-                          _SoloMenuTile(
-                            icon: Icons.medication_outlined,
-                            iconColor: const Color(0xFF7C3AED),
-                            title: 'Lịch nhắc uống thuốc của tôi',
-                            onTap: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => const MedicationScreen(),
-                                ),
-                              );
-                            },
-                          ),
-                          const Divider(height: 1, color: Color(0x4DBDC9C6)),
                           _SoloMenuTile(
                             icon: Icons.star_outline_rounded,
                             iconColor: const Color(0xFFD97706),

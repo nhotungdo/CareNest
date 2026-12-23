@@ -428,7 +428,8 @@ void main() {
     expect(find.text('Yêu cầu cần duyệt'), findsOneWidget);
     expect(find.text('Duyệt lịch'), findsOneWidget);
     expect(find.text('Dịch vụ hỗ trợ thêm'), findsNothing);
-    expect(find.text('Lịch AI tự nhắc'), findsOneWidget);
+    expect(find.text('Lịch AI tự nhắc'), findsNothing);
+    expect(find.text('Cài đặt AI Bạn đồng hành'), findsNothing);
 
     // 2. Screen 3: Đặt & Duyệt dịch vụ (Figma 77:569)
     final Finder approveBtn = find.text('Duyệt lịch');
@@ -476,6 +477,8 @@ void main() {
     expect(find.text('Xin chào, Ông Nguyễn Văn Hùng'), findsOneWidget);
     expect(find.text('Cần trợ giúp khẩn cấp 24/7'), findsOneWidget);
     expect(find.text('Đồng hồ AI của tôi'), findsOneWidget);
+    expect(find.text('Lịch uống thuốc của tôi'), findsNothing);
+    expect(find.text('Cài đặt AI Bạn đồng hành'), findsNothing);
     expect(find.text('Dịch vụ chăm sóc tại nhà'), findsOneWidget);
     expect(find.text('Gia đình xác nhận và thanh toán'), findsOneWidget);
 

@@ -99,37 +99,54 @@ class _CaregiverAssignedJobsScreenState
           );
         }
         final offers = caregiverJobItems(snapshot.data, 'offers');
-        final scheduled = caregiverJobItems(snapshot.data, 'scheduled');
+        final scheduled = caregiverJobItems(snapshot.data, 'scheduled')
+          ..sort((a, b) {
+            final first = DateTime.tryParse(a['startsAt']?.toString() ?? '');
+            final second = DateTime.tryParse(b['startsAt']?.toString() ?? '');
+            if (first == null) return second == null ? 0 : 1;
+            if (second == null) return -1;
+            return second.compareTo(first);
+          });
         return RefreshIndicator(
           onRefresh: _reload,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.all(16),
             children: [
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  OutlinedButton.icon(
-                    icon: const Icon(Icons.history),
-                    label: const Text('Lịch sử chăm sóc'),
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => JobHistoryScreen(client: widget.client),
-                      ),
+              Material(
+                color: AppColors.primaryLight,
+                borderRadius: BorderRadius.circular(16),
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  leading: const Icon(Icons.history, color: AppColors.primary),
+                  title: Text(
+                    'Lịch sử chăm sóc',
+                    style: AppTextStyles.inputText.copyWith(
+                      color: AppColors.primary,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                ],
+                  trailing: const Icon(
+                    Icons.arrow_forward_rounded,
+                    size: 20,
+                    color: AppColors.primary,
+                  ),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => JobHistoryScreen(client: widget.client),
+                    ),
+                  ),
+                ),
               ),
-              const SizedBox(height: 16),
-              Text('Lời mời chờ phản hồi', style: AppTextStyles.heading2),
+              const SizedBox(height: 24),
+              _sectionTitle('Lời mời chờ phản hồi', offers.length),
               if (offers.isEmpty)
-                const ListTile(title: Text('Chưa có lời mời')),
+                _empty(Icons.inbox_outlined, 'Chưa có lời mời'),
               for (final job in offers) _tile(job, offer: true),
-              const SizedBox(height: 16),
-              Text('Lịch đã nhận', style: AppTextStyles.heading2),
+              const SizedBox(height: 14),
+              _sectionTitle('Lịch đã nhận', scheduled.length),
               if (scheduled.isEmpty)
-                const ListTile(title: Text('Chưa có ca đã nhận')),
+                _empty(Icons.event_available_outlined, 'Chưa có ca đã nhận'),
               for (final job in scheduled) _tile(job, offer: false),
             ],
           ),
@@ -148,16 +165,79 @@ class _CaregiverAssignedJobsScreenState
     );
   }
 
-  Widget _tile(Map<String, dynamic> job, {required bool offer}) => Card(
+  Widget _sectionTitle(String title, int count) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: Row(
+      children: [
+        Flexible(child: Text(title, style: AppTextStyles.heading2)),
+        const SizedBox(width: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+          decoration: BoxDecoration(
+            color: count == 0 ? AppColors.cardBorder : AppColors.mintBadge,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Text(
+            '$count',
+            style: AppTextStyles.fieldLabel.copyWith(
+              color: count == 0 ? AppColors.textSecondary : AppColors.primary,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _card(Widget child) => Card(
+    margin: const EdgeInsets.only(bottom: 10),
     color: AppColors.card,
     elevation: 0,
+    clipBehavior: Clip.antiAlias,
     shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(16),
       side: const BorderSide(color: AppColors.cardBorder),
     ),
-    child: ListTile(
-      title: Text(_name(job), style: AppTextStyles.fieldLabel),
-      subtitle: Text(_time(job['startsAt']), style: AppTextStyles.caption),
+    child: child,
+  );
+
+  Widget _empty(IconData icon, String message) => _card(
+    Padding(
+      padding: const EdgeInsets.all(20),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(icon, size: 22, color: AppColors.primary),
+          const SizedBox(width: 10),
+          Flexible(child: Text(message, style: AppTextStyles.subtitle)),
+        ],
+      ),
+    ),
+  );
+
+  Widget _tile(Map<String, dynamic> job, {required bool offer}) => _card(
+    ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      horizontalTitleGap: 12,
+      leading: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: offer ? AppColors.primary : AppColors.primaryLight,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Icon(
+          offer ? Icons.mail_outline_rounded : Icons.event_available_rounded,
+          color: offer ? AppColors.card : AppColors.primary,
+          size: 22,
+        ),
+      ),
+      title: Text(
+        _name(job),
+        style: AppTextStyles.inputText.copyWith(fontWeight: FontWeight.w600),
+      ),
+      subtitle: Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Text(_time(job['startsAt']), style: AppTextStyles.subtitle),
+      ),
       trailing: const Icon(Icons.chevron_right, color: AppColors.primary),
       onTap: () => _open(job, offer: offer),
     ),

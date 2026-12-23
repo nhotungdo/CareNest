@@ -1,6 +1,6 @@
 import 'package:carenest_mobile/core/network/api_client.dart';
 
-/// Service gọi API Spring Boot cho M06 - AI Voice Companion (UC-21 & UC-22).
+/// Service gọi API Spring Boot cho M06 - AI Voice Companion (UC-22).
 class WatchCompanionService {
   WatchCompanionService({ApiClient? apiClient})
       : _apiClient = apiClient ?? ApiClient.shared;
@@ -25,40 +25,6 @@ class WatchCompanionService {
       return res['data'] as Map<String, dynamic>;
     }
     return res;
-  }
-
-  Future<Map<String, dynamic>> getCompanionOptions({String? elderId}) async {
-    final String targetElderId = elderId ?? activeElderId;
-    final Map<String, dynamic> res =
-        await _apiClient.get('/companion/elders/$targetElderId/options');
-    return _unwrapData(res);
-  }
-
-  Future<Map<String, dynamic>> getCompanionSettings({String? elderId}) async {
-    final String targetElderId = elderId ?? activeElderId;
-    final Map<String, dynamic> res =
-        await _apiClient.get('/companion/elders/$targetElderId/settings');
-    return _unwrapData(res);
-  }
-
-  Future<Map<String, dynamic>> updateCompanionSettings({
-    String? elderId,
-    required Map<String, dynamic> payload,
-  }) async {
-    final String targetElderId = elderId ?? activeElderId;
-    final Map<String, dynamic> res = await _apiClient.put(
-      '/companion/elders/$targetElderId/settings',
-      body: payload,
-    );
-    return _unwrapData(res);
-  }
-
-  Future<Map<String, dynamic>> previewVoice({String? elderId}) async {
-    final String targetElderId = elderId ?? activeElderId;
-    final Map<String, dynamic> res = await _apiClient.post(
-      '/companion/elders/$targetElderId/settings/preview',
-    );
-    return _unwrapData(res);
   }
 
   Future<Map<String, dynamic>?> getLatestVitalRecord({String? elderId}) async {

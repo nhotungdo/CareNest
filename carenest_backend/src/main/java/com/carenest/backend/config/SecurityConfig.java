@@ -291,34 +291,14 @@ public class SecurityConfig {
                                     "/api/v1/server-maintenances/backups",
                                     "/api/v1/server-maintenances/backups/{id}/restore").hasRole("ADMIN")
                             .requestMatchers(HttpMethod.GET,
-                                    "/api/v1/companion/elders/{elderId}/options",
-                                    "/api/v1/companion/elders/{elderId}/settings",
                                     "/api/v1/companion/elders/{elderId}/sessions",
                                     "/api/v1/watch/companion/bootstrap")
                             .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER")
-                            .requestMatchers(HttpMethod.PUT, "/api/v1/companion/elders/{elderId}/settings")
-                            .hasAnyRole("FAMILY_MEMBER", "MANAGER")
-                            .requestMatchers(HttpMethod.POST, "/api/v1/companion/elders/{elderId}/settings/preview")
-                            .hasAnyRole("FAMILY_MEMBER", "MANAGER")
                             .requestMatchers(HttpMethod.POST,
                                     "/api/v1/watch/companion/sessions",
                                     "/api/v1/watch/companion/sessions/{sessionId}/turns/voice",
                                     "/api/v1/watch/companion/transcribe",
                                     "/api/v1/watch/companion/sessions/{sessionId}/end")
-                            .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER")
-                            .requestMatchers(HttpMethod.GET, "/api/v1/reminders", "/api/v1/reminders/{id}")
-                            .hasAnyRole("FAMILY_MEMBER", "STAFF", "MANAGER")
-                            .requestMatchers(HttpMethod.POST, "/api/v1/reminders", "/api/v1/reminders/{id}/trigger-now")
-                            .hasAnyRole("FAMILY_MEMBER", "MANAGER")
-                            .requestMatchers(HttpMethod.PUT, "/api/v1/reminders/{id}")
-                            .hasAnyRole("FAMILY_MEMBER", "MANAGER")
-                            .requestMatchers(HttpMethod.PATCH, "/api/v1/reminders/{id}/toggle")
-                            .hasAnyRole("FAMILY_MEMBER", "MANAGER")
-                            .requestMatchers(HttpMethod.DELETE, "/api/v1/reminders/{id}")
-                            .hasAnyRole("FAMILY_MEMBER", "MANAGER")
-                            .requestMatchers(HttpMethod.GET, "/api/v1/watch/reminders", "/api/v1/watch/reminders/due")
-                            .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER")
-                            .requestMatchers(HttpMethod.POST, "/api/v1/watch/reminders/{id}/ack")
                             .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER")
                             .requestMatchers("/api/v1/admin/ai/**")
                             .hasRole("ADMIN")

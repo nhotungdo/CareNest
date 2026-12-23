@@ -31,7 +31,7 @@ class CaregiverWorkHome extends StatefulWidget {
 
 class _CaregiverWorkHomeState extends State<CaregiverWorkHome> {
   late Future<List<String>> _jobs = _loadJobs();
-  late Future<String> _workArea = _loadWorkArea();
+  late Future<({String area, String detail})> _workArea = _loadWorkArea();
   int _selectedTab = 0;
   int _offerCount = 0;
   bool _loadingOffers = false;
@@ -74,9 +74,15 @@ class _CaregiverWorkHomeState extends State<CaregiverWorkHome> {
     if (mounted && count != _offerCount) setState(() => _offerCount = count);
   }
 
-  Future<String> _loadWorkArea() async => CaregiverWorkAreaScreen.parseArea(
-    await _client.get(CaregiverWorkAreaScreen.profilePath),
-  );
+  Future<({String area, String detail})> _loadWorkArea() async {
+    final response = await _client.get(CaregiverWorkAreaScreen.profilePath);
+    final data = response['data'];
+    final profile = data is Map<String, dynamic> ? data : response;
+    return (
+      area: CaregiverWorkAreaScreen.parseArea(response),
+      detail: (profile['workAddressDetail'] as String?)?.trim() ?? '',
+    );
+  }
 
   Future<void> _editWorkArea() async {
     final updated = await Navigator.of(context).push<String>(
@@ -86,7 +92,9 @@ class _CaregiverWorkHomeState extends State<CaregiverWorkHome> {
     );
     if (!mounted || updated == null) return;
     setState(() {
-      _workArea = Future.value(updated);
+      _workArea = _loadWorkArea().catchError(
+        (Object _) => (area: updated, detail: ''),
+      );
     });
     ScaffoldMessenger.of(
       context,
@@ -237,19 +245,65 @@ class _CaregiverWorkHomeState extends State<CaregiverWorkHome> {
     );
   }
 
+  Widget _cardHeader(IconData icon, String title, VoidCallback? edit) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(9),
+            decoration: BoxDecoration(
+              color: AppColors.primaryLight,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(icon, color: AppColors.primary, size: 21),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              title,
+              style: AppTextStyles.heading2.copyWith(fontSize: 16),
+            ),
+          ),
+          if (edit != null)
+            TextButton.icon(
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+              ),
+              onPressed: edit,
+              icon: const Icon(Icons.edit_outlined, size: 16),
+              label: const Text('Chỉnh sửa'),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _availabilityCard() {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.primary,
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF08796F), AppColors.primary],
+        ),
         borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'Lịch rảnh',
-            style: AppTextStyles.heading2.copyWith(color: AppColors.card),
+          Row(
+            children: [
+              const Icon(Icons.calendar_month_outlined, color: AppColors.card),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Lịch rảnh',
+                  style: AppTextStyles.heading2.copyWith(color: AppColors.card),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 8),
           const Text(
@@ -271,7 +325,8 @@ class _CaregiverWorkHomeState extends State<CaregiverWorkHome> {
                 builder: (_) => CaregiverAvailabilityScreen(client: _client),
               ),
             ),
-            icon: const Icon(Icons.calendar_month_outlined),
+            iconAlignment: IconAlignment.end,
+            icon: const Icon(Icons.arrow_forward_rounded, size: 19),
             label: const Text('Quản lý lịch rảnh'),
           ),
         ],
@@ -289,20 +344,10 @@ class _CaregiverWorkHomeState extends State<CaregiverWorkHome> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'Loại việc mong muốn',
-                      style: AppTextStyles.heading2,
-                    ),
-                  ),
-                  if (!loading && jobs != null && jobs.isNotEmpty)
-                    TextButton(
-                      onPressed: _editJobs,
-                      child: const Text('Chỉnh sửa'),
-                    ),
-                ],
+              _cardHeader(
+                Icons.work_outline_rounded,
+                'Loại việc mong muốn',
+                !loading && jobs != null && jobs.isNotEmpty ? _editJobs : null,
               ),
               if (loading)
                 const Text('Đang tải loại việc đã lưu…')
@@ -331,7 +376,7 @@ class _CaregiverWorkHomeState extends State<CaregiverWorkHome> {
                     for (final job in jobs)
                       _WorkBadge(
                         label: job,
-                        background: AppColors.mintBadge,
+                        background: AppColors.primaryLight,
                         foreground: AppColors.primary,
                       ),
                   ],
@@ -344,27 +389,18 @@ class _CaregiverWorkHomeState extends State<CaregiverWorkHome> {
   }
 
   Widget _workAreaCard() => _surface(
-    FutureBuilder<String>(
+    FutureBuilder<({String area, String detail})>(
       future: _workArea,
       builder: (context, snapshot) {
-        final area = snapshot.data;
+        final area = snapshot.data?.area;
+        final detail = snapshot.data?.detail ?? '';
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    'Khu vực nhận việc',
-                    style: AppTextStyles.heading2,
-                  ),
-                ),
-                if (area != null)
-                  TextButton(
-                    onPressed: _editWorkArea,
-                    child: const Text('Chỉnh sửa'),
-                  ),
-              ],
+            _cardHeader(
+              Icons.location_on_outlined,
+              'Khu vực nhận việc',
+              area == null ? null : _editWorkArea,
             ),
             if (snapshot.connectionState != ConnectionState.done)
               const Text('Đang tải khu vực nhận việc…')
@@ -376,14 +412,22 @@ class _CaregiverWorkHomeState extends State<CaregiverWorkHome> {
                 icon: const Icon(Icons.refresh),
                 label: const Text('Không tải được khu vực. Thử lại'),
               )
-            else if (area!.isEmpty)
+            else if (area!.isEmpty && detail.isEmpty)
               const Text('Chưa có khu vực nhận việc.')
-            else
-              _WorkBadge(
-                label: area,
-                background: AppColors.mintBadge,
-                foreground: AppColors.primary,
-              ),
+            else ...[
+              if (detail.isNotEmpty) ...[
+                Text(
+                  detail,
+                  style: AppTextStyles.inputText.copyWith(
+                    fontWeight: FontWeight.w500,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 2),
+              ],
+              if (area.isNotEmpty)
+                Text(area, style: AppTextStyles.subtitle),
+            ],
           ],
         );
       },

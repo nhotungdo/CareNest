@@ -20,12 +20,10 @@ import 'package:carenest_mobile/features/health/health_screen.dart';
 import 'package:carenest_mobile/features/home/caregiver_home_screen.dart';
 import 'package:carenest_mobile/features/home/home_screen.dart';
 import 'package:carenest_mobile/features/home/solo_elder_home_screen.dart';
-import 'package:carenest_mobile/features/medication/medication_screen.dart';
 import 'package:carenest_mobile/features/notifications/notification_screen.dart';
 import 'package:carenest_mobile/features/package/service_package_screen.dart';
 import 'package:carenest_mobile/features/package/transaction_history_screen.dart';
 import 'package:carenest_mobile/features/profile/profile_screen.dart';
-import 'package:carenest_mobile/features/watch/companion_settings_screen.dart';
 import 'package:carenest_mobile/features/watch/watch_sos_screen.dart';
 
 /// Định nghĩa tên route và bộ điều hướng tập trung của CareNest.
@@ -48,14 +46,12 @@ abstract final class AppRoutes {
   static const String medicalRecords = '/medical-records';
   static const String health = '/health';
   static const String booking = '/booking';
-  static const String medication = '/medication';
   static const String emergency = '/emergency';
   static const String watchSos = '/watch-sos';
   static const String notifications = '/notifications';
   static const String servicePackage = '/service-package';
   static const String transactionHistory = '/transaction-history';
   static const String profile = '/profile';
-  static const String companionSettings = '/companion-settings';
   static const String caregiverProfile = '/caregiver/profile';
   static const String caregiverRegistrationDocuments =
       '/register/caregiver/documents';
@@ -162,11 +158,6 @@ abstract final class AppRoutes {
           builder: (_) => const DraftRequestsScreen(),
           settings: settings,
         );
-      case medication:
-        return MaterialPageRoute<void>(
-          builder: (_) => const MedicationScreen(),
-          settings: settings,
-        );
       case emergency:
         return MaterialPageRoute<void>(
           builder: (_) => const EmergencyScreen(),
@@ -203,11 +194,6 @@ abstract final class AppRoutes {
       case profile:
         return MaterialPageRoute<void>(
           builder: (_) => const ProfileScreen(),
-          settings: settings,
-        );
-      case companionSettings:
-        return MaterialPageRoute<void>(
-          builder: (_) => const CompanionSettingsScreen(),
           settings: settings,
         );
       default:

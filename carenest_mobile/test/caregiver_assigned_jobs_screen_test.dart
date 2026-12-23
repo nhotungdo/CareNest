@@ -7,12 +7,14 @@ import 'package:carenest_mobile/features/caregiver_work/caregiver_work_home.dart
 
 class _JobsClient extends ApiClient {
   bool declined = false;
+  List<Map<String, dynamic>> scheduled = [];
 
   @override
   Future<Map<String, dynamic>> get(String path) async {
     if (path == '/caregiver-work-settings/me/preferred-jobs') return {};
     if (path == caregiverJobsPath) {
       return {
+        'scheduled': scheduled,
         'offers': [
           if (!declined) {'id': 'offer-1', 'serviceName': 'Dọn dẹp'},
         ],
@@ -45,6 +47,24 @@ class _JobsClient extends ApiClient {
 }
 
 void main() {
+  testWidgets('scheduled jobs show latest date and time first', (tester) async {
+    final client = _JobsClient()
+      ..declined = true
+      ..scheduled = [
+        {'serviceName': 'Ca cũ', 'startsAt': '2026-12-18T19:03:00'},
+        {'serviceName': 'Ca sáng', 'startsAt': '2026-12-23T08:00:00'},
+        {'serviceName': 'Ca tối', 'startsAt': '2026-12-23T19:00:00'},
+      ];
+    addTearDown(client.close);
+    await tester.pumpWidget(
+      MaterialApp(home: CaregiverAssignedJobsScreen(client: client)),
+    );
+    await tester.pumpAndSettle();
+    double top(String name) => tester.getTopLeft(find.text(name)).dy;
+    expect(top('Ca tối'), lessThan(top('Ca sáng')));
+    expect(top('Ca sáng'), lessThan(top('Ca cũ')));
+  });
+
   testWidgets('assigned jobs offer history without a reviews shortcut', (
     tester,
   ) async {
@@ -95,9 +115,7 @@ void main() {
     },
   );
 
-  testWidgets('shows the job badge alongside the profile tab', (
-    tester,
-  ) async {
+  testWidgets('shows the job badge alongside the profile tab', (tester) async {
     final client = _JobsClient();
     addTearDown(client.close);
     await tester.pumpWidget(
