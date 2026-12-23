@@ -98,4 +98,20 @@ abstract final class WatchEmergencyVoiceIntent {
     if (norm.isEmpty) return false;
     return _endVoiceKeywords.any((String k) => norm.contains(k));
   }
+
+  /// So khớp câu nói với danh sách từ khóa SOS/bệnh viện cấu hình động từ Backend (không hardcode).
+  static bool matchesDynamicSosKeyword(
+    String raw,
+    List<String> configuredKeywords,
+  ) {
+    final String normTranscript = normalize(raw);
+    if (normTranscript.isEmpty || configuredKeywords.isEmpty) return false;
+    for (final String keyword in configuredKeywords) {
+      final String normKeyword = normalize(keyword);
+      if (normKeyword.isNotEmpty && normTranscript.contains(normKeyword)) {
+        return true;
+      }
+    }
+    return false;
+  }
 }

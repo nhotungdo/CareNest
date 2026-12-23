@@ -129,8 +129,16 @@ class MapperAndServiceTest {
                 mock(com.carenest.backend.service.MonitoringShiftService.class),
                 mock(com.carenest.backend.service.AlertStreamService.class),
                 access);
-        var res = vitalService.sync(manager, new VitalSyncRequest(WATCH, 128, 91, 82));
+        // 1st YELLOW sample (128 bpm, 91% SpO2): recorded as violated, does not spam alert immediately
+        var yellowRes = vitalService.sync(manager, new VitalSyncRequest(WATCH, 128, 91, 82));
+        assertThat(yellowRes.isViolated()).isTrue();
+        assertThat(yellowRes.triageLevel()).isEqualTo("YELLOW");
+        assertThat(yellowRes.alertTriggered()).isFalse();
+
+        // RED sample (135 bpm, 89% SpO2): triggers alert immediately without waiting
+        var res = vitalService.sync(manager, new VitalSyncRequest(WATCH, 135, 89, 82));
         assertThat(res.isViolated()).isTrue();
+        assertThat(res.triageLevel()).isEqualTo("RED");
         assertThat(res.alertTriggered()).isTrue();
         assertThat(res.emergencyAlertId()).isEqualTo("30000000-0000-0000-0000-000000000001");
 

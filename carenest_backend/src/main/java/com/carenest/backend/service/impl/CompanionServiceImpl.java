@@ -52,7 +52,10 @@ import com.carenest.backend.repository.SmartwatchRepository;
 import com.carenest.backend.repository.VitalRecordRepository;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.security.UserDataAccess;
+import com.carenest.backend.service.AlertStreamService;
 import com.carenest.backend.service.CompanionService;
+import com.carenest.backend.service.HospitalMonitoringConfigService;
+import com.carenest.backend.service.MonitoringShiftService;
 import java.text.NumberFormat;
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -99,6 +102,15 @@ public class CompanionServiceImpl implements CompanionService {
 
     @Autowired(required = false)
     private WeatherService weatherService;
+
+    @Autowired(required = false)
+    private HospitalMonitoringConfigService monitoringConfigService;
+
+    @Autowired(required = false)
+    private MonitoringShiftService monitoringShiftService;
+
+    @Autowired(required = false)
+    private AlertStreamService alertStreamService;
 
     void setWeatherService(WeatherService weatherService) {
         this.weatherService = weatherService;
@@ -245,11 +257,18 @@ public class CompanionServiceImpl implements CompanionService {
         int nextIdx = session.getTurnCount() + 1;
         List<AiConversationTurn> priorTurns = turns.findBySessionIdOrderByTurnIndexAsc(sessionId);
         VitalRecord latestVital = fetchLatestVital(session.getElderId());
+        var elderMonitoringCfg = monitoringConfigService != null
+                ? monitoringConfigService.resolveElderConfigInternal(session.getElderId())
+                : null;
+        List<String> dynamicKeywords = elderMonitoringCfg != null
+                ? elderMonitoringCfg.effectiveSosKeywords()
+                : List.of();
         CompanionSafetyClassifier.ClassificationResult classification = safetyClassifier.classify(
                 elderText,
                 latestVital == null ? null : latestVital.getHeartRate(),
                 latestVital == null ? null : latestVital.getSpo2(),
-                forceSos);
+                forceSos,
+                dynamicKeywords);
         boolean shouldEscalate = forceSos
                 || (classification.severity() == CompanionSeverity.L3
                         && Boolean.TRUE.equals(setting.getAutoEscalateDistress()));
@@ -282,6 +301,10 @@ public class CompanionServiceImpl implements CompanionService {
                         + " đang ở đây nghe " + setting.getElderHonorific().toLowerCase() + " nói đây. "
                         + setting.getAiSelfPronoun() + " cũng đang báo ngay cho con cháu để gọi cho "
                         + setting.getElderHonorific().toLowerCase() + " nhé.";
+            } else if (elderMonitoringCfg != null
+                    && elderMonitoringCfg.sosAckSpeech() != null
+                    && !elderMonitoringCfg.sosAckSpeech().isBlank()) {
+                replyText = elderMonitoringCfg.sosAckSpeech();
             } else {
                 replyText = setting.getElderHonorific() + " ơi bình tĩnh ngồi yên tại chỗ nhé! "
                         + setting.getAiSelfPronoun()
@@ -911,7 +934,34 @@ public class CompanionServiceImpl implements CompanionService {
         alert.setOccurrenceCount(1);
         alert.setLastTriggeredAt(LocalDateTime.now());
         alert.setDescription(description);
-        return emergencyAlerts.save(alert).getId();
+        if (monitoringShiftService != null) {
+            monitoringShiftService.findResponsibleStaffForElder(elderId)
+                    .or(() -> Optional.ofNullable(elder.getAssignedStaff()))
+                    .ifPresent(alert::setAssignedStaff);
+        }
+        EmergencyAlert saved = emergencyAlerts.save(alert);
+        if (alertStreamService != null) {
+            var assigned = saved.getAssignedStaff();
+            alertStreamService.broadcast("alert.created", new com.carenest.backend.dto.response.EmergencyAlertResponse(
+                    saved.getId(),
+                    elder.getId(),
+                    saved.getTriggerSource(),
+                    saved.getAlertStatus(),
+                    saved.getCreatedAt(),
+                    saved.getSeverity(),
+                    assigned == null ? null : assigned.getId(),
+                    assigned == null ? null : assigned.getFullName(),
+                    null,
+                    null,
+                    saved.getOccurrenceCount(),
+                    saved.getLastTriggeredAt(),
+                    saved.getIsSimulated(),
+                    saved.getDescription(),
+                    elder.getFullName(),
+                    false,
+                    null));
+        }
+        return saved.getId();
     }
 
     static VoiceProfileResponse toVoiceResponse(AiVoiceProfile entity) {

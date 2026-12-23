@@ -177,6 +177,7 @@ class WatchApiClient {
 
   String? _token;
   String? _elderId;
+  String? _cachedSmartwatchId;
   String _elderName = 'Nguyễn Văn An';
   String? _elderPhone;
   Future<bool>? _reloginInFlight;
@@ -186,6 +187,7 @@ class WatchApiClient {
   String get elderId => _elderId ?? fallbackElderId;
   String get elderName => _elderName;
   String? get elderPhone => _elderPhone;
+  String? get cachedSmartwatchId => _cachedSmartwatchId;
 
   /// Khôi phục phiên đăng nhập đồng hồ và URL máy chủ tùy chỉnh đã lưu trên máy.
   Future<bool> restoreSession() async {
@@ -336,25 +338,54 @@ class WatchApiClient {
     return null;
   }
 
-  Future<Map<String, dynamic>?> syncVitalRecord({
-    required int heartRate,
-    required int spo2,
-    int? batteryPercent,
-  }) async {
+  /// Tải cấu hình giám sát động (ngưỡng Đỏ/Vàng, lịch đo, từ khóa bệnh viện) từ Backend.
+  Future<WatchMonitoringConfig> fetchMonitoringConfig() async {
+    await ensurePairedSession();
+    final Map<String, dynamic> res =
+        await _send('GET', '/watch/config?elderId=$elderId');
+    final Map<String, dynamic> data =
+        (res['data'] as Map<String, dynamic>?) ?? <String, dynamic>{};
+    return WatchMonitoringConfig.fromJson(data);
+  }
+
+  /// Lấy và cache smartwatchId để không phải gọi GET /smartwatches lặp lại mỗi lần sync.
+  Future<String?> resolveSmartwatchId({bool forceRefresh = false}) async {
+    if (!forceRefresh &&
+        _cachedSmartwatchId != null &&
+        _cachedSmartwatchId!.isNotEmpty) {
+      return _cachedSmartwatchId;
+    }
     await ensurePairedSession();
     final Map<String, dynamic> watchRes = await _send(
       'GET',
       '/smartwatches?elderId=$elderId&page=0&size=5',
     );
     final dynamic watchPage = watchRes['data'];
-    String? smartwatchId;
     if (watchPage is Map<String, dynamic>) {
       final List<dynamic> items =
           (watchPage['items'] as List<dynamic>?) ?? const <dynamic>[];
       if (items.isNotEmpty && items.first is Map<String, dynamic>) {
-        smartwatchId = (items.first as Map<String, dynamic>)['id']?.toString();
+        final String id =
+            (items.first as Map<String, dynamic>)['id']?.toString() ?? '';
+        if (id.isNotEmpty) {
+          _cachedSmartwatchId = id;
+          return id;
+        }
       }
     }
+    return null;
+  }
+
+  Future<Map<String, dynamic>?> syncVitalRecord({
+    required int heartRate,
+    required int spo2,
+    int? batteryPercent,
+    String? measuredAt,
+    String? clientSampleId,
+    bool? isRecheck,
+  }) async {
+    await ensurePairedSession();
+    final String? smartwatchId = await resolveSmartwatchId();
     if (smartwatchId == null || smartwatchId.isEmpty) {
       return null;
     }
@@ -366,9 +397,32 @@ class WatchApiClient {
         'heartRate': heartRate,
         'spo2': spo2,
         'batteryPercent': ?batteryPercent,
+        'measuredAt': ?measuredAt,
+        'clientSampleId': ?clientSampleId,
+        'isRecheck': ?isRecheck,
       },
     );
     return syncRes['data'] as Map<String, dynamic>?;
+  }
+
+  /// Đẩy lô sinh tồn lên Backend kèm clientSampleId để chống trùng khi gửi lại.
+  Future<Map<String, dynamic>?> syncVitalBatch({
+    required String smartwatchId,
+    required List<Map<String, dynamic>> samples,
+    int? batteryPercent,
+  }) async {
+    if (samples.isEmpty) return null;
+    await ensurePairedSession();
+    final Map<String, dynamic> res = await _send(
+      'POST',
+      '/vital-records/batch',
+      body: <String, dynamic>{
+        'smartwatchId': smartwatchId,
+        'batteryPercent': ?batteryPercent,
+        'samples': samples,
+      },
+    );
+    return res['data'] as Map<String, dynamic>?;
   }
 
   Future<String> startWatchSession({String triggerType = 'MANUAL_PTT'}) async {
@@ -506,19 +560,28 @@ class WatchApiClient {
     return data is Map<String, dynamic> ? data : null;
   }
 
-  /// UC-15: Gửi cảnh báo SOS khẩn cấp bằng giọng nói tới Backend.
-  Future<Map<String, dynamic>> triggerVoiceSos(String spokenText) async {
+  /// UC-15: Gửi cảnh báo SOS khẩn cấp bằng giọng nói hoặc nút bấm trực tiếp tới Backend.
+  Future<Map<String, dynamic>> triggerVoiceSos(
+    String spokenText, {
+    String triggerSource = 'WATCH_SOS',
+    String? clientEventId,
+    String? triggeredAt,
+  }) async {
     await ensurePairedSession();
     final Map<String, dynamic> res = await _send(
       'POST',
       '/emergency-alerts/sos',
       body: <String, dynamic>{
         'elderId': elderId,
-        'triggerSource': 'WATCH_SOS',
+        'triggerSource': triggerSource,
         'isSimulated': false,
         'watchVoiceAsked': false,
         'elderRespondedOnWatch': false,
-        'description': 'Người cao tuổi kêu cứu bằng giọng nói: "$spokenText"',
+        'description': spokenText.trim().isNotEmpty
+            ? spokenText.trim()
+            : 'Người cao tuổi kích hoạt SOS trên đồng hồ',
+        'clientEventId': ?clientEventId,
+        'triggeredAt': ?triggeredAt,
       },
     );
     return (res['data'] as Map<String, dynamic>?) ?? <String, dynamic>{};

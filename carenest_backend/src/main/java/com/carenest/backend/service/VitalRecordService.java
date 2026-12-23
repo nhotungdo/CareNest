@@ -1,7 +1,9 @@
 package com.carenest.backend.service;
 
+import com.carenest.backend.dto.request.VitalBatchSyncRequest;
 import com.carenest.backend.dto.request.VitalSyncRequest;
 import com.carenest.backend.dto.response.PageResponse;
+import com.carenest.backend.dto.response.VitalBatchSyncResponse;
 import com.carenest.backend.dto.response.VitalRecordResponse;
 import com.carenest.backend.dto.response.VitalSyncResponse;
 import com.carenest.backend.security.CustomUserDetails;
@@ -21,4 +23,6 @@ public interface VitalRecordService {
             int size);
 
     VitalSyncResponse sync(CustomUserDetails actor, VitalSyncRequest request);
+
+    VitalBatchSyncResponse syncBatch(CustomUserDetails actor, VitalBatchSyncRequest request);
 }

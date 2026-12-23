@@ -4,7 +4,6 @@ import jakarta.persistence.*;
 import java.time.LocalDateTime;
 import lombok.Getter;
 import lombok.Setter;
-import org.hibernate.annotations.Generated;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UuidGenerator;
 import org.hibernate.type.SqlTypes;
@@ -40,7 +39,13 @@ public class VitalRecord {
     @Column(name = "is_violated", nullable = false)
     private Boolean isViolated = false;
 
-    @Generated
-    @Column(name = "measured_at", nullable = false, insertable = false, updatable = false)
+    @Column(name = "measured_at", nullable = false)
     private LocalDateTime measuredAt;
+
+    @PrePersist
+    void ensureMeasuredAt() {
+        if (measuredAt == null) {
+            measuredAt = LocalDateTime.now();
+        }
+    }
 }

@@ -203,4 +203,22 @@ export const carenestApi = {
 
   getLatestMedicalSheetMetrics: (elderId) =>
     request(`/elders/${encodeURIComponent(elderId)}/medical-records/latest-sheet-metrics`),
+
+  listHospitalConfigs: () =>
+    request('/monitoring-config/hospitals'),
+
+  getHospitalConfig: (hospitalCode) =>
+    request(`/monitoring-config/hospitals/${encodeURIComponent(hospitalCode)}`),
+
+  upsertHospitalConfig: (hospitalCode, payload) =>
+    request(`/monitoring-config/hospitals/${encodeURIComponent(hospitalCode)}`, { method: 'PUT', body: payload }),
+
+  getElderMonitoringConfig: (elderId) =>
+    request(`/monitoring-config/elders/${encodeURIComponent(elderId)}`),
+
+  updateElderMonitoringConfig: (elderId, payload) =>
+    request(`/monitoring-config/elders/${encodeURIComponent(elderId)}`, { method: 'PUT', body: payload }),
+
+  getVitalDigest: (elderId) =>
+    request(`/vital-records/digest?elderId=${encodeURIComponent(elderId)}`),
 };

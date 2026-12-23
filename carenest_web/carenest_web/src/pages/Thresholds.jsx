@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ElderSelectorBar } from '../components/DeviceShared.jsx';
 import { Badge, Button, Icon, PageHead } from '../components/ui.jsx';
+import { carenestApi } from '../data/api.js';
 import { useDeviceScope } from '../data/useDeviceScope.js';
 
 export default function Thresholds({ elderId = '', hideElderSelector = false, isModal = false, onClose = null } = {}) {
@@ -21,6 +22,94 @@ export default function Thresholds({ elderId = '', hideElderSelector = false, is
   const [error, setError] = useState('');
   const [savedBanner, setSavedBanner] = useState('');
   const initializedWatchRef = useRef('');
+
+  const [hospitalCode, setHospitalCode] = useState('DEFAULT');
+  const [hospitalName, setHospitalName] = useState('CareNest Medical Partner');
+  const [shortLabel, setShortLabel] = useState('CareNest');
+  const [wakeKeywordsText, setWakeKeywordsText] = useState('');
+  const [sosAckSpeech, setSosAckSpeech] = useState('');
+  const [measureMode, setMeasureMode] = useState('MILESTONES');
+  const [intervalMinutes, setIntervalMinutes] = useState(30);
+  const [milestonesText, setMilestonesText] = useState('07:00, 12:00, 18:00, 21:00');
+  const [recheckDelaySec, setRecheckDelaySec] = useState(20);
+  const [consecutiveCountToAlert, setConsecutiveCountToAlert] = useState(3);
+  const [consecutiveWindowMinutes, setConsecutiveWindowMinutes] = useState(15);
+  const [alertCooldownMinutes, setAlertCooldownMinutes] = useState(15);
+  const [critMinHr, setCritMinHr] = useState(45);
+  const [critMaxHr, setCritMaxHr] = useState(130);
+  const [critMinSpo2, setCritMinSpo2] = useState(90);
+  const [digestTimesText, setDigestTimesText] = useState('11:30, 20:00');
+  const [quietEnabled, setQuietEnabled] = useState(true);
+  const [quietStart, setQuietStart] = useState('22:00');
+  const [quietEnd, setQuietEnd] = useState('06:30');
+  const [policyMsg, setPolicyMsg] = useState('');
+  const [digestData, setDigestData] = useState(null);
+
+  useEffect(() => {
+    if (!isLive || isModal || !selectedElderId) return;
+    let cancelled = false;
+    Promise.all([
+      carenestApi.getElderMonitoringConfig(selectedElderId).catch(() => null),
+      carenestApi.getVitalDigest(selectedElderId).catch(() => null),
+    ]).then(([cfg, dig]) => {
+      if (cancelled) return;
+      if (cfg) {
+        setHospitalCode(cfg.hospitalCode || 'DEFAULT');
+        setHospitalName(cfg.hospitalName || 'CareNest');
+        setShortLabel(cfg.shortLabel || 'CareNest');
+        setWakeKeywordsText(Array.isArray(cfg.wakeKeywords) ? cfg.wakeKeywords.join(', ') : '');
+        setSosAckSpeech(cfg.sosAckSpeech || '');
+        setMeasureMode(cfg.measureMode || 'MILESTONES');
+        setIntervalMinutes(cfg.intervalMinutes ?? 30);
+        setMilestonesText(Array.isArray(cfg.milestones) ? cfg.milestones.join(', ') : '07:00, 12:00, 18:00, 21:00');
+        setRecheckDelaySec(cfg.recheckDelaySec ?? 20);
+        setConsecutiveCountToAlert(cfg.consecutiveCountToAlert ?? 3);
+        setConsecutiveWindowMinutes(cfg.consecutiveWindowMinutes ?? 15);
+        setAlertCooldownMinutes(cfg.alertCooldownMinutes ?? 15);
+        setCritMinHr(cfg.criticalRange?.minHr ?? 45);
+        setCritMaxHr(cfg.criticalRange?.maxHr ?? 130);
+        setCritMinSpo2(cfg.criticalRange?.minSpo2 ?? 90);
+        setDigestTimesText(Array.isArray(cfg.digestTimes) ? cfg.digestTimes.join(', ') : '11:30, 20:00');
+        setQuietEnabled(cfg.quietHours?.enabled !== false);
+        setQuietStart(cfg.quietHours?.start || '22:00');
+        setQuietEnd(cfg.quietHours?.end || '06:30');
+      }
+      if (dig) setDigestData(dig);
+    });
+    return () => { cancelled = true; };
+  }, [isLive, isModal, selectedElderId]);
+
+  const saveHospitalPolicy = async (e) => {
+    e.preventDefault();
+    setPolicyMsg('');
+    const splitCsv = (s) => String(s || '').split(',').map((x) => x.trim()).filter(Boolean);
+    const code = (hospitalCode || 'DEFAULT').trim().toUpperCase();
+    try {
+      await carenestApi.upsertHospitalConfig(code, {
+        hospitalName: hospitalName.trim() || code,
+        shortLabel: shortLabel.trim() || hospitalName.trim() || code,
+        wakeKeywords: splitCsv(wakeKeywordsText),
+        sosAckSpeech: sosAckSpeech.trim() || undefined,
+        measureMode,
+        intervalMinutes: Number(intervalMinutes),
+        milestones: splitCsv(milestonesText),
+        recheckDelaySec: Number(recheckDelaySec),
+        consecutiveCountToAlert: Number(consecutiveCountToAlert),
+        consecutiveWindowMinutes: Number(consecutiveWindowMinutes),
+        alertCooldownMinutes: Number(alertCooldownMinutes),
+        warningRange: { minHr: null, maxHr: Number(maxHr), minSpo2: Number(critMinSpo2) + 1 },
+        criticalRange: { minHr: Number(critMinHr), maxHr: Number(critMaxHr), minSpo2: Number(critMinSpo2) },
+        digestTimes: splitCsv(digestTimesText),
+        quietHours: { enabled: quietEnabled, start: quietStart, end: quietEnd },
+      });
+      if (selectedElderId) {
+        await carenestApi.updateElderMonitoringConfig(selectedElderId, { hospitalCode: code });
+      }
+      setPolicyMsg(`Đã lưu cấu hình Bệnh viện "${shortLabel || code}" (từ khóa, lịch đo, ngưỡng Đỏ/Vàng, giờ yên tĩnh) & gắn cho bệnh nhân.`);
+    } catch (err) {
+      setPolicyMsg(err?.message || 'Không lưu được cấu hình Bệnh viện.');
+    }
+  };
 
   useEffect(() => {
     if (!activeElder) return undefined;
@@ -261,6 +350,138 @@ export default function Thresholds({ elderId = '', hideElderSelector = false, is
           )}
         </section>
       </div>
+
+      {!isModal && isLive && (
+        <div className="grid-2" style={{ gap: 16, marginTop: 16 }}>
+          <section className="card">
+            <div className="card-head">
+              <h2><Icon name="local_hospital" size={20} />Cấu hình Bệnh viện &amp; Lịch đo (Đa đối tác)</h2>
+              <Badge tone="teal">{hospitalCode}</Badge>
+            </div>
+            <form className="form" style={{ marginTop: 10 }} onSubmit={saveHospitalPolicy}>
+              <div className="grid-3" style={{ gap: 10 }}>
+                <label>
+                  Mã bệnh viện (Code)
+                  <input value={hospitalCode} onChange={(e) => setHospitalCode(e.target.value)} placeholder="VD: BENH_VIEN_A" />
+                </label>
+                <label>
+                  Tên hiển thị đầy đủ
+                  <input value={hospitalName} onChange={(e) => setHospitalName(e.target.value)} />
+                </label>
+                <label>
+                  Nhãn ngắn trên đồng hồ
+                  <input value={shortLabel} onChange={(e) => setShortLabel(e.target.value)} />
+                </label>
+              </div>
+              <label>
+                Từ khóa gọi SOS riêng của Bệnh viện (phân cách dấu phẩy)
+                <input
+                  value={wakeKeywordsText}
+                  onChange={(e) => setWakeKeywordsText(e.target.value)}
+                  placeholder="VD: thu cuc oi, goi thu cuc (để trống nếu dùng mặc định)"
+                />
+              </label>
+              <label>
+                Câu đồng hồ đọc khi nhận SOS
+                <input value={sosAckSpeech} onChange={(e) => setSosAckSpeech(e.target.value)} />
+              </label>
+              <div className="grid-3" style={{ gap: 10 }}>
+                <label>
+                  Chế độ lịch đo
+                  <select value={measureMode} onChange={(e) => setMeasureMode(e.target.value)}>
+                    <option value="MILESTONES">Theo mốc giờ cố định</option>
+                    <option value="INTERVAL">Theo chu kỳ (phút)</option>
+                  </select>
+                </label>
+                {measureMode === 'INTERVAL' ? (
+                  <label>
+                    Chu kỳ đo (phút)
+                    <input type="number" min={1} max={1440} value={intervalMinutes} onChange={(e) => setIntervalMinutes(e.target.value)} />
+                  </label>
+                ) : (
+                  <label>
+                    Các mốc giờ đo
+                    <input value={milestonesText} onChange={(e) => setMilestonesText(e.target.value)} />
+                  </label>
+                )}
+                <label>
+                  Chờ đo lại Vàng (giây)
+                  <input type="number" min={5} max={120} value={recheckDelaySec} onChange={(e) => setRecheckDelaySec(e.target.value)} />
+                </label>
+              </div>
+              <div className="grid-3" style={{ gap: 10 }}>
+                <label>
+                  Số lần Vàng liên tiếp
+                  <input type="number" min={1} max={20} value={consecutiveCountToAlert} onChange={(e) => setConsecutiveCountToAlert(e.target.value)} />
+                </label>
+                <label>
+                  Cửa sổ đếm Vàng (phút)
+                  <input type="number" min={1} max={180} value={consecutiveWindowMinutes} onChange={(e) => setConsecutiveWindowMinutes(e.target.value)} />
+                </label>
+                <label>
+                  Cooldown giữa 2 lần Vàng (phút)
+                  <input type="number" min={1} max={180} value={alertCooldownMinutes} onChange={(e) => setAlertCooldownMinutes(e.target.value)} />
+                </label>
+              </div>
+              <div className="grid-3" style={{ gap: 10 }}>
+                <label>
+                  Đỏ · Nhịp tim thấp (&lt;)
+                  <input type="number" min={25} max={160} value={critMinHr} onChange={(e) => setCritMinHr(e.target.value)} />
+                </label>
+                <label>
+                  Đỏ · Nhịp tim cao (&gt;)
+                  <input type="number" min={70} max={250} value={critMaxHr} onChange={(e) => setCritMaxHr(e.target.value)} />
+                </label>
+                <label>
+                  Đỏ · SpO2 nguy kịch (≤%)
+                  <input type="number" min={60} max={98} value={critMinSpo2} onChange={(e) => setCritMinSpo2(e.target.value)} />
+                </label>
+              </div>
+              <div className="grid-3" style={{ gap: 10 }}>
+                <label>
+                  Giờ gửi bản tin tổng hợp
+                  <input value={digestTimesText} onChange={(e) => setDigestTimesText(e.target.value)} />
+                </label>
+                <label>
+                  Giờ yên tĩnh (từ – đến)
+                  <div className="row tight">
+                    <input value={quietStart} onChange={(e) => setQuietStart(e.target.value)} style={{ width: '50%' }} />
+                    <input value={quietEnd} onChange={(e) => setQuietEnd(e.target.value)} style={{ width: '50%' }} />
+                  </div>
+                </label>
+                <label style={{ justifyContent: 'flex-end' }}>
+                  <span>Bật giờ yên tĩnh</span>
+                  <input type="checkbox" checked={quietEnabled} onChange={(e) => setQuietEnabled(e.target.checked)} style={{ width: 20, height: 20 }} />
+                </label>
+              </div>
+              {policyMsg && <div className="info-box" style={{ fontSize: 13 }}>{policyMsg}</div>}
+              <div className="row right">
+                <Button type="submit" variant="primary" icon="save">Lưu cấu hình Bệnh viện</Button>
+              </div>
+            </form>
+          </section>
+
+          <section className="card">
+            <div className="card-head">
+              <h2><Icon name="summarize" size={20} />Bản tin tổng hợp định kỳ (Digest)</h2>
+              {digestData && <Badge tone={digestData.suppressedByQuietHours ? 'orange' : 'green'}>
+                {digestData.suppressedByQuietHours ? 'Đang giờ yên tĩnh' : `${digestData.sampleCount} mẫu`}
+              </Badge>}
+            </div>
+            {digestData ? (
+              <div className="stack" style={{ gap: 10, marginTop: 10 }}>
+                <div className="info-box" style={{ fontSize: 13.5, lineHeight: 1.5 }}>{digestData.summaryText}</div>
+                <div className="kv"><span>Nhịp tim TB / Min–Max</span><b>{digestData.avgHeartRate ?? '—'} bpm ({digestData.minHeartRate ?? '—'}–{digestData.maxHeartRate ?? '—'})</b></div>
+                <div className="kv"><span>SpO2 TB / Thấp nhất</span><b>{digestData.avgSpo2 ?? '—'}% / {digestData.minSpo2 ?? '—'}%</b></div>
+                <div className="kv"><span>Dao động nhẹ (Vàng) / Nguy kịch (Đỏ)</span><b>{digestData.mildAnomalyCount} / {digestData.criticalAnomalyCount}</b></div>
+                <div className="kv"><span>TB hôm qua (đối chiếu)</span><b>{digestData.previousDayAvgHeartRate ?? '—'} bpm</b></div>
+              </div>
+            ) : (
+              <p className="muted" style={{ marginTop: 10 }}>Chọn bệnh nhân để xem bản tin tổng hợp chỉ số gần nhất.</p>
+            )}
+          </section>
+        </div>
+      )}
 
       {isModal && (
         <div

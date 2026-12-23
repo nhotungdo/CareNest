@@ -5,6 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Rect
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -45,7 +49,9 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
         private const val REQ_RECORD_AUDIO = 2041
     }
 
-    private var keepScreenOnEnabled: Boolean = true
+    private var keepScreenOnEnabled: Boolean = false
+    private var localDb: WatchLocalDatabase? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     private var tts: TextToSpeech? = null
     private var ttsReady: Boolean = false
@@ -71,8 +77,10 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        localDb = WatchLocalDatabase(applicationContext)
         applyKeepScreenOn(keepScreenOnEnabled)
         tts = TextToSpeech(applicationContext, this)
+        registerNetworkFlushCallback()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val decor = window.decorView
             decor.viewTreeObserver.addOnGlobalLayoutListener {
@@ -256,11 +264,106 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
                     }
                     "saveAutoVitalsConfig" -> {
                         val enabled = call.argument<Boolean>("enabled") ?: true
-                        val intervalSeconds = (call.argument<Int>("intervalSeconds") ?: 15).coerceIn(10, 30)
+                        val intervalSeconds = (call.argument<Int>("intervalSeconds") ?: 15).coerceIn(10, 3600)
                         prefs.edit()
                             .putBoolean("autoVitalsEnabled", enabled)
                             .putInt("autoVitalsIntervalSeconds", intervalSeconds)
                             .apply()
+                        result.success(true)
+                    }
+                    "saveMonitoringConfig" -> {
+                        val json = call.argument<String>("configJson") ?: ""
+                        val smartwatchId = call.argument<String>("smartwatchId")
+                        WatchMeasureScheduler.saveMonitoringConfigJson(applicationContext, json, smartwatchId)
+                        WatchMeasureScheduler.scheduleNextRoutineMeasurement(applicationContext)
+                        result.success(true)
+                    }
+                    "loadMonitoringConfig" -> {
+                        result.success(
+                            mapOf(
+                                "configJson" to (WatchMeasureScheduler.loadMonitoringConfigJson(applicationContext) ?: ""),
+                                "smartwatchId" to (WatchMeasureScheduler.loadSmartwatchId(applicationContext) ?: ""),
+                            )
+                        )
+                    }
+                    "enqueueVitalSample" -> {
+                        val db = localDb ?: WatchLocalDatabase(applicationContext).also { localDb = it }
+                        db.enqueueVital(
+                            clientSampleId = call.argument<String>("clientSampleId") ?: "",
+                            smartwatchId = call.argument<String>("smartwatchId") ?: "",
+                            heartRate = call.argument<Int>("heartRate") ?: 0,
+                            spo2 = call.argument<Int>("spo2") ?: 97,
+                            batteryPercent = call.argument<Int>("batteryPercent") ?: 100,
+                            measuredAt = call.argument<String>("measuredAt") ?: "",
+                            severity = call.argument<String>("severity") ?: "GREEN",
+                            isRecheck = call.argument<Boolean>("isRecheck") ?: false,
+                        )
+                        result.success(true)
+                    }
+                    "listPendingVitals" -> {
+                        val db = localDb ?: WatchLocalDatabase(applicationContext).also { localDb = it }
+                        val rows = db.listPendingVitals(100).map { row ->
+                            mapOf(
+                                "clientSampleId" to row.clientSampleId,
+                                "smartwatchId" to row.smartwatchId,
+                                "heartRate" to row.heartRate,
+                                "spo2" to row.spo2,
+                                "batteryPercent" to row.batteryPercent,
+                                "measuredAt" to row.measuredAt,
+                                "severity" to row.severity,
+                                "isRecheck" to row.isRecheck,
+                            )
+                        }
+                        result.success(rows)
+                    }
+                    "markVitalsSynced" -> {
+                        val db = localDb ?: WatchLocalDatabase(applicationContext).also { localDb = it }
+                        val ids = call.argument<List<String>>("clientSampleIds") ?: emptyList()
+                        db.markVitalsSynced(ids)
+                        result.success(true)
+                    }
+                    "enqueueSosEvent" -> {
+                        val db = localDb ?: WatchLocalDatabase(applicationContext).also { localDb = it }
+                        db.enqueueSos(
+                            clientEventId = call.argument<String>("clientEventId") ?: "",
+                            elderId = call.argument<String>("elderId") ?: "",
+                            triggerSource = call.argument<String>("triggerSource") ?: "WATCH_SOS",
+                            description = call.argument<String>("description") ?: "",
+                            triggeredAt = call.argument<String>("triggeredAt") ?: "",
+                        )
+                        WatchMeasureScheduler.scheduleOutboxFlush(applicationContext, 10)
+                        result.success(true)
+                    }
+                    "listPendingSos" -> {
+                        val db = localDb ?: WatchLocalDatabase(applicationContext).also { localDb = it }
+                        val rows = db.listPendingSos(50).map { row ->
+                            mapOf(
+                                "clientEventId" to row.clientEventId,
+                                "elderId" to row.elderId,
+                                "triggerSource" to row.triggerSource,
+                                "description" to row.description,
+                                "triggeredAt" to row.triggeredAt,
+                            )
+                        }
+                        result.success(rows)
+                    }
+                    "markSosSynced" -> {
+                        val db = localDb ?: WatchLocalDatabase(applicationContext).also { localDb = it }
+                        val id = call.argument<String>("clientEventId") ?: ""
+                        db.markSosSynced(id)
+                        result.success(true)
+                    }
+                    "getPendingCounts" -> {
+                        val db = localDb ?: WatchLocalDatabase(applicationContext).also { localDb = it }
+                        result.success(
+                            mapOf(
+                                "pendingVitals" to db.countPendingVitals(),
+                                "pendingSos" to db.countPendingSos(),
+                            )
+                        )
+                    }
+                    "cancelSchedule" -> {
+                        WatchMeasureScheduler.cancelAll(applicationContext)
                         result.success(true)
                     }
                     else -> result.notImplemented()
@@ -791,6 +894,7 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        unregisterNetworkFlushCallback()
         sensorHandler?.cleanup()
         stopAllAudio()
         try {
@@ -799,5 +903,34 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
         } catch (_: Exception) {
         }
         super.onDestroy()
+    }
+
+    private fun registerNetworkFlushCallback() {
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            val req = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    val db = localDb ?: return
+                    if (db.countPendingSos() > 0 || db.countPendingVitals() > 0) {
+                        WatchMeasureScheduler.scheduleOutboxFlush(applicationContext, 3)
+                    }
+                }
+            }
+            networkCallback = cb
+            cm.registerNetworkCallback(req, cb)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun unregisterNetworkFlushCallback() {
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            networkCallback?.let { cm.unregisterNetworkCallback(it) }
+            networkCallback = null
+        } catch (_: Exception) {
+        }
     }
 }

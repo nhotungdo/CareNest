@@ -106,13 +106,20 @@ public class CompanionSafetyClassifier {
             boolean vitalThresholdViolated) {}
 
     public ClassificationResult classify(String utterance, Integer heartRate, Integer spo2, boolean forceSos) {
+        return classify(utterance, heartRate, spo2, forceSos, List.of());
+    }
+
+    public ClassificationResult classify(
+            String utterance, Integer heartRate, Integer spo2, boolean forceSos, List<String> dynamicHospitalKeywords) {
         String text = normalize(utterance);
+        String asciiText = stripAccents(text);
 
         boolean vitalCritical = (heartRate != null && (heartRate < HR_CRITICAL_LOW || heartRate > HR_CRITICAL_HIGH))
                 || (spo2 != null && spo2 <= SPO2_CRITICAL_LOW);
 
         boolean narrative = containsAny(text, NARRATIVE_MARKERS);
         boolean fiction = containsAny(text, FICTION_MARKERS);
+        boolean dynamicWakeMatched = matchesDynamicKeyword(text, asciiText, dynamicHospitalKeywords);
         boolean psychCrisis = !fiction && containsAny(text, L3_PSYCHOLOGICAL_KEYWORDS);
         boolean medicalCrisis = !narrative && (containsAny(text, L3_MEDICAL_KEYWORDS)
                 || WEAK_LIMB.matcher(text).find()
@@ -122,7 +129,7 @@ public class CompanionSafetyClassifier {
                 || STRANGER_AT_DOOR.matcher(text).find()
                 || softCrisis(text));
 
-        if (forceSos || psychCrisis || medicalCrisis || vitalCritical) {
+        if (forceSos || dynamicWakeMatched || psychCrisis || medicalCrisis || vitalCritical) {
             CompanionAction action = psychCrisis ? CompanionAction.URGENT_CALL_FAMILY : CompanionAction.SOS;
             return new ClassificationResult(
                     CompanionIntent.KHAN_CAP, CompanionSeverity.L3, action, psychCrisis, vitalCritical);
@@ -283,5 +290,34 @@ public class CompanionSafetyClassifier {
             }
         }
         return false;
+    }
+
+    private static boolean matchesDynamicKeyword(
+            String normalizedText, String asciiText, List<String> dynamicKeywords) {
+        if (dynamicKeywords == null || dynamicKeywords.isEmpty() || normalizedText.isEmpty()) {
+            return false;
+        }
+        for (String rawKw : dynamicKeywords) {
+            if (rawKw == null || rawKw.isBlank()) {
+                continue;
+            }
+            String normKw = normalize(rawKw);
+            String asciiKw = stripAccents(normKw);
+            if ((!normKw.isEmpty() && normalizedText.contains(normKw))
+                    || (!asciiKw.isEmpty() && asciiText.contains(asciiKw))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static String stripAccents(String input) {
+        if (input == null || input.isEmpty()) {
+            return "";
+        }
+        return Normalizer.normalize(input, Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "")
+                .replace('đ', 'd')
+                .replace('Đ', 'D');
     }
 }

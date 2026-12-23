@@ -102,6 +102,49 @@ class _FakeToggleBackendApiClient extends WatchApiClient {
   final List<String> ackedRejectionIds = <String>[];
   WatchLanDiscoveryResult discoveryResult = const WatchLanDiscoveryResult();
 
+  WatchMonitoringConfig monitoringConfigToReturn = const WatchMonitoringConfig();
+
+  @override
+  Future<WatchMonitoringConfig> fetchMonitoringConfig() async {
+    if (!backendOnline) {
+      throw const WatchApiException(message: 'Backend offline', statusCode: 503);
+    }
+    return monitoringConfigToReturn;
+  }
+
+  @override
+  Future<String?> resolveSmartwatchId({bool forceRefresh = false}) async {
+    if (!backendOnline) return null;
+    return 'watch-fake-1';
+  }
+
+  @override
+  Future<Map<String, dynamic>?> syncVitalRecord({
+    required int heartRate,
+    required int spo2,
+    int? batteryPercent,
+    String? measuredAt,
+    String? clientSampleId,
+    bool? isRecheck,
+  }) async {
+    if (!backendOnline) {
+      throw const WatchApiException(message: 'Backend offline', statusCode: 503);
+    }
+    return <String, dynamic>{'violated': false, 'triageLevel': 'GREEN'};
+  }
+
+  @override
+  Future<Map<String, dynamic>?> syncVitalBatch({
+    required String smartwatchId,
+    required List<Map<String, dynamic>> samples,
+    int? batteryPercent,
+  }) async {
+    if (!backendOnline) {
+      throw const WatchApiException(message: 'Backend offline', statusCode: 503);
+    }
+    return <String, dynamic>{'acceptedCount': samples.length};
+  }
+
   @override
   Future<WatchLanDiscoveryResult> discoverLanServer() async => discoveryResult;
 
@@ -640,7 +683,7 @@ void main() {
     expect(store.savedServerUrl, 'http://192.168.1.88:8080/api/v1');
   });
 
-  testWidgets('Watch keeps screen awake, blocks system back, and requires confirmation to exit',
+  testWidgets('Watch allows screen sleep, blocks system back, and requires confirmation to exit',
       (WidgetTester tester) async {
     final _FakeToggleBackendApiClient api = _FakeToggleBackendApiClient();
     api.backendOnline = true;
@@ -658,7 +701,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(appBridge.keepScreenOn, isTrue);
+    expect(appBridge.keepScreenOn, isFalse);
     expect(appBridge.exitCalls, 0);
 
     // System back at page 0 must not exit
@@ -686,13 +729,9 @@ void main() {
     expect(appBridge.exitCalls, 1);
   });
 
-  testWidgets('Watch auto-measures vitals periodically and cycles 10s-30s interval',
+  testWidgets('Watch loads server monitoring schedule and shows configured milestones on Vitals face',
       (WidgetTester tester) async {
     final _InMemorySessionStore store = _InMemorySessionStore();
-    store.savedVitalsConfig = const WatchAutoVitalsConfig(
-      enabled: true,
-      intervalSeconds: 10,
-    );
     final _FakeToggleBackendApiClient api =
         _FakeToggleBackendApiClient(sessionStore: store);
     api.backendOnline = true;
@@ -711,30 +750,14 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final int afterInitial = sensors.measureCalls;
-    expect(afterInitial, greaterThanOrEqualTo(1));
+    expect(sensors.measureCalls, greaterThanOrEqualTo(1));
 
-    await tester.pump(const Duration(seconds: 10));
-    await tester.pumpAndSettle();
-    expect(sensors.measureCalls, greaterThan(afterInitial));
-
-    // Open Vitals page and cycle interval: 10s -> 15s
     await tester.fling(find.byType(PageView), const Offset(-300, 0), 800);
     await tester.pumpAndSettle();
     await tester.fling(find.byType(PageView), const Offset(-300, 0), 800);
     await tester.pumpAndSettle();
 
-    expect(find.text('Tự đo: 10s'), findsOneWidget);
-    await tester.ensureVisible(
-      find.byKey(const ValueKey<String>('watch-auto-measure-toggle')),
-    );
-    await tester.tap(
-      find.byKey(const ValueKey<String>('watch-auto-measure-toggle')),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('Tự đo: 15s'), findsOneWidget);
-    expect(store.savedVitalsConfig.intervalSeconds, 15);
-    expect(store.savedVitalsConfig.enabled, isTrue);
+    expect(find.byKey(const ValueKey<String>('watch-auto-measure-toggle')), findsOneWidget);
+    expect(find.textContaining('Mốc:'), findsOneWidget);
   });
 }

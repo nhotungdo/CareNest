@@ -18,6 +18,7 @@ import com.carenest.backend.entity.FamilyMember;
 import com.carenest.backend.entity.ProblemSolving;
 import com.carenest.backend.entity.Smartwatch;
 import com.carenest.backend.entity.Staff;
+import com.carenest.backend.entity.SystemConfig;
 import com.carenest.backend.entity.VerificationQuestionTemplate;
 import com.carenest.backend.entity.VitalRecord;
 import com.carenest.backend.enums.AccountStatus;
@@ -39,6 +40,7 @@ import com.carenest.backend.repository.EmergencyDispatchLogRepository;
 import com.carenest.backend.repository.ProblemSolvingRepository;
 import com.carenest.backend.repository.SmartwatchRepository;
 import com.carenest.backend.repository.StaffRepository;
+import com.carenest.backend.repository.SystemConfigRepository;
 import com.carenest.backend.repository.VerificationQuestionTemplateRepository;
 import com.carenest.backend.repository.VitalRecordRepository;
 import com.carenest.backend.security.CustomUserDetails;
@@ -54,6 +56,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -79,6 +82,9 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
     private final MonitoringShiftService shiftService;
     private final AlertStreamService streamService;
     private final ObjectMapper mapper;
+
+    @Autowired(required = false)
+    private SystemConfigRepository systemConfigs;
 
     /**
      * Lấy danh sách cảnh báo khẩn cấp theo phạm vi phân quyền:
@@ -241,18 +247,32 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
         AlertTriggerSource source = request.triggerSource() == null
                 ? AlertTriggerSource.WATCH_SOS : request.triggerSource();
         LocalDateTime now = LocalDateTime.now();
+        LocalDateTime eventTime = request.triggeredAt() != null && !request.triggeredAt().isAfter(now.plusMinutes(5))
+                ? request.triggeredAt()
+                : now;
+
+        String clientEventId = trimOrNull(request.clientEventId());
+        if (clientEventId != null) {
+            Optional<EmergencyAlert> replayed = findAlertByClientEventId(elder.getId(), clientEventId);
+            if (replayed.isPresent()) {
+                return toResponse(replayed.get(), true);
+            }
+        }
 
         // UC-15: Deduplicate repeated WATCH_SOS / NO_RESPONSE within 120 seconds for an open incident
         if (DEDUP_SOURCES.contains(source)) {
             Optional<EmergencyAlert> existing = repository
                     .findFirstByElder_IdAndTriggerSourceAndAlertStatusInAndLastTriggeredAtAfterOrderByLastTriggeredAtDesc(
-                            elder.getId(), source, OPEN_STATUSES, now.minusSeconds(DEDUP_WINDOW_SECONDS));
+                            elder.getId(), source, OPEN_STATUSES, eventTime.minusSeconds(DEDUP_WINDOW_SECONDS));
             if (existing.isPresent()) {
                 EmergencyAlert alert = existing.get();
                 int count = alert.getOccurrenceCount() == null ? 1 : alert.getOccurrenceCount();
                 alert.setOccurrenceCount(count + 1);
-                alert.setLastTriggeredAt(now);
+                alert.setLastTriggeredAt(eventTime);
                 EmergencyAlert saved = repository.save(alert);
+                if (clientEventId != null) {
+                    recordClientEventId(elder.getId(), clientEventId, saved.getId());
+                }
                 EmergencyAlertResponse response = toResponse(saved, true);
                 streamService.broadcast("alert.deduplicated", response);
                 return response;
@@ -269,7 +289,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
         // Cờ elderRespondedOnWatch chỉ chuyển sang true sau khi người cao tuổi thực sự phản hồi xác minh (verify-reply).
         alert.setElderRespondedOnWatch(false);
         alert.setOccurrenceCount(1);
-        alert.setLastTriggeredAt(now);
+        alert.setLastTriggeredAt(eventTime);
         alert.setIsSimulated(Boolean.TRUE.equals(request.isSimulated()));
         alert.setDescription(trimOrNull(request.description()));
 
@@ -277,9 +297,41 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
         shiftService.findResponsibleStaffForElder(elder.getId()).ifPresent(alert::setAssignedStaff);
 
         EmergencyAlert saved = repository.save(alert);
+        if (clientEventId != null) {
+            recordClientEventId(elder.getId(), clientEventId, saved.getId());
+        }
         EmergencyAlertResponse response = toResponse(saved, false);
         streamService.broadcast("alert.created", response);
         return response;
+    }
+
+    private Optional<EmergencyAlert> findAlertByClientEventId(String elderId, String clientEventId) {
+        if (systemConfigs == null) {
+            return Optional.empty();
+        }
+        return systemConfigs.findByConfigGroupAndConfigKey("SOS_EVENT_DEDUP", elderId + ":" + clientEventId)
+                .filter(c -> c.getPayloadJson() != null)
+                .flatMap(c -> {
+                    try {
+                        String alertId = mapper.readTree(c.getPayloadJson()).path("alertId").asText(null);
+                        return alertId == null ? Optional.empty() : repository.findById(alertId);
+                    } catch (Exception ignored) {
+                        return Optional.empty();
+                    }
+                });
+    }
+
+    private void recordClientEventId(String elderId, String clientEventId, String alertId) {
+        if (systemConfigs == null) {
+            return;
+        }
+        SystemConfig cfg = systemConfigs.findByConfigGroupAndConfigKey("SOS_EVENT_DEDUP", elderId + ":" + clientEventId)
+                .orElseGet(SystemConfig::new);
+        cfg.setConfigGroup("SOS_EVENT_DEDUP");
+        cfg.setConfigKey(elderId + ":" + clientEventId);
+        cfg.setIsActive(true);
+        cfg.setPayloadJson(mapper.createObjectNode().put("alertId", alertId).toString());
+        systemConfigs.save(cfg);
     }
 
     /**

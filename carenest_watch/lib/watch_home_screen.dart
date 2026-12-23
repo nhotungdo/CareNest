@@ -62,6 +62,11 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
   int _autoMeasureIntervalSec = 15;
   int _batteryPercent = 100;
   String _vitalStatus = 'Đang kết nối cảm biến...';
+  WatchMonitoringConfig _monitoringConfig = const WatchMonitoringConfig();
+  int _pendingVitalOutboxCount = 0;
+  int _pendingSosOutboxCount = 0;
+  Timer? _yellowRecheckTimer;
+  Timer? _redContrastTimer;
   Timer? _reminderTimer;
   Timer? _careNoticeTimer;
   Timer? _emergencyVoiceTimer;
@@ -115,7 +120,9 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
     _sensors = widget.sensorBridge ?? WatchSensorBridge();
     _appBridge = widget.appBridge ?? const WatchAppBridge();
     _sessionStore = widget.sessionStore ?? const WatchSessionStore();
-    unawaited(_appBridge.setKeepScreenOn(true));
+    // Không giữ màn hình sáng 24/7 để tiết kiệm pin; lịch AlarmManager Native vẫn đo khi màn hình tắt.
+    unawaited(_appBridge.setKeepScreenOn(false));
+    unawaited(_loadCachedMonitoringConfig());
     unawaited(_loadAutoMeasureConfig());
     _bootstrapWatch();
     _reminderTimer = Timer.periodic(
@@ -135,7 +142,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
-      unawaited(_appBridge.setKeepScreenOn(true));
+      unawaited(_flushOutboxesAndRefreshCounts());
       unawaited(_pollEmergencyVoice());
       unawaited(_pollCareRequestRejections());
       unawaited(_pollDueReminders());
@@ -145,6 +152,8 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _yellowRecheckTimer?.cancel();
+    _redContrastTimer?.cancel();
     _reminderTimer?.cancel();
     _careNoticeTimer?.cancel();
     _emergencyVoiceTimer?.cancel();
@@ -232,12 +241,114 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
       final Map<String, dynamic> settings = await _api.getCompanionSettings();
       if (!mounted) return;
       _applyCompanionSettings(settings);
+      await _refreshHospitalMonitoringConfig();
+      await _flushOutboxesAndRefreshCounts();
       unawaited(_loadVitals());
     } catch (_) {
       // Sẽ thử lại ở chu kỳ polling tiếp theo khi backend ổn định.
     } finally {
       _isRefreshingBootstrap = false;
     }
+  }
+
+  Future<void> _loadCachedMonitoringConfig() async {
+    final (WatchMonitoringConfig cfg, _) =
+        await _sessionStore.loadMonitoringConfig();
+    final (int pVitals, int pSos) = await _sessionStore.getPendingCounts();
+    if (!mounted) return;
+    setState(() {
+      _monitoringConfig = cfg;
+      _pendingVitalOutboxCount = pVitals;
+      _pendingSosOutboxCount = pSos;
+    });
+  }
+
+  Future<void> _refreshHospitalMonitoringConfig() async {
+    try {
+      final WatchMonitoringConfig cfg = await _api.fetchMonitoringConfig();
+      final String? watchId = await _api.resolveSmartwatchId();
+      await _sessionStore.saveMonitoringConfig(cfg, smartwatchId: watchId);
+      if (!mounted) return;
+      setState(() {
+        _monitoringConfig = cfg;
+      });
+    } catch (_) {
+      // Giữ cấu hình cache offline trong SharedPreferences nếu tạm mất mạng.
+    }
+  }
+
+  Future<void> _flushOutboxesAndRefreshCounts() async {
+    try {
+      final List<Map<String, dynamic>> pendingSos =
+          await _sessionStore.listPendingSos();
+      for (final Map<String, dynamic> sos in pendingSos) {
+        final String eventId = (sos['clientEventId'] as String?) ?? '';
+        try {
+          await _api.triggerVoiceSos(
+            (sos['description'] as String?) ?? 'SOS offline từ đồng hồ',
+            triggerSource: (sos['triggerSource'] as String?) ?? 'WATCH_SOS',
+            clientEventId: eventId,
+            triggeredAt: sos['triggeredAt'] as String?,
+          );
+          await _sessionStore.markSosSynced(eventId);
+        } catch (_) {
+          break;
+        }
+      }
+
+      final List<Map<String, dynamic>> pendingVitals =
+          await _sessionStore.listPendingVitals();
+      if (pendingVitals.isNotEmpty) {
+        final String? watchId = await _api.resolveSmartwatchId();
+        if (watchId != null && watchId.isNotEmpty) {
+          final List<Map<String, dynamic>> samples = pendingVitals
+              .map(
+                (Map<String, dynamic> r) => <String, dynamic>{
+                  'clientSampleId': r['clientSampleId'],
+                  'heartRate': r['heartRate'],
+                  'spo2': r['spo2'],
+                  'batteryPercent': r['batteryPercent'],
+                  'measuredAt': r['measuredAt'],
+                  'isRecheck': r['isRecheck'] == true,
+                },
+              )
+              .toList(growable: false);
+          await _api.syncVitalBatch(
+            smartwatchId: watchId,
+            samples: samples,
+            batteryPercent: _batteryPercent,
+          );
+          final List<String> ids = pendingVitals
+              .map((Map<String, dynamic> r) =>
+                  (r['clientSampleId'] as String?) ?? '')
+              .where((String s) => s.isNotEmpty)
+              .toList(growable: false);
+          await _sessionStore.markVitalsSynced(ids);
+        }
+      }
+    } catch (_) {
+      // Thử lại khi mạng ổn định
+    } finally {
+      final (int pVitals, int pSos) = await _sessionStore.getPendingCounts();
+      if (mounted) {
+        setState(() {
+          _pendingVitalOutboxCount = pVitals;
+          _pendingSosOutboxCount = pSos;
+        });
+      }
+    }
+  }
+
+  String _isoNowLocal() {
+    final DateTime now = DateTime.now();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${now.year}-${two(now.month)}-${two(now.day)}T'
+        '${two(now.hour)}:${two(now.minute)}:${two(now.second)}';
+  }
+
+  String _newUuidLikeId(String prefix) {
+    final int us = DateTime.now().microsecondsSinceEpoch;
+    return '$prefix-$us';
   }
 
   Future<void> _pollDueReminders() async {
@@ -705,6 +816,14 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
       final Map<String, dynamic> settings = await _api.getCompanionSettings();
       if (!mounted) return;
       _applyCompanionSettings(settings);
+      unawaited(
+        _refreshHospitalMonitoringConfig().then((_) {
+          if (mounted) {
+            return _flushOutboxesAndRefreshCounts();
+          }
+          return Future<void>.value();
+        }),
+      );
     } catch (_) {
       _markConnectionState(false);
     }
@@ -757,6 +876,8 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
   Future<void> _measureAndSyncFromWatch({
     required bool userInitiated,
     bool simulateAbnormal = false,
+    bool isYellowRecheck = false,
+    bool isRedContrast = false,
   }) async {
     if (_isMeasuringVitals) return;
 
@@ -772,13 +893,16 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
       _isMeasuringVitals = true;
       _vitalStatus = simulateAbnormal
           ? 'Đang gửi ngưỡng cảnh báo...'
-          : 'Đang đo nhịp tim trên Watch 4...';
+          : (isYellowRecheck
+                ? 'Đang đo xác minh lại...'
+                : 'Đang đo chuẩn Watch 4...');
     });
 
     int? measuredHr;
     int measuredSpo2 = _parseSpo2Baseline();
     int batteryPct = _batteryPercent;
     bool spo2FromSensor = false;
+    bool isMoving = false;
 
     if (simulateAbnormal) {
       await Future<void>.delayed(const Duration(milliseconds: 350));
@@ -787,9 +911,12 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
       measuredSpo2 = 86;
       spo2FromSensor = true;
     } else {
-      final WatchSensorReading reading = await _sensors.measureVitals();
+      final WatchSensorReading reading = await _sensors.measureVitals(
+        timeout: const Duration(seconds: 15),
+      );
       if (!mounted) return;
       batteryPct = reading.batteryPercent;
+      isMoving = reading.isMoving;
       if (!reading.hasHeartRate) {
         final String errMsg = _formatSensorError(reading.error);
         setState(() {
@@ -809,39 +936,173 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
       }
     }
 
+    final String tier = _monitoringConfig.classifyTier(measuredHr!, measuredSpo2);
+    final String measuredAtIso = _isoNowLocal();
+    final String sampleId = _newUuidLikeId('vs');
+    final String? watchId = await _api.resolveSmartwatchId().catchError((_) => null);
+
     bool violated = false;
     bool synced = false;
-    try {
-      final Map<String, dynamic>? syncRes = await _api.syncVitalRecord(
-        heartRate: measuredHr!,
-        spo2: measuredSpo2,
-        batteryPercent: batteryPct,
-      );
-      synced = true;
-      violated = (syncRes?['violated'] as bool?) ??
-          (syncRes?['isViolated'] as bool?) ??
-          false;
-    } catch (_) {
-      // Giữ kết quả đo cảm biến thực trên đồng hồ dù tạm mất mạng
+    String statusSummary = '';
+
+    if (tier == 'RED' || isRedContrast || simulateAbnormal) {
+      // Mức ĐỎ: gửi ngay, đồng thời đo lại để bác sĩ đối chiếu
+      try {
+        final Map<String, dynamic>? syncRes = await _api.syncVitalRecord(
+          heartRate: measuredHr,
+          spo2: measuredSpo2,
+          batteryPercent: batteryPct,
+          measuredAt: measuredAtIso,
+          clientSampleId: sampleId,
+          isRecheck: isRedContrast,
+        );
+        synced = true;
+        violated = (syncRes?['violated'] as bool?) ??
+            (syncRes?['isViolated'] as bool?) ??
+            true;
+        statusSummary = isRedContrast
+            ? 'Đã gửi mẫu đối chiếu · Pin $batteryPct%'
+            : 'MỨC ĐỎ! Đã báo ${_monitoringConfig.shortLabel}';
+      } catch (_) {
+        if (watchId != null && watchId.isNotEmpty) {
+          await _sessionStore.enqueueVitalSample(
+            clientSampleId: sampleId,
+            smartwatchId: watchId,
+            heartRate: measuredHr,
+            spo2: measuredSpo2,
+            batteryPercent: batteryPct,
+            measuredAt: measuredAtIso,
+            severity: 'RED',
+            isRecheck: isRedContrast,
+          );
+        }
+        statusSummary = 'MỨC ĐỎ (Mất mạng · Đã lưu chờ gửi)';
+      }
+      if (tier == 'RED' && !isRedContrast && !simulateAbnormal) {
+        _redContrastTimer?.cancel();
+        _redContrastTimer = Timer(const Duration(seconds: 6), () {
+          if (mounted) {
+            unawaited(
+              _measureAndSyncFromWatch(
+                userInitiated: false,
+                isRedContrast: true,
+              ),
+            );
+          }
+        });
+      }
+    } else if (tier == 'YELLOW' && !isYellowRecheck) {
+      // Mức VÀNG lần đầu: hẹn đo lại sau recheckDelaySec (vd 20s) để loại nhiễu
+      if (watchId != null && watchId.isNotEmpty) {
+        await _sessionStore.enqueueVitalSample(
+          clientSampleId: sampleId,
+          smartwatchId: watchId,
+          heartRate: measuredHr,
+          spo2: measuredSpo2,
+          batteryPercent: batteryPct,
+          measuredAt: measuredAtIso,
+          severity: 'GREEN',
+          isRecheck: false,
+        );
+      }
+      _yellowRecheckTimer?.cancel();
+      final int delaySec = _monitoringConfig.recheckDelaySec;
+      _yellowRecheckTimer = Timer(Duration(seconds: delaySec), () {
+        if (mounted) {
+          unawaited(
+            _measureAndSyncFromWatch(
+              userInitiated: false,
+              isYellowRecheck: true,
+            ),
+          );
+        }
+      });
+      statusSummary = isMoving
+          ? 'Tay cử động · Xác minh sau ${delaySec}s'
+          : 'Dao động nhẹ · Xác minh sau ${delaySec}s';
+    } else if (isYellowRecheck) {
+      if (tier == 'GREEN') {
+        // Hết bất thường: chỉ lưu hàng đợi lô, không báo động
+        if (watchId != null && watchId.isNotEmpty) {
+          await _sessionStore.enqueueVitalSample(
+            clientSampleId: sampleId,
+            smartwatchId: watchId,
+            heartRate: measuredHr,
+            spo2: measuredSpo2,
+            batteryPercent: batteryPct,
+            measuredAt: measuredAtIso,
+            severity: 'GREEN',
+            isRecheck: true,
+          );
+        }
+        statusSummary = 'Đã ổn định ($measuredHr bpm) · Lưu lô';
+      } else {
+        // Vẫn Vàng: đẩy ngay để Backend đếm 3 lần liên tiếp
+        try {
+          await _api.syncVitalRecord(
+            heartRate: measuredHr,
+            spo2: measuredSpo2,
+            batteryPercent: batteryPct,
+            measuredAt: measuredAtIso,
+            clientSampleId: sampleId,
+            isRecheck: true,
+          );
+          synced = true;
+          violated = true;
+          statusSummary = 'Xác nhận dao động · Đã gửi theo dõi';
+        } catch (_) {
+          if (watchId != null && watchId.isNotEmpty) {
+            await _sessionStore.enqueueVitalSample(
+              clientSampleId: sampleId,
+              smartwatchId: watchId,
+              heartRate: measuredHr,
+              spo2: measuredSpo2,
+              batteryPercent: batteryPct,
+              measuredAt: measuredAtIso,
+              severity: tier,
+              isRecheck: true,
+            );
+          }
+          statusSummary = 'Mất mạng · Đã lưu chờ gửi';
+        }
+      }
+    } else {
+      // Mức XANH: lưu hàng đợi SQLite và gửi theo lô
+      if (watchId != null && watchId.isNotEmpty) {
+        await _sessionStore.enqueueVitalSample(
+          clientSampleId: sampleId,
+          smartwatchId: watchId,
+          heartRate: measuredHr,
+          spo2: measuredSpo2,
+          batteryPercent: batteryPct,
+          measuredAt: measuredAtIso,
+          severity: 'GREEN',
+          isRecheck: false,
+        );
+      }
+      final (int pendingCount, _) = await _sessionStore.getPendingCounts();
+      if (userInitiated || pendingCount >= 3) {
+        await _flushOutboxesAndRefreshCounts();
+        synced = true;
+      }
+      statusSummary = isMoving
+          ? 'Tay cử động · $measuredHr bpm (Pin $batteryPct%)'
+          : '${_monitoringConfig.scheduleSummaryLabel()} · Pin $batteryPct%';
     }
+
+    final (int pVitals, int pSos) = await _sessionStore.getPendingCounts();
     if (!mounted) return;
     final String spo2Label = spo2FromSensor ? '$measuredSpo2%' : '$measuredSpo2%*';
     setState(() {
-      _connected = synced;
+      _connected = synced || _connected;
       _batteryPercent = batteryPct;
       _heartRate = '$measuredHr';
       _spo2 = spo2Label;
-      _vitalStatus = violated
-          ? 'Vượt ngưỡng! Đã báo Staff'
-          : (spo2FromSensor
-                ? (_autoMeasureEnabled
-                      ? 'Tự đo ${_autoMeasureIntervalSec}s · Pin $batteryPct%'
-                      : 'Watch 4 thực · Pin $batteryPct%')
-                : (_autoMeasureEnabled
-                      ? 'Tự đo ${_autoMeasureIntervalSec}s · Pin $batteryPct%'
-                      : 'HR Watch 4 · SpO2 nền · Pin $batteryPct%'));
-      if (violated) {
-        _statusText = 'Vượt ngưỡng! Đã báo Staff';
+      _pendingVitalOutboxCount = pVitals;
+      _pendingSosOutboxCount = pSos;
+      _vitalStatus = statusSummary;
+      if (violated && tier == 'RED') {
+        _statusText = 'MỨC ĐỎ! Đã báo ${_monitoringConfig.shortLabel}';
       } else if (userInitiated) {
         _statusText = 'Đã đo $measuredHr bpm · Pin $batteryPct%';
       }
@@ -879,49 +1140,13 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
     if (!_autoMeasureEnabled || !_hasHeartRateSensor) {
       return;
     }
+    final int intervalSec = _monitoringConfig.measureMode == 'INTERVAL'
+        ? (_monitoringConfig.intervalMinutes * 60).clamp(60, 86400)
+        : 1800;
     _autoVitalsTimer = Timer.periodic(
-      Duration(seconds: _autoMeasureIntervalSec),
+      Duration(seconds: intervalSec),
       (_) => unawaited(_measureAndSyncFromWatch(userInitiated: false)),
     );
-  }
-
-  Future<void> _cycleAutoMeasureSetting() async {
-    final int currentIdx =
-        _autoMeasureIntervalsSec.indexOf(_autoMeasureIntervalSec);
-    late final bool nextEnabled;
-    late final int nextInterval;
-    if (!_autoMeasureEnabled) {
-      nextEnabled = true;
-      nextInterval = _autoMeasureIntervalsSec.first;
-    } else if (currentIdx >= 0 &&
-        currentIdx < _autoMeasureIntervalsSec.length - 1) {
-      nextEnabled = true;
-      nextInterval = _autoMeasureIntervalsSec[currentIdx + 1];
-    } else {
-      nextEnabled = false;
-      nextInterval = _autoMeasureIntervalSec;
-    }
-
-    setState(() {
-      _autoMeasureEnabled = nextEnabled;
-      _autoMeasureIntervalSec = nextInterval;
-      if (!_isMeasuringVitals) {
-        _vitalStatus = nextEnabled
-            ? 'Tự đo mỗi ${nextInterval}s · Pin $_batteryPercent%'
-            : 'Đã tắt tự động đo · Pin $_batteryPercent%';
-      }
-    });
-
-    await _sessionStore.saveAutoVitalsConfig(
-      WatchAutoVitalsConfig(
-        enabled: nextEnabled,
-        intervalSeconds: nextInterval,
-      ),
-    );
-    _restartAutoVitalsTimer();
-    if (nextEnabled && _hasHeartRateSensor) {
-      unawaited(_measureAndSyncFromWatch(userInitiated: false));
-    }
   }
 
   Future<void> _loadVitals({
@@ -1172,6 +1397,16 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
         }
         return;
       }
+      if (WatchEmergencyVoiceIntent.matchesDynamicSosKeyword(
+        spoken,
+        _monitoringConfig.effectiveSosKeywords,
+      )) {
+        await _triggerDirectSos(
+          description: 'Từ khóa khẩn cấp trên Đồng hồ: "$spoken"',
+          spokenText: spoken,
+        );
+        return;
+      }
       await _sendQuestion(spoken);
       return;
     }
@@ -1179,6 +1414,73 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
     // Nếu thiết bị không hỗ trợ SpeechRecognizer, mở bảng chọn câu nói nhanh (không có bàn phím).
     setState(() => _statusText = 'Chọn câu nói nhanh');
     await _openQuickAskSheet();
+  }
+
+  /// Gửi trực tiếp SOS (nút bấm hoặc từ khóa cấu hình theo bệnh viện), lưu SQLite khi mất mạng.
+  Future<void> _triggerDirectSos({
+    required String description,
+    String? spokenText,
+  }) async {
+    if (_isBusy) return;
+    final String eventId = _newUuidLikeId('sos');
+    final String triggeredAt = _isoNowLocal();
+    unawaited(_audio.playChime('sos'));
+    setState(() {
+      _isBusy = true;
+      if (spokenText != null && spokenText.isNotEmpty) {
+        _lastElderText = spokenText;
+      }
+      _statusText = 'Đang gửi SOS tới ${_monitoringConfig.shortLabel}...';
+    });
+
+    try {
+      await _api.triggerVoiceSos(
+        description,
+        triggerSource: 'WATCH_SOS',
+        clientEventId: eventId,
+        triggeredAt: triggeredAt,
+      );
+      if (!mounted) return;
+      final String ack = _monitoringConfig.sosAckSpeech;
+      setState(() {
+        _connected = true;
+        _sosTriggered = true;
+        _lastAiReply = ack;
+        _statusText = 'ĐÃ GỬI SOS (${_monitoringConfig.shortLabel})!';
+      });
+      await _audio.speak(
+        ack,
+        speechRate: _speechRate,
+        volumeLevel: _volumeLevel,
+      );
+    } catch (_) {
+      await _sessionStore.enqueueSosEvent(
+        clientEventId: eventId,
+        elderId: _api.elderId,
+        triggerSource: 'WATCH_SOS',
+        description: description,
+        triggeredAt: triggeredAt,
+      );
+      final (int pVitals, int pSos) = await _sessionStore.getPendingCounts();
+      if (!mounted) return;
+      final String offlineMsg =
+          '$_honorific ơi bình tĩnh nhé! Hiện đang mất mạng, đồng hồ đã lưu SOS và sẽ tự gửi ngay cho ${_monitoringConfig.shortLabel} khi có mạng lại.';
+      setState(() {
+        _connected = false;
+        _sosTriggered = true;
+        _pendingVitalOutboxCount = pVitals;
+        _pendingSosOutboxCount = pSos;
+        _lastAiReply = offlineMsg;
+        _statusText = 'Mất mạng · Đã lưu SOS chờ gửi';
+      });
+      await _audio.speak(
+        offlineMsg,
+        speechRate: _speechRate,
+        volumeLevel: _volumeLevel,
+      );
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
   }
 
   Future<void> _sendAudioQuestion(Uint8List audioBytes) async {
@@ -1877,7 +2179,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
                   ),
                   const SizedBox(width: 4),
                   Text(
-                    'CareNest',
+                    _monitoringConfig.shortLabel,
                     style: TextStyle(
                       color: const Color(0xFF81D4C3),
                       fontWeight: FontWeight.w700,
@@ -1973,7 +2275,11 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
                 key: const ValueKey<String>('watch-sos-button'),
                 onTap: _isBusy
                     ? null
-                    : () => _sendQuestion('Tôi khó chịu', forceSos: true),
+                    : () => unawaited(
+                        _triggerDirectSos(
+                          description: 'Người cao tuổi bấm nút SOS trên Đồng hồ',
+                        ),
+                      ),
                 child: Container(
                   padding: EdgeInsets.symmetric(
                     horizontal: compact ? 12 : 16,
@@ -1984,7 +2290,9 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
                     borderRadius: BorderRadius.circular(18),
                   ),
                   child: Text(
-                    'SOS · Báo khó chịu',
+                    _monitoringConfig.shortLabel == 'CareNest'
+                        ? 'SOS · Khẩn cấp'
+                        : 'SOS · ${_monitoringConfig.shortLabel}',
                     style: TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.w700,
@@ -2191,11 +2499,11 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
                     ),
                     _MiniWatchAction(
                       key: const ValueKey<String>('watch-auto-measure-toggle'),
-                      label: _autoMeasureEnabled
-                          ? 'Tự đo: ${_autoMeasureIntervalSec}s'
-                          : 'Tự đo: Tắt',
+                      label: _pendingSosOutboxCount + _pendingVitalOutboxCount > 0
+                          ? '${_monitoringConfig.scheduleSummaryLabel()} (Chờ ${_pendingSosOutboxCount + _pendingVitalOutboxCount})'
+                          : _monitoringConfig.scheduleSummaryLabel(),
                       compact: compact,
-                      onTap: _cycleAutoMeasureSetting,
+                      onTap: () => unawaited(_flushOutboxesAndRefreshCounts()),
                     ),
                     _MiniWatchAction(
                       key: const ValueKey<String>(

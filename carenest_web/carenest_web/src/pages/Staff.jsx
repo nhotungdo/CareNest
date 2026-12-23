@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Avatar, Badge, Button, Icon, PageHead, Table, Tabs } from '../components/ui.jsx';
 import {
@@ -197,6 +197,31 @@ export function StaffAlerts() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(6);
   const [ackingId, setAckingId] = useState(null);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const prevNewAlertIdsRef = useRef(null);
+
+  const playAlarmTone = useCallback(() => {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      [0, 0.24, 0.48].forEach((offset) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(880, ctx.currentTime + offset);
+        gain.gain.setValueAtTime(0.001, ctx.currentTime + offset);
+        gain.gain.exponentialRampToValueAtTime(0.18, ctx.currentTime + offset + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + offset + 0.19);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(ctx.currentTime + offset);
+        osc.stop(ctx.currentTime + offset + 0.2);
+      });
+    } catch {
+      // Trình duyệt chưa tương tác có thể chặn AudioContext cho tới khi click lần đầu
+    }
+  }, []);
 
   const isMyActiveAlert = useCallback(
     (a) => {
@@ -230,6 +255,19 @@ export function StaffAlerts() {
         }),
     [alerts]
   );
+
+  useEffect(() => {
+    const currentIds = new Set(newAlerts.map((a) => a.id));
+    if (prevNewAlertIdsRef.current === null) {
+      prevNewAlertIdsRef.current = currentIds;
+      return;
+    }
+    const hasBrandNew = newAlerts.some((a) => !prevNewAlertIdsRef.current.has(a.id));
+    prevNewAlertIdsRef.current = currentIds;
+    if (hasBrandNew && soundEnabled) {
+      playAlarmTone();
+    }
+  }, [newAlerts, soundEnabled, playAlarmTone]);
   const myProcessingAlerts = useMemo(
     () => alerts.filter((a) => isMyActiveAlert(a)),
     [alerts, isMyActiveAlert]
@@ -350,6 +388,13 @@ export function StaffAlerts() {
         sub="Tiếp nhận tín hiệu SOS, sinh tồn và điều phối hỗ trợ người cao tuổi theo mức độ ưu tiên"
       >
         <div className="row wrap">
+          <Button
+            variant={soundEnabled ? 'outline' : 'secondary'}
+            icon={soundEnabled ? 'volume_up' : 'volume_off'}
+            onClick={() => setSoundEnabled((prev) => !prev)}
+          >
+            {soundEnabled ? 'Chuông báo: Bật' : 'Chuông báo: Tắt'}
+          </Button>
           <Badge tone={liveConnected ? 'green' : 'orange'}>
             {liveConnected ? 'Trực tuyến (SSE)' : 'Đang kết nối lại...'}
           </Badge>

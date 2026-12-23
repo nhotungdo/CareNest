@@ -42,6 +42,8 @@ class WatchSensorReading {
     this.spo2,
     this.sensorName,
     this.deviceModel,
+    this.isMoving = false,
+    this.accuracyLevel = 0,
     this.error,
   });
 
@@ -52,6 +54,8 @@ class WatchSensorReading {
   final bool spo2Available;
   final String? sensorName;
   final String? deviceModel;
+  final bool isMoving;
+  final int accuracyLevel;
   final String? error;
 
   bool get hasHeartRate => heartRate != null && heartRate! > 0;
@@ -66,6 +70,8 @@ class WatchSensorReading {
       spo2Available: raw['spo2Available'] == true,
       sensorName: raw['sensorName'] as String?,
       deviceModel: raw['deviceModel'] as String?,
+      isMoving: raw['isMoving'] == true,
+      accuracyLevel: (raw['accuracyLevel'] as num?)?.toInt() ?? 0,
       error: raw['error'] as String?,
     );
   }
