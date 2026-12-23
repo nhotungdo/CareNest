@@ -46,6 +46,7 @@ import com.carenest.backend.security.UserDataAccess;
 import com.carenest.backend.service.AlertStreamService;
 import com.carenest.backend.service.EmergencyAlertService;
 import com.carenest.backend.service.MonitoringShiftService;
+import com.carenest.backend.service.StaffAttendanceService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDateTime;
@@ -54,6 +55,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -80,6 +82,15 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
     private final AlertStreamService streamService;
     private final ObjectMapper mapper;
 
+    @Autowired(required = false)
+    private StaffAttendanceService staffAttendanceService;
+
+    private void requireShiftForElder(CustomUserDetails actor, String elderId) {
+        if (staffAttendanceService != null) {
+            staffAttendanceService.requireActiveShiftForElder(actor, elderId);
+        }
+    }
+
     /**
      * Lấy danh sách cảnh báo khẩn cấp theo phạm vi phân quyền:
      * Family Member bắt buộc truyền elderId thuộc quyền sở hữu; Staff/Manager xem toàn bộ hàng đợi hoặc lọc theo tiêu chí.
@@ -96,6 +107,9 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
 
         if (elderId != null) {
             access.requireElderAccess(actor, elderId);
+            if (actor.role() == UserRole.STAFF) {
+                requireShiftForElder(actor, elderId);
+            }
             Page<EmergencyAlert> alerts = status == null
                     ? repository.findByElder_IdOrderByCreatedAtDesc(elderId, pageRequest)
                     : repository.findByElder_IdAndAlertStatusOrderByCreatedAtDesc(elderId, status, pageRequest);
@@ -107,6 +121,27 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
         }
         if (actor.role() != UserRole.STAFF && actor.role() != UserRole.MANAGER) {
             throw new ForbiddenException();
+        }
+
+        if (actor.role() == UserRole.STAFF && staffAttendanceService != null) {
+            Set<String> allowedIds = staffAttendanceService.getActiveShiftElderIds(actor.id());
+            if (allowedIds.isEmpty()) {
+                return PageResponse.from(Page.empty(pageRequest));
+            }
+            Page<EmergencyAlert> alerts;
+            if (status != null && triggerSource != null) {
+                alerts = repository.findByElder_IdInAndAlertStatusAndTriggerSourceOrderByLastTriggeredAtDesc(
+                        allowedIds, status, triggerSource, pageRequest);
+            } else if (status != null) {
+                alerts = repository.findByElder_IdInAndAlertStatusOrderByLastTriggeredAtDesc(
+                        allowedIds, status, pageRequest);
+            } else if (triggerSource != null) {
+                alerts = repository.findByElder_IdInAndTriggerSourceOrderByLastTriggeredAtDesc(
+                        allowedIds, triggerSource, pageRequest);
+            } else {
+                alerts = repository.findByElder_IdInOrderByLastTriggeredAtDesc(allowedIds, pageRequest);
+            }
+            return PageResponse.from(alerts.map(a -> toResponse(a, false)));
         }
 
         Page<EmergencyAlert> alerts;
@@ -133,7 +168,9 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
         Elder elder = alert.getElder();
         if (actor.role() == UserRole.FAMILY_MEMBER || actor.role() == UserRole.ELDER) {
             access.requireElderAccess(actor, elder.getId());
-        } else if (actor.role() != UserRole.STAFF && actor.role() != UserRole.MANAGER) {
+        } else if (actor.role() == UserRole.STAFF) {
+            requireShiftForElder(actor, elder.getId());
+        } else if (actor.role() != UserRole.MANAGER) {
             throw new ForbiddenException();
         }
 
@@ -294,6 +331,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
             throw new ForbiddenException();
         }
         EmergencyAlert alert = loadAlertForUpdate(id);
+        requireShiftForElder(actor, alert.getElder().getId());
 
         if (alert.getAlertStatus() == AlertStatus.RESOLVED) {
             throw new ConflictException("Alert is already resolved");
@@ -355,6 +393,9 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
             throw new ForbiddenException();
         }
         EmergencyAlert alert = repository.findById(alertId).orElseThrow(ResourceNotFoundException::new);
+        if (actor.role() == UserRole.STAFF) {
+            requireShiftForElder(actor, alert.getElder().getId());
+        }
         if (alert.getAlertStatus() == AlertStatus.RESOLVED) {
             throw new ConflictException("Alert is already resolved");
         }
@@ -469,6 +510,9 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
             throw new ForbiddenException();
         }
         EmergencyAlert alert = repository.findById(alertId).orElseThrow(ResourceNotFoundException::new);
+        if (actor.role() == UserRole.STAFF) {
+            requireShiftForElder(actor, alert.getElder().getId());
+        }
         if (alert.getAlertStatus() == AlertStatus.RESOLVED) {
             throw new ConflictException("Alert is already resolved");
         }
@@ -531,6 +575,9 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
             throw new ForbiddenException();
         }
         EmergencyAlert alert = repository.findById(id).orElseThrow(ResourceNotFoundException::new);
+        if (actor.role() == UserRole.STAFF) {
+            requireShiftForElder(actor, alert.getElder().getId());
+        }
 
         if (alert.getAlertStatus() == AlertStatus.RESOLVED) {
             throw new ConflictException("Alert is already resolved");

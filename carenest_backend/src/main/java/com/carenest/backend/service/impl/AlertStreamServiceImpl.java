@@ -1,13 +1,17 @@
 package com.carenest.backend.service.impl;
 
 import com.carenest.backend.dto.response.EmergencyAlertResponse;
+import com.carenest.backend.enums.UserRole;
+import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.AlertStreamService;
+import com.carenest.backend.service.StaffAttendanceService;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -16,31 +20,51 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 public class AlertStreamServiceImpl implements AlertStreamService {
     private static final long STREAM_TIMEOUT_MS = 30 * 60 * 1000L;
 
-    private final List<SseEmitter> emitters = new CopyOnWriteArrayList<>();
+    private record Subscriber(SseEmitter emitter, String userId, UserRole role) {}
+
+    private final List<Subscriber> subscribers = new CopyOnWriteArrayList<>();
+
+    @Autowired(required = false)
+    private StaffAttendanceService staffAttendanceService;
 
     /**
      * Đăng ký một kết nối Server-Sent Events (SSE) mới để nhận cảnh báo thời gian thực không cần tải lại trang.
      */
     @Override
     public SseEmitter subscribe() {
+        return subscribe(null);
+    }
+
+    @Override
+    public SseEmitter subscribe(CustomUserDetails actor) {
         SseEmitter emitter = new SseEmitter(STREAM_TIMEOUT_MS);
-        emitters.add(emitter);
-        emitter.onCompletion(() -> emitters.remove(emitter));
-        emitter.onTimeout(() -> emitters.remove(emitter));
-        emitter.onError(ex -> emitters.remove(emitter));
+        Subscriber sub = new Subscriber(
+                emitter,
+                actor == null ? null : actor.id(),
+                actor == null ? null : actor.role());
+        subscribers.add(sub);
+        emitter.onCompletion(() -> subscribers.remove(sub));
+        emitter.onTimeout(() -> subscribers.remove(sub));
+        emitter.onError(ex -> subscribers.remove(sub));
         try {
             emitter.send(SseEmitter.event()
                     .name("connected")
                     .data(Map.of("status", "connected", "timestamp", Instant.now().toString())));
         } catch (IOException ex) {
-            emitters.remove(emitter);
+            subscribers.remove(sub);
         }
         return emitter;
     }
 
+    private boolean canReceiveAlert(Subscriber sub, EmergencyAlertResponse alert) {
+        if (sub.role() != UserRole.STAFF || staffAttendanceService == null || alert == null || alert.elderId() == null) {
+            return true;
+        }
+        return staffAttendanceService.getActiveShiftElderIds(sub.userId()).contains(alert.elderId());
+    }
+
     /**
-     * Phát sự kiện cảnh báo (tạo mới, gộp trùng, tiếp nhận, đã đóng) tới toàn bộ các trạm trực đang kết nối SSE;
-     * tự động loại bỏ các kết nối đã ngắt.
+     * Phát sự kiện cảnh báo (tạo mới, gộp trùng, tiếp nhận, đã đóng) tới đúng Staff có ca trực quản lý hộ đó (hoặc Manager).
      */
     @Override
     public void broadcast(String eventType, EmergencyAlertResponse alert) {
@@ -52,12 +76,15 @@ public class AlertStreamServiceImpl implements AlertStreamService {
         Map<String, Object> payload = detail == null
                 ? Map.of("type", eventType, "alert", alert, "timestamp", Instant.now().toString())
                 : Map.of("type", eventType, "alert", alert, "detail", detail, "timestamp", Instant.now().toString());
-        for (SseEmitter emitter : emitters) {
+        for (Subscriber sub : subscribers) {
+            if (!canReceiveAlert(sub, alert)) {
+                continue;
+            }
             try {
-                emitter.send(SseEmitter.event().name(eventType).data(payload));
+                sub.emitter().send(SseEmitter.event().name(eventType).data(payload));
             } catch (IOException ex) {
                 log.debug("Removing disconnected SSE alert subscriber");
-                emitters.remove(emitter);
+                subscribers.remove(sub);
             }
         }
     }
@@ -68,12 +95,12 @@ public class AlertStreamServiceImpl implements AlertStreamService {
                 "type", eventType,
                 "payload", payload,
                 "timestamp", Instant.now().toString());
-        for (SseEmitter emitter : emitters) {
+        for (Subscriber sub : subscribers) {
             try {
-                emitter.send(SseEmitter.event().name(eventType).data(envelope));
+                sub.emitter().send(SseEmitter.event().name(eventType).data(envelope));
             } catch (IOException ex) {
                 log.debug("Removing disconnected SSE subscriber");
-                emitters.remove(emitter);
+                subscribers.remove(sub);
             }
         }
     }

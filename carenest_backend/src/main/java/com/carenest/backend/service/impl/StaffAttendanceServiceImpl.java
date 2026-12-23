@@ -20,13 +20,18 @@ import com.carenest.backend.repository.StaffAttendanceLogRepository;
 import com.carenest.backend.repository.StaffRepository;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.StaffAttendanceService;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
@@ -42,6 +47,7 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
     private final StaffAttendanceLogRepository logs;
     private final StaffRepository staffs;
     private final MonitoringShiftRepository shifts;
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Override
     @Transactional
@@ -56,21 +62,30 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
         LocalDateTime now = LocalDateTime.now();
         LocalDate today = now.toLocalDate();
 
+        // Chỉ tính Check-in khi Staff đang trong khung giờ ca trực được Manager giao
+        MonitoringShift currentShift = findActiveShiftInWindow(staffId, now).orElse(null);
+        if (currentShift == null) {
+            if (Boolean.TRUE.equals(staff.getIsOnlineOnDuty())) {
+                staff.setIsOnlineOnDuty(false);
+                staffs.save(staff);
+            }
+            return null;
+        }
+
         Optional<StaffAttendanceLog> existingOpen =
                 logs.findFirstByStaff_IdAndAttendanceStatusOrderByCheckInAtDesc(staffId, AttendanceStatus.CHECKED_IN);
         if (existingOpen.isPresent()) {
             StaffAttendanceLog open = existingOpen.get();
-            boolean sameActiveNightShift = open.getWorkShift() == WorkShift.NIGHT
-                    && today.minusDays(1).equals(open.getWorkDate())
-                    && now.toLocalTime().isBefore(LocalTime.of(8, 0));
-            if (today.equals(open.getWorkDate()) || sameActiveNightShift) {
+            boolean sameAssignedShift = open.getShift() != null
+                    && currentShift.getId().equals(open.getShift().getId());
+            if (sameAssignedShift) {
                 if (!Boolean.TRUE.equals(staff.getIsOnlineOnDuty())) {
                     staff.setIsOnlineOnDuty(true);
                     staffs.save(staff);
                 }
                 return toResponse(open);
             }
-            // Đóng tự động phiên trực cũ còn treo từ ngày trước
+            // Đóng tự động phiên trực cũ còn treo
             open.setCheckOutAt(now);
             open.setAttendanceStatus(AttendanceStatus.CHECKED_OUT);
             open.setCheckOutSource("LOGOUT");
@@ -80,7 +95,7 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
             logs.save(open);
         }
 
-        return createCheckInEntry(staff, null, "LOGIN", null, now);
+        return createCheckInEntry(staff, currentShift, "LOGIN", null, now);
     }
 
     @Override
@@ -95,7 +110,8 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
         Optional<StaffAttendanceLog> existingOpen =
                 logs.findFirstByStaff_IdAndAttendanceStatusOrderByCheckInAtDesc(staffId, AttendanceStatus.CHECKED_IN);
         StaffAttendanceResponse result = null;
-        if (existingOpen.isPresent()) {
+        // Chỉ ghi nhận Check-out khi phiên Check-in gắn với một ca trực do Manager giao
+        if (existingOpen.isPresent() && existingOpen.get().getShift() != null) {
             StaffAttendanceLog open = existingOpen.get();
             result = closeEntry(open, "LOGOUT", null, now);
         }
@@ -130,6 +146,13 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
             if (!explicitShift.getStaff().getId().equals(actor.id())) {
                 throw new ForbiddenException();
             }
+            if (!isWithinShiftWindow(explicitShift, now)) {
+                throw new ForbiddenException("Ca trực này không nằm trong khung giờ làm việc hiện tại.");
+            }
+        } else {
+            explicitShift = findActiveShiftInWindow(actor.id(), now)
+                    .orElseThrow(() -> new ForbiddenException(
+                            "Bạn không được giao ca trực trong khung giờ hiện tại nên chỉ được phép xem."));
         }
         String note = request == null ? null : trimOrNull(request.note());
         return createCheckInEntry(staff, explicitShift, "MANUAL", note, now);
@@ -145,6 +168,9 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
         StaffAttendanceLog open = logs
                 .findFirstByStaff_IdAndAttendanceStatusOrderByCheckInAtDesc(actor.id(), AttendanceStatus.CHECKED_IN)
                 .orElseThrow(() -> new ConflictException("Hiện chưa có phiên Check-in nào đang mở để Check-out."));
+        if (open.getShift() == null) {
+            throw new ForbiddenException("Không thể Check-out vì bạn không được giao ca trực trong khung giờ hiện tại.");
+        }
 
         String note = request == null ? null : trimOrNull(request.note());
         StaffAttendanceResponse response = closeEntry(open, "MANUAL", note, LocalDateTime.now());
@@ -170,12 +196,100 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
                 .stream()
                 .map(this::toResponse)
                 .toList();
+        MonitoringShift currentShift = findActiveShiftInWindow(actor.id(), LocalDateTime.now()).orElse(null);
+        List<String> elderIds = currentShift == null ? Collections.emptyList() : extractShiftElderIds(currentShift);
         return new StaffMyAttendanceResponse(
                 staff.getId(),
                 staff.getFullName(),
                 Boolean.TRUE.equals(staff.getIsOnlineOnDuty()),
                 active,
-                todayLogs);
+                todayLogs,
+                currentShift != null,
+                currentShift == null ? null : currentShift.getId(),
+                currentShift == null || currentShift.getShiftDate() == null ? null : currentShift.getShiftDate().toString(),
+                currentShift == null || currentShift.getShiftStart() == null ? null : currentShift.getShiftStart().toString(),
+                currentShift == null || currentShift.getShiftEnd() == null ? null : currentShift.getShiftEnd().toString(),
+                elderIds);
+    }
+
+    @Override
+    public boolean hasActiveShiftNow(String staffId) {
+        if (staffId == null || staffId.isBlank()) {
+            return false;
+        }
+        return findActiveShiftInWindow(staffId, LocalDateTime.now()).isPresent();
+    }
+
+    @Override
+    public void requireActiveShiftNow(CustomUserDetails actor) {
+        if (actor == null || actor.role() != UserRole.STAFF) {
+            return;
+        }
+        if (findActiveShiftInWindow(actor.id(), LocalDateTime.now()).isEmpty()) {
+            throw new ForbiddenException(
+                    "Bạn không được giao ca trực trong khung giờ hiện tại nên chỉ được phép xem.");
+        }
+    }
+
+    @Override
+    public void requireActiveShiftForElder(CustomUserDetails actor, String elderId) {
+        if (actor == null || actor.role() != UserRole.STAFF) {
+            return;
+        }
+        MonitoringShift shift = findActiveShiftInWindow(actor.id(), LocalDateTime.now())
+                .orElseThrow(() -> new ForbiddenException(
+                        "Bạn không được giao ca trực trong khung giờ hiện tại nên chỉ được phép xem."));
+        if (elderId == null || elderId.isBlank()) {
+            return;
+        }
+        List<String> assignedIds = extractShiftElderIds(shift);
+        if (!assignedIds.contains(elderId)) {
+            throw new ForbiddenException(
+                    "Người cao tuổi này không thuộc danh sách hộ được giao trong ca trực hiện tại của bạn.");
+        }
+    }
+
+    @Override
+    public Set<String> getActiveShiftElderIds(String staffId) {
+        if (staffId == null || staffId.isBlank()) {
+            return Collections.emptySet();
+        }
+        return findActiveShiftInWindow(staffId, LocalDateTime.now())
+                .map(sh -> (Set<String>) new LinkedHashSet<>(extractShiftElderIds(sh)))
+                .orElse(Collections.emptySet());
+    }
+
+    private Optional<MonitoringShift> findActiveShiftInWindow(String staffId, LocalDateTime now) {
+        List<MonitoringShift> openShifts = shifts.findByStaff_IdAndShiftStatusIn(staffId, OPEN_SHIFT_STATUSES);
+        return openShifts.stream()
+                .filter(sh -> isWithinShiftWindow(sh, now))
+                .min(Comparator
+                        .comparingInt((MonitoringShift sh) -> sh.getShiftStatus() == ShiftStatus.ACTIVE ? 0 : 1)
+                        .thenComparing(MonitoringShift::getShiftStart));
+    }
+
+    static boolean isWithinShiftWindow(MonitoringShift sh, LocalDateTime now) {
+        if (sh == null || sh.getShiftDate() == null || sh.getShiftStart() == null || sh.getShiftEnd() == null || now == null) {
+            return false;
+        }
+        LocalDateTime start = sh.getShiftDate().atTime(sh.getShiftStart());
+        LocalDateTime end = sh.getShiftDate().atTime(sh.getShiftEnd());
+        // Overnight shift (e.g., 23:00 -> 07:00)
+        if (!sh.getShiftEnd().isAfter(sh.getShiftStart())) {
+            end = end.plusDays(1);
+        }
+        return !now.isBefore(start) && !now.isAfter(end);
+    }
+
+    private List<String> extractShiftElderIds(MonitoringShift sh) {
+        if (sh == null || sh.getElderIdsJson() == null || sh.getElderIdsJson().isBlank()) {
+            return Collections.emptyList();
+        }
+        try {
+            return objectMapper.readValue(sh.getElderIdsJson(), new TypeReference<List<String>>() {});
+        } catch (Exception ex) {
+            return Collections.emptyList();
+        }
     }
 
     @Override

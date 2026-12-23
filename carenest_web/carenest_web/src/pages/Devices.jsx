@@ -70,7 +70,6 @@ function ElderDeviceModal({
             <div className="kv"><span>Người cao tuổi sử dụng</span><b>{elder.fullName}</b></div>
             <div className="kv"><span>Mức pin hiện tại</span><b><Badge tone={watch.batteryPercent <= 20 ? 'red' : 'teal'}>{watch.batteryPercent}%</Badge></b></div>
             <div className="kv"><span>Lần đồng bộ gần nhất</span><b>{fmtTime(watch.lastSyncAt)}</b></div>
-            </div>
           </div>
         ) : (
           <p className="muted">Hồ sơ {elder.fullName} chưa gắn Smartwatch.</p>

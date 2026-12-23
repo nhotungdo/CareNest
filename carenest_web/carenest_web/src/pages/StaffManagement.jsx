@@ -153,7 +153,7 @@ function StaffElderAssignmentPicker({
         style={{ gap: compact ? 6 : 8, maxHeight: compact ? 260 : 340, overflowY: 'auto', paddingRight: 4, flex: compact ? 1 : undefined }}
       >
         {filtered.length === 0 ? (
-            <div className="info-box">Không tìm thấy hộ phù hợp hoặc các hộ đã đủ 2 Staff giám sát.</div>
+          <div className="info-box">Không tìm thấy hộ phù hợp hoặc các hộ đã đủ 2 Staff giám sát.</div>
         ) : (
           filtered.map((f) => {
             const checked = selectedIds.includes(f.id);
@@ -236,7 +236,7 @@ export function StaffList() {
     e.preventDefault();
     setError('');
     try {
-      await createStaff(form);
+      await createStaff(form); // gửi thông tin kiểm tra hợp lệ lên backend
       setForm(EMPTY_FORM);
       setShowCreate(false);
     } catch (err) {

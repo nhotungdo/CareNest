@@ -64,8 +64,8 @@ public class EmergencyAlertController {
     /** Mở kênh nhận cảnh báo thời gian thực qua Server-Sent Events (SSE). */
     @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     @Operation(summary = "Stream alerts")
-    public SseEmitter stream() {
-        return streamService.subscribe();
+    public SseEmitter stream(@Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor) {
+        return streamService.subscribe(actor);
     }
 
     /** Lấy câu hỏi xác minh đang chờ phản hồi cho ứng dụng đồng hồ / điện thoại theo người cao tuổi. */

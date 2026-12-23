@@ -174,31 +174,14 @@ export async function listElders() {
   return items.map((dto, idx) => mapBackendElder(dto, idx));
 }
 
-/** Lấy danh sách ca trực và người cao tuổi được phân công cho Staff hiện tại từ MySQL (GET /api/v1/staffs/me/elders). */
+/** Lấy toàn bộ ca trực được Manager giao cho Staff hiện tại từ MySQL (GET /api/v1/shifts/me). */
 export async function listMyAssignedShifts(staffId) {
-  const rows = (await apiRequest('/staffs/me/elders')) || [];
-  const byShift = new Map();
-  for (const row of rows) {
-    if (!row.shiftId) continue;
-    if (!byShift.has(row.shiftId)) {
-      byShift.set(row.shiftId, {
-        id: row.shiftId,
-        staffId,
-        shiftDate: row.shiftDate,
-        shiftType: row.workShift || 'AFTERNOON',
-        shiftStart: hhmm(row.shiftStart),
-        shiftEnd: hhmm(row.shiftEnd),
-        elderlyIds: [],
-        status: row.shiftStatus || 'SCHEDULED',
-        note: '',
-      });
-    }
-    const sh = byShift.get(row.shiftId);
-    if (row.elderId && !sh.elderlyIds.includes(row.elderId)) {
-      sh.elderlyIds.push(row.elderId);
-    }
-  }
-  return Array.from(byShift.values());
+  const page = await apiRequest('/shifts/me?page=0&size=100');
+  const items = Array.isArray(page?.items) ? page.items : [];
+  return items.map((dto) => ({
+    ...mapBackendShift(dto),
+    staffId: dto.staffId || staffId,
+  }));
 }
 
 /** Tạo ca trực mới trực tiếp trong MySQL (POST /api/v1/shifts). */

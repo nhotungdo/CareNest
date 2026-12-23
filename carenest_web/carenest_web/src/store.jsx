@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { getStoredSession, saveStoredSession } from './data/api.js';
 import { apiRequest, clearAuthSession, getAuthSession, getAuthToken } from './services/apiClient.js';
 import * as staffService from './services/staffService.js';
@@ -29,6 +29,10 @@ export function StoreProvider({ children }) {
 
   const [currentStaffId, setCurrentStaffId] = useState('');
   const [myAttendance, setMyAttendance] = useState(null);
+  const activeShiftElderIdsRef = useRef(new Set());
+  useEffect(() => {
+    activeShiftElderIdsRef.current = new Set(myAttendance?.activeShiftElderIds || []);
+  }, [myAttendance]);
   const [attendanceBusy, setAttendanceBusy] = useState(false);
   const [liveConnected, setLiveConnected] = useState(false);
   const [lastAlertEvent, setLastAlertEvent] = useState(null);
@@ -312,6 +316,9 @@ export function StoreProvider({ children }) {
           return;
         }
         if (!evt?.alert) return;
+        if (streamRole === 'staff' && !activeShiftElderIdsRef.current.has(evt.alert.elderlyId)) {
+          return;
+        }
         setAlerts((prev) => {
           const exists = prev.some((a) => a.id === evt.alert.id);
           const next = exists

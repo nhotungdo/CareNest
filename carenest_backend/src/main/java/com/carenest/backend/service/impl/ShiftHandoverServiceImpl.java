@@ -36,6 +36,8 @@ import com.carenest.backend.repository.StaffRepository;
 import com.carenest.backend.repository.VitalRecordRepository;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.ShiftHandoverService;
+import com.carenest.backend.service.StaffAttendanceService;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDate;
@@ -63,6 +65,15 @@ public class ShiftHandoverServiceImpl implements ShiftHandoverService {
     private final StaffRepository staffs;
     private final ElderRepository elders;
     private final EmergencyAlertRepository alerts;
+
+    @Autowired(required = false)
+    private StaffAttendanceService staffAttendanceService;
+
+    private void requireActiveShift(CustomUserDetails actor) {
+        if (staffAttendanceService != null) {
+            staffAttendanceService.requireActiveShiftNow(actor);
+        }
+    }
     private final ProblemSolvingRepository problemSolvings;
     private final EmergencyDispatchLogRepository dispatchLogs;
     private final SmartwatchRepository smartwatches;
@@ -237,6 +248,7 @@ public class ShiftHandoverServiceImpl implements ShiftHandoverService {
         if (actor.role() != UserRole.STAFF) {
             throw new ForbiddenException();
         }
+        requireActiveShift(actor);
         Staff staff = staffs.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
 
         ShiftHandover entity = new ShiftHandover();
@@ -278,6 +290,7 @@ public class ShiftHandoverServiceImpl implements ShiftHandoverService {
         if (actor.role() != UserRole.STAFF) {
             throw new ForbiddenException();
         }
+        requireActiveShift(actor);
         ShiftHandover entity = handovers.findById(id).orElseThrow(ResourceNotFoundException::new);
         if (entity.getHandoverStatus() == HandoverStatus.ACKNOWLEDGED) {
             throw new ConflictException("Shift handover has already been acknowledged");

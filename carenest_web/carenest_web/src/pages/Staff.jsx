@@ -182,6 +182,7 @@ export function StaffAlerts() {
     staffs,
     shifts,
     currentStaff,
+    myAttendance,
     liveConnected,
     acknowledgeAlert,
     refreshFromApi,
@@ -214,13 +215,19 @@ export function StaffAlerts() {
     [currentStaff, shifts, families]
   );
 
+  // Chỉ hiển thị cảnh báo thuộc hộ nằm trong ca trực đang hoạt động (shiftStart..shiftEnd)
+  const scopedAlerts = useMemo(() => {
+    const allowedIds = new Set(myAttendance?.activeShiftElderIds || []);
+    return alerts.filter((a) => allowedIds.has(a.elderlyId));
+  }, [alerts, myAttendance]);
+
   const openAlerts = useMemo(
-    () => alerts.filter((a) => a.status === 'NEW' || a.status === 'ACKNOWLEDGED'),
-    [alerts]
+    () => scopedAlerts.filter((a) => a.status === 'NEW' || a.status === 'ACKNOWLEDGED'),
+    [scopedAlerts]
   );
   const newAlerts = useMemo(
     () =>
-      alerts
+      scopedAlerts
         .filter((a) => a.status === 'NEW')
         .sort((a, b) => {
           const sevRank = (s) => (s === 'CRITICAL' ? 3 : s === 'HIGH' ? 2 : 1);
@@ -228,20 +235,20 @@ export function StaffAlerts() {
           if (diff !== 0) return diff;
           return new Date(b.lastTriggeredAt || b.createdAt || 0) - new Date(a.lastTriggeredAt || a.createdAt || 0);
         }),
-    [alerts]
+    [scopedAlerts]
   );
   const myProcessingAlerts = useMemo(
-    () => alerts.filter((a) => isMyActiveAlert(a)),
-    [alerts, isMyActiveAlert]
+    () => scopedAlerts.filter((a) => isMyActiveAlert(a)),
+    [scopedAlerts, isMyActiveAlert]
   );
   const closedCount = useMemo(
-    () => alerts.filter((a) => ['RESOLVED', 'DANGEROUS_RESOLVED', 'FALSE_ALARM'].includes(a.status)).length,
-    [alerts]
+    () => scopedAlerts.filter((a) => ['RESOLVED', 'DANGEROUS_RESOLVED', 'FALSE_ALARM'].includes(a.status)).length,
+    [scopedAlerts]
   );
 
   const statusScopedAlerts = useMemo(
     () =>
-      alerts.filter((a) => {
+      scopedAlerts.filter((a) => {
         if (statusFilter === 'OPEN' && !(a.status === 'NEW' || a.status === 'ACKNOWLEDGED')) return false;
         if (statusFilter === 'NEW' && a.status !== 'NEW') return false;
         if (statusFilter === 'MINE' && !isMyActiveAlert(a)) return false;
@@ -263,7 +270,7 @@ export function StaffAlerts() {
           assigned?.fullName
         );
       }),
-    [alerts, statusFilter, families, staffs, isMyActiveAlert, match]
+    [scopedAlerts, statusFilter, families, staffs, isMyActiveAlert, match]
   );
 
   const sourceCounts = useMemo(() => {
@@ -398,6 +405,54 @@ export function StaffAlerts() {
           </div>
         </div>
       )}
+
+      {/* Lịch ca trực được Manager giao */}
+      {(() => {
+        const myShifts = shifts
+          .filter((s) => s.staffId === currentStaff?.id && (s.status === 'ACTIVE' || s.status === 'SCHEDULED'))
+          .sort((a, b) => String(a.shiftDate || '').localeCompare(String(b.shiftDate || '')) || String(a.shiftStart || '').localeCompare(String(b.shiftStart || '')));
+        if (!myShifts.length) return null;
+        return (
+          <section className="card" style={{ marginBottom: 12, padding: '12px 16px' }}>
+            <div className="row between wrap" style={{ gap: 8, marginBottom: 8 }}>
+              <b style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Icon name="calendar_month" size={18} />
+                Lịch ca trực được giao ({myShifts.length})
+              </b>
+              {myAttendance?.hasActiveShiftNow
+                ? <Badge tone="green">Đang trong khung giờ ca trực</Badge>
+                : <Badge tone="orange">Ngoài khung giờ ca hiện tại</Badge>}
+            </div>
+            <div className="row wrap" style={{ gap: 8 }}>
+              {myShifts.map((sh) => {
+                const shMeta = SHIFT_TYPES[sh.shiftType];
+                const isNow = myAttendance?.activeShiftId === sh.id;
+                return (
+                  <div
+                    key={sh.id}
+                    style={{
+                      border: `1px solid ${isNow ? '#16a34a' : '#e2e8f0'}`,
+                      background: isNow ? '#f0fdf4' : '#f8fafc',
+                      borderRadius: 8,
+                      padding: '6px 10px',
+                      fontSize: 13,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                    }}
+                  >
+                    <Badge tone={shMeta?.tone || 'teal'}>{shMeta?.label || sh.shiftType}</Badge>
+                    <b>{sh.shiftDate}</b>
+                    <span>{sh.shiftStart} – {sh.shiftEnd}</span>
+                    <small className="muted">· {(sh.elderlyIds || []).length} hộ</small>
+                    {isNow && <Badge tone="green">Hiện tại</Badge>}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Tầng 2: 4 KPI bấm lọc nhanh */}
       <div className="grid-4">
