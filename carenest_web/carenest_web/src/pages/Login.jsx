@@ -5,9 +5,9 @@ import { apiRequest, setAuthSession } from '../services/apiClient.js';
 import { useStore } from '../store.jsx';
 import logo from '../assets/logo.png';
 
-const roles = { staff: 'Staff trực camera', manager: 'Manager', admin: 'Admin' };
+const roles = { staff: 'Staff trực ca', manager: 'Manager', admin: 'Admin' };
 const features = [
-  ['videocam', 'Staff · Trực Camera AI & Xử lý SOS', 'Xem camera gia đình, xác minh cảnh báo và gọi cấp cứu 115'],
+  ['notifications_active', 'Staff · Trực cảnh báo & Xử lý SOS', 'Theo dõi chỉ số đồng hồ, xác minh cảnh báo và gọi cấp cứu 115'],
   ['how_to_reg', 'Manager · Duyệt hồ sơ & Phân công', 'Phê duyệt Staff, Caregiver, Family và phân công ca trực'],
   ['dns', 'Admin · Quản trị Web & Bảo trì Server', 'Quản lý tài khoản, bảo trì API AI và ghi nhận Feedback'],
 ];
@@ -81,7 +81,7 @@ export default function Login() {
             <span className="pill"><Icon name="shield_with_heart" size={15} />Nền tảng Web CareNest</span>
           </div>
           <h1>Nền tảng AI giám sát &<br />điều hành chăm sóc tại nhà</h1>
-          <p>Kết nối trực tiếp Spring Boot Backend & MySQL elder_care_db: trực Camera AI, đồng bộ cảnh báo SOS Đồng hồ AI và điều hành hệ thống theo phân quyền.</p>
+          <p>Kết nối trực tiếp Spring Boot Backend & MySQL elder_care_db: đồng bộ cảnh báo SOS, sinh hiệu Smartwatch AI và điều hành hệ thống theo phân quyền.</p>
           <div className="features">
             {features.map(([icon, title, text]) => (
               <div className="feature" key={title}>

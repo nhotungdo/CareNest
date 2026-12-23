@@ -12,7 +12,7 @@ const VIETNAMESE_NAME_REGEX = /^[\p{L}]+(?:\s+[\p{L}]+)*$/u;
 const roleLabel = {
   ADMIN: 'Admin',
   MANAGER: 'Manager điều phối',
-  STAFF: 'Staff trực camera',
+  STAFF: 'Staff giám sát',
   CAREGIVER: 'Người chăm sóc',
   FAMILY_MEMBER: 'Người giám hộ',
 };
@@ -27,7 +27,7 @@ const roleTone = {
 
 const moduleLabel = {
   WEB_PORTAL: 'Web Portal & Gateway',
-  STREAM_SERVER: 'Camera AI Stream Server',
+  SMARTWATCH_PIPELINE: 'Smartwatch AI & Vitals Node',
   AI_ENGINE: 'AI Companion & Voice Engine',
   DATABASE: 'MySQL Database',
 };
@@ -60,9 +60,9 @@ function StaffManagerAccountModal({ existing, onSave }) {
   const [staffCode, setStaffCode] = useState(existing?.staffCode || '');
   const [backupPhone, setBackupPhone] = useState(existing?.backupPhone || '');
   const [workShift, setWorkShift] = useState(existing?.workShift || 'MORNING');
-  const [monitoringZone, setMonitoringZone] = useState(existing?.monitoringZone || 'Cụm Camera AI Trung tâm');
+  const [monitoringZone, setMonitoringZone] = useState(existing?.monitoringZone || 'Trung tâm Giám sát Smartwatch AI');
   const [emergencySkills, setEmergencySkills] = useState(
-    existing?.emergencySkills || 'Giám sát Camera AI, Xử lý SOS, Điều phối 115'
+    existing?.emergencySkills || 'Giám sát Smartwatch AI, Xử lý SOS, Điều phối 115'
   );
   const [maxConcurrentElders, setMaxConcurrentElders] = useState(existing?.maxConcurrentElders || 10);
   const [busy, setBusy] = useState(false);
@@ -155,8 +155,8 @@ function StaffManagerAccountModal({ existing, onSave }) {
               className={selectedRole === 'STAFF' ? 'on' : ''}
               onClick={() => handleRoleSwitch('STAFF')}
             >
-              <Icon name="videocam" size={17} />
-              Staff trực camera
+              <Icon name="monitoring" size={17} />
+              Staff giám sát
             </button>
             <button
               type="button"
@@ -249,11 +249,11 @@ function StaffManagerAccountModal({ existing, onSave }) {
               </select>
             </label>
             <label>
-              Cụm Camera / Địa bàn phụ trách
+              Khu vực / Địa bàn phụ trách
               <input
                 value={monitoringZone}
                 onChange={(e) => setMonitoringZone(e.target.value)}
-                placeholder="VD: Cụm Camera AI Trung tâm"
+                placeholder="VD: Trung tâm Giám sát Smartwatch AI"
               />
             </label>
             <label>
@@ -424,7 +424,7 @@ export function AdminHome() {
           link: 'Mở Quản lý tài khoản',
           rows: [
             ['Manager điều phối', `${countBy('MANAGER')} tài khoản`],
-            ['Monitoring Staff trực camera', `${countBy('STAFF')} tài khoản`, 'ok-text'],
+            ['Monitoring Staff giám sát', `${countBy('STAFF')} tài khoản`, 'ok-text'],
             ['Thao tác hỗ trợ', 'Đổi thông tin · Khóa TK · Staff ↔ Manager'],
           ],
         },
@@ -437,7 +437,7 @@ export function AdminHome() {
           link: 'Chỉnh sửa quyền Staff & Manager',
           rows: [
             ['Manager điều phối', 'Bật/tắt quyền từng trang Manager'],
-            ['Staff trực camera', 'Bật/tắt quyền từng trang Staff'],
+            ['Staff giám sát', 'Bật/tắt quyền từng trang Staff'],
             ['User Mobile', 'Mặc định hệ thống (không chỉnh sửa)', 'ok-text'],
           ],
         },
@@ -581,9 +581,9 @@ export function Accounts() {
           <div>
             <small>Monitoring Staff</small>
             <strong>{countBy('STAFF')}</strong>
-            <small>Trực Camera AI, xác minh SOS & 115</small>
+            <small>Giám sát Smartwatch AI, xác minh SOS & 115</small>
           </div>
-          <span className="square lg blue"><Icon name="videocam" size={22} /></span>
+          <span className="square lg blue"><Icon name="monitoring" size={22} /></span>
         </div>
         <div className="card stat clickable" onClick={() => { setTab('all'); setPage(1); }}>
           <div>
@@ -644,7 +644,7 @@ export function Accounts() {
                   {r === 'STAFF' ? (
                     <div className="row tight wrap">
                       {shiftMeta && <Badge tone={shiftMeta.tone}>{shiftMeta.label}</Badge>}
-                      <small>{a.monitoringZone || 'Cụm Camera AI Trung tâm'}</small>
+                      <small>{a.monitoringZone || 'Trung tâm Giám sát Smartwatch AI'}</small>
                     </div>
                   ) : r === 'MANAGER' ? (
                     <small>Điều phối hồ sơ, Staff & Thiết bị (Cổng Web)</small>
@@ -957,13 +957,13 @@ export function Maintenance() {
 
   const apis = [
     {
-      module: 'STREAM_SERVER',
-      name: 'Camera AI Stream Server',
+      module: 'SMARTWATCH_PIPELINE',
+      name: 'Smartwatch AI & Vitals Node',
       badge: 'Online',
-      text: 'Luồng Camera gia đình & phát hiện té ngã',
+      text: 'Đồng bộ nhịp tim, SpO2, SOS & AI Companion',
       actions: [
-        ['Khởi động lại Camera Node', 'COMPLETED', 'Restart stream node triggered from Admin portal'],
-        ['Bảo trì định kỳ Camera', 'SCHEDULED', 'Scheduled maintenance window for Stream Server'],
+        ['Khởi động lại Smartwatch Node', 'COMPLETED', 'Restart smartwatch node triggered from Admin portal'],
+        ['Bảo trì định kỳ Vitals Node', 'SCHEDULED', 'Scheduled maintenance window for Smartwatch Vitals Node'],
       ],
     },
     {
@@ -1384,7 +1384,7 @@ export function AiFeedback() {
 }
 
 const defaults = {
-  siteName: 'CareNest — Cổng Quản trị & Trực Camera',
+  siteName: 'CareNest — Cổng Quản trị & Giám sát Smartwatch AI',
   languageTz: 'Tiếng Việt (UTC+07:00)',
   autoRefresh: true,
   maintenanceMode: false,
@@ -1546,20 +1546,20 @@ export function Settings() {
             <div className="form" style={{ marginTop: 10 }}>
               <label>Thông báo hệ thống toàn cổng (Announcement Banner)<input placeholder="VD: Hệ thống bảo trì 02:00 - 02:30..." value={s.announcementBanner} onChange={(e) => set('announcementBanner', e.target.value)} /></label>
             </div>
-            {row('autoRefresh', 'Tự động làm mới màn hình trực Camera Staff', 'Đồng bộ trạng thái Camera AI và cảnh báo SOS')}
+            {row('autoRefresh', 'Tự động làm mới màn hình trực Staff', 'Đồng bộ trạng thái Smartwatch AI và cảnh báo SOS')}
             {row('maintenanceMode', 'Chế độ bảo trì cổng Web', 'Hiển thị thông báo bảo trì khi nâng cấp hệ thống')}
           </section>
           <section className="card">
             <div className="card-head"><h2><Icon name="smart_toy" size={20} />Luồng Cảnh báo AI & Điều phối</h2><Badge tone="green">Đồng bộ MySQL</Badge></div>
-            {row('fallAlertPush', 'Đẩy cảnh báo té ngã / đột quỵ về trạm Staff', 'Hiển thị luồng SOS ngay khi phát hiện sự cố')}
-            {row('familyParallelAlert', 'Gửi cảnh báo song song về App Family Member', 'Đồng bộ tới người thân khi Đồng hồ hoặc Camera AI báo khẩn')}
+            {row('fallAlertPush', 'Đẩy cảnh báo sinh hiệu / SOS về trạm Staff', 'Hiển thị luồng SOS ngay khi phát hiện sự cố')}
+            {row('familyParallelAlert', 'Gửi cảnh báo song song về App Family Member', 'Đồng bộ tới người thân khi Đồng hồ AI báo khẩn')}
             {row('autoDispatchCaregiver', 'Tự động phân công ca Người chăm sóc dịch vụ ngoài', 'Tự động chia ca theo khu vực')}
-            {row('aiConfidenceThreshold', 'Ngưỡng độ tin cậy tối thiểu của Camera AI', 'Giảm báo động giả trước khi gửi cảnh báo', ['80%', '88% (Khuyên dùng)', '95%'])}
+            {row('aiConfidenceThreshold', 'Ngưỡng độ tin cậy tối thiểu của AI Companion', 'Giảm báo động giả trước khi gửi cảnh báo', ['80%', '88% (Khuyên dùng)', '95%'])}
           </section>
           <section className="card">
             <div className="card-head"><h2><Icon name="verified_user" size={20} />Bảo mật & Quyền riêng tư Web</h2></div>
             {row('twoFactorRequired', 'Xác thực 2 bước (OTP) cho Admin & Manager', 'Yêu cầu mã OTP khi đăng nhập')}
-            {row('cameraAccessAudit', 'Ghi nhật ký xem Camera gia đình', 'Lưu lại mã Staff và thời gian mở luồng Camera')}
+            {row('cameraAccessAudit', 'Ghi nhật ký truy cập dữ liệu y tế', 'Lưu lại mã Staff và thời gian mở hồ sơ theo dõi')}
           </section>
 
           <section className="card">
@@ -2142,16 +2142,15 @@ export function AdminDeviceRequests() {
     <>
       <PageHead
         title="Tiếp nhận & Xử lý Yêu cầu Thiết bị"
-        sub="Yêu cầu báo hỏng / lỗi Camera AI hoặc Đồng hồ AI do Người giám hộ gửi từ Mobile App; hỗ trợ mở Google Map tới địa chỉ Người cao tuổi"
+        sub="Yêu cầu báo hỏng / lỗi Đồng hồ AI do Người giám hộ gửi từ Mobile App; hỗ trợ mở Google Map tới địa chỉ Người cao tuổi"
       >
         <Tabs
           value={typeTab}
           onChange={setTypeTab}
           items={[
             ['all', `Tất cả (${items.length})`],
-            ['CAMERA', `Camera AI (${items.filter((r) => r.deviceType === 'CAMERA').length})`],
             ['SMARTWATCH', `Đồng hồ AI (${items.filter((r) => r.deviceType === 'SMARTWATCH').length})`],
-            ['BOTH', `Cả 2 (${items.filter((r) => r.deviceType === 'BOTH').length})`],
+            ['OTHER', `Khác (${items.filter((r) => r.deviceType !== 'SMARTWATCH').length})`],
           ]}
         />
       </PageHead>

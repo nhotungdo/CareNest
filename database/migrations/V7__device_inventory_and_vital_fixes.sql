@@ -1,5 +1,5 @@
 -- =============================================================================
--- V7: Kho thiết bị (20 Camera + 20 Smartwatch) & Cấp phát gói tự động (UC-08)
+-- V7: Kho thiết bị (20 Smartwatch AI) & Cấp phát gói tự động (UC-08)
 --     + Giữ lịch sử vital_records khi gỡ/thay Smartwatch (ON DELETE SET NULL)
 -- =============================================================================
 
@@ -31,31 +31,6 @@ ALTER TABLE vital_records
     MODIFY COLUMN smartwatch_id CHAR(36) NULL,
     ADD CONSTRAINT fk_vital_records_watch
         FOREIGN KEY (smartwatch_id) REFERENCES smartwatches(id) ON DELETE SET NULL;
-
--- Seed 20 Camera AI sẵn sàng trong kho (CAM-AI-001 -> CAM-AI-020)
-INSERT INTO device_inventory (id, device_type, serial_number, model_name, inventory_status)
-VALUES
-    (UUID(), 'CAMERA', 'CAM-AI-001', 'CareNest Cam Pro 2K', 'IN_STOCK'),
-    (UUID(), 'CAMERA', 'CAM-AI-002', 'CareNest Cam Pro 2K', 'IN_STOCK'),
-    (UUID(), 'CAMERA', 'CAM-AI-003', 'CareNest Cam Pro 2K', 'IN_STOCK'),
-    (UUID(), 'CAMERA', 'CAM-AI-004', 'CareNest Cam Pro 2K', 'IN_STOCK'),
-    (UUID(), 'CAMERA', 'CAM-AI-005', 'CareNest Cam Pro 2K', 'IN_STOCK'),
-    (UUID(), 'CAMERA', 'CAM-AI-006', 'CareNest Cam Pro 2K', 'IN_STOCK'),
-    (UUID(), 'CAMERA', 'CAM-AI-007', 'CareNest Cam Pro 2K', 'IN_STOCK'),
-    (UUID(), 'CAMERA', 'CAM-AI-008', 'CareNest Cam Pro 2K', 'IN_STOCK'),
-    (UUID(), 'CAMERA', 'CAM-AI-009', 'CareNest Cam Pro 2K', 'IN_STOCK'),
-    (UUID(), 'CAMERA', 'CAM-AI-010', 'CareNest Cam Pro 2K', 'IN_STOCK'),
-    (UUID(), 'CAMERA', 'CAM-AI-011', 'CareNest Cam Pro 2K', 'IN_STOCK'),
-    (UUID(), 'CAMERA', 'CAM-AI-012', 'CareNest Cam Pro 2K', 'IN_STOCK'),
-    (UUID(), 'CAMERA', 'CAM-AI-013', 'CareNest Cam Pro 2K', 'IN_STOCK'),
-    (UUID(), 'CAMERA', 'CAM-AI-014', 'CareNest Cam Pro 2K', 'IN_STOCK'),
-    (UUID(), 'CAMERA', 'CAM-AI-015', 'CareNest Cam Pro 2K', 'IN_STOCK'),
-    (UUID(), 'CAMERA', 'CAM-AI-016', 'CareNest Cam Pro 2K', 'IN_STOCK'),
-    (UUID(), 'CAMERA', 'CAM-AI-017', 'CareNest Cam Pro 2K', 'IN_STOCK'),
-    (UUID(), 'CAMERA', 'CAM-AI-018', 'CareNest Cam Pro 2K', 'IN_STOCK'),
-    (UUID(), 'CAMERA', 'CAM-AI-019', 'CareNest Cam Pro 2K', 'IN_STOCK'),
-    (UUID(), 'CAMERA', 'CAM-AI-020', 'CareNest Cam Pro 2K', 'IN_STOCK')
-ON DUPLICATE KEY UPDATE model_name = VALUES(model_name);
 
 -- Seed 20 Smartwatch AI sẵn sàng trong kho (WATCH-AI-001 -> WATCH-AI-020)
 INSERT INTO device_inventory (id, device_type, serial_number, model_name, inventory_status)

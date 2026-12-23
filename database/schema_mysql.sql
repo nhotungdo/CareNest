@@ -1,5 +1,5 @@
 -- =============================================================================
--- PLATFORM THEO DÕI & CẢNH BÁO SỨC KHỎE NGƯỜI CAO TUỔI (AI CAMERA + AI WATCH)
+-- PLATFORM THEO DÕI & CẢNH BÁO SỨC KHỎE NGƯỜI CAO TUỔI (SMARTWATCH AI)
 -- Hệ quản trị CSDL: MySQL 8.0+ (InnoDB / utf8mb4_unicode_ci)
 -- Schema tinh gọn 30 bảng (<= 30 bảng) — đồng bộ 100% với carenest_backend
 -- Hỗ trợ Reverse Engineer (Ctrl + R) trực tiếp trên MySQL Workbench

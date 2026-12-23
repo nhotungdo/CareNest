@@ -34,7 +34,7 @@ public class DeviceRequest {
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "device_type", nullable = false, length = 30)
-    private DeviceRequestType deviceType = DeviceRequestType.CAMERA;
+    private DeviceRequestType deviceType = DeviceRequestType.SMARTWATCH;
 
     @Column(name = "issue_summary", length = 255)
     private String issueSummary;

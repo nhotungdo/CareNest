@@ -110,7 +110,7 @@ class ServicePackagePlan {
     fundRate: 0.20,
     trialReturnFundShare: 400000,
     summary:
-        '1 Smartwatch AI + 1 Camera AI (cấp mã Serial riêng gắn trực tiếp hồ sơ), lắp đặt miễn phí tại nhà.',
+        '1 Smartwatch AI (cấp mã Serial riêng gắn trực tiếp hồ sơ), bàn giao & kích hoạt miễn phí.',
     highlights: <String>[
       'Tiền thiết bị: 6.000.000đ (trả 1 lần khi đặt đơn)',
       'Phí dịch vụ: 500.000đ/tháng (tháng đầu thu cùng đơn = 6.500.000đ)',
@@ -136,7 +136,7 @@ class ServicePackagePlan {
     fundRate: 0.20,
     trialReturnFundShare: 400000,
     summary:
-        'Trải nghiệm đủ Smartwatch AI + Camera AI trong 3 tháng với 0đ phí dịch vụ; sau 3 tháng chọn gia hạn hoặc trả thiết bị.',
+        'Trải nghiệm Smartwatch AI trong 3 tháng với 0đ phí dịch vụ; sau 3 tháng chọn gia hạn hoặc trả thiết bị.',
     highlights: <String>[
       'Trả 6.000.000đ tiền thiết bị khi đặt đơn (phí dịch vụ 0đ trong 3 tháng)',
       'Nếu trả thiết bị sau dùng thử: hoàn 4.200.000đ (70%), phí khấu hao 1.800.000đ (30%)',

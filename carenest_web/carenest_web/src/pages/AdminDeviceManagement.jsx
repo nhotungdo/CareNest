@@ -68,15 +68,8 @@ function findColumnIndex(headers, aliases) {
   return headers.findIndex((h) => aliases.includes(h));
 }
 
-function inferDeviceType(rawType, modelName, serial) {
-  const t = normalizeHeader(rawType);
-  if (t.includes('watch') || t.includes('dong ho') || t === 'smartwatch') return 'SMARTWATCH';
-  if (t.includes('cam') || t === 'camera') return 'CAMERA';
-  const combined = `${modelName} ${serial}`.toLowerCase();
-  if (combined.includes('watch') || combined.includes('đồng hồ') || combined.includes('dong ho')) {
-    return 'SMARTWATCH';
-  }
-  return 'CAMERA';
+function inferDeviceType() {
+  return 'SMARTWATCH';
 }
 
 const NAME_ALIASES = ['ten', 'ten thiet bi', 'model', 'model name', 'name', 'device name', 'thiet bi'];
@@ -116,7 +109,7 @@ function parseCsvRows(text) {
 
 function DeviceEditModal({ item, elders, onSave, onClose }) {
   const isNew = !item;
-  const [deviceType, setDeviceType] = useState(item?.deviceType || 'CAMERA');
+  const [deviceType, setDeviceType] = useState(item?.deviceType === 'SMARTWATCH' ? item.deviceType : 'SMARTWATCH');
   const [serialNumber, setSerialNumber] = useState(item?.serialNumber || '');
   const [modelName, setModelName] = useState(item?.modelName || '');
   const [assignedElderId, setAssignedElderId] = useState(() =>
@@ -183,13 +176,12 @@ function DeviceEditModal({ item, elders, onSave, onClose }) {
           <input
             value={serialNumber}
             onChange={(e) => setSerialNumber(e.target.value)}
-            placeholder="VD: CAM-AI-021"
+            placeholder="VD: WATCH-AI-021"
           />
         </label>
         <label>
           Loại thiết bị *
           <select value={deviceType} onChange={(e) => setDeviceType(e.target.value)}>
-            <option value="CAMERA">Camera AI</option>
             <option value="SMARTWATCH">Smartwatch AI</option>
           </select>
         </label>
@@ -198,7 +190,7 @@ function DeviceEditModal({ item, elders, onSave, onClose }) {
           <input
             value={modelName}
             onChange={(e) => setModelName(e.target.value)}
-            placeholder="VD: CareNest Cam Pro 2K"
+            placeholder="VD: CareNest Watch S2"
           />
         </label>
         <label>
@@ -298,11 +290,10 @@ function DeviceExcelImportModal({ elders, existingItems = [], onImported }) {
   const handleDownloadSampleCsv = () => {
     const sample = [
       'Tên thiết bị,Seri,ID,Loại',
-      'CareNest Cam Pro 2K,CAM-AI-101,,Camera AI',
-      'CareNest Watch S3,WATCH-AI-101,,Smartwatch AI',
+      'CareNest Watch S2,WATCH-AI-101,,Smartwatch AI',
     ].join('\r\n');
     const blob = new Blob([`\uFEFF${sample}`], { type: 'text/csv;charset=utf-8;' });
-    downloadBlob(blob, 'Mau_NhapKho_ThietBi.csv');
+    downloadBlob(blob, 'Mau_NhapKho_Smartwatch.csv');
   };
 
   const handleFile = async (file) => {
@@ -443,7 +434,7 @@ function DeviceExcelImportModal({ elders, existingItems = [], onImported }) {
           <div style={{ marginTop: 6, fontSize: 13 }}>
             Cột bắt buộc: <b>Tên</b> (hoặc <b>Tên thiết bị / Model</b>), <b>Seri</b> (hoặc <b>Serial / Mã Serial</b>).
             <br />
-            Cột tùy chọn: <b>ID</b> (ID hồ sơ người dùng — nếu có sẽ tự động gắn ngay), <b>Loại</b> (Camera AI / Smartwatch AI). Hệ thống tự tạo UUID thiết bị và chặn các mã Serial bị trùng.
+            Cột tùy chọn: <b>ID</b> (ID hồ sơ người dùng — nếu có sẽ tự động gắn ngay), <b>Loại</b> (Smartwatch AI). Hệ thống tự tạo UUID thiết bị và chặn các mã Serial bị trùng.
           </div>
         </div>
         <Button variant="outline" icon="download" onClick={handleDownloadSampleCsv}>
@@ -585,7 +576,6 @@ export default function AdminDeviceManagement({ tabBar = null }) {
   const [elders, setElders] = useState([]);
   const [invLoading, setInvLoading] = useState(false);
   const [invError, setInvError] = useState('');
-  const [typeFilter, setTypeFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [exporting, setExporting] = useState(false);
 
@@ -620,7 +610,7 @@ export default function AdminDeviceManagement({ tabBar = null }) {
   const filteredInventory = useMemo(() => {
     const items = inventory?.items || [];
     return items.filter((item) => {
-      if (typeFilter !== 'ALL' && item.deviceType !== typeFilter) return false;
+      if (item.deviceType !== 'SMARTWATCH') return false;
       if (statusFilter !== 'ALL' && item.inventoryStatus !== statusFilter) return false;
       return match(
         item.id || '',
@@ -633,7 +623,7 @@ export default function AdminDeviceManagement({ tabBar = null }) {
         formatShortUserId(item.assignedElderId)
       );
     });
-  }, [inventory, typeFilter, statusFilter, match]);
+  }, [inventory, statusFilter, match]);
 
   const openEditModal = (item = null) => {
     setModal({
@@ -686,7 +676,7 @@ export default function AdminDeviceManagement({ tabBar = null }) {
     setExporting(true);
     try {
       const blob = await carenestApi.exportDeviceInventoryExcel({
-        deviceType: typeFilter,
+        deviceType: 'SMARTWATCH',
         status: statusFilter,
       });
       downloadBlob(blob, 'danh-sach-thiet-bi-kho.xlsx');
@@ -713,7 +703,7 @@ export default function AdminDeviceManagement({ tabBar = null }) {
     <>
       <PageHead
         title="Quản lý thiết bị & Kho Serial"
-        sub="Quản lý kho Camera AI, Smartwatch AI, import danh sách Excel từ nhà cung cấp và gắn Serial với ID hồ sơ người dùng"
+        sub="Quản lý kho Smartwatch AI, import danh sách Excel từ nhà cung cấp và gắn Serial với ID hồ sơ người dùng"
       >
         <div className="row wrap" style={{ gap: 8 }}>
           <Button
@@ -738,17 +728,6 @@ export default function AdminDeviceManagement({ tabBar = null }) {
           <section className="card">
             <div className="row between">
               <div>
-                <small>Kho Camera AI (Serial gắn trực tiếp hồ sơ)</small>
-                <h2 style={{ marginTop: 4 }}>
-                  {inventory ? `${inventory.inStockCameras} trong kho / ${inventory.totalCameras} tổng` : 'Đang tải...'}
-                </h2>
-              </div>
-              <Badge tone="teal">Đã gán: {inventory?.assignedCameras ?? 0}</Badge>
-            </div>
-          </section>
-          <section className="card">
-            <div className="row between">
-              <div>
                 <small>Kho Smartwatch AI (Serial gắn trực tiếp hồ sơ)</small>
                 <h2 style={{ marginTop: 4 }}>
                   {inventory
@@ -756,25 +735,26 @@ export default function AdminDeviceManagement({ tabBar = null }) {
                     : 'Đang tải...'}
                 </h2>
               </div>
-              <Badge tone="blue">Đã gán: {inventory?.assignedSmartwatches ?? 0}</Badge>
+              <Badge tone="blue">Sẵn sàng: {inventory?.inStockSmartwatches ?? 0}</Badge>
+            </div>
+          </section>
+          <section className="card">
+            <div className="row between">
+              <div>
+                <small>Smartwatch AI đang cấp phát cho Người cao tuổi</small>
+                <h2 style={{ marginTop: 4 }}>
+                  {inventory ? `${inventory.assignedSmartwatches} thiết bị đang gắn` : 'Đang tải...'}
+                </h2>
+              </div>
+              <Badge tone="green">Đã gán: {inventory?.assignedSmartwatches ?? 0}</Badge>
             </div>
           </section>
         </div>
 
         <div className="card flush">
           <div className="card-head pad" style={{ flexWrap: 'wrap', gap: 10 }}>
-            <h2>Danh sách thiết bị &amp; mã Serial ({filteredInventory.length})</h2>
+            <h2>Danh sách Smartwatch AI &amp; mã Serial ({filteredInventory.length})</h2>
             <div className="row" style={{ gap: 8 }}>
-              <select
-                className="compact-select"
-                value={typeFilter}
-                onChange={(e) => setTypeFilter(e.target.value)}
-                aria-label="Lọc loại thiết bị"
-              >
-                <option value="ALL">Tất cả loại</option>
-                <option value="CAMERA">Camera AI</option>
-                <option value="SMARTWATCH">Smartwatch AI</option>
-              </select>
               <select
                 className="compact-select"
                 value={statusFilter}

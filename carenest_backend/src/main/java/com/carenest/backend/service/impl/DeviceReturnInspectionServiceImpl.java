@@ -1,6 +1,5 @@
 package com.carenest.backend.service.impl;
 
-import com.carenest.backend.entity.Camera;
 import com.carenest.backend.entity.Elder;
 import com.carenest.backend.entity.Smartwatch;
 import com.carenest.backend.enums.DeviceInventoryStatus;
@@ -9,7 +8,6 @@ import com.carenest.backend.exception.BadRequestException;
 import com.carenest.backend.exception.ConflictException;
 import com.carenest.backend.exception.ForbiddenException;
 import com.carenest.backend.exception.ResourceNotFoundException;
-import com.carenest.backend.repository.CameraRepository;
 import com.carenest.backend.repository.DeviceInventoryRepository;
 import com.carenest.backend.repository.ElderRepository;
 import com.carenest.backend.repository.SmartwatchRepository;
@@ -23,6 +21,7 @@ import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -32,7 +31,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Pageable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,7 +44,6 @@ public class DeviceReturnInspectionServiceImpl implements DeviceReturnInspection
 
     private final JdbcTemplate jdbc;
     private final ElderRepository elders;
-    private final CameraRepository cameras;
     private final SmartwatchRepository smartwatches;
     private final DeviceInventoryRepository inventoryRepository;
     private final PackagePolicyAndRevenueService policyService;
@@ -179,19 +176,12 @@ public class DeviceReturnInspectionServiceImpl implements DeviceReturnInspection
     }
 
     private List<ActiveCycleView> syncExpiredCyclesAndBuildActiveList(PolicyConfig cfg) {
-        Map<String, List<String>> elderCams = new LinkedHashMap<>();
-        jdbc.query("SELECT elder_id, serial_number FROM cameras WHERE elder_id IS NOT NULL", rs -> {
-            elderCams.computeIfAbsent(rs.getString("elder_id"), k -> new ArrayList<>())
-                    .add(rs.getString("serial_number"));
-        });
         Map<String, String> elderWatch = new LinkedHashMap<>();
         jdbc.query("SELECT elder_id, serial_number FROM smartwatches WHERE elder_id IS NOT NULL", rs -> {
             elderWatch.put(rs.getString("elder_id"), rs.getString("serial_number"));
         });
 
-        Set<String> activeElderIds = new LinkedHashSet<>();
-        activeElderIds.addAll(elderCams.keySet());
-        activeElderIds.addAll(elderWatch.keySet());
+        Set<String> activeElderIds = new LinkedHashSet<>(elderWatch.keySet());
 
         List<ActiveCycleView> activeCycles = new ArrayList<>();
         LocalDateTime now = LocalDateTime.now();
@@ -212,27 +202,20 @@ public class DeviceReturnInspectionServiceImpl implements DeviceReturnInspection
                         "SELECT COUNT(*) FROM device_return_inspections WHERE elder_id = ? AND created_at >= ?",
                         Integer.class, elderId, Timestamp.valueOf(registeredAt.minusMinutes(1)));
                 if (existingCount == null || existingCount == 0) {
-                    List<Camera> linkedCameras = cameras.findByElder_Id(elderId, Pageable.unpaged()).getContent();
                     Smartwatch linkedWatch = smartwatches.findByElder_Id(elderId).orElse(null);
-                    List<String> camSerials = new ArrayList<>();
-                    for (Camera cam : linkedCameras) {
-                        camSerials.add(cam.getSerialNumber());
-                        markInventoryMaintenance(cam.getSerialNumber());
-                        cameras.delete(cam);
-                    }
                     String watchSerial = null;
                     if (linkedWatch != null) {
                         watchSerial = linkedWatch.getSerialNumber();
                         markInventoryMaintenance(watchSerial);
                         smartwatches.delete(linkedWatch);
                     }
-                    if (!camSerials.isEmpty() || watchSerial != null) {
+                    if (watchSerial != null) {
                         String familyId = elder.getFamilyMember() != null ? elder.getFamilyMember().getId() : null;
                         createReturnFromCancellation(
                                 familyId,
                                 elderId,
                                 elder.getFullName(),
-                                camSerials,
+                                Collections.emptyList(),
                                 watchSerial,
                                 "END_OF_CYCLE",
                                 cycleMonths);
@@ -241,7 +224,7 @@ public class DeviceReturnInspectionServiceImpl implements DeviceReturnInspection
                 }
             }
 
-            List<String> serials = new ArrayList<>(elderCams.getOrDefault(elderId, List.of()));
+            List<String> serials = new ArrayList<>();
             String watchSn = elderWatch.get(elderId);
             if (watchSn != null && !watchSn.isBlank()) {
                 serials.add(watchSn);
@@ -274,23 +257,16 @@ public class DeviceReturnInspectionServiceImpl implements DeviceReturnInspection
         Elder elder = elders.findById(request.elderId().trim())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy hồ sơ người cao tuổi"));
 
-        List<Camera> linkedCameras = cameras.findByElder_Id(elder.getId(), Pageable.unpaged()).getContent();
         Smartwatch linkedWatch = smartwatches.findByElder_Id(elder.getId()).orElse(null);
 
-        List<String> camSerials = new ArrayList<>();
-        for (Camera cam : linkedCameras) {
-            camSerials.add(cam.getSerialNumber());
-            markInventoryMaintenance(cam.getSerialNumber());
-            cameras.delete(cam);
-        }
         String watchSerial = null;
         if (linkedWatch != null) {
             watchSerial = linkedWatch.getSerialNumber();
             markInventoryMaintenance(watchSerial);
             smartwatches.delete(linkedWatch);
         }
-        if (camSerials.isEmpty() && watchSerial == null) {
-            throw new ConflictException("Hồ sơ này hiện chưa có thiết bị nào để thu hồi kiểm tra.");
+        if (watchSerial == null) {
+            throw new ConflictException("Hồ sơ này hiện chưa có thiết bị Smartwatch nào để thu hồi kiểm tra.");
         }
 
         String familyId = elder.getFamilyMember() != null ? elder.getFamilyMember().getId() : null;
@@ -298,7 +274,7 @@ public class DeviceReturnInspectionServiceImpl implements DeviceReturnInspection
                 familyId,
                 elder.getId(),
                 elder.getFullName(),
-                camSerials,
+                Collections.emptyList(),
                 watchSerial,
                 request.returnReason(),
                 request.monthsUsed());
@@ -757,12 +733,8 @@ public class DeviceReturnInspectionServiceImpl implements DeviceReturnInspection
             throw new ConflictException("Hồ sơ này đang có yêu cầu hủy gói chờ nhân viên liên hệ xác nhận.");
         }
 
-        List<Camera> linkedCameras = cameras.findByElder_Id(elderId, Pageable.unpaged()).getContent();
         Smartwatch linkedWatch = smartwatches.findByElder_Id(elderId).orElse(null);
         List<String> serials = new ArrayList<>();
-        for (Camera cam : linkedCameras) {
-            serials.add(cam.getSerialNumber());
-        }
         if (linkedWatch != null) {
             serials.add(linkedWatch.getSerialNumber());
         }
@@ -914,26 +886,19 @@ public class DeviceReturnInspectionServiceImpl implements DeviceReturnInspection
                 id);
 
         if ("APPROVE_CANCEL".equals(outcome)) {
-            List<Camera> linkedCameras = cameras.findByElder_Id(existing.elderId(), Pageable.unpaged()).getContent();
             Smartwatch linkedWatch = smartwatches.findByElder_Id(existing.elderId()).orElse(null);
-            List<String> camSerials = new ArrayList<>();
-            for (Camera cam : linkedCameras) {
-                camSerials.add(cam.getSerialNumber());
-                markInventoryMaintenance(cam.getSerialNumber());
-                cameras.delete(cam);
-            }
             String watchSerial = null;
             if (linkedWatch != null) {
                 watchSerial = linkedWatch.getSerialNumber();
                 markInventoryMaintenance(watchSerial);
                 smartwatches.delete(linkedWatch);
             }
-            if (!camSerials.isEmpty() || watchSerial != null) {
+            if (watchSerial != null) {
                 createReturnFromCancellation(
                         existing.familyMemberId(),
                         existing.elderId(),
                         existing.elderName(),
-                        camSerials,
+                        Collections.emptyList(),
                         watchSerial,
                         null,
                         null);
@@ -1193,11 +1158,8 @@ public class DeviceReturnInspectionServiceImpl implements DeviceReturnInspection
     private LocalDateTime resolveEarliestLinkedTimestamp(String elderId) {
         try {
             Timestamp ts = jdbc.queryForObject("""
-                    SELECT LEAST(
-                        COALESCE((SELECT MIN(installed_at) FROM cameras WHERE elder_id = ?), NOW()),
-                        COALESCE((SELECT MIN(assigned_at) FROM device_inventory WHERE assigned_elder_id = ?), NOW())
-                    )
-                    """, Timestamp.class, elderId, elderId);
+                    SELECT COALESCE((SELECT MIN(assigned_at) FROM device_inventory WHERE assigned_elder_id = ?), NOW())
+                    """, Timestamp.class, elderId);
             return ts == null ? LocalDateTime.now() : ts.toLocalDateTime();
         } catch (Exception ignored) {
             return LocalDateTime.now();

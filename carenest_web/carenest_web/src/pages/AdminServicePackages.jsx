@@ -18,7 +18,7 @@ const DEFAULT_CONFIG = {
     requireManagerContactOnCancel: true,
     managerHotlineName: 'Lê Thu Quản Lý (Tổng đài Manager)',
     managerHotlinePhone: '0903000333',
-    description: 'Sở hữu bộ Camera AI + Smartwatch AI, giám sát 24/7 và tổng đài hỗ trợ khẩn cấp.',
+    description: 'Sở hữu Smartwatch AI, giám sát nhịp tim/SpO2 24/7 và tổng đài hỗ trợ khẩn cấp.',
   },
   trial: {
     code: 'TRIAL_3M',
@@ -143,7 +143,7 @@ function CreatePackageModal({ existingCodes, onCreate, onClose }) {
         description.trim() ||
         (kind === 'TRIAL'
           ? 'Gói dùng thử có chính sách hoàn trả thiết bị theo tỷ lệ cố định.'
-          : 'Gói dịch vụ giám sát Camera AI & Smartwatch AI định kỳ.'),
+          : 'Gói dịch vụ giám sát Smartwatch AI định kỳ.'),
     });
   };
 

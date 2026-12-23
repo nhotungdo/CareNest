@@ -11,9 +11,8 @@ import {
 import { formatRelativeTime, formatTimeHHMM } from '../services/alertService.js';
 import { getAssignedElderlyForStaff } from '../services/shiftService.js';
 import { useStore } from '../store.jsx';
-import camera from '../assets/camera.jpg';
 
-// Hook cung cấp các thao tác nhanh trên từng hộ người cao tuổi (xem hồ sơ, gọi người thân, mở Camera)
+// Hook cung cấp các thao tác nhanh trên từng hộ người cao tuổi (xem hồ sơ, gọi người thân)
 function useFamilyActions() {
   const { families, shifts, alerts, currentStaff, setModal, notify } = useStore();
   const navigate = useNavigate();
@@ -49,7 +48,6 @@ function useFamilyActions() {
           <div className="kv"><span>Người giám hộ</span><b>{f.relative} ({f.relation})</b></div>
           <div className="kv"><span>SĐT người giám hộ</span><b>{f.phone}</b></div>
           <div className="kv"><span>Đầu số cấp cứu khu vực</span><b>{f.localEmergencyPhone || '115'}</b></div>
-          <div className="kv"><span>Camera</span><b>{f.cam} · {f.room}</b></div>
           <div className="kv">
             <span>Đồng hồ</span>
             <b>
@@ -71,16 +69,6 @@ function useFamilyActions() {
             <div style={{ marginTop: 4 }}>{f.medicalHistory}</div>
           </div>
           <div className="row tight wrap" style={{ justifyContent: 'flex-end', marginTop: 4 }}>
-            <Button
-              variant="tint"
-              icon="videocam"
-              onClick={() => {
-                setModal(null);
-                navigate(`/staff/cameras?elderId=${encodeURIComponent(f.id)}`);
-              }}
-            >
-              Mở Camera Wall
-            </Button>
             {openAlert && (
               <Button
                 variant="danger"
@@ -183,14 +171,7 @@ function useFamilyActions() {
     });
   };
 
-  // Chuyển hướng sang Camera Wall để xem trực tiếp đúng hộ người cao tuổi
-  const watch = (id) => {
-    const f = families.find((x) => x.id === id);
-    if (!f) return;
-    navigate(`/staff/cameras?elderId=${encodeURIComponent(f.id)}`);
-  };
-
-  return { detail, call, watch };
+  return { detail, call };
 }
 
 // Trang Cảnh báo & SOS Thời gian thực dành cho Nhân viên trực ca (UC-16)
@@ -207,7 +188,7 @@ export function StaffAlerts() {
     match,
     notify,
   } = useStore();
-  const { detail, call, watch } = useFamilyActions();
+  const { detail, call } = useFamilyActions();
   const navigate = useNavigate();
 
   const [sourceTab, setSourceTab] = useState('ALL');
@@ -492,7 +473,6 @@ export function StaffAlerts() {
             ['ALL', `Tất cả (${sourceCounts.ALL})`],
             ['WATCH_SOS', `SOS Đồng hồ (${sourceCounts.WATCH_SOS})`],
             ['WATCH_VITAL', `Sinh tồn (${sourceCounts.WATCH_VITAL})`],
-            ['CAMERA_STROKE', `Camera (${sourceCounts.CAMERA_STROKE})`],
             ['NO_RESPONSE', `Không phản hồi (${sourceCounts.NO_RESPONSE})`],
           ]}
         />
@@ -554,23 +534,9 @@ export function StaffAlerts() {
             return (
               <article className={`card alert-card alert-card-v2 ${cardToneClass} ${isCriticalOpen ? 'sos' : ''}`} key={a.id}>
                 <div className={isCriticalOpen ? 'sos-top' : 'alert-row'}>
-                  {isCriticalOpen ? (
-                    <button
-                      type="button"
-                      className="snapshot snapshot-compact"
-                      onClick={() => navigate(`/staff/alerts/${a.id}`)}
-                      aria-label={`Xem chi tiết cảnh báo ${a.id}`}
-                    >
-                      <img src={camera} alt={elder?.room || 'Camera giám sát'} />
-                      <span className="cam-id">{elder?.cam || 'CAM'}</span>
-                      <span className="cam-time">{formatTimeHHMM(a.lastTriggeredAt)}</span>
-                      <span className="cam-caption">{elder?.room || 'Camera phòng'}</span>
-                    </button>
-                  ) : (
-                    <span className={`square lg ${srcMeta.tone}`}>
-                      <Icon name={srcMeta.icon} size={22} />
-                    </span>
-                  )}
+                  <span className={`square lg ${srcMeta.tone}`}>
+                    <Icon name={srcMeta.icon} size={22} />
+                  </span>
 
                   <div className="sos-body grow">
                     <div className="row between wrap">
@@ -793,10 +759,6 @@ export function StaffAlerts() {
                   <b>{currentStaff?.fullName}</b> hiện chưa có hộ nào trong ca trực đang mở.
                 </small>
                 <div className="stack" style={{ gap: 8 }}>
-                  <Link to="/staff/cameras" className="btn tint" style={{ justifyContent: 'center' }}>
-                    <Icon name="grid_view" size={15} />
-                    Mở Camera Wall
-                  </Link>
                   <Link to="/staff/families" className="btn outline" style={{ justifyContent: 'center' }}>
                     <Icon name="family_restroom" size={15} />
                     Xem tất cả hộ gia đình
@@ -827,7 +789,6 @@ export function StaffAlerts() {
                       <small>{f.relative} · {f.phone}</small>
                       <div className="row tight">
                         <Button variant="outline" onClick={() => detail(f.id)}>Hồ sơ</Button>
-                        <Button variant="tint" onClick={() => watch(f.id)}>Cam</Button>
                         <Button variant="primary" onClick={() => call(f.id)}>Gọi</Button>
                       </div>
                     </div>
@@ -845,7 +806,7 @@ export function StaffAlerts() {
 // Trang danh sách Hộ được giao cho Staff quản lý
 export function StaffFamilies() {
   const { families, shifts, alerts, currentStaff, refreshFromApi, match } = useStore();
-  const { detail, call, watch } = useFamilyActions();
+  const { detail, call } = useFamilyActions();
   const navigate = useNavigate();
   const [scopeTab, setScopeTab] = useState('mine');
   const [refreshing, setRefreshing] = useState(false);
@@ -949,7 +910,7 @@ export function StaffFamilies() {
 
       <div className="card flush">
         <Table
-          head={['Người cao tuổi & Địa chỉ', 'Người thân khẩn cấp', 'Camera & Đồng hồ', 'Ca trực phụ trách', 'Trạng thái', 'Thao tác']}
+          head={['Người cao tuổi & Địa chỉ', 'Người thân khẩn cấp', 'Đồng hồ AI', 'Ca trực phụ trách', 'Trạng thái', 'Thao tác']}
           empty={
             scopeTab === 'mine'
               ? `${currentStaff?.fullName || 'Bạn'} hiện chưa có hộ gia đình nào được giao quản lý.`
@@ -1028,7 +989,6 @@ export function StaffFamilies() {
                       </Button>
                     )}
                     <Button variant="outline" onClick={() => detail(f.id)}>Hồ sơ</Button>
-                    <Button variant="tint" onClick={() => watch(f.id)}>Camera</Button>
                     <Button variant="primary" onClick={() => call(f.id)}>Gọi người thân</Button>
                   </div>
                 </td>

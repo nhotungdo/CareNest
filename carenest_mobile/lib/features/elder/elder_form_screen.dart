@@ -424,7 +424,7 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
                           ),
                           const SizedBox(height: 4),
                           const Text(
-                            'Monitoring Staff trực Camera sẽ gọi SĐT khẩn cấp này đầu tiên khi phát hiện té ngã hoặc cảnh báo SOS.',
+                            'Monitoring Staff giám sát sẽ gọi SĐT khẩn cấp này đầu tiên khi có cảnh báo SOS hoặc vượt ngưỡng sinh hiệu.',
                             style: AppTextStyles.caption,
                           ),
                           const SizedBox(height: 14),

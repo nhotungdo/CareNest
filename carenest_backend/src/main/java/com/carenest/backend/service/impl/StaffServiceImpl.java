@@ -139,8 +139,8 @@ public class StaffServiceImpl implements StaffService {
         staff.setPhone(phone);
         staff.setBackupPhone(backupPhone);
         staff.setWorkShift(request.workShift());
-        staff.setMonitoringZone(normalizeOrDefault(request.monitoringZone(), "Cụm Camera AI Trung tâm"));
-        staff.setEmergencySkills(normalizeOrDefault(request.emergencySkills(), "Giám sát Camera AI, Xử lý SOS, Điều phối 115"));
+        staff.setMonitoringZone(normalizeOrDefault(request.monitoringZone(), "Trung tâm Giám sát Smartwatch AI"));
+        staff.setEmergencySkills(normalizeOrDefault(request.emergencySkills(), "Giám sát Smartwatch AI, Xử lý SOS, Điều phối 115"));
         staff.setMaxConcurrentElders(request.maxConcurrentElders() != null ? request.maxConcurrentElders() : 10);
         staff.setDispatchNotes(normalizeOptional(request.dispatchNotes()));
         staff.setIsOnlineOnDuty(false);
@@ -177,10 +177,10 @@ public class StaffServiceImpl implements StaffService {
         staff.setBackupPhone(normalizeOptional(request.backupPhone()));
         staff.setWorkShift(request.workShift());
         if (request.monitoringZone() != null) {
-            staff.setMonitoringZone(normalizeOrDefault(request.monitoringZone(), "Cụm Camera AI Trung tâm"));
+            staff.setMonitoringZone(normalizeOrDefault(request.monitoringZone(), "Trung tâm Giám sát Smartwatch AI"));
         }
         if (request.emergencySkills() != null) {
-            staff.setEmergencySkills(normalizeOrDefault(request.emergencySkills(), "Giám sát Camera AI, Xử lý SOS, Điều phối 115"));
+            staff.setEmergencySkills(normalizeOrDefault(request.emergencySkills(), "Giám sát Smartwatch AI, Xử lý SOS, Điều phối 115"));
         }
         if (request.maxConcurrentElders() != null) {
             staff.setMaxConcurrentElders(request.maxConcurrentElders());

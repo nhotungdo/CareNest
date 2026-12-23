@@ -736,7 +736,7 @@ public class AuthServiceImpl implements AuthService {
         return switch (role) {
             case ADMIN -> "ADMIN (Quan tri he thong)";
             case MANAGER -> "MANAGER (Quan ly dieu phoi)";
-            case STAFF -> "STAFF (Nhan vien truc Camera)";
+            case STAFF -> "STAFF (Nhan vien truc giam sat)";
             case FAMILY_MEMBER -> "User";
             case CAREGIVER -> "CAREGIVER (Nguoi cham soc)";
             case ELDER -> "ELDER (Nguoi cao tuoi)";
