@@ -195,7 +195,6 @@ class ElderMedicalStorageIntegrationTest {
     @MockitoBean ElderGuardianRepository elderGuardians;
     @MockitoBean ElderMedicalRecordRepository elderMedicalRecords;
     @MockitoBean ElderMedicalAttachmentRepository elderMedicalAttachments;
-    @MockitoBean CameraRepository cameras;
     @MockitoBean org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
     @MockitoBean SmartwatchRepository smartwatches;
     @MockitoBean VitalRecordRepository vitalRecords;

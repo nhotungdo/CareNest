@@ -5,7 +5,6 @@ import com.carenest.backend.dto.request.CreateShiftHandoverRequest;
 import com.carenest.backend.dto.response.EmergencyDispatchLogResponse;
 import com.carenest.backend.dto.response.ShiftBriefingResponse;
 import com.carenest.backend.dto.response.ShiftHandoverResponse;
-import com.carenest.backend.entity.Camera;
 import com.carenest.backend.entity.Elder;
 import com.carenest.backend.entity.EmergencyAlert;
 import com.carenest.backend.entity.EmergencyDispatchLog;
@@ -18,7 +17,6 @@ import com.carenest.backend.entity.Smartwatch;
 import com.carenest.backend.entity.Staff;
 import com.carenest.backend.entity.VitalRecord;
 import com.carenest.backend.enums.AlertStatus;
-import com.carenest.backend.enums.CameraStatus;
 import com.carenest.backend.enums.HandoverStatus;
 import com.carenest.backend.enums.ProblemSolvingAction;
 import com.carenest.backend.enums.ShiftStatus;
@@ -27,7 +25,6 @@ import com.carenest.backend.enums.WorkShift;
 import com.carenest.backend.exception.ConflictException;
 import com.carenest.backend.exception.ForbiddenException;
 import com.carenest.backend.exception.ResourceNotFoundException;
-import com.carenest.backend.repository.CameraRepository;
 import com.carenest.backend.repository.ElderRepository;
 import com.carenest.backend.repository.EmergencyAlertRepository;
 import com.carenest.backend.repository.EmergencyDispatchLogRepository;
@@ -68,7 +65,6 @@ public class ShiftHandoverServiceImpl implements ShiftHandoverService {
     private final EmergencyAlertRepository alerts;
     private final ProblemSolvingRepository problemSolvings;
     private final EmergencyDispatchLogRepository dispatchLogs;
-    private final CameraRepository cameras;
     private final SmartwatchRepository smartwatches;
     private final VitalRecordRepository vitalRecords;
     private final ObjectMapper mapper;
@@ -157,18 +153,16 @@ public class ShiftHandoverServiceImpl implements ShiftHandoverService {
         int deviceAttentionCount = 0;
         for (Elder elder : elderMap.values()) {
             FamilyMember guardian = elder.primaryGuardian();
-            Camera cam = cameras.findFirstByElder_Id(elder.getId()).orElse(null);
             Smartwatch watch = smartwatches.findByElder_Id(elder.getId()).orElse(null);
             VitalRecord vital = vitalRecords.findFirstByElder_IdOrderByMeasuredAtDesc(elder.getId()).orElse(null);
 
-            boolean cameraOffline = cam != null && cam.getStatus() == CameraStatus.OFFLINE;
             boolean watchDisconnected = watch != null && Boolean.FALSE.equals(watch.getIsConnected());
             boolean lowBattery = watch != null && watch.getBatteryPercent() != null
                     && watch.getBatteryPercent() < LOW_BATTERY_THRESHOLD;
             boolean vitalViolated = vital != null && Boolean.TRUE.equals(vital.getIsViolated());
             boolean remeasure = remeasureElderIds.contains(elder.getId());
             boolean hasOpenAlert = openAlertElderIds.contains(elder.getId());
-            boolean needsAttention = hasOpenAlert || remeasure || cameraOffline || watchDisconnected
+            boolean needsAttention = hasOpenAlert || remeasure || watchDisconnected
                     || lowBattery || vitalViolated;
             if (needsAttention) {
                 deviceAttentionCount++;
@@ -180,9 +174,9 @@ public class ShiftHandoverServiceImpl implements ShiftHandoverService {
                     elder.getHomeAddress(),
                     guardian == null ? null : guardian.getFullName(),
                     guardian == null ? null : guardian.getPhone(),
-                    cam == null ? null : cam.getSerialNumber(),
-                    cam == null ? null : cam.getRoomName(),
-                    cam == null || cam.getStatus() == null ? null : cam.getStatus().name(),
+                    null,
+                    null,
+                    null,
                     vital == null ? null : vital.getHeartRate(),
                     vital == null ? null : vital.getSpo2(),
                     vital == null ? null : vital.getIsViolated(),

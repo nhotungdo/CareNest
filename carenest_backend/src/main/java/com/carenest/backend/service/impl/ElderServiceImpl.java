@@ -8,7 +8,6 @@ import com.carenest.backend.dto.response.ElderResponse;
 import com.carenest.backend.dto.response.EmergencyContactResponse;
 import com.carenest.backend.dto.response.GuardianLinkResponse;
 import com.carenest.backend.dto.response.PageResponse;
-import com.carenest.backend.entity.Camera;
 import com.carenest.backend.entity.Elder;
 import com.carenest.backend.entity.ElderGuardian;
 import com.carenest.backend.entity.FamilyMember;
@@ -26,7 +25,6 @@ import com.carenest.backend.exception.BadRequestException;
 import com.carenest.backend.exception.ConflictException;
 import com.carenest.backend.exception.ForbiddenException;
 import com.carenest.backend.exception.ResourceNotFoundException;
-import com.carenest.backend.repository.CameraRepository;
 import com.carenest.backend.repository.ElderGuardianRepository;
 import com.carenest.backend.repository.ElderRepository;
 import com.carenest.backend.repository.FamilyMemberRepository;
@@ -66,7 +64,6 @@ public class ElderServiceImpl implements ElderService {
     private final FamilyMemberRepository familyMembers;
     private final ManagerRepository managers;
     private final StaffRepository staffs;
-    private final CameraRepository cameras;
     private final SmartwatchRepository smartwatches;
     private final VitalRecordRepository vitalRecords;
     private final ObjectMapper objectMapper;
@@ -689,7 +686,6 @@ public class ElderServiceImpl implements ElderService {
                 .toList();
         Manager manager = entity.getManagedByManager();
         Staff staff = entity.getAssignedStaff();
-        Camera cam = cameras.findFirstByElder_Id(entity.getId()).orElse(null);
         Smartwatch watch = smartwatches.findByElder_Id(entity.getId()).orElse(null);
         VitalRecord vital = vitalRecords.findFirstByElder_IdOrderByMeasuredAtDesc(entity.getId()).orElse(null);
         List<EmergencyContactResponse> contacts = resolveEmergencyContactsForResponse(entity, guardianLinks);
@@ -699,8 +695,6 @@ public class ElderServiceImpl implements ElderService {
         String primaryContactPhone = !contacts.isEmpty()
                 ? contacts.get(0).phone()
                 : (familyPhone != null ? familyPhone : entity.getLocalEmergencyPhone());
-        String camSerial = cam != null ? cam.getSerialNumber() : null;
-        String camRoom = cam != null ? cam.getRoomName() : null;
         String relationship = entity.getRelationshipWithFamily();
         if ((relationship == null || relationship.isBlank()) && !guardianLinks.isEmpty()) {
             relationship = guardianLinks.get(0).getRelationshipWithElder();
@@ -725,10 +719,10 @@ public class ElderServiceImpl implements ElderService {
                 manager != null ? manager.getId() : null,
                 staff != null ? staff.getId() : null,
                 staff != null ? staff.getFullName() : null,
-                camSerial,
-                camRoom,
-                camSerial,
-                camRoom,
+                null,
+                null,
+                null,
+                null,
                 watch != null ? watch.getSerialNumber() : null,
                 vital != null ? vital.getHeartRate() : null,
                 vital != null ? vital.getSpo2() : null,

@@ -93,7 +93,6 @@ class Iteration2BackendTest {
     @MockitoBean CaregiverRepository caregivers;
     @MockitoBean ElderRepository elders;
     @MockitoBean MonitoringShiftRepository shifts;
-    @MockitoBean CameraRepository cameras;
     @MockitoBean SmartwatchRepository smartwatches;
     @MockitoBean VitalRecordRepository vitalRecords;
     @MockitoBean EmergencyAlertRepository alerts;

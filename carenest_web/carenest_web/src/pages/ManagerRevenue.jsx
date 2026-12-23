@@ -366,7 +366,7 @@ export default function ManagerRevenue() {
   return (
     <>
       <PageHead
-        title="Quản lý Doanh thu &amp; Dòng tiền"
+        title="Quản lý Doanh thu"
         sub="Nắm bắt lợi nhuận ròng, dòng tiền đến (gói thiết bị, đặt lịch) và dòng tiền đi (nhập thiết bị nhà cung cấp, chi trả Caregiver, hoàn trả khấu hao)"
       >
         <Button variant="primary" icon="add" className="lg" onClick={openCreateModal}>

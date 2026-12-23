@@ -28,7 +28,6 @@ import com.carenest.backend.exception.BadRequestException;
 import com.carenest.backend.exception.ConflictException;
 import com.carenest.backend.exception.ForbiddenException;
 import com.carenest.backend.repository.AdminRepository;
-import com.carenest.backend.repository.CameraRepository;
 import com.carenest.backend.repository.ElderGuardianRepository;
 import com.carenest.backend.repository.ElderRepository;
 import com.carenest.backend.repository.FamilyMemberRepository;
@@ -97,13 +96,12 @@ class StaffAssignedEldersScopeTest {
         FamilyMemberRepository familyRepo = mock(FamilyMemberRepository.class);
         ManagerRepository managerRepo = mock(ManagerRepository.class);
         StaffRepository staffRepo = mock(StaffRepository.class);
-        CameraRepository cameraRepo = mock(CameraRepository.class);
         SmartwatchRepository watchRepo = mock(SmartwatchRepository.class);
         VitalRecordRepository vitalRepo = mock(VitalRecordRepository.class);
 
         ElderServiceImpl service = new ElderServiceImpl(
                 elderRepo, mock(CareLocationStore.class), guardianRepo, familyRepo, managerRepo, staffRepo,
-                cameraRepo, watchRepo, vitalRepo, new ObjectMapper());
+                watchRepo, vitalRepo, new ObjectMapper());
 
         String staffId = "10000000-0000-0000-0000-000000000011";
         String elderId = "e0000000-0000-0000-0000-000000000017";
@@ -122,7 +120,6 @@ class StaffAssignedEldersScopeTest {
         when(elderRepo.existsAccessibleByStaff(elderId, staffId, openStatuses)).thenReturn(true);
         when(elderRepo.existsAccessibleByStaff(otherElderId, staffId, openStatuses)).thenReturn(false);
         when(elderRepo.findById(elderId)).thenReturn(Optional.of(elder));
-        when(cameraRepo.findFirstByElder_Id(elderId)).thenReturn(Optional.empty());
         when(watchRepo.findByElder_Id(elderId)).thenReturn(Optional.empty());
         when(vitalRepo.findFirstByElder_IdOrderByMeasuredAtDesc(elderId)).thenReturn(Optional.empty());
 

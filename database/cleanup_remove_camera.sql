@@ -6,14 +6,39 @@ USE elder_care_db;
 
 SET SQL_SAFE_UPDATES = 0;
 
--- 1. Ngắt liên kết camera_id trên các cảnh báo cũ (nếu có) trước khi xóa bảng cameras
-UPDATE emergency_alerts
-SET camera_id = NULL
-WHERE camera_id IS NOT NULL;
+-- 1. Gỡ khóa ngoại camera_id trên emergency_alerts (an toàn khi chạy lại nhiều lần) và xóa hẳn 2 bảng camera
+SET @fk_name := (
+    SELECT CONSTRAINT_NAME
+    FROM information_schema.KEY_COLUMN_USAGE
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'emergency_alerts'
+      AND COLUMN_NAME = 'camera_id'
+      AND REFERENCED_TABLE_NAME = 'cameras'
+    LIMIT 1
+);
+SET @sql_drop_fk := IF(@fk_name IS NOT NULL,
+    CONCAT('ALTER TABLE emergency_alerts DROP FOREIGN KEY `', @fk_name, '`'),
+    'SELECT 1');
+PREPARE stmt_fk FROM @sql_drop_fk;
+EXECUTE stmt_fk;
+DEALLOCATE PREPARE stmt_fk;
 
--- 2. Xóa toàn bộ bản ghi video camera và danh sách camera đang gắn cho người cao tuổi
-DELETE FROM camera_recordings;
-DELETE FROM cameras;
+SET @col_exists := (
+    SELECT COUNT(*)
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'emergency_alerts'
+      AND COLUMN_NAME = 'camera_id'
+);
+SET @sql_drop_col := IF(@col_exists > 0,
+    'ALTER TABLE emergency_alerts DROP COLUMN camera_id',
+    'SELECT 1');
+PREPARE stmt_col FROM @sql_drop_col;
+EXECUTE stmt_col;
+DEALLOCATE PREPARE stmt_col;
+
+DROP TABLE IF EXISTS camera_recordings;
+DROP TABLE IF EXISTS cameras;
 
 -- 3. Xóa toàn bộ Camera AI (CAM-AI-*) khỏi kho thiết bị device_inventory
 DELETE FROM device_inventory
@@ -45,13 +70,15 @@ WHERE record_type = 'AUDIT_LOG'
   AND status = '204'
   AND JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.action')) = 'CAMERA_STREAMS_POST';
 
--- 5. Cập nhật mô tả trạm trực Staff nếu còn chữ Camera
-UPDATE staffs
-SET monitoring_zone = 'Trung tâm Giám sát Smartwatch AI'
-WHERE monitoring_zone LIKE '%Camera%';
+-- 5. Cập nhật mô tả trạm trực & kỹ năng Staff (bỏ Giám sát Camera AI)
+SET NAMES utf8mb4;
 
 UPDATE staffs
-SET emergency_skills = REPLACE(emergency_skills, 'Giám sát Camera AI', 'Giám sát Smartwatch AI')
+SET monitoring_zone = 'Trung tâm Giám sát Smartwatch AI'
+WHERE monitoring_zone LIKE '%Camera%' OR monitoring_zone LIKE '%Smartwatch%';
+
+UPDATE staffs
+SET emergency_skills = TRIM(BOTH ', ' FROM REPLACE(REPLACE(emergency_skills, 'Giám sát Camera AI, ', ''), 'Giám sát Camera AI', ''))
 WHERE emergency_skills LIKE '%Camera%';
 
 SET SQL_SAFE_UPDATES = 1;

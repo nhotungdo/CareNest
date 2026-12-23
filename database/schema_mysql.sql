@@ -1,7 +1,7 @@
 -- =============================================================================
 -- PLATFORM THEO DÕI & CẢNH BÁO SỨC KHỎE NGƯỜI CAO TUỔI (SMARTWATCH AI)
 -- Hệ quản trị CSDL: MySQL 8.0+ (InnoDB / utf8mb4_unicode_ci)
--- Schema tinh gọn 30 bảng (<= 30 bảng) — đồng bộ 100% với carenest_backend
+-- Schema tinh gọn 28 bảng — đồng bộ 100% với carenest_backend
 -- Hỗ trợ Reverse Engineer (Ctrl + R) trực tiếp trên MySQL Workbench
 -- =============================================================================
 
@@ -43,8 +43,10 @@ DROP TABLE IF EXISTS caregiver_job_reviews;
 DROP TABLE IF EXISTS booking_payment_attempts;
 DROP TABLE IF EXISTS device_requests;
 DROP TABLE IF EXISTS family_members;
+DROP TABLE IF EXISTS camera_recordings;
+DROP TABLE IF EXISTS cameras;
 
--- Drop current 30 tables
+-- Drop current 28 tables
 DROP TABLE IF EXISTS user_notifications;
 DROP TABLE IF EXISTS device_return_inspections;
 DROP TABLE IF EXISTS admin_operations;
@@ -63,8 +65,6 @@ DROP TABLE IF EXISTS emergency_alerts;
 DROP TABLE IF EXISTS vital_records;
 DROP TABLE IF EXISTS device_inventory;
 DROP TABLE IF EXISTS smartwatches;
-DROP TABLE IF EXISTS camera_recordings;
-DROP TABLE IF EXISTS cameras;
 DROP TABLE IF EXISTS shift_handovers;
 DROP TABLE IF EXISTS staff_attendance_logs;
 DROP TABLE IF EXISTS monitoring_shifts;
@@ -145,37 +145,6 @@ CREATE TABLE `assignment_offers` (
   KEY `ix_offer_inbox` (`caregiver_id`,`state`,`expires_at`),
   CONSTRAINT `fk_offer_caregiver` FOREIGN KEY (`caregiver_id`) REFERENCES `caregivers` (`id`),
   CONSTRAINT `fk_offer_request` FOREIGN KEY (`request_id`) REFERENCES `service_requests` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-CREATE TABLE `camera_recordings` (
-  `id` char(36) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `camera_id` char(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `elder_id` char(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `serial_number` varchar(80) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `file_path` varchar(500) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `mime_type` varchar(80) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'video/webm',
-  `duration_seconds` int NOT NULL DEFAULT '15',
-  `size_bytes` bigint NOT NULL DEFAULT '0',
-  `trigger_type` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'AUTO',
-  `recorded_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`),
-  KEY `idx_cam_rec_serial_time` (`serial_number`,`recorded_at` DESC),
-  KEY `idx_cam_rec_elder_time` (`elder_id`,`recorded_at` DESC)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-CREATE TABLE `cameras` (
-  `id` char(36) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT (uuid()),
-  `elder_id` char(36) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `serial_number` varchar(80) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `room_name` varchar(80) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `stream_rtsp_or_webrtc_url` text COLLATE utf8mb4_unicode_ci NOT NULL,
-  `send_to_mobile_enabled` tinyint(1) NOT NULL DEFAULT '1',
-  `send_to_web_enabled` tinyint(1) NOT NULL DEFAULT '1',
-  `status` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ONLINE',
-  `installed_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_cameras_serial` (`serial_number`),
-  KEY `idx_cameras_elder` (`elder_id`),
-  CONSTRAINT `fk_cameras_elder` FOREIGN KEY (`elder_id`) REFERENCES `elders` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `chk_cameras_status` CHECK ((`status` in (_utf8mb4'ONLINE',_utf8mb4'OFFLINE',_utf8mb4'MAINTENANCE')))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE `caregivers` (
   `id` char(36) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT (uuid()),
@@ -325,7 +294,6 @@ CREATE TABLE `elders` (
 CREATE TABLE `emergency_alerts` (
   `id` char(36) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT (uuid()),
   `elder_id` char(36) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `camera_id` char(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `smartwatch_id` char(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `assigned_staff_id` char(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `trigger_source` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -343,11 +311,9 @@ CREATE TABLE `emergency_alerts` (
   PRIMARY KEY (`id`),
   KEY `idx_alerts_status_created` (`alert_status`,`created_at` DESC),
   KEY `idx_alerts_elder` (`elder_id`),
-  KEY `fk_alerts_camera` (`camera_id`),
   KEY `fk_alerts_watch` (`smartwatch_id`),
   KEY `idx_alerts_staff` (`assigned_staff_id`,`alert_status`),
   KEY `idx_alerts_dedup` (`elder_id`,`trigger_source`,`alert_status`,`last_triggered_at`),
-  CONSTRAINT `fk_alerts_camera` FOREIGN KEY (`camera_id`) REFERENCES `cameras` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_alerts_elder` FOREIGN KEY (`elder_id`) REFERENCES `elders` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_alerts_staff` FOREIGN KEY (`assigned_staff_id`) REFERENCES `staffs` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_alerts_watch` FOREIGN KEY (`smartwatch_id`) REFERENCES `smartwatches` (`id`) ON DELETE SET NULL,
