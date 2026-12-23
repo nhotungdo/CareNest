@@ -84,8 +84,7 @@ class _CareJobScreenState extends State<CareJobScreen> {
 
   bool get _afterStart {
     final start = _localTime(_job?['startsAt']);
-    return start != null &&
-        (_serverTime?.isAfter(start) ?? false);
+    return start != null && (_serverTime?.isAfter(start) ?? false);
   }
 
   Future<void> _load() => _run(() => widget.client.get(_path));
@@ -170,7 +169,9 @@ class _CareJobScreenState extends State<CareJobScreen> {
   Future<Position> _currentCheckInPosition() async {
     try {
       if (!await Geolocator.isLocationServiceEnabled()) {
-        throw const ApiException(message: 'Hãy bật định vị trên thiết bị để check-in.');
+        throw const ApiException(
+          message: 'Hãy bật định vị trên thiết bị để check-in.',
+        );
       }
       var permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
@@ -192,9 +193,13 @@ class _CareJobScreenState extends State<CareJobScreen> {
     } on ApiException {
       rethrow;
     } on TimeoutException {
-      throw const ApiException(message: 'Hết thời gian lấy vị trí. Hãy thử lại ở nơi thoáng.');
+      throw const ApiException(
+        message: 'Hết thời gian lấy vị trí. Hãy thử lại ở nơi thoáng.',
+      );
     } catch (_) {
-      throw const ApiException(message: 'Không lấy được vị trí. Hãy kiểm tra định vị và thử lại.');
+      throw const ApiException(
+        message: 'Không lấy được vị trí. Hãy kiểm tra định vị và thử lại.',
+      );
     }
   }
 
@@ -225,7 +230,9 @@ class _CareJobScreenState extends State<CareJobScreen> {
       _checkInPositions = null;
       await positions.cancel();
     }
-    throw const ApiException(message: 'Chưa có mẫu vị trí mới. Hãy thử lại ở nơi thoáng.');
+    throw const ApiException(
+      message: 'Chưa có mẫu vị trí mới. Hãy thử lại ở nơi thoáng.',
+    );
   }
 
   void _checkout() {
@@ -283,25 +290,81 @@ class _CareJobScreenState extends State<CareJobScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 spacing: 10,
                 children: [
-                  const Text(
-                    'Thông tin ca chăm sóc',
-                    style: AppTextStyles.heading2,
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
+                      children: [
+                        const CircleAvatar(
+                          backgroundColor: AppColors.primaryLight,
+                          foregroundColor: AppColors.primary,
+                          child: Icon(Icons.elderly_rounded),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Người cao tuổi',
+                                style: TextStyle(
+                                  color: AppColors.mintBadge,
+                                  fontSize: 13,
+                                ),
+                              ),
+                              Text(
+                                job['elderName']?.toString() ?? '—',
+                                style: AppTextStyles.heading2.copyWith(
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  _detail('Mã booking', job['id']),
-                  _detail('Người cao tuổi', job['elderName']),
-                  _detail('Caregiver', job['caregiverName']),
+                  if (job['status'] == 'IN_PROGRESS')
+                    const Row(
+                      children: [
+                        Icon(Icons.circle, size: 9, color: AppColors.success),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Đang chăm sóc',
+                            style: TextStyle(
+                              color: AppColors.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  _detail(Icons.badge_outlined, 'Hộ lý', job['caregiverName']),
+                  const Divider(height: 6, color: AppColors.cardBorder),
                   _detail(
+                    Icons.calendar_today_outlined,
                     'Ngày chăm sóc',
                     _localTime(job['startsAt']) == null
                         ? null
                         : _date(job['startsAt']).split(' ').first,
                   ),
                   _detail(
+                    Icons.schedule_rounded,
                     'Giờ đặt lịch',
                     '${_date(job['startsAt'])} – ${_date(job['endsAt'])}',
                   ),
                   if (job['checkedInAt'] != null)
-                    _detail('Check-in thực tế', _date(job['checkedInAt'])),
+                    _detail(
+                      Icons.check_circle_outline,
+                      'Check-in thực tế',
+                      _date(job['checkedInAt']),
+                    ),
+                  const Divider(height: 6, color: AppColors.cardBorder),
+                  _detail(Icons.tag, 'Mã booking', job['id'], subtle: true),
                 ],
               ),
             ),
@@ -317,7 +380,15 @@ class _CareJobScreenState extends State<CareJobScreen> {
                 child: _field('Tiến độ chăm sóc', _progress, max: 1000),
               ),
               const SizedBox(height: 8),
-              OutlinedButton(
+              OutlinedButton.icon(
+                icon: const Icon(Icons.save_outlined),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 48),
+                  side: const BorderSide(color: AppColors.primary),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
                 onPressed: _busy
                     ? null
                     : () {
@@ -332,9 +403,17 @@ class _CareJobScreenState extends State<CareJobScreen> {
                           ),
                         );
                       },
-                child: const Text('Lưu tiến độ'),
+                label: const Text('Lưu tiến độ'),
               ),
-              FilledButton(
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                icon: const Icon(Icons.task_alt_rounded),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 48),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
                 onPressed: _busy
                     ? null
                     : () {
@@ -352,7 +431,7 @@ class _CareJobScreenState extends State<CareJobScreen> {
                           _error = null;
                         });
                       },
-                child: const Text('Kết thúc chăm sóc'),
+                label: const Text('Kết thúc chăm sóc'),
               ),
             ],
             if (_report)
@@ -365,11 +444,29 @@ class _CareJobScreenState extends State<CareJobScreen> {
     );
   }
 
-  Widget _detail(String label, Object? value) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _detail(
+    IconData icon,
+    String label,
+    Object? value, {
+    bool subtle = false,
+  }) => Row(
     children: [
-      Text(label, style: AppTextStyles.caption),
-      Text(value?.toString() ?? '—', style: AppTextStyles.body),
+      Icon(icon, size: 20, color: AppColors.primary),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: AppTextStyles.caption),
+            Text(
+              value?.toString() ?? '—',
+              style: subtle
+                  ? AppTextStyles.caption
+                  : AppTextStyles.body.copyWith(fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
+      ),
     ],
   );
 
@@ -472,7 +569,14 @@ class _CareJobScreenState extends State<CareJobScreen> {
     enabled: !_busy,
     maxLines: 3,
     maxLength: max,
-    decoration: _decoration(label),
+    decoration: controller == _progress
+        ? _decoration(label).copyWith(
+            floatingLabelBehavior: FloatingLabelBehavior.always,
+            hintText: 'Ghi lại hoạt động và tình trạng của người cao tuổi…',
+            hintMaxLines: 3,
+            alignLabelWithHint: true,
+          )
+        : _decoration(label),
     style: AppTextStyles.inputText,
     validator: (value) => requiredField && (value?.trim().isEmpty ?? true)
         ? 'Nhập nội dung.'

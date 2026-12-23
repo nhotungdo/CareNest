@@ -21,7 +21,7 @@ public interface JobHistoryService {
             LocalDateTime checkedOutAt, String checkOutCategory, LocalDateTime handledAt) {}
     record HistoryItem(String id, String serviceName, String status, LocalDateTime startsAt,
             LocalDateTime endsAt, LocalDateTime checkedInAt, LocalDateTime checkedOutAt,
-            JsonNode careReport, Review review, String caregiverId, String caregiverName) {}
+            JsonNode careReport, String careProgress, Review review, String caregiverId, String caregiverName) {}
 
     PageResponse<HistoryItem> history(CustomUserDetails actor, int page, int size);
     BookingReview bookingReview(CustomUserDetails actor, String bookingId);

@@ -114,6 +114,7 @@ void main() {
       'priceVnd': 60000,
       'checkedInAt': '2030-01-01T09:02:00',
       'reviewable': false,
+      'careProgress': 'Đã ăn sáng.',
     });
     await tester.pumpWidget(
       MaterialApp(
@@ -123,12 +124,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Check-in thực tế · 09:02 · 01/01/2030'), findsOneWidget);
     expect(find.textContaining('Check-out thực tế'), findsNothing);
+    expect(find.text('Đã ăn sáng.'), findsOneWidget);
     expect(find.text('Báo cáo chăm sóc'), findsNothing);
     expect(find.byTooltip('5 sao'), findsNothing);
 
     client.booking.addAll({
       'checkedOutAt': '2030-01-01T09:32:00',
       'reviewable': true,
+      'careProgress': 'Đã ăn sáng.\nĐang nghỉ ngơi.',
       'careReport': {
         'physical': 'STABLE',
         'mental': 'NORMAL',
@@ -141,6 +144,8 @@ void main() {
     await tester.tap(find.text('Cập nhật trạng thái ca'));
     await tester.pumpAndSettle();
     expect(find.text('Check-out thực tế · 09:32 · 01/01/2030'), findsOneWidget);
+    expect(find.text('Đã ăn sáng.'), findsNothing);
+    expect(find.text('Đã ăn sáng.\nĐang nghỉ ngơi.'), findsOneWidget);
     expect(find.text('Báo cáo chăm sóc'), findsOneWidget);
     expect(find.text('Tổng kết · Đã hỗ trợ sinh hoạt.'), findsOneWidget);
     expect(

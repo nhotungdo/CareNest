@@ -148,7 +148,8 @@ public class JobHistoryServiceImpl implements JobHistoryService {
         boolean family = role == UserRole.FAMILY_MEMBER;
         return new HistoryItem(request.getId(), request.getServiceName(), request.careStatusAt(time), request.getRequestedTime(),
                 request.getScheduledEnd(), request.getCheckedInAt(), request.getCheckedOutAt(),
-                request.getCareReport(), rating == null ? null : review(rating),
+                request.getCareReport(), family ? request.familyCareProgress() : null,
+                rating == null ? null : review(rating),
                 family && caregiver != null ? caregiver.getId() : null,
                 family && caregiver != null ? caregiver.getFullName() : null);
     }

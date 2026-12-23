@@ -17,10 +17,7 @@ import 'package:carenest_mobile/shared/widgets/bottom_nav_bar.dart';
 
 /// Màn hình chính CareNest Mobile chuẩn Figma gốc (78:1804) với 4 tab: Trang chủ · Chỉ số · Cảnh báo · Hồ sơ.
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({
-    super.key,
-    this.emergencyService,
-  });
+  const HomeScreen({super.key, this.emergencyService});
 
   final EmergencyService? emergencyService;
 
@@ -53,13 +50,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _loadActiveElder();
     if (CareNestSession.instance.isAuthenticated ||
         widget.emergencyService != null) {
-      _alertTimer = Timer.periodic(
-        const Duration(seconds: 5),
-        (_) {
-          _checkOpenAlerts();
-          _loadLatestVitals();
-        },
-      );
+      _alertTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+        _checkOpenAlerts();
+        _loadLatestVitals();
+      });
     }
   }
 
@@ -84,8 +78,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
     try {
       if (CareNestSession.instance.isAuthenticated) {
-        final List<ElderProfileModel> list =
-            await CareNestSession.instance.listElders();
+        final List<ElderProfileModel> list = await CareNestSession.instance
+            .listElders();
         if (mounted && list.isNotEmpty) {
           final String? preferredId = CareNestSession.instance.currentElderId;
           final ElderProfileModel chosen = preferredId != null
@@ -150,8 +144,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           }
         }
       } else {
-        final List<ElderSummary> summaries =
-            await _emergencyService.fetchMyElders();
+        final List<ElderSummary> summaries = await _emergencyService
+            .fetchMyElders();
         for (final ElderSummary s in summaries) {
           if (s.id.isNotEmpty) {
             targetElders.add((id: s.id, name: s.fullName));
@@ -165,8 +159,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
       for (final ({String id, String name}) elder in targetElders) {
         try {
-          final List<EmergencyAlertResult> history =
-              await _emergencyService.fetchIncidentHistory(elder.id);
+          final List<EmergencyAlertResult> history = await _emergencyService
+              .fetchIncidentHistory(elder.id);
           for (final EmergencyAlertResult a in history) {
             if (a.alertStatus == 'NEW' || a.alertStatus == 'PROCESSING') {
               openAlerts.add((alert: a, elderName: elder.name));
@@ -185,36 +179,37 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
       if (!mounted || openAlerts.isEmpty || _isAlertPopupOpen) return;
 
-      final List<({EmergencyAlertResult alert, String elderName})> unseenAlerts =
-          openAlerts
-              .where(
-                (({EmergencyAlertResult alert, String elderName}) entry) =>
-                    !_dismissedAlertSignatures.contains(
+      final List<({EmergencyAlertResult alert, String elderName})>
+      unseenAlerts = openAlerts
+          .where(
+            (({EmergencyAlertResult alert, String elderName}) entry) =>
+                !_dismissedAlertSignatures.contains(
                   _alertSignature(entry.alert),
                 ),
-              )
-              .toList();
+          )
+          .toList();
       if (unseenAlerts.isEmpty) return;
 
-      unseenAlerts.sort(
-        (
-          ({EmergencyAlertResult alert, String elderName}) a,
-          ({EmergencyAlertResult alert, String elderName}) b,
-        ) {
-          final int pDiff =
-              _alertPriority(b.alert).compareTo(_alertPriority(a.alert));
-          if (pDiff != 0) return pDiff;
-          return _alertTime(b.alert).compareTo(_alertTime(a.alert));
-        },
-      );
+      unseenAlerts.sort((
+        ({EmergencyAlertResult alert, String elderName}) a,
+        ({EmergencyAlertResult alert, String elderName}) b,
+      ) {
+        final int pDiff = _alertPriority(
+          b.alert,
+        ).compareTo(_alertPriority(a.alert));
+        if (pDiff != 0) return pDiff;
+        return _alertTime(b.alert).compareTo(_alertTime(a.alert));
+      });
 
       final ({EmergencyAlertResult alert, String elderName}) top =
           unseenAlerts.first;
       // Khi người nhà đóng popup (đã hiển thị tổng số cảnh báo đang mở), đánh dấu toàn bộ
       // cảnh báo đang mở trong đợt này là đã xem để tránh việc đóng sự cố A lại làm bật lại sự cố B cũ.
       final List<String> acknowledgedSignatures = openAlerts
-          .map((({EmergencyAlertResult alert, String elderName}) e) =>
-              _alertSignature(e.alert))
+          .map(
+            (({EmergencyAlertResult alert, String elderName}) e) =>
+                _alertSignature(e.alert),
+          )
           .toList();
 
       await _presentAlertPopup(
@@ -312,6 +307,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       // Ignore transient network errors during background poll
     }
   }
+
   void _switchTab(int index) {
     setState(() => _currentIndex = index);
   }
@@ -332,10 +328,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         onSelectElder: _selectActiveElder,
         onNavigateTab: _switchTab,
       ),
-      HealthScreen(
-        elderName: elderName,
-        onBackToHome: () => _switchTab(0),
-      ),
+      HealthScreen(elderName: elderName, onBackToHome: () => _switchTab(0)),
       const EmergencyScreen(),
       ProfileScreen(
         activeElder: _activeElder,
@@ -384,7 +377,6 @@ class _HomeDashboardTab extends StatefulWidget {
 }
 
 class _HomeDashboardTabState extends State<_HomeDashboardTab> {
-
   late Future<int> _pendingCount = _loadPendingCount();
   Timer? _pendingTimer;
 
@@ -432,9 +424,13 @@ class _HomeDashboardTabState extends State<_HomeDashboardTab> {
       );
       final items = (data['items'] as List? ?? const [])
           .whereType<Map<String, dynamic>>();
-      count += items.where((item) =>
-          item['elderId'] == elderId &&
-          item['status'] == 'DRAFT_WAITING_FAMILY').length;
+      count += items
+          .where(
+            (item) =>
+                item['elderId'] == elderId &&
+                item['status'] == 'DRAFT_WAITING_FAMILY',
+          )
+          .length;
       totalPages = (data['totalPages'] as num?)?.toInt() ?? 0;
       page++;
     } while (page < totalPages);
@@ -457,9 +453,10 @@ class _HomeDashboardTabState extends State<_HomeDashboardTab> {
       null || '' || 'người giám hộ' => elder?.displayName,
       _ => relationship,
     };
-    return sender == null ? 'Yêu cầu cần duyệt' : 'Yêu cầu từ $sender cần duyệt';
+    return sender == null
+        ? 'Yêu cầu cần duyệt'
+        : 'Yêu cầu từ $sender cần duyệt';
   }
-
 
   @override
   Widget build(BuildContext context) {
@@ -470,9 +467,7 @@ class _HomeDashboardTabState extends State<_HomeDashboardTab> {
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 13),
           decoration: const BoxDecoration(
             color: AppColors.card,
-            border: Border(
-              bottom: BorderSide(color: Color(0x66BDC9C6)),
-            ),
+            border: Border(bottom: BorderSide(color: Color(0x66BDC9C6))),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -499,9 +494,9 @@ class _HomeDashboardTabState extends State<_HomeDashboardTab> {
                             .map(
                               (ElderProfileModel e) =>
                                   PopupMenuItem<ElderProfileModel>(
-                                value: e,
-                                child: Text(e.displayName),
-                              ),
+                                    value: e,
+                                    child: Text(e.displayName),
+                                  ),
                             )
                             .toList(),
                         child: Row(
@@ -589,139 +584,33 @@ class _HomeDashboardTabState extends State<_HomeDashboardTab> {
           ),
         ),
 
-        // Main Scrollable Body (Figma 78:1815)
         Expanded(
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
             child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 440),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // 2. Đồng hồ AI của Mẹ
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            widget.elderName.trim().toLowerCase().startsWith('ông ')
-                                ? 'Đồng hồ AI của tôi'
-                                : 'Đồng hồ AI của Mẹ',
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        GestureDetector(
-                          onTap: () => widget.onNavigateTab(1),
-                          behavior: HitTestBehavior.opaque,
-                          child: const Text(
-                            'Chi tiết',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.primary,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _HomeVitalTile(
-                            icon: Icons.favorite_rounded,
-                            iconColor: widget.hrViolated
-                                ? const Color(0xFFDC2626)
-                                : const Color(0xFF15803D),
-                            label: 'Nhịp tim',
-                            value: widget.latestHeartRate?.toString() ?? '76',
-                            sub: widget.hrViolated
-                                ? 'lần/phút · Vượt ngưỡng'
-                                : 'lần/phút · Tốt',
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _HomeVitalTile(
-                            icon: Icons.water_drop_outlined,
-                            iconColor: widget.spo2Violated
-                                ? const Color(0xFFDC2626)
-                                : AppColors.primary,
-                            label: 'Oxy máu',
-                            value: widget.latestSpo2 != null
-                                ? '${widget.latestSpo2}%'
-                                : '98%',
-                            sub: widget.spo2Violated
-                                ? 'SpO2 · Vượt ngưỡng'
-                                : 'SpO2 · Ổn định',
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFFF8F3),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: const Color(0xFFFED7AA)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                constraints: const BoxConstraints(maxWidth: 960),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    if (constraints.maxWidth < 760) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  _reviewTitle,
-                                  style: const TextStyle(
-                                    fontSize: 15.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: Color(0xFF7C2D12),
-                                  ),
-                                ),
-                              ),
-                              FutureBuilder<int>(
-                                key: ValueKey(widget.activeElder?.id),
-                                future: _pendingCount,
-                                builder: (context, snapshot) {
-                                  final count = snapshot.data;
-                                  if (count == null) return const SizedBox.shrink();
-                                  return Semantics(
-                                    label: '$count yêu cầu cần duyệt',
-                                    excludeSemantics: true,
-                                    child: Badge(label: Text('$count')),
-                                  );
-                                },
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          FilledButton(
-                            onPressed: () async {
-                              await Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => const DraftRequestsScreen(),
-                                ),
-                              );
-                              if (mounted) {
-                                _refreshPendingCount();
-                              }
-                            },
-                            child: const Text('Duyệt lịch'),
-                          ),
+                          _watchOverview(),
+                          const SizedBox(height: 16),
+                          _reviewCard(),
                         ],
-                      ),
-                    ),
-                  ],
+                      );
+                    }
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(flex: 3, child: _watchOverview()),
+                        const SizedBox(width: 24),
+                        Expanded(flex: 2, child: _reviewCard()),
+                      ],
+                    );
+                  },
                 ),
               ),
             ),
@@ -730,6 +619,132 @@ class _HomeDashboardTabState extends State<_HomeDashboardTab> {
       ],
     );
   }
+
+  Widget _watchOverview() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Expanded(
+            child: Text(
+              widget.elderName.trim().toLowerCase().startsWith('ông ')
+                  ? 'Đồng hồ AI của tôi'
+                  : 'Đồng hồ AI của Mẹ',
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          GestureDetector(
+            onTap: () => widget.onNavigateTab(1),
+            behavior: HitTestBehavior.opaque,
+            child: const Text(
+              'Chi tiết',
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+                color: AppColors.primary,
+              ),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 10),
+      Row(
+        children: [
+          Expanded(
+            child: _HomeVitalTile(
+              icon: Icons.favorite_rounded,
+              iconColor: widget.hrViolated
+                  ? const Color(0xFFDC2626)
+                  : const Color(0xFF15803D),
+              label: 'Nhịp tim',
+              value: widget.latestHeartRate?.toString() ?? '76',
+              sub: widget.hrViolated
+                  ? 'lần/phút · Vượt ngưỡng'
+                  : 'lần/phút · Tốt',
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: _HomeVitalTile(
+              icon: Icons.water_drop_outlined,
+              iconColor: widget.spo2Violated
+                  ? const Color(0xFFDC2626)
+                  : AppColors.primary,
+              label: 'Oxy máu',
+              value: widget.latestSpo2 != null
+                  ? '${widget.latestSpo2}%'
+                  : '98%',
+              sub: widget.spo2Violated
+                  ? 'SpO2 · Vượt ngưỡng'
+                  : 'SpO2 · Ổn định',
+            ),
+          ),
+        ],
+      ),
+    ],
+  );
+
+  Widget _reviewCard() => Container(
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: const Color(0xFFFFF8F3),
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(color: const Color(0xFFFED7AA)),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                _reviewTitle,
+                style: const TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF7C2D12),
+                ),
+              ),
+            ),
+            FutureBuilder<int>(
+              key: ValueKey(widget.activeElder?.id),
+              future: _pendingCount,
+              builder: (context, snapshot) {
+                final count = snapshot.data;
+                if (count == null) return const SizedBox.shrink();
+                return Semantics(
+                  label: '$count yêu cầu cần duyệt',
+                  excludeSemantics: true,
+                  child: Badge(label: Text('$count')),
+                );
+              },
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        FilledButton(
+          onPressed: () async {
+            await Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const DraftRequestsScreen(),
+              ),
+            );
+            if (mounted) {
+              _refreshPendingCount();
+            }
+          },
+          child: const Text('Duyệt lịch'),
+        ),
+      ],
+    ),
+  );
 }
 
 class _HomeVitalTile extends StatelessWidget {

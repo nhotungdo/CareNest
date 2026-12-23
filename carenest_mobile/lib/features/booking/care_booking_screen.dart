@@ -220,6 +220,8 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
             if (booking != null)
               if (paid) ...[
                 _receipt(booking),
+                if (booking['careProgress'] case final String notes)
+                  CareProgressCard(notes: notes),
                 if (booking['careReport']
                     case final Map<String, dynamic> report) ...[
                   const SizedBox(height: 12),

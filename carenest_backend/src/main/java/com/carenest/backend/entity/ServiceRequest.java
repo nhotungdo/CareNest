@@ -146,6 +146,11 @@ public class ServiceRequest {
     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
     private LocalDateTime createdAt;
 
+    public String familyCareProgress() {
+        return status == ServiceRequestStatus.IN_PROGRESS || status == ServiceRequestStatus.COMPLETED
+                ? careProgress : null;
+    }
+
     public boolean isReviewable() {
         return status == ServiceRequestStatus.COMPLETED && caregiver != null
                 && checkedOutAt != null && careReport != null && careReport.isObject();

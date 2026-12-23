@@ -426,6 +426,7 @@ public class CareBookingServiceImpl implements CareBookingService {
                 request.getMatchingState().name(), request.getMatchingWarnedAt(),
                 request.getCheckedInAt(), request.getCheckedOutAt(), request.isReviewable(),
                 request.getCheckedOutAt() == null ? null : request.getCareReport(),
+                request.familyCareProgress(),
                 confirmed(request) ? careLocations.read(CareLocationStore.BOOKING, request.getId(), address)
                         : homePoint(request, address));
     }

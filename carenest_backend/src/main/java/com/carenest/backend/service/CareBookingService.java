@@ -22,7 +22,7 @@ public interface CareBookingService {
             LocalDateTime startsAt, LocalDateTime endsAt, String address, Long priceVnd, LocalDateTime paidAt,
             boolean confirmed, boolean demoEnabled, Payment payment, ServiceOption service,
             String matchingState, LocalDateTime matchingWarnedAt,
-            LocalDateTime checkedInAt, LocalDateTime checkedOutAt, boolean reviewable, JsonNode careReport, LocationPoint servicePoint) {}
+            LocalDateTime checkedInAt, LocalDateTime checkedOutAt, boolean reviewable, JsonNode careReport, String careProgress, LocationPoint servicePoint) {}
 
     record MatchingNotice(String bookingId, String serviceName, LocalDateTime startsAt,
             LocalDateTime warnedAt, LocalDateTime failedAt) {}
