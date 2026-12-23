@@ -4,7 +4,6 @@ import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/network/carenest_session.dart';
 import 'package:carenest_mobile/core/routes/app_routes.dart';
 import 'package:carenest_mobile/features/booking/draft_requests_screen.dart';
-import 'package:carenest_mobile/features/camera/camera_screen.dart';
 import 'package:carenest_mobile/features/elder/elder_list_screen.dart';
 import 'package:carenest_mobile/features/elder/elder_profile_model.dart';
 import 'package:carenest_mobile/features/feedback/feedback_screen.dart';
@@ -343,22 +342,6 @@ class ProfileScreen extends StatelessWidget {
                       ),
                       child: Column(
                         children: [
-                          _DeviceLinkRow(
-                            iconBg: const Color(0xFFDCFCE7),
-                            iconColor: const Color(0xFF15803D),
-                            icon: Icons.videocam_outlined,
-                            title: 'Camera AI Phòng khách',
-                            subtitle: 'Đang bật · Phát hiện ngã & đột quỵ',
-                            onTap: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) =>
-                                      CameraScreen(elderName: elderName),
-                                ),
-                              );
-                            },
-                          ),
-                          const Divider(height: 1, color: Color(0x4DBDC9C6)),
                           _DeviceLinkRow(
                             iconBg: AppColors.mintBadge,
                             iconColor: AppColors.primary,

@@ -168,7 +168,7 @@ public class PackagePolicyAndRevenueServiceImpl implements PackagePolicyAndReven
         PolicyConfig cfg = loadPolicy();
         String title = (packageName != null && !packageName.isBlank())
                 ? packageName.trim()
-                : String.format("Đăng ký gói %d Camera%s", camCount, withWatch ? " + 1 Smartwatch" : "");
+                : "Đăng ký gói Smartwatch AI";
         String resolvedCode = (packageCode != null && !packageCode.isBlank())
                 ? packageCode.trim().toUpperCase(Locale.ROOT)
                 : (title.toLowerCase(Locale.ROOT).contains("dùng thử") || title.toLowerCase(Locale.ROOT).contains("trial")

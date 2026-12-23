@@ -13,7 +13,7 @@ enum _PaymentStage { created, submitted, confirmed, failed }
 
 /// Màn hình Thanh toán QR giả lập (Mục 5.3 — CareNest v1.0).
 /// Sau khi xác nhận (chế độ demo AUTO 10s), tự động gọi Backend cấp ID + Serial
-/// Camera & Smartwatch gắn trực tiếp với hồ sơ người cao tuổi.
+/// Smartwatch gắn trực tiếp với hồ sơ người cao tuổi.
 class QrPaymentScreen extends StatefulWidget {
   const QrPaymentScreen({
     super.key,
@@ -347,7 +347,7 @@ class _QrPaymentScreenState extends State<QrPaymentScreen> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      '1 Camera AI (${draft.roomName}) + 1 Smartwatch',
+                      '1 Smartwatch AI',
                       textAlign: TextAlign.right,
                       style: const TextStyle(
                         fontSize: 12.5,
@@ -532,14 +532,6 @@ class _QrPaymentScreenState extends State<QrPaymentScreen> {
                 ),
               ),
               const SizedBox(height: 8),
-              for (final LinkedDeviceInfo cam in receipt.cameras)
-                _SerialChipCard(
-                  icon: Icons.videocam_rounded,
-                  title: '${cam.label} (${cam.roomName ?? 'Phòng khách'})',
-                  serial: cam.serialNumber,
-                  deviceId: cam.id,
-                  note: 'Staff trực Camera sẽ xem được toàn bộ hồ sơ của ${receipt.elderName}',
-                ),
               if (receipt.smartwatch != null)
                 _SerialChipCard(
                   icon: Icons.watch_rounded,

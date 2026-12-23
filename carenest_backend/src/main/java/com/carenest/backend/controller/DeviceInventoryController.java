@@ -45,7 +45,7 @@ public class DeviceInventoryController {
     private final DevicePackageService service;
 
     @GetMapping("/device-inventory")
-    @Operation(summary = "List pre-provisioned center device inventory (20 cameras & 20 smartwatches)")
+    @Operation(summary = "List pre-provisioned center device inventory (Smartwatch AI)")
     public ApiResponse<DeviceInventorySummaryResponse> getInventory(
             @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor) {
         return ApiResponse.ok(service.getInventorySummary(actor));

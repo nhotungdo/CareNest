@@ -210,7 +210,7 @@ class _RegisterRoleScreenState extends State<RegisterRoleScreen> {
                                               const SizedBox(height: 4),
                                               Text(
                                                 isElderly
-                                                    ? 'Đăng ký tài khoản Người giám hộ để quản lý hồ sơ Người cao tuổi, kết nối Camera AI & Đồng hồ thông minh.'
+                                                    ? 'Đăng ký tài khoản Người giám hộ để quản lý hồ sơ Người cao tuổi & kết nối Đồng hồ thông minh AI.'
                                                     : 'Nhập số điện thoại 10 số, mật khẩu và xác thực OTP, sau đó chuyển sang màn hình nộp hồ sơ.',
                                                 style: AppTextStyles.subtitle,
                                               ),

@@ -158,13 +158,7 @@ public class SecurityConfig {
                             .requestMatchers(HttpMethod.PUT, "/api/v1/manager/caregiver-reviews/{id}/handled").hasRole("MANAGER")
                             .requestMatchers(HttpMethod.GET,
                                     "/api/v1/vital-records",
-                                    "/api/v1/cameras", "/api/v1/cameras/{id}",
-                                    "/api/v1/cameras/{id}/monitor-info",
-                                    "/api/v1/cameras/serial/{serialNumber}/monitor-info",
-                                    "/api/v1/camera-streams/**",
                                     "/api/v1/smartwatches", "/api/v1/smartwatches/{id}")
-                            .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER")
-                            .requestMatchers(HttpMethod.POST, "/api/v1/camera-streams/**")
                             .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER")
                             .requestMatchers(HttpMethod.GET,
                                     "/api/v1/elders/{elderId}/medical-records",
@@ -184,12 +178,12 @@ public class SecurityConfig {
                             .requestMatchers(HttpMethod.DELETE, "/api/v1/elders/{id}/guardians/{guardianId}")
                             .hasAnyRole("FAMILY_MEMBER", "MANAGER")
                             .requestMatchers(HttpMethod.PATCH, "/api/v1/elders/{id}/management").hasRole("MANAGER")
-                            .requestMatchers(HttpMethod.POST, "/api/v1/cameras", "/api/v1/smartwatches")
+                            .requestMatchers(HttpMethod.POST, "/api/v1/smartwatches")
                             .hasRole("MANAGER")
-                            .requestMatchers(HttpMethod.PATCH, "/api/v1/cameras/{id}/status",
+                            .requestMatchers(HttpMethod.PATCH,
                                     "/api/v1/smartwatches/{id}/status", "/api/v1/smartwatches/{id}/thresholds")
                             .hasRole("MANAGER")
-                            .requestMatchers(HttpMethod.DELETE, "/api/v1/cameras/{id}", "/api/v1/smartwatches/{id}")
+                            .requestMatchers(HttpMethod.DELETE, "/api/v1/smartwatches/{id}")
                             .hasRole("MANAGER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/device-inventory")
                             .hasAnyRole("MANAGER", "ADMIN")

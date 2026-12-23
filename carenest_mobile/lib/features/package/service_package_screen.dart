@@ -131,7 +131,7 @@ class _ServicePackageScreenState extends State<ServicePackageScreen> {
                   ),
                   const SizedBox(height: 4),
                   const Text(
-                    'Serial Camera & Smartwatch sẽ được gỡ ghép đôi và trả về kho CareNest.',
+                    'Serial Smartwatch sẽ được gỡ ghép đôi và trả về kho CareNest.',
                     style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                   ),
                 ],
@@ -343,7 +343,7 @@ class _ServicePackageScreenState extends State<ServicePackageScreen> {
     );
   }
 
-  /// M1 (khi đã có gói): Hiển thị gói hiện tại + Mã Serial Camera & Smartwatch gắn liền hồ sơ.
+  /// M1 (khi đã có gói): Hiển thị gói hiện tại + Mã Serial Smartwatch gắn liền hồ sơ.
   Widget _buildActivePackageView(ElderPackageStatus elder) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -408,7 +408,7 @@ class _ServicePackageScreenState extends State<ServicePackageScreen> {
               ),
               const SizedBox(height: 14),
               const Text(
-                'Thiết bị đã cấp mã Serial & đồng bộ Staff Camera',
+                'Thiết bị Smartwatch đã cấp mã Serial & đồng bộ Staff',
                 style: TextStyle(
                   fontSize: 13.5,
                   fontWeight: FontWeight.w700,
@@ -416,11 +416,6 @@ class _ServicePackageScreenState extends State<ServicePackageScreen> {
                 ),
               ),
               const SizedBox(height: 8),
-              for (final LinkedDeviceInfo cam in elder.cameras)
-                _LinkedDeviceRow(
-                  icon: Icons.videocam_rounded,
-                  device: cam,
-                ),
               if (elder.smartwatch != null)
                 _LinkedDeviceRow(
                   icon: Icons.watch_rounded,
@@ -434,7 +429,7 @@ class _ServicePackageScreenState extends State<ServicePackageScreen> {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: const Text(
-                  'Mỗi thiết bị có ID & mã Serial riêng gắn trực tiếp vào hồ sơ người cao tuổi. Khi Staff trực Camera xem luồng video sẽ lấy đầy đủ họ tên, địa chỉ, tiền sử bệnh, SĐT khẩn cấp và chỉ số sinh tồn.',
+                  'Mỗi Smartwatch có ID & mã Serial riêng gắn trực tiếp vào hồ sơ người cao tuổi để Staff theo dõi đầy đủ họ tên, địa chỉ, tiền sử bệnh, SĐT khẩn cấp và chỉ số sinh tồn.',
                   style: TextStyle(fontSize: 12, color: Color(0xFF166534)),
                 ),
               ),
@@ -557,7 +552,7 @@ class _ServicePackageScreenState extends State<ServicePackageScreen> {
             border: Border.all(color: const Color(0xFFA7F3D0)),
           ),
           child: Text(
-            'Đăng ký gói cho: ${elder.elderName}\nMỗi gói cấp 1 Camera AI + 1 Smartwatch AI có mã Serial riêng gắn liền hồ sơ để Staff trực Camera theo dõi an toàn 24/7.',
+            'Đăng ký gói cho: ${elder.elderName}\nMỗi gói cấp 1 Smartwatch AI có mã Serial riêng gắn liền hồ sơ để Staff theo dõi sinh hiệu & SOS an toàn 24/7.',
             style: const TextStyle(
               fontSize: 13,
               color: Color(0xFF065F46),
@@ -969,7 +964,7 @@ class _PackageCheckoutFlowScreenState
                       ),
                       const SizedBox(height: 10),
                       _PriceLine(
-                        label: 'Tiền thiết bị (Smartwatch + Camera, lắp đặt miễn phí)',
+                        label: 'Tiền thiết bị (Smartwatch AI, kích hoạt miễn phí)',
                         value: formatVnd(plan.devicePrice),
                       ),
                       _PriceLine(
@@ -1060,7 +1055,7 @@ class _PackageCheckoutFlowScreenState
                       TextField(
                         controller: _roomCtrl,
                         decoration: const InputDecoration(
-                          labelText: 'Vị trí lắp Camera (VD: Phòng khách, Phòng ngủ)',
+                          labelText: 'Khu vực bàn giao / sử dụng chính (VD: Phòng khách, Phòng ngủ)',
                           border: OutlineInputBorder(),
                           isDense: true,
                         ),

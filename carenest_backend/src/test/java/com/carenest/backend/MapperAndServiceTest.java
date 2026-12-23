@@ -17,7 +17,6 @@ import com.carenest.backend.enums.UserRole;
 import com.carenest.backend.exception.BadRequestException;
 import com.carenest.backend.exception.ConflictException;
 import com.carenest.backend.exception.ForbiddenException;
-import com.carenest.backend.repository.CameraRepository;
 import com.carenest.backend.repository.DeviceInventoryRepository;
 import com.carenest.backend.repository.ElderRepository;
 import com.carenest.backend.repository.EmergencyAlertRepository;
@@ -26,7 +25,6 @@ import com.carenest.backend.repository.VitalRecordRepository;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.security.UserDataAccess;
 import com.carenest.backend.service.PackagePolicyAndRevenueService;
-import com.carenest.backend.service.impl.CameraServiceImpl;
 import com.carenest.backend.service.impl.DevicePackageServiceImpl;
 import com.carenest.backend.service.impl.SmartwatchServiceImpl;
 import com.carenest.backend.service.impl.VitalRecordServiceImpl;
@@ -70,7 +68,7 @@ class MapperAndServiceTest {
     }
 
     @Test
-    void reminderTimeUsesStrictHoursAndMinutesAndCameraRequiresScope() {
+    void reminderTimeUsesStrictHoursAndMinutesAndSmartwatchRequiresScope() {
         try (var factory = Validation.buildDefaultValidatorFactory()) {
             var validator = factory.getValidator();
             assertThat(validator.validate(new ReminderRequest(ELDER, ACCOUNT, "Reminder", "Prompt", "08:00")))
@@ -78,13 +76,11 @@ class MapperAndServiceTest {
             assertThat(validator.validate(new ReminderRequest(ELDER, ACCOUNT, "Reminder", "Prompt", "24:00")))
                     .extracting(v -> v.getPropertyPath().toString()).containsExactly("remindTime");
         }
-        var cameras = mock(CameraRepository.class);
         var elders = mock(ElderRepository.class);
-        var inventory = mock(DeviceInventoryRepository.class);
         var watches = mock(SmartwatchRepository.class);
-        var vitals = mock(VitalRecordRepository.class);
-        var cameraService = new CameraServiceImpl(cameras, elders, inventory, watches, vitals, new UserDataAccess(elders));
-        assertThatThrownBy(() -> cameraService.list(actor(UserRole.STAFF), ELDER, 0, 10))
+        var inventory = mock(DeviceInventoryRepository.class);
+        var watchService = new SmartwatchServiceImpl(watches, elders, inventory, new UserDataAccess(elders));
+        assertThatThrownBy(() -> watchService.list(actor(UserRole.STAFF), ELDER, 0, 10))
                 .isInstanceOf(ForbiddenException.class);
     }
 
@@ -163,31 +159,30 @@ class MapperAndServiceTest {
     void deviceInventoryImportRejectsDuplicatesAndExportProducesValidXlsx() throws Exception {
         var inventoryRepo = mock(DeviceInventoryRepository.class);
         var elders = mock(ElderRepository.class);
-        var cameras = mock(CameraRepository.class);
         var watches = mock(SmartwatchRepository.class);
         var policy = mock(PackagePolicyAndRevenueService.class);
         var service = new DevicePackageServiceImpl(
-                inventoryRepo, elders, cameras, watches, new UserDataAccess(elders), policy);
+                inventoryRepo, elders, watches, new UserDataAccess(elders), policy);
         var admin = actor(UserRole.ADMIN);
 
-        var existingCam = new DeviceInventory();
-        existingCam.setId("40000000-0000-0000-0000-000000000001");
-        existingCam.setDeviceType(DeviceInventoryType.CAMERA);
-        existingCam.setSerialNumber("CAM-AI-001");
-        existingCam.setModelName("CareNest Cam Pro 2K");
-        existingCam.setCreatedAt(LocalDateTime.of(2026, 12, 16, 10, 0, 0));
+        var existingWatch = new DeviceInventory();
+        existingWatch.setId("40000000-0000-0000-0000-000000000001");
+        existingWatch.setDeviceType(DeviceInventoryType.SMARTWATCH);
+        existingWatch.setSerialNumber("WATCH-AI-001");
+        existingWatch.setModelName("CareNest Watch S2");
+        existingWatch.setCreatedAt(LocalDateTime.of(2026, 12, 16, 10, 0, 0));
 
-        when(inventoryRepo.findAllByOrderByDeviceTypeAscSerialNumberAsc()).thenReturn(List.of(existingCam));
-        when(inventoryRepo.findBySerialNumber("CAM-AI-001")).thenReturn(Optional.of(existingCam));
+        when(inventoryRepo.findAllByOrderByDeviceTypeAscSerialNumberAsc()).thenReturn(List.of(existingWatch));
+        when(inventoryRepo.findBySerialNumber("WATCH-AI-001")).thenReturn(Optional.of(existingWatch));
 
         var duplicateReq = new DeviceInventoryImportRequest(List.of(
-                new DeviceInventoryImportRequest.Item(DeviceInventoryType.CAMERA, "CAM-AI-001", "Cam 2K", null),
-                new DeviceInventoryImportRequest.Item(DeviceInventoryType.CAMERA, "CAM-AI-999", "Cam 2K", null),
-                new DeviceInventoryImportRequest.Item(DeviceInventoryType.CAMERA, "cam-ai-999", "Cam 2K", null)));
+                new DeviceInventoryImportRequest.Item(DeviceInventoryType.SMARTWATCH, "WATCH-AI-001", "Watch S2", null),
+                new DeviceInventoryImportRequest.Item(DeviceInventoryType.SMARTWATCH, "WATCH-AI-999", "Watch S2", null),
+                new DeviceInventoryImportRequest.Item(DeviceInventoryType.SMARTWATCH, "watch-ai-999", "Watch S2", null)));
         assertThatThrownBy(() -> service.importInventory(admin, duplicateReq))
                 .isInstanceOf(ConflictException.class)
-                .hasMessageContaining("CAM-AI-001")
-                .hasMessageContaining("cam-ai-999");
+                .hasMessageContaining("WATCH-AI-001")
+                .hasMessageContaining("watch-ai-999");
 
         byte[] xlsx = service.exportInventoryExcel(admin);
         assertThat(xlsx).isNotEmpty();
@@ -205,17 +200,17 @@ class MapperAndServiceTest {
         assertThat(sheetXml)
                 .isNotNull()
                 .contains("40000000-0000-0000-0000-000000000001")
-                .contains("CAM-AI-001")
+                .contains("WATCH-AI-001")
                 .contains("16/12/2026 10:00:00");
 
-        var secondCam = new DeviceInventory();
-        secondCam.setId("40000000-0000-0000-0000-000000000002");
-        secondCam.setDeviceType(DeviceInventoryType.CAMERA);
-        secondCam.setSerialNumber("CAM-AI-022");
-        secondCam.setModelName("CareNest Cam Pro 2K");
+        var secondWatch = new DeviceInventory();
+        secondWatch.setId("40000000-0000-0000-0000-000000000002");
+        secondWatch.setDeviceType(DeviceInventoryType.SMARTWATCH);
+        secondWatch.setSerialNumber("WATCH-AI-022");
+        secondWatch.setModelName("CareNest Watch S2");
         when(inventoryRepo.findAllByOrderByDeviceTypeAscSerialNumberAsc())
-                .thenReturn(List.of(existingCam, secondCam));
-        byte[] filteredXlsx = service.exportInventoryExcel(admin, null, null, List.of("CAM-AI-022"));
+                .thenReturn(List.of(existingWatch, secondWatch));
+        byte[] filteredXlsx = service.exportInventoryExcel(admin, null, null, List.of("WATCH-AI-022"));
         String filteredSheetXml = null;
         try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(filteredXlsx))) {
             var entry = zis.getNextEntry();
@@ -229,9 +224,9 @@ class MapperAndServiceTest {
         }
         assertThat(filteredSheetXml)
                 .isNotNull()
-                .contains("CAM-AI-022")
+                .contains("WATCH-AI-022")
                 .contains("40000000-0000-0000-0000-000000000002")
-                .doesNotContain("CAM-AI-001");
+                .doesNotContain("WATCH-AI-001");
 
         var seqGen = new com.carenest.backend.entity.SequentialDeviceUuidGenerator();
         String first = seqGen.generateUuid(null).toString();
@@ -267,11 +262,10 @@ class MapperAndServiceTest {
     void managerCanImportDevicesAndCannotAssignSameDeviceToTwoElders() {
         var inventoryRepo = mock(DeviceInventoryRepository.class);
         var elders = mock(ElderRepository.class);
-        var cameras = mock(CameraRepository.class);
         var watches = mock(SmartwatchRepository.class);
         var policy = mock(PackagePolicyAndRevenueService.class);
         var service = new DevicePackageServiceImpl(
-                inventoryRepo, elders, cameras, watches, new UserDataAccess(elders), policy);
+                inventoryRepo, elders, watches, new UserDataAccess(elders), policy);
         var manager = actor(UserRole.MANAGER);
 
         var elder1 = new Elder();
@@ -287,22 +281,22 @@ class MapperAndServiceTest {
 
         var req = new DeviceInventoryImportRequest(
                 List.of(new DeviceInventoryImportRequest.Item(
-                        DeviceInventoryType.CAMERA, "CAM-AI-021", "CareNest Cam Pro 2K", null)),
+                        DeviceInventoryType.SMARTWATCH, "WATCH-AI-021", "CareNest Watch S2", null)),
                 12000000L,
                 "Hóa đơn nhập lô 1");
         var imported = service.importInventory(manager, req);
         assertThat(imported.createdCount()).isEqualTo(1);
         verify(policy).createManagerTransaction(any(), any());
 
-        var assignedCam = new DeviceInventory();
-        assignedCam.setId("d0000000-0000-0000-0000-000000000002");
-        assignedCam.setDeviceType(DeviceInventoryType.CAMERA);
-        assignedCam.setSerialNumber("CAM-AI-024");
-        assignedCam.setModelName("CareNest Cam Pro 2K");
-        assignedCam.setInventoryStatus(com.carenest.backend.enums.DeviceInventoryStatus.ASSIGNED);
-        assignedCam.setAssignedElder(elder1);
+        var assignedWatch = new DeviceInventory();
+        assignedWatch.setId("d0000000-0000-0000-0000-000000000002");
+        assignedWatch.setDeviceType(DeviceInventoryType.SMARTWATCH);
+        assignedWatch.setSerialNumber("WATCH-AI-024");
+        assignedWatch.setModelName("CareNest Watch S2");
+        assignedWatch.setInventoryStatus(com.carenest.backend.enums.DeviceInventoryStatus.ASSIGNED);
+        assignedWatch.setAssignedElder(elder1);
 
-        when(inventoryRepo.findById("d0000000-0000-0000-0000-000000000002")).thenReturn(Optional.of(assignedCam));
+        when(inventoryRepo.findById("d0000000-0000-0000-0000-000000000002")).thenReturn(Optional.of(assignedWatch));
         var secondElderId = "e0000000-0000-0000-0000-000000000099";
         var elder2 = new Elder();
         elder2.setId(secondElderId);
@@ -315,9 +309,9 @@ class MapperAndServiceTest {
                 .isEqualTo("u099");
 
         var upsertToSecond = new com.carenest.backend.dto.request.DeviceInventoryUpsertRequest(
-                DeviceInventoryType.CAMERA,
-                "CAM-AI-024",
-                "CareNest Cam Pro 2K",
+                DeviceInventoryType.SMARTWATCH,
+                "WATCH-AI-024",
+                "CareNest Watch S2",
                 com.carenest.backend.enums.DeviceInventoryStatus.ASSIGNED,
                 "u099");
         assertThatThrownBy(() -> service.updateInventoryItem(
@@ -330,7 +324,6 @@ class MapperAndServiceTest {
     void deviceReturnInspectionEnforcesCompleteQuantityAndDeductsDamagePerPolicy() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         var elderRepo = mock(ElderRepository.class);
-        var camRepo = mock(CameraRepository.class);
         var watchRepo = mock(SmartwatchRepository.class);
         var invRepo = mock(DeviceInventoryRepository.class);
         var policyService = mock(PackagePolicyAndRevenueService.class);
@@ -349,10 +342,10 @@ class MapperAndServiceTest {
                 "TRIAL_3M",
                 "Gói Dùng thử 3 tháng",
                 6_000_000L,
-                1, 1, 2,
-                1, 1, 2,
+                0, 1, 1,
+                0, 1, 1,
                 false,
-                "CAM-AI-002, WATCH-AI-011",
+                "WATCH-AI-011",
                 "END_OF_CYCLE",
                 3, "A", 0,
                 70.0, 4_200_000L, 1_800_000L,
@@ -365,26 +358,26 @@ class MapperAndServiceTest {
                 .thenReturn(List.of(inspection));
 
         var returnService = new com.carenest.backend.service.impl.DeviceReturnInspectionServiceImpl(
-                jdbc, elderRepo, camRepo, watchRepo, invRepo, policyService);
+                jdbc, elderRepo, watchRepo, invRepo, policyService);
         var manager = actor(UserRole.MANAGER);
 
-        // Thiếu số lượng (chỉ nhận 1/2) -> không cho hoàn tiền ngay
+        // Thiếu số lượng (chỉ nhận 0/1) -> không cho hoàn tiền ngay
         var incompleteReq = new com.carenest.backend.service.DeviceReturnInspectionService.InspectReturnRequest(
-                1, 0, "EARLY_CANCEL", 3, "B", 0, "Thiếu đồng hồ", true);
+                0, 0, "EARLY_CANCEL", 3, "B", 0, "Thiếu đồng hồ", true);
         assertThatThrownBy(() -> returnService.inspectReturn(
                 manager, "r0000000-0000-0000-0000-000000000001", incompleteReq))
                 .isInstanceOf(ConflictException.class)
                 .hasMessageContaining("chưa đầy đủ");
 
-        // Đủ số lượng (1 Cam + 1 Watch), bị hư hỏng nặng loại C (50% = 3.000.000) + thiếu 1 phụ kiện (150.000)
+        // Đủ số lượng (1 Watch), bị hư hỏng nặng loại C (50% = 3.000.000) + thiếu 1 phụ kiện (150.000)
         // Tiền gốc 6.000.000 -> còn 70% = 4.200.000 - 3.000.000 - 150.000 = 1.050.000đ
         var damagedCompleteReq = new com.carenest.backend.service.DeviceReturnInspectionService.InspectReturnRequest(
-                1, 1, "END_OF_CYCLE", 3, "C", 1, "Vỡ màn hình Watch, thiếu sạc", true);
+                0, 1, "END_OF_CYCLE", 3, "C", 1, "Vỡ màn hình Watch, thiếu sạc", true);
         returnService.inspectReturn(manager, "r0000000-0000-0000-0000-000000000001", damagedCompleteReq);
 
         verify(jdbc).update(
                 org.mockito.ArgumentMatchers.contains("UPDATE device_return_inspections"),
-                eq(1), eq(1), eq(true), eq("END_OF_CYCLE"), eq(3), eq("C"), eq(1),
+                eq(0), eq(1), eq(true), eq("END_OF_CYCLE"), eq(3), eq("C"), eq(1),
                 eq(70.0), eq(4_200_000L), eq(1_800_000L), eq(50), eq(3_000_000L), eq(150_000L), eq(1_050_000L),
                 eq("REFUNDED"), eq("Vỡ màn hình Watch, thiếu sạc"), any(), any(), eq(true), any(),
                 eq("r0000000-0000-0000-0000-000000000001"));
@@ -394,7 +387,6 @@ class MapperAndServiceTest {
     void listInspectionsComputesActiveCycleEndDateFromRegistrationDate() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         var elderRepo = mock(ElderRepository.class);
-        var camRepo = mock(CameraRepository.class);
         var watchRepo = mock(SmartwatchRepository.class);
         var invRepo = mock(DeviceInventoryRepository.class);
         var policyService = mock(PackagePolicyAndRevenueService.class);
@@ -409,16 +401,12 @@ class MapperAndServiceTest {
         elder.setFullName("Ông BÙI VĂN H");
         when(elderRepo.findById(ELDER)).thenReturn(Optional.of(elder));
 
-        // Simulate 1 linked camera & 1 linked watch found via JdbcTemplate RowCallbackHandler
+        // Simulate 1 linked watch found via JdbcTemplate RowCallbackHandler
         org.mockito.Mockito.doAnswer(inv -> {
             String sql = inv.getArgument(0);
             org.springframework.jdbc.core.RowCallbackHandler handler = inv.getArgument(1);
             var rs = mock(java.sql.ResultSet.class);
-            if (sql.contains("FROM cameras")) {
-                when(rs.getString("elder_id")).thenReturn(ELDER);
-                when(rs.getString("serial_number")).thenReturn("CAM-AI-002");
-                handler.processRow(rs);
-            } else if (sql.contains("FROM smartwatches")) {
+            if (sql.contains("FROM smartwatches")) {
                 when(rs.getString("elder_id")).thenReturn(ELDER);
                 when(rs.getString("serial_number")).thenReturn("WATCH-AI-011");
                 handler.processRow(rs);
@@ -443,7 +431,7 @@ class MapperAndServiceTest {
         when(jdbc.query(anyString(), any(org.springframework.jdbc.core.RowMapper.class))).thenReturn(List.of());
 
         var returnService = new com.carenest.backend.service.impl.DeviceReturnInspectionServiceImpl(
-                jdbc, elderRepo, camRepo, watchRepo, invRepo, policyService);
+                jdbc, elderRepo, watchRepo, invRepo, policyService);
         var res = returnService.listInspections(actor(UserRole.MANAGER));
 
         assertThat(res.activeCycles()).hasSize(1);

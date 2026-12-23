@@ -13,10 +13,10 @@ import { getAssignedElderlyForStaff } from '../services/shiftService.js';
 import { useStore } from '../store.jsx';
 
 const SKILL_PRESETS = [
-  'Giám sát Camera AI',
+  'Giám sát Smartwatch AI',
   'Sơ cấp cứu đột quỵ',
   'Điều phối cấp cứu 115',
-  'Xử lý té ngã khẩn cấp',
+  'Xử lý sự cố khẩn cấp',
   'Trực đêm 24/7',
 ];
 
@@ -28,7 +28,7 @@ const EMPTY_FORM = {
   password: '',
   shiftPreference: 'AFTERNOON',
   clusterName: '',
-  skills: 'Giám sát Camera AI, Điều phối cấp cứu 115',
+  skills: 'Giám sát Smartwatch AI, Điều phối cấp cứu 115',
   maxConcurrentElders: 10,
   notes: '',
   dutyStatus: 'OFFLINE',
@@ -257,7 +257,7 @@ export function StaffList() {
     <>
       <PageHead
         title="Quản lý Nhân viên Trực ca"
-        sub="Quản lý hồ sơ Staff trực Camera AI, trạng thái trực ca (Online/Offline) và phạm vi theo dõi"
+        sub="Quản lý hồ sơ Staff giám sát Smartwatch AI, trạng thái trực ca (Online/Offline) và phạm vi theo dõi"
       >
         <div className="row">
           <Link to="/manager/shifts" className="btn outline lg">
@@ -390,9 +390,9 @@ export function StaffList() {
                 />
               </label>
               <label>
-                Cụm Camera / Địa bàn phụ trách *
+                Khu vực / Địa bàn phụ trách *
                 <input
-                  placeholder="VD: Cụm Camera Cầu Giấy – Ba Đình"
+                  placeholder="VD: Khu vực Cầu Giấy – Ba Đình"
                   value={form.clusterName}
                   onChange={(e) => setForm({ ...form, clusterName: e.target.value })}
                   maxLength={120}
@@ -426,7 +426,7 @@ export function StaffList() {
             <label>
               Kỹ năng & chứng chỉ ứng biến khẩn cấp *
               <input
-                placeholder="VD: Sơ cấp cứu đột quỵ, Điều phối 115, Giám sát Camera AI"
+                placeholder="VD: Sơ cấp cứu đột quỵ, Điều phối 115, Giám sát Smartwatch AI"
                 value={form.skills}
                 onChange={(e) => setForm({ ...form, skills: e.target.value })}
                 maxLength={255}
@@ -825,7 +825,7 @@ function StaffProfileEditor({
                 />
               </label>
               <label>
-                Cụm Camera / Địa bàn phụ trách *
+                Khu vực / Địa bàn phụ trách *
                 <input value={form.clusterName} onChange={(e) => setForm({ ...form, clusterName: e.target.value })} required />
               </label>
               <label>

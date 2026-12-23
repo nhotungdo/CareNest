@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 
 import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/network/api_client.dart';
-import 'package:carenest_mobile/features/camera/camera_screen.dart';
 import 'package:carenest_mobile/features/emergency/emergency_service.dart';
 import 'package:carenest_mobile/features/emergency/incident_report_screen.dart';
 
@@ -253,15 +252,6 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
       return 1;
     }
     return 0;
-  }
-
-  void _openCamera() {
-    final String elderName = _selectedElder?.fullName ?? 'Người cao tuổi';
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => CameraScreen(elderName: elderName),
-      ),
-    );
   }
 
   /// Mở Bottom Sheet xem báo cáo chi tiết 6 phần của một sự cố (UC-20).
@@ -718,27 +708,6 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            height: 42,
-            child: OutlinedButton.icon(
-              onPressed: _openCamera,
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.primary,
-                backgroundColor: Colors.white,
-                side: const BorderSide(color: Color(0xFF86EFAC)),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              icon: const Icon(Icons.videocam_outlined, size: 19),
-              label: const Text(
-                'Xem Camera trực tiếp',
-                style: TextStyle(fontWeight: FontWeight.w700),
-              ),
-            ),
-          ),
         ],
       ),
     );
@@ -954,53 +923,25 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
           ],
 
           const SizedBox(height: 14),
-          // 2 nút hành động nhanh cho Người nhà
-          Row(
-            children: [
-              Expanded(
-                child: SizedBox(
-                  height: 44,
-                  child: ElevatedButton.icon(
-                    onPressed: _openCamera,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    icon: const Icon(Icons.videocam_outlined, size: 18),
-                    label: const Text(
-                      'Xem Camera',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ),
+          SizedBox(
+            width: double.infinity,
+            height: 44,
+            child: OutlinedButton.icon(
+              onPressed: () => _openDetail(alert),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: accent,
+                backgroundColor: Colors.white,
+                side: BorderSide(color: border),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
                 ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: SizedBox(
-                  height: 44,
-                  child: OutlinedButton.icon(
-                    onPressed: () => _openDetail(alert),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: accent,
-                      backgroundColor: Colors.white,
-                      side: BorderSide(color: border),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    icon: const Icon(Icons.assignment_outlined, size: 18),
-                    label: const Text(
-                      'Chi tiết xử lý',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                ),
+              icon: const Icon(Icons.assignment_outlined, size: 18),
+              label: const Text(
+                'Chi tiết xử lý',
+                style: TextStyle(fontWeight: FontWeight.w700),
               ),
-            ],
+            ),
           ),
         ],
       ),

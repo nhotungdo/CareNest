@@ -34,8 +34,8 @@ VALUES (
     'Trần Minh Trực',
     '0902000222',
     'MORNING',
-    'Cụm Camera AI Trung tâm',
-    'Giám sát Camera AI, Xử lý SOS, Điều phối 115',
+    'Trung tâm Giám sát Smartwatch AI',
+    'Giám sát Smartwatch AI, Xử lý SOS, Điều phối 115',
     10,
     TRUE,
     'ACTIVE'
@@ -146,17 +146,6 @@ VALUES (
 ON DUPLICATE KEY UPDATE
     relationship_with_elder = VALUES(relationship_with_elder),
     is_primary = TRUE;
-
-INSERT INTO cameras (id, elder_id, serial_number, room_name, stream_rtsp_or_webrtc_url)
-VALUES (
-    'f0000000-0000-0000-0000-000000000001',
-    'e0000000-0000-0000-0000-000000000001',
-    'CAM-AI-HN-001',
-    'Phòng khách',
-    'webrtc://stream.eldercare.vn/live/cam-001'
-)
-ON DUPLICATE KEY UPDATE
-    room_name = VALUES(room_name);
 
 INSERT INTO smartwatches (
     id, elder_id, serial_number, battery_percent,

@@ -56,9 +56,6 @@ function InspectReturnModal({ item, policy, onUpdated, onClose }) {
     !isAlreadyInspected || !item.inspectionNote || item.inspectionNote === LEGACY_PENDING_NOTE
       ? ''
       : item.inspectionNote;
-  const [receivedCameraCount, setReceivedCameraCount] = useState(
-    item.receivedCameraCount ?? item.expectedCameraCount
-  );
   const [receivedWatchCount, setReceivedWatchCount] = useState(
     item.receivedWatchCount ?? item.expectedWatchCount
   );
@@ -70,9 +67,7 @@ function InspectReturnModal({ item, policy, onUpdated, onClose }) {
 
   const returnReason = item.returnReason || 'EARLY_CANCEL';
   const monthsUsed = item.monthsUsed || 1;
-  const quantityOk =
-    Number(receivedCameraCount) >= (item.expectedCameraCount || 0) &&
-    Number(receivedWatchCount) >= (item.expectedWatchCount || 0);
+  const quantityOk = Number(receivedWatchCount) >= (item.expectedWatchCount || 0);
   const canRefund = Boolean(conditionGrade) && quantityOk;
 
   useEffect(() => {
@@ -116,7 +111,7 @@ function InspectReturnModal({ item, policy, onUpdated, onClose }) {
     setError('');
     try {
       const updated = await carenestApi.inspectDeviceReturn(item.id, {
-        receivedCameraCount: Number(receivedCameraCount) || 0,
+        receivedCameraCount: 0,
         receivedWatchCount: Number(receivedWatchCount) || 0,
         returnReason,
         monthsUsed: Number(monthsUsed) || 1,
@@ -224,19 +219,11 @@ function InspectReturnModal({ item, policy, onUpdated, onClose }) {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+          gridTemplateColumns: 'minmax(0, 1fr)',
           gap: 10,
         }}
       >
         {[
-          {
-            key: 'camera',
-            label: 'Camera',
-            icon: 'videocam',
-            expected: item.expectedCameraCount,
-            value: receivedCameraCount,
-            onChange: setReceivedCameraCount,
-          },
           {
             key: 'watch',
             label: 'Smartwatch',
@@ -459,7 +446,7 @@ function InspectReturnModal({ item, policy, onUpdated, onClose }) {
       {error && <div className="import-error">{error}</div>}
       {!quantityOk && (
         <div className="import-error">
-          Số lượng thiết bị nhận lại chưa đủ ({Number(receivedCameraCount) + Number(receivedWatchCount)}/{item.expectedTotalDevices}).
+          Số lượng Smartwatch nhận lại chưa đủ ({Number(receivedWatchCount)}/{item.expectedWatchCount || item.expectedTotalDevices || 1}).
         </div>
       )}
 
@@ -657,7 +644,7 @@ export default function DeviceConditionManagement() {
                         <td>
                           <Badge tone={qtyTone}>{qtyLabel}</Badge>
                           <small style={{ display: 'block', opacity: 0.7, marginTop: 4 }}>
-                            Cam: {item.receivedCameraCount}/{item.expectedCameraCount} · Watch: {item.receivedWatchCount}/{item.expectedWatchCount}
+                            Smartwatch: {item.receivedWatchCount}/{item.expectedWatchCount}
                           </small>
                         </td>
                         <td>

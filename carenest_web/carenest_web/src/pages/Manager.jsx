@@ -153,7 +153,7 @@ export function ManagerHome() {
       tag="Tổng quan điều hành Manager"
       tagTone="teal"
       title="Quản lý Hồ sơ Người cao tuổi, Staff & Điều phối dịch vụ"
-      text="Manager quản lý & chỉnh sửa hồ sơ Người cao tuổi (chỉ dùng Smartwatch), danh bạ liên hệ khẩn cấp, điều phối Monitoring Staff & lịch ca trực Camera AI, cấu hình thiết bị/ngưỡng sinh hiệu và xét duyệt Người chăm sóc trực tiếp từ MySQL."
+      text="Manager quản lý & chỉnh sửa hồ sơ Người cao tuổi (chỉ dùng Smartwatch), danh bạ liên hệ khẩn cấp, điều phối Monitoring Staff & lịch ca trực giám sát, cấu hình thiết bị/ngưỡng sinh hiệu và xét duyệt Người chăm sóc trực tiếp từ MySQL."
       side={['Trạng thái CSDL', `${elders.length} hồ sơ Người cao tuổi`, `${onlineStaffs}/${staffs.length} Staff đang trực · ${shifts.length} ca`, 'ok-text']}
       stats={[
         ['Hồ sơ Người cao tuổi', elders.length, `${activeElders} đang theo dõi · liên kết Người giám hộ`, 'elderly', 'teal', '', 'ok-text'],
@@ -961,7 +961,7 @@ function ElderProfileModal({ existing, elders, staffs, onSave, onAddGuardian, on
 
       <div className="grid-2">
         <label>
-          Staff trực Camera AI phụ trách
+          Staff giám sát phụ trách
           <select value={assignedStaffId} onChange={(e) => setAssignedStaffId(e.target.value)}>
             <option value="">— Chưa gán cố định —</option>
             {staffs.map((s) => (
@@ -1326,8 +1326,7 @@ export function ElderlyManagement() {
                 <td>
                   <b>{e.assignedStaffName || 'Chưa gán Staff'}</b>
                   <small>
-                    {e.cameraSerial ? `Cam: ${e.cameraSerial}` : 'Chưa gắn Cam'}
-                    {e.smartwatchSerial ? ` · Watch: ${e.smartwatchSerial}` : ''}
+                    {e.smartwatchSerial ? `Watch: ${e.smartwatchSerial}` : 'Chưa gắn Smartwatch'}
                   </small>
                 </td>
                 <td>
@@ -1397,7 +1396,7 @@ export function Profiles() {
       info: Array.isArray(e.guardians) && e.guardians.length > 0
         ? `Người giám hộ: ${e.guardians.map((g) => `${g.fullName} (${g.phone})`).join(', ')} · SĐT khẩn: ${e.localEmergencyPhone || '—'}`
         : `Người giám hộ: ${e.familyMemberName || '—'} · SĐT khẩn: ${e.localEmergencyPhone || e.familyMemberPhone || '—'}`,
-      scope: `${e.cameraSerial || 'Chưa có Camera'}${e.smartwatchSerial ? ` · ${e.smartwatchSerial}` : ''}`,
+      scope: e.smartwatchSerial || 'Chưa gắn Smartwatch',
       status: e.accountStatus === 'LOCKED' ? 'TK Tạm khóa' : (e.profileStatus || 'ACTIVE'),
       statusTone: e.accountStatus === 'LOCKED' ? 'red' : (e.profileStatus === 'ACTIVE' ? 'green' : 'orange'),
       rows: [
@@ -1414,7 +1413,6 @@ export function Profiles() {
         ) : '—'],
         ['Liên hệ khẩn cấp chính', e.localEmergencyPhone || e.familyMemberPhone || '—'],
         ['Tiền sử bệnh lý', e.medicalHistoryNotes || '—'],
-        ['Camera', e.cameraSerial ? `${e.cameraSerial} · ${e.cameraRoom || 'Phòng sinh hoạt'}` : 'Chưa gắn'],
         ['Đồng hồ AI', e.smartwatchSerial || 'Chưa gắn'],
       ],
     })),
@@ -1423,7 +1421,7 @@ export function Profiles() {
       const shiftKey = getStaffShift(s);
       return {
         id: `staff-${s.id}`,
-        group: 'Staff trực camera',
+        group: 'Staff giám sát',
         tone: 'purple',
         name: s.staffCode ? `${s.fullName} (${s.staffCode})` : s.fullName,
         info: `SĐT: ${s.phone}${s.clusterName ? ` · ${s.clusterName}` : ''}`,
@@ -1431,7 +1429,7 @@ export function Profiles() {
         status: s.accountStatus === 'LOCKED' ? 'Đã khóa' : online ? 'Đang trực' : 'Nghỉ ca',
         statusTone: s.accountStatus === 'LOCKED' ? 'red' : online ? 'green' : 'blue',
         rows: [
-          ['Nhóm', 'Staff trực camera'],
+          ['Nhóm', 'Staff giám sát'],
           ['Mã nhân viên', s.staffCode || '—'],
           ['SĐT', s.phone],
           ['Ca trực mặc định', shiftText[shiftKey] || shiftKey],
@@ -1466,7 +1464,7 @@ export function Profiles() {
     <>
       <PageHead
         title="Hồ sơ chung hệ thống"
-        sub="Danh sách thực tế Người cao tuổi, Staff trực camera và Người chăm sóc từ backend MySQL"
+        sub="Danh sách thực tế Người cao tuổi, Staff giám sát và Người chăm sóc từ backend MySQL"
       >
         <Tabs
           value={tab}
@@ -1474,7 +1472,7 @@ export function Profiles() {
           items={[
             ['all', `Tất cả (${combined.length})`],
             ['Người cao tuổi', `Người cao tuổi (${elders.length})`],
-            ['Staff trực camera', `Staff (${staffs.length})`],
+            ['Staff giám sát', `Staff (${staffs.length})`],
             ['Người chăm sóc', `Người chăm sóc (${caregivers.length})`],
           ]}
         />

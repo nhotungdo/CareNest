@@ -22,7 +22,7 @@ import { useStore } from '../store.jsx';
 const QUICK_SUMMARY_CHIPS = [
   {
     short: 'Ca ổn định',
-    text: 'Ca trực ổn định, toàn bộ hệ thống Camera & Đồng hồ vận hành bình thường.',
+    text: 'Ca trực ổn định, toàn bộ hệ thống Smartwatch AI vận hành bình thường.',
   },
   {
     short: 'Đã xử lý hết cảnh báo',
@@ -53,7 +53,6 @@ function getElderFlags(e) {
   const flags = [];
   if (e.hasOpenAlert) flags.push(['red', 'Đang có sự cố mở']);
   if (e.remeasureRequested) flags.push(['orange', 'Yêu cầu đo lại']);
-  if (e.cameraStatus === 'OFFLINE') flags.push(['red', 'Camera offline']);
   if (e.watchConnected === false) flags.push(['red', 'Đồng hồ mất kết nối']);
   if (e.watchBatteryPercent != null && e.watchBatteryPercent < 25) {
     flags.push(['orange', `Pin yếu (${e.watchBatteryPercent}%)`]);
@@ -726,9 +725,6 @@ export function StaffBriefing() {
                   </td>
                   <td>
                     <div className="row tight wrap">
-                      <Badge tone={e.cameraStatus === 'OFFLINE' ? 'red' : 'teal'}>
-                        {e.cameraSerialNumber || 'Chưa có Cam'}
-                      </Badge>
                       <Badge
                         tone={
                           e.watchConnected === false
@@ -1059,10 +1055,10 @@ export function StaffBriefing() {
                 </label>
 
                 <label>
-                  Vấn đề Thiết bị (Camera offline / Đồng hồ pin yếu)
+                  Vấn đề Thiết bị (Đồng hồ mất kết nối / pin yếu)
                   <textarea
                     rows={4}
-                    placeholder="Tự động liệt kê Camera offline, đồng hồ mất kết nối hoặc pin dưới 25%..."
+                    placeholder="Tự động liệt kê đồng hồ mất kết nối hoặc pin dưới 25%..."
                     value={form.deviceIssuesNote}
                     onChange={(e) => setForm((p) => ({ ...p, deviceIssuesNote: e.target.value }))}
                   />

@@ -30,22 +30,20 @@ class _DeviceRequestScreenState extends State<DeviceRequestScreen> {
 
   List<ElderProfileModel> _elders = <ElderProfileModel>[];
   String? _selectedElderId;
-  String _deviceType = 'CAMERA';
+  String _deviceType = 'SMARTWATCH';
   bool _submitting = false;
   List<Map<String, dynamic>> _myRequests = <Map<String, dynamic>>[];
 
   static const List<({String code, String label, IconData icon})> _deviceOptions =
       <({String code, String label, IconData icon})>[
-    (code: 'CAMERA', label: 'Camera AI', icon: Icons.videocam_outlined),
     (code: 'SMARTWATCH', label: 'Đồng hồ AI', icon: Icons.watch_outlined),
-    (code: 'BOTH', label: 'Cả 2 thiết bị', icon: Icons.devices_other_rounded),
     (code: 'OTHER', label: 'Khác', icon: Icons.build_circle_outlined),
   ];
 
   static const List<String> _quickIssues = <String>[
     'Thiết bị hỏng / không lên nguồn',
     'Mất kết nối mạng / offline',
-    'Hình ảnh / âm thanh bị lỗi',
+    'Không đồng bộ nhịp tim / SpO2',
     'Cần kiểm tra hoặc thay mới thiết bị',
   ];
 
@@ -171,12 +169,8 @@ class _DeviceRequestScreenState extends State<DeviceRequestScreen> {
 
   String _deviceLabel(String? code) {
     switch (code) {
-      case 'CAMERA':
-        return 'Camera AI';
       case 'SMARTWATCH':
         return 'Đồng hồ AI';
-      case 'BOTH':
-        return 'Camera & Đồng hồ';
       default:
         return 'Thiết bị khác';
     }
@@ -329,7 +323,7 @@ class _DeviceRequestScreenState extends State<DeviceRequestScreen> {
                               style: AppTextStyles.inputText,
                               decoration: buildAuthInputDecoration(
                                 context: context,
-                                hintText: 'VD: Camera phòng khách bị mất kết nối',
+                                hintText: 'VD: Đồng hồ AI không đồng bộ nhịp tim',
                                 prefixIcon: Icons.report_problem_outlined,
                               ),
                             ),

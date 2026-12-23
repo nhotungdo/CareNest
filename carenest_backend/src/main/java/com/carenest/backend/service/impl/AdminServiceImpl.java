@@ -107,7 +107,7 @@ public class AdminServiceImpl implements AdminService {
                     "Người cao tuổi & SĐT Khẩn",
                     "Quản lý, tạo mới & chỉnh sửa tài khoản/hồ sơ Người cao tuổi và Liên hệ khẩn cấp (UC-05)", 1),
             new PagePermissionItemResponse("MANAGER_STAFFS", UserRole.MANAGER, "/manager/staffs",
-                    "Quản lý Staff", "Quản lý hồ sơ Monitoring Staff trực Camera AI (UC-37)", 2),
+                    "Quản lý Staff", "Quản lý hồ sơ Monitoring Staff trực giám sát (UC-37)", 2),
             new PagePermissionItemResponse("MANAGER_SHIFTS", UserRole.MANAGER, "/manager/shifts",
                     "Lịch ca trực", "Lập lịch và điều phối ca trực 3 ca Sáng/Chiều/Đêm (UC-37)", 3),
             new PagePermissionItemResponse("MANAGER_TEMPLATES", UserRole.MANAGER, "/manager/templates",
@@ -115,7 +115,7 @@ public class AdminServiceImpl implements AdminService {
             new PagePermissionItemResponse("MANAGER_APPROVALS", UserRole.MANAGER, "/manager/approvals",
                     "Phê duyệt hồ sơ", "Xét duyệt hồ sơ tuyển dụng Người chăm sóc (UC-07)", 5),
             new PagePermissionItemResponse("MANAGER_DEVICES", UserRole.MANAGER, "/manager/devices",
-                    "Quản lý thiết bị", "Liên kết & quản lý Camera AI và Smartwatch theo hồ sơ Người cao tuổi (UC-08)", 7),
+                    "Quản lý thiết bị", "Liên kết & quản lý Smartwatch AI theo hồ sơ Người cao tuổi (UC-08)", 7),
             new PagePermissionItemResponse("MANAGER_THRESHOLDS", UserRole.MANAGER, "/manager/thresholds",
                     "Ngưỡng sức khỏe", "Cấu hình ngưỡng nhịp tim & SpO2 cho Smartwatch (UC-13)", 8),
             new PagePermissionItemResponse("MANAGER_PROFILES", UserRole.MANAGER, "/manager/profiles",
@@ -127,7 +127,7 @@ public class AdminServiceImpl implements AdminService {
     private static final List<PagePermissionItemResponse> DEFAULT_STAFF_PAGES = List.of(
             new PagePermissionItemResponse("STAFF_ALERTS", UserRole.STAFF, "/staff",
                     "Cảnh báo AI & SOS",
-                    "Giám sát luồng Camera, cảnh báo SOS từ Đồng hồ AI và xử lý sự cố (UC-16, UC-17, UC-18)", 1),
+                    "Giám sát cảnh báo SOS, sinh hiệu từ Đồng hồ AI và xử lý sự cố (UC-16, UC-17, UC-18)", 1),
             new PagePermissionItemResponse("STAFF_BRIEFING", UserRole.STAFF, "/staff/briefing",
                     "Họp ca & Bàn giao", "Lập, xem và xác nhận biên bản họp ca & bàn giao ca trực", 2),
             new PagePermissionItemResponse("STAFF_FAMILIES", UserRole.STAFF, "/staff/families",
@@ -269,9 +269,9 @@ public class AdminServiceImpl implements AdminService {
                 staff.setFullName(fullName);
                 staff.setPasswordHash(passwordHash);
                 staff.setWorkShift(request.workShift() != null ? request.workShift() : WorkShift.MORNING);
-                staff.setMonitoringZone(normalizeOrDefault(request.monitoringZone(), "Cụm Camera AI Trung tâm"));
+                staff.setMonitoringZone(normalizeOrDefault(request.monitoringZone(), "Trung tâm Giám sát Smartwatch AI"));
                 staff.setEmergencySkills(normalizeOrDefault(
-                        request.emergencySkills(), "Giám sát Camera AI, Xử lý SOS, Điều phối 115"));
+                        request.emergencySkills(), "Giám sát Smartwatch AI, Xử lý SOS, Điều phối 115"));
                 staff.setMaxConcurrentElders(request.maxConcurrentElders() != null ? request.maxConcurrentElders() : 10);
                 staff.setIsOnlineOnDuty(false);
                 staff.setAccountStatus(AccountStatus.ACTIVE);
@@ -371,11 +371,11 @@ public class AdminServiceImpl implements AdminService {
                     staff.setWorkShift(request.workShift());
                 }
                 if (request.monitoringZone() != null) {
-                    staff.setMonitoringZone(normalizeOrDefault(request.monitoringZone(), "Cụm Camera AI Trung tâm"));
+                    staff.setMonitoringZone(normalizeOrDefault(request.monitoringZone(), "Trung tâm Giám sát Smartwatch AI"));
                 }
                 if (request.emergencySkills() != null) {
                     staff.setEmergencySkills(normalizeOrDefault(
-                            request.emergencySkills(), "Giám sát Camera AI, Xử lý SOS, Điều phối 115"));
+                            request.emergencySkills(), "Giám sát Smartwatch AI, Xử lý SOS, Điều phối 115"));
                 }
                 if (request.maxConcurrentElders() != null) {
                     staff.setMaxConcurrentElders(request.maxConcurrentElders());
@@ -512,16 +512,16 @@ public class AdminServiceImpl implements AdminService {
             staff.setBackupPhone(backupPhone);
             staff.setPasswordHash(passwordHash);
             staff.setWorkShift(request.workShift() != null ? request.workShift() : WorkShift.MORNING);
-            staff.setMonitoringZone(normalizeOrDefault(request.monitoringZone(), "Cụm Camera AI Trung tâm"));
+            staff.setMonitoringZone(normalizeOrDefault(request.monitoringZone(), "Trung tâm Giám sát Smartwatch AI"));
             staff.setEmergencySkills(normalizeOrDefault(
-                    request.emergencySkills(), "Giám sát Camera AI, Xử lý SOS, Điều phối 115"));
+                    request.emergencySkills(), "Giám sát Smartwatch AI, Xử lý SOS, Điều phối 115"));
             staff.setMaxConcurrentElders(request.maxConcurrentElders() != null ? request.maxConcurrentElders() : 10);
             staff.setIsOnlineOnDuty(false);
             staff.setAccountStatus(status);
             return mapStaff(staffs.save(staff));
         }
 
-        throw new BadRequestException("Chỉ hỗ trợ chuyển đổi vai trò giữa Staff trực camera và Manager.");
+        throw new BadRequestException("Chỉ hỗ trợ chuyển đổi vai trò giữa Staff trực giám sát và Manager.");
     }
 
     private void cleanupArchivedStaffStub(String phone) {
@@ -738,9 +738,9 @@ public class AdminServiceImpl implements AdminService {
         ));
         map.put(UserRole.STAFF, new RolePermissionMatrixResponse(
                 UserRole.STAFF,
-                "Monitoring Staff · Nhân viên trực Camera",
+                "Monitoring Staff · Nhân viên trực giám sát",
                 "Web Portal",
-                "Chuyên trách giám sát Camera & Đồng hồ AI, xử lý sự cố SOS/xác minh giọng nói/gọi 115 và bàn giao biên bản họp ca.",
+                "Chuyên trách giám sát Đồng hồ AI, xử lý sự cố SOS/xác minh giọng nói/gọi 115 và bàn giao biên bản họp ca.",
                 stfPages.stream().map(PagePermissionItemResponse::code).toList(),
                 List.of(
                         "Không tạo, chỉnh sửa hay xóa hồ sơ Người cao tuổi hoặc Người chăm sóc",
@@ -762,7 +762,7 @@ public class AdminServiceImpl implements AdminService {
                         "Tiếp nhận Feedback về AI & Hệ thống"
                 ),
                 List.of(
-                        "Không tự ý truy cập luồng Camera riêng tư của hộ gia đình",
+                        "Không tự ý truy cập dữ liệu riêng tư ngoài phạm vi của hộ gia đình",
                         "Không trực tiếp xử lý ca trực SOS thay Staff"
                 ),
                 false,
@@ -798,7 +798,7 @@ public class AdminServiceImpl implements AdminService {
                         "Nhận và thực hiện yêu cầu dịch vụ chăm sóc tại nhà"
                 ),
                 List.of(
-                        "Không truy cập cổng quản trị Web hoặc Camera giám sát gia đình",
+                        "Không truy cập cổng quản trị Web hoặc dữ liệu giám sát gia đình khác",
                         "Không tạo/chỉnh sửa hồ sơ Người cao tuổi"
                 ),
                 false,

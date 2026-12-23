@@ -7,7 +7,6 @@ import 'package:carenest_mobile/features/emergency/emergency_service.dart';
 /// Hành động người nhà chọn trên màn hình Popup Cảnh báo Tức thời.
 enum EmergencyAlertPopupAction {
   viewDetails,
-  openCamera,
   dismiss,
 }
 
@@ -43,9 +42,6 @@ Future<EmergencyAlertPopupAction?> showEmergencyAlertPopup({
                 additionalOpenCount: additionalOpenCount,
                 onViewDetails: () => Navigator.of(dialogContext).pop(
                   EmergencyAlertPopupAction.viewDetails,
-                ),
-                onOpenCamera: () => Navigator.of(dialogContext).pop(
-                  EmergencyAlertPopupAction.openCamera,
                 ),
                 onDismiss: () => Navigator.of(dialogContext).pop(
                   EmergencyAlertPopupAction.dismiss,
@@ -86,7 +82,6 @@ class EmergencyAlertPopup extends StatefulWidget {
     required this.elderName,
     this.additionalOpenCount = 0,
     required this.onViewDetails,
-    required this.onOpenCamera,
     required this.onDismiss,
   });
 
@@ -94,7 +89,6 @@ class EmergencyAlertPopup extends StatefulWidget {
   final String elderName;
   final int additionalOpenCount;
   final VoidCallback onViewDetails;
-  final VoidCallback onOpenCamera;
   final VoidCallback onDismiss;
 
   @override
@@ -449,32 +443,6 @@ class _EmergencyAlertPopupState extends State<EmergencyAlertPopup>
                           ),
                           textStyle: const TextStyle(
                             fontSize: 14.5,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-
-                    // Nút phụ: Xem Camera trực tiếp
-                    SizedBox(
-                      height: 46,
-                      child: OutlinedButton.icon(
-                        key: const ValueKey<String>('alert-popup-open-camera'),
-                        onPressed: widget.onOpenCamera,
-                        icon: const Icon(Icons.videocam_outlined, size: 20),
-                        label: const Text('Xem Camera trực tiếp'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.primary,
-                          side: const BorderSide(
-                            color: AppColors.primary,
-                            width: 1.4,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          textStyle: const TextStyle(
-                            fontSize: 14,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
