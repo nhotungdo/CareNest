@@ -102,7 +102,9 @@ class CareBookingServiceTest {
         var report = new ObjectMapper().createObjectNode().put("summary", "Completed");
         request.setCareReport(report);
 
+        request.setCareProgress("First note");
         var inProgress = service.read(actor, "request");
+        assertThat(inProgress.careProgress()).isEqualTo("First note");
         assertThat(inProgress.checkedInAt()).isEqualTo(checkIn);
         assertThat(inProgress.checkedOutAt()).isNull();
         assertThat(inProgress.reviewable()).isFalse();
@@ -110,7 +112,9 @@ class CareBookingServiceTest {
 
         request.setStatus(ServiceRequestStatus.COMPLETED);
         request.setCheckedOutAt(checkOut);
+        request.setCareProgress("Latest note");
         var completed = service.read(actor, "request");
+        assertThat(completed.careProgress()).isEqualTo("Latest note");
         assertThat(completed.checkedOutAt()).isEqualTo(checkOut);
         assertThat(completed.reviewable()).isTrue();
         assertThat(completed.careReport()).isEqualTo(report);

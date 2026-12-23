@@ -415,6 +415,20 @@ void main() {
     expect(savedPassword, '12345678');
   });
 
+  testWidgets('Guardian home places the review card beside vitals on desktop', (
+    WidgetTester tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
+    await tester.pumpAndSettle();
+
+    final vitals = tester.getTopLeft(find.text('Nhịp tim'));
+    final review = tester.getTopLeft(find.text('Yêu cầu cần duyệt'));
+    expect(review.dx, greaterThan(vitals.dx));
+    expect((review.dy - vitals.dy).abs(), lessThan(70));
+  });
+
   testWidgets('Family Member HomeScreen opens draft review and retains family navigation', (
     WidgetTester tester,
   ) async {

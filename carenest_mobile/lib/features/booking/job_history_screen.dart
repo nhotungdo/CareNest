@@ -166,10 +166,7 @@ class CaregiverReviewsScreen extends StatelessWidget {
                   const Icon(Icons.star_rounded, color: AppColors.warning),
                   const SizedBox(width: 6),
                   Expanded(
-                    child: Text(
-                      summary,
-                      style: AppTextStyles.fieldLabel,
-                    ),
+                    child: Text(summary, style: AppTextStyles.fieldLabel),
                   ),
                 ],
               ),
@@ -343,6 +340,8 @@ class _HistoryDetail extends StatelessWidget {
               ],
             ),
           ),
+          if (family && job['careProgress'] is String)
+            CareProgressCard(notes: job['careProgress'] as String),
           if (report != null) ...[
             const SizedBox(height: 12),
             AuthCard(
@@ -375,6 +374,42 @@ class _HistoryDetail extends StatelessWidget {
               child: _ReviewBody(review: review),
             ),
         ],
+      ),
+    );
+  }
+}
+
+class CareProgressCard extends StatelessWidget {
+  const CareProgressCard({super.key, required this.notes});
+
+  final String notes;
+
+  @override
+  Widget build(BuildContext context) {
+    if (notes.trim().isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: AuthCard(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 10,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.notes_rounded, color: AppColors.primary),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Tiến độ chăm sóc',
+                    style: AppTextStyles.heading2,
+                  ),
+                ),
+              ],
+            ),
+            Text(notes, style: AppTextStyles.body),
+          ],
+        ),
       ),
     );
   }
