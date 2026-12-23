@@ -35,6 +35,14 @@ public interface EmergencyAlertRepository extends JpaRepository<EmergencyAlert, 
     Page<EmergencyAlert> findByAlertStatusAndTriggerSourceOrderByLastTriggeredAtDesc(
             AlertStatus status, AlertTriggerSource source, Pageable page);
     Page<EmergencyAlert> findAllByOrderByLastTriggeredAtDesc(Pageable page);
+    Page<EmergencyAlert> findByElder_IdInOrderByLastTriggeredAtDesc(
+            Collection<String> elderIds, Pageable page);
+    Page<EmergencyAlert> findByElder_IdInAndAlertStatusOrderByLastTriggeredAtDesc(
+            Collection<String> elderIds, AlertStatus status, Pageable page);
+    Page<EmergencyAlert> findByElder_IdInAndTriggerSourceOrderByLastTriggeredAtDesc(
+            Collection<String> elderIds, AlertTriggerSource source, Pageable page);
+    Page<EmergencyAlert> findByElder_IdInAndAlertStatusAndTriggerSourceOrderByLastTriggeredAtDesc(
+            Collection<String> elderIds, AlertStatus status, AlertTriggerSource source, Pageable page);
     List<EmergencyAlert> findByAlertStatusInOrderByLastTriggeredAtDesc(Collection<AlertStatus> statuses);
     List<EmergencyAlert> findByCreatedAtBetweenOrderByLastTriggeredAtDesc(LocalDateTime start, LocalDateTime end);
 

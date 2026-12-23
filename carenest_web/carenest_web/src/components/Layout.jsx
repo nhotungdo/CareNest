@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Button, Icon } from './ui.jsx';
 import { SHIFT_TYPES } from '../data/constants.js';
@@ -13,12 +13,18 @@ const config = {
     subtitle: 'Trạm trực Staff',
     section: 'TRỰC CA & CẢNH BÁO',
     user: ['S', 'Staff trực ca', 'Staff · Trực cảnh báo'],
-    nav: (s) => [
-      ['/staff', 'notifications_active', 'Cảnh báo & SOS', s.alerts.filter((a) => a.status === 'NEW' || a.status === 'ACKNOWLEDGED').length, 'red', true],
-      ['/staff/voice-support', 'support_agent', 'Hỗ trợ giọng nói', (s.voiceSessions || []).filter((v) => v.sessionStatus === 'REQUESTED' || v.sessionStatus === 'CONNECTED').length, 'orange', true],
-      ['/staff/briefing', 'groups', 'Họp ca & Bàn giao', 0, 'purple', true],
-      ['/staff/families', 'family_restroom', 'Hộ được giao', getAssignedElderlyForStaff(s.currentStaff?.id, s.shifts, s.families, s.currentStaff?.assignedElderIds).length, 'teal', true],
-    ],
+    nav: (s) => {
+      const activeIds = new Set(s.myAttendance?.activeShiftElderIds || []);
+      const openScopedCount = s.alerts.filter(
+        (a) => (a.status === 'NEW' || a.status === 'ACKNOWLEDGED') && activeIds.has(a.elderlyId)
+      ).length;
+      return [
+        ['/staff', 'notifications_active', 'Cảnh báo & SOS', openScopedCount, 'red', true],
+        ['/staff/voice-support', 'support_agent', 'Hỗ trợ giọng nói', (s.voiceSessions || []).filter((v) => v.sessionStatus === 'REQUESTED' || v.sessionStatus === 'CONNECTED').length, 'orange', true],
+        ['/staff/briefing', 'groups', 'Họp ca & Bàn giao', 0, 'purple', true],
+        ['/staff/families', 'family_restroom', 'Hộ được giao', getAssignedElderlyForStaff(s.currentStaff?.id, s.shifts, s.families, s.currentStaff?.assignedElderIds).length, 'teal', true],
+      ];
+    },
     search: {
       '': 'Tìm mã cảnh báo, người cao tuổi, nguồn cảnh báo, SĐT người thân...',
       briefing: 'Tìm người cao tuổi, người giao ca, nội dung biên bản họp ca...',
@@ -125,6 +131,12 @@ export default function Layout({ role }) {
     : null;
   const shiftMeta = activeShift ? SHIFT_TYPES[activeShift.shiftType] : null;
   const activeAttendance = role === 'staff' ? store.myAttendance?.activeSession || null : null;
+  const isNoShiftReadOnly = role === 'staff' && Boolean(store.myAttendance) && !store.myAttendance.hasActiveShiftNow;
+  const [noShiftDismissed, setNoShiftDismissed] = useState(false);
+
+  useEffect(() => {
+    setNoShiftDismissed(false);
+  }, [store.authSession?.userId]);
 
   const handleLogoutClick = async (e) => {
     e.preventDefault();
@@ -195,31 +207,39 @@ export default function Layout({ role }) {
               </b>
               <span>{activeStaff.clusterName}</span>
               <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid rgba(15,23,42,.08)', display: 'grid', gap: 6 }}>
-                <span style={{ fontSize: 12, fontWeight: 700, color: activeAttendance ? '#15803d' : '#b45309' }}>
-                  {activeAttendance
-                    ? `● Đã Check-in lúc ${formatAttendanceTime(activeAttendance.checkInAt)}`
-                    : '○ Chưa Check-in vào ca'}
-                </span>
-                {activeAttendance ? (
-                  <Button
-                    variant="outline"
-                    icon="logout"
-                    className="block"
-                    disabled={store.attendanceBusy}
-                    onClick={() => store.checkOutMyShift()}
-                  >
-                    {store.attendanceBusy ? 'Đang xử lý...' : 'Check-out kết ca'}
-                  </Button>
+                {isNoShiftReadOnly ? (
+                  <span style={{ fontSize: 12, fontWeight: 700, color: '#b45309' }}>
+                    ○ Không có ca trực hôm nay (Chỉ xem)
+                  </span>
                 ) : (
-                  <Button
-                    variant="primary"
-                    icon="login"
-                    className="block"
-                    disabled={store.attendanceBusy}
-                    onClick={() => store.checkInMyShift({ shiftId: activeShift?.id || null })}
-                  >
-                    {store.attendanceBusy ? 'Đang xử lý...' : 'Check-in vào ca'}
-                  </Button>
+                  <>
+                    <span style={{ fontSize: 12, fontWeight: 700, color: activeAttendance ? '#15803d' : '#b45309' }}>
+                      {activeAttendance
+                        ? `● Đã Check-in lúc ${formatAttendanceTime(activeAttendance.checkInAt)}`
+                        : '○ Chưa Check-in vào ca'}
+                    </span>
+                    {activeAttendance ? (
+                      <Button
+                        variant="outline"
+                        icon="logout"
+                        className="block"
+                        disabled={store.attendanceBusy}
+                        onClick={() => store.checkOutMyShift()}
+                      >
+                        {store.attendanceBusy ? 'Đang xử lý...' : 'Check-out kết ca'}
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="primary"
+                        icon="login"
+                        className="block"
+                        disabled={store.attendanceBusy}
+                        onClick={() => store.checkInMyShift({ shiftId: store.myAttendance?.activeShiftId || activeShift?.id || null })}
+                      >
+                        {store.attendanceBusy ? 'Đang xử lý...' : 'Check-in vào ca'}
+                      </Button>
+                    )}
+                  </>
                 )}
               </div>
             </div>
@@ -266,6 +286,14 @@ export default function Layout({ role }) {
               </Link>
             </div>
           )}
+          {isNoShiftReadOnly && (
+            <div className="alert-banner warning" role="status" style={{ marginBottom: 16 }}>
+              <span className="row tight">
+                <Icon name="visibility" size={18} />
+                Chế độ chỉ xem: Bạn không được giao ca trực trong hôm nay / khung giờ hiện tại nên không thể thao tác xử lý sự cố.
+              </span>
+            </div>
+          )}
           {store.error && (
             <div className="form-msg" role="alert" style={{ marginBottom: 16 }}>
               Lỗi kết nối Backend: {store.error}
@@ -303,6 +331,20 @@ export default function Layout({ role }) {
             {!store.modal.hideFooter && (
               <Button variant="outline" className="block" onClick={() => store.setModal(null)}>Đóng</Button>
             )}
+          </div>
+        </div>
+      )}
+      {isNoShiftReadOnly && !noShiftDismissed && (
+        <div className="overlay" onClick={() => setNoShiftDismissed(true)}>
+          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <h3>Không được giao ca trực trong hôm nay</h3>
+            <p className="muted" style={{ margin: '10px 0 16px', lineHeight: 1.55 }}>
+              Hiện tại bạn không có ca trực được Manager phân công trong khung giờ làm việc này.
+              Tài khoản đang ở <b>chế độ chỉ xem</b> và không thể thao tác xử lý cảnh báo, hỗ trợ giọng nói hay bàn giao ca.
+            </p>
+            <Button variant="primary" className="block" onClick={() => setNoShiftDismissed(true)}>
+              Đã hiểu (Chỉ xem)
+            </Button>
           </div>
         </div>
       )}

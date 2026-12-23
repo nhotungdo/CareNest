@@ -5,7 +5,10 @@ import com.carenest.backend.dto.response.ApiResponse;
 import com.carenest.backend.dto.response.PageResponse;
 import com.carenest.backend.dto.response.ShiftResponse;
 import com.carenest.backend.enums.WorkShift;
+import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.MonitoringShiftService;
+import io.swagger.v3.oas.annotations.Parameter;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -35,6 +38,18 @@ public class MonitoringShiftController {
     private static final String UUID_REGEX = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 
     private final MonitoringShiftService service;
+
+    /** Lấy danh sách ca trực của chính Staff đang đăng nhập. */
+    @GetMapping("/me")
+    @Operation(summary = "List my assigned shifts")
+    public ApiResponse<PageResponse<ShiftResponse>> listMyShifts(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails actor,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(required = false) WorkShift workShift,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "100") int size) {
+        return ApiResponse.ok(service.list(date, workShift, actor.id(), page, size));
+    }
 
     /** Lấy danh sách ca trực giám sát theo ngày, loại ca hoặc nhân viên. */
     @GetMapping

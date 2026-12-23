@@ -29,6 +29,8 @@ import com.carenest.backend.security.UserDataAccess;
 import com.carenest.backend.service.AlertStreamService;
 import com.carenest.backend.service.EmergencyAlertService;
 import com.carenest.backend.service.MonitoringShiftService;
+import com.carenest.backend.service.StaffAttendanceService;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.carenest.backend.service.VoiceSupportService;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -59,6 +61,15 @@ public class VoiceSupportServiceImpl implements VoiceSupportService {
     private final MonitoringShiftService shiftService;
     private final EmergencyAlertService emergencyAlertService;
     private final AlertStreamService streamService;
+
+    @Autowired(required = false)
+    private StaffAttendanceService staffAttendanceService;
+
+    private void requireShiftForElder(CustomUserDetails actor, String elderId) {
+        if (staffAttendanceService != null && actor != null && actor.role() == UserRole.STAFF) {
+            staffAttendanceService.requireActiveShiftForElder(actor, elderId);
+        }
+    }
 
     @Override
     public List<VoiceSupportSessionResponse> list(
@@ -167,6 +178,7 @@ public class VoiceSupportServiceImpl implements VoiceSupportService {
             throw new ForbiddenException();
         }
         VoiceSupportSession session = sessions.findById(id).orElseThrow(ResourceNotFoundException::new);
+        requireShiftForElder(actor, session.getElder().getId());
         if (!OPEN_STATUSES.contains(session.getSessionStatus())) {
             throw new ConflictException("Phiên hỗ trợ giọng nói đã kết thúc.");
         }
@@ -202,6 +214,7 @@ public class VoiceSupportServiceImpl implements VoiceSupportService {
             CustomUserDetails actor, String id, SendVoiceSupportMessageRequest request) {
         VoiceSupportSession session = sessions.findById(id).orElseThrow(ResourceNotFoundException::new);
         requireSessionAccess(actor, session);
+        requireShiftForElder(actor, session.getElder().getId());
         if (!OPEN_STATUSES.contains(session.getSessionStatus())) {
             throw new ConflictException("Phiên hỗ trợ giọng nói đã kết thúc, không thể gửi thêm lời thoại.");
         }
@@ -260,6 +273,7 @@ public class VoiceSupportServiceImpl implements VoiceSupportService {
 
         VoiceSupportSession session = sessions.findById(id).orElseThrow(ResourceNotFoundException::new);
         requireSessionAccess(actor, session);
+        requireShiftForElder(actor, session.getElder().getId());
         if (!OPEN_STATUSES.contains(session.getSessionStatus())) {
             throw new ConflictException("Phiên hỗ trợ giọng nói đã kết thúc, không thể gửi thêm âm thanh.");
         }
@@ -323,6 +337,7 @@ public class VoiceSupportServiceImpl implements VoiceSupportService {
             CustomUserDetails actor, String id, EndVoiceSupportRequest request) {
         VoiceSupportSession session = sessions.findById(id).orElseThrow(ResourceNotFoundException::new);
         requireSessionAccess(actor, session);
+        requireShiftForElder(actor, session.getElder().getId());
         if (!OPEN_STATUSES.contains(session.getSessionStatus())) {
             throw new ConflictException("Phiên hỗ trợ giọng nói đã đóng trước đó.");
         }
@@ -363,6 +378,7 @@ public class VoiceSupportServiceImpl implements VoiceSupportService {
             throw new ForbiddenException();
         }
         VoiceSupportSession session = sessions.findById(id).orElseThrow(ResourceNotFoundException::new);
+        requireShiftForElder(actor, session.getElder().getId());
         if (!OPEN_STATUSES.contains(session.getSessionStatus())) {
             throw new ConflictException("Phiên hỗ trợ đã kết thúc, không thể chuyển khẩn cấp.");
         }

@@ -194,8 +194,8 @@ class StaffAttendanceAndAlertResolutionTest {
         todayShift.setStaff(staff);
         todayShift.setShiftDate(LocalDate.now());
         todayShift.setWorkShift(WorkShift.MORNING);
-        todayShift.setShiftStart(LocalTime.of(7, 0));
-        todayShift.setShiftEnd(LocalTime.of(15, 0));
+        todayShift.setShiftStart(LocalTime.of(0, 0));
+        todayShift.setShiftEnd(LocalTime.of(23, 59));
         todayShift.setShiftStatus(ShiftStatus.SCHEDULED);
 
         when(staffRepo.findById(STAFF_ID)).thenReturn(Optional.of(staff));
@@ -248,5 +248,43 @@ class StaffAttendanceAndAlertResolutionTest {
                 STAFF_ID, AttendanceStatus.CHECKED_IN)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> attendanceService.manualCheckOut(staffActor, new StaffAttendanceActionRequest(null, "Xong ca")))
                 .hasMessageContaining("Check-in");
+    }
+
+    @Test
+    void staffOutsideShiftWindowOrUnassignedElderIsRejected() {
+        MonitoringShift expiredShift = new MonitoringShift();
+        expiredShift.setId(SHIFT_ID);
+        expiredShift.setStaff(staff);
+        expiredShift.setShiftDate(LocalDate.now().minusDays(2));
+        expiredShift.setWorkShift(WorkShift.MORNING);
+        expiredShift.setShiftStart(LocalTime.of(7, 0));
+        expiredShift.setShiftEnd(LocalTime.of(15, 0));
+        expiredShift.setShiftStatus(ShiftStatus.SCHEDULED);
+        expiredShift.setElderIdsJson("[\"elder-1\"]");
+
+        when(staffRepo.findById(STAFF_ID)).thenReturn(Optional.of(staff));
+        when(shiftRepo.findByStaff_IdAndShiftStatusIn(eq(STAFF_ID), any())).thenReturn(List.of(expiredShift));
+
+        assertThat(attendanceService.recordLoginCheckIn(STAFF_ID)).isNull();
+        assertThat(attendanceService.hasActiveShiftNow(STAFF_ID)).isFalse();
+        assertThatThrownBy(() -> attendanceService.requireActiveShiftForElder(staffActor, "elder-1"))
+                .isInstanceOf(com.carenest.backend.exception.ForbiddenException.class);
+
+        // Active shift in window, but Elder not in shift's elderIdsJson
+        MonitoringShift activeShift = new MonitoringShift();
+        activeShift.setId(SHIFT_ID);
+        activeShift.setStaff(staff);
+        activeShift.setShiftDate(LocalDate.now());
+        activeShift.setWorkShift(WorkShift.AFTERNOON);
+        activeShift.setShiftStart(LocalTime.of(0, 0));
+        activeShift.setShiftEnd(LocalTime.of(23, 59));
+        activeShift.setShiftStatus(ShiftStatus.ACTIVE);
+        activeShift.setElderIdsJson("[\"elder-1\"]");
+        when(shiftRepo.findByStaff_IdAndShiftStatusIn(eq(STAFF_ID), any())).thenReturn(List.of(activeShift));
+
+        assertThat(attendanceService.hasActiveShiftNow(STAFF_ID)).isTrue();
+        attendanceService.requireActiveShiftForElder(staffActor, "elder-1");
+        assertThatThrownBy(() -> attendanceService.requireActiveShiftForElder(staffActor, "elder-other"))
+                .isInstanceOf(com.carenest.backend.exception.ForbiddenException.class);
     }
 }
