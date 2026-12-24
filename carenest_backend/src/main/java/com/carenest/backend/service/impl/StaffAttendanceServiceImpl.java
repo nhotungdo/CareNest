@@ -66,20 +66,19 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
         MonitoringShift currentShift = findActiveShiftInWindow(staffId, now).orElse(null);
         Optional<StaffAttendanceLog> existingOpen =
                 logs.findFirstByStaff_IdAndAttendanceStatusOrderByCheckInAtDesc(staffId, AttendanceStatus.CHECKED_IN);
-        if (currentShift == null) {
-            // Tự động chốt phiên Check-in cũ bị treo từ ca trước đã kết thúc
-            if (existingOpen.isPresent()) {
-                StaffAttendanceLog stale = existingOpen.get();
-                if (stale.getShift() == null || !isWithinShiftWindow(stale.getShift(), now)) {
-                    stale.setCheckOutAt(now);
-                    stale.setAttendanceStatus(AttendanceStatus.CHECKED_OUT);
-                    stale.setCheckOutSource("LOGOUT");
-                    if (stale.getNote() == null || stale.getNote().isBlank()) {
-                        stale.setNote("Tự động chốt ca cũ đã kết thúc");
-                    }
-                    logs.save(stale);
-                }
+        // Nếu có phiên Check-in cũ của ca đã kết thúc mà chưa bấm Check-out -> đánh dấu Quên Check-out
+        if (existingOpen.isPresent()) {
+            StaffAttendanceLog stale = existingOpen.get();
+            boolean sameActiveShift = currentShift != null
+                    && stale.getShift() != null
+                    && currentShift.getId().equals(stale.getShift().getId());
+            if (!sameActiveShift && (stale.getShift() == null || isShiftEnded(stale.getShift(), now))) {
+                markForgotCheckOut(stale);
+                logs.save(stale);
             }
+        }
+
+        if (currentShift == null) {
             if (Boolean.TRUE.equals(staff.getIsOnlineOnDuty())) {
                 staff.setIsOnlineOnDuty(false);
                 staffs.save(staff);
@@ -87,25 +86,18 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
             return null;
         }
 
-        if (existingOpen.isPresent()) {
-            StaffAttendanceLog open = existingOpen.get();
-            boolean sameAssignedShift = open.getShift() != null
-                    && currentShift.getId().equals(open.getShift().getId());
-            if (sameAssignedShift) {
+        // Check-in chỉ tính lần đăng nhập đầu tiên của ca; thoát ra đăng nhập lại vẫn giữ nguyên mốc ban đầu
+        Optional<StaffAttendanceLog> existingForShift =
+                logs.findFirstByStaff_IdAndShift_IdOrderByCheckInAtAsc(staffId, currentShift.getId());
+        if (existingForShift.isPresent()) {
+            StaffAttendanceLog existing = existingForShift.get();
+            if (existing.getAttendanceStatus() == AttendanceStatus.CHECKED_IN) {
                 if (!Boolean.TRUE.equals(staff.getIsOnlineOnDuty())) {
                     staff.setIsOnlineOnDuty(true);
                     staffs.save(staff);
                 }
-                return toResponse(open);
             }
-            // Đóng tự động phiên trực cũ còn treo
-            open.setCheckOutAt(now);
-            open.setAttendanceStatus(AttendanceStatus.CHECKED_OUT);
-            open.setCheckOutSource("LOGOUT");
-            if (open.getNote() == null || open.getNote().isBlank()) {
-                open.setNote("Tự động chốt ca cũ khi đăng nhập ca mới");
-            }
-            logs.save(open);
+            return toResponse(existing);
         }
 
         return createCheckInEntry(staff, currentShift, "LOGIN", null, now);
@@ -117,22 +109,13 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
         if (staffId == null || staffId.isBlank()) {
             return null;
         }
+        // Thoát tài khoản KHÔNG tính là Check-out; Staff phải bấm nút Check-out kết ca mới chốt giờ ra
         Staff staff = staffs.findById(staffId).orElse(null);
-        LocalDateTime now = LocalDateTime.now();
-
-        Optional<StaffAttendanceLog> existingOpen =
-                logs.findFirstByStaff_IdAndAttendanceStatusOrderByCheckInAtDesc(staffId, AttendanceStatus.CHECKED_IN);
-        StaffAttendanceResponse result = null;
-        // Chỉ ghi nhận Check-out khi phiên Check-in gắn với một ca trực do Manager giao
-        if (existingOpen.isPresent() && existingOpen.get().getShift() != null) {
-            StaffAttendanceLog open = existingOpen.get();
-            result = closeEntry(open, "LOGOUT", null, now);
-        }
         if (staff != null && Boolean.TRUE.equals(staff.getIsOnlineOnDuty())) {
             staff.setIsOnlineOnDuty(false);
             staffs.save(staff);
         }
-        return result;
+        return null;
     }
 
     @Override
@@ -283,16 +266,45 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
                         .thenComparing(MonitoringShift::getShiftStart));
     }
 
+    static LocalDateTime resolveShiftEnd(MonitoringShift sh) {
+        if (sh == null || sh.getShiftDate() == null || sh.getShiftStart() == null || sh.getShiftEnd() == null) {
+            return null;
+        }
+        LocalDateTime end = sh.getShiftDate().atTime(sh.getShiftEnd());
+        if (!sh.getShiftEnd().isAfter(sh.getShiftStart())) {
+            end = end.plusDays(1);
+        }
+        return end;
+    }
+
+    static boolean isShiftEnded(MonitoringShift sh, LocalDateTime now) {
+        LocalDateTime end = resolveShiftEnd(sh);
+        return end != null && now != null && now.isAfter(end);
+    }
+
+    private void markForgotCheckOut(StaffAttendanceLog open) {
+        open.setAttendanceStatus(AttendanceStatus.CHECKED_OUT);
+        open.setCheckOutAt(null);
+        open.setCheckOutSource("FORGOT_CHECKOUT");
+        String endLabel = (open.getShift() != null && open.getShift().getShiftEnd() != null)
+                ? open.getShift().getShiftEnd().toString().substring(0, 5)
+                : "";
+        String forgotNote = endLabel.isEmpty()
+                ? "Quên Check-out"
+                : "Quên Check-out (hết ca lúc " + endLabel + ")";
+        if (open.getNote() == null || open.getNote().isBlank()) {
+            open.setNote(forgotNote);
+        } else if (!open.getNote().contains("Quên Check-out")) {
+            open.setNote(open.getNote() + " · " + forgotNote);
+        }
+    }
+
     static boolean isWithinShiftWindow(MonitoringShift sh, LocalDateTime now) {
         if (sh == null || sh.getShiftDate() == null || sh.getShiftStart() == null || sh.getShiftEnd() == null || now == null) {
             return false;
         }
         LocalDateTime start = sh.getShiftDate().atTime(sh.getShiftStart());
-        LocalDateTime end = sh.getShiftDate().atTime(sh.getShiftEnd());
-        // Overnight shift (e.g., 23:00 -> 07:00)
-        if (!sh.getShiftEnd().isAfter(sh.getShiftStart())) {
-            end = end.plusDays(1);
-        }
+        LocalDateTime end = resolveShiftEnd(sh);
         return !now.isBefore(start) && !now.isAfter(end);
     }
 
@@ -308,6 +320,7 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
     }
 
     @Override
+    @Transactional
     public PageResponse<StaffAttendanceResponse> list(
             LocalDate date,
             LocalDate fromDate,
@@ -318,6 +331,15 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
             int size) {
         var pageRequest = ApiPage.of(page, size);
         Page<StaffAttendanceLog> result = logs.searchLogs(date, fromDate, toDate, staffId, status, pageRequest);
+        LocalDateTime now = LocalDateTime.now();
+        for (StaffAttendanceLog row : result.getContent()) {
+            if (row.getAttendanceStatus() == AttendanceStatus.CHECKED_IN
+                    && row.getShift() != null
+                    && isShiftEnded(row.getShift(), now)) {
+                markForgotCheckOut(row);
+                logs.save(row);
+            }
+        }
         return PageResponse.from(result.map(this::toResponse));
     }
 
@@ -420,8 +442,15 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
             String raw = st.getId() != null ? st.getId().replace("-", "") : "0000";
             code = "STF-" + raw.substring(0, Math.min(4, raw.length())).toUpperCase();
         }
-        LocalDateTime endRef = entity.getCheckOutAt() != null ? entity.getCheckOutAt() : LocalDateTime.now();
-        long mins = Math.max(0L, Duration.between(entity.getCheckInAt(), endRef).toMinutes());
+        LocalDateTime endRef;
+        if (entity.getCheckOutAt() != null) {
+            endRef = entity.getCheckOutAt();
+        } else if ("FORGOT_CHECKOUT".equals(entity.getCheckOutSource()) && sh != null) {
+            endRef = resolveShiftEnd(sh);
+        } else {
+            endRef = LocalDateTime.now();
+        }
+        long mins = endRef == null ? 0L : Math.max(0L, Duration.between(entity.getCheckInAt(), endRef).toMinutes());
         return new StaffAttendanceResponse(
                 entity.getId(),
                 st.getId(),

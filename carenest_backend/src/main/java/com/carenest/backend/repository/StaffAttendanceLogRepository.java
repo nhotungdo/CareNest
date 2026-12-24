@@ -16,6 +16,9 @@ public interface StaffAttendanceLogRepository extends JpaRepository<StaffAttenda
     Optional<StaffAttendanceLog> findFirstByStaff_IdAndAttendanceStatusOrderByCheckInAtDesc(
             String staffId, AttendanceStatus status);
 
+    Optional<StaffAttendanceLog> findFirstByStaff_IdAndShift_IdOrderByCheckInAtAsc(
+            String staffId, String shiftId);
+
     Optional<StaffAttendanceLog> findFirstByStaff_IdOrderByCheckInAtDesc(String staffId);
 
     @Query("select a from StaffAttendanceLog a where a.staff.id in :staffIds order by a.checkInAt desc")

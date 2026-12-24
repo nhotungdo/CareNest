@@ -988,12 +988,13 @@ export function ShiftPlanner() {
             {pagedAttendance.map((row) => {
               const shMeta = SHIFT_TYPES[row.workShift] || null;
               const isIn = row.attendanceStatus === 'CHECKED_IN';
+              const isForgotCheckout = row.checkOutSource === 'FORGOT_CHECKOUT';
               const letter = (row.staffName || 'S').trim().split(/\s+/).pop().charAt(0).toUpperCase();
               return (
                 <tr key={row.id}>
                   <td>
                     <div className="row">
-                      <Avatar letter={letter} tone={isIn ? 'green' : 'teal'} size={34} />
+                      <Avatar letter={letter} tone={isForgotCheckout ? 'red' : (isIn ? 'green' : 'teal')} size={34} />
                       <div>
                         <b>
                           <Link to={`/manager/staffs/${row.staffId}`} className="link">
@@ -1023,17 +1024,23 @@ export function ShiftPlanner() {
                         <b>{formatAttendanceTime(row.checkOutAt)}</b>
                         <small>{sourceLabelVi(row.checkOutSource)}</small>
                       </>
+                    ) : isForgotCheckout ? (
+                      <Badge tone="red">Quên Check-out</Badge>
                     ) : (
-                      <small style={{ color: '#15803d', fontWeight: 600 }}>Chưa đăng xuất</small>
+                      <small style={{ color: '#15803d', fontWeight: 600 }}>Chưa Check-out</small>
                     )}
                   </td>
                   <td>
                     <b>{formatDurationMinutes(row.durationMinutes)}</b>
-                    {row.note ? <small>{row.note}</small> : null}
+                    {row.note ? (
+                      <small style={isForgotCheckout ? { color: '#b91c1c', fontWeight: 600 } : undefined}>
+                        {row.note}
+                      </small>
+                    ) : null}
                   </td>
                   <td>
-                    <Badge tone={isIn ? 'green' : 'teal'}>
-                      {isIn ? 'Đang trực ca' : 'Đã kết ca'}
+                    <Badge tone={isForgotCheckout ? 'red' : (isIn ? 'green' : 'teal')}>
+                      {isForgotCheckout ? 'Quên Check-out' : (isIn ? 'Đang trực ca' : 'Đã kết ca')}
                     </Badge>
                   </td>
                 </tr>

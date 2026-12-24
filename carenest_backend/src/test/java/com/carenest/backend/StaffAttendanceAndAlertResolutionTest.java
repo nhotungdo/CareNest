@@ -199,6 +199,8 @@ class StaffAttendanceAndAlertResolutionTest {
         when(staffRepo.findById(STAFF_ID)).thenReturn(Optional.of(staff));
         when(attendanceRepo.findFirstByStaff_IdAndAttendanceStatusOrderByCheckInAtDesc(
                 STAFF_ID, AttendanceStatus.CHECKED_IN)).thenReturn(Optional.empty());
+        when(attendanceRepo.findFirstByStaff_IdAndShift_IdOrderByCheckInAtAsc(STAFF_ID, SHIFT_ID))
+                .thenReturn(Optional.empty());
         when(shiftRepo.findByStaff_IdAndShiftStatusIn(eq(STAFF_ID), any())).thenReturn(List.of(todayShift));
         when(shiftRepo.save(any(MonitoringShift.class))).thenAnswer(inv -> inv.getArgument(0));
         when(staffRepo.save(any(Staff.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -210,6 +212,7 @@ class StaffAttendanceAndAlertResolutionTest {
             return log;
         });
 
+        // 1. Lần đăng nhập đầu tiên trong ca -> tạo Check-in
         StaffAttendanceResponse checkedIn = attendanceService.recordLoginCheckIn(STAFF_ID);
         assertThat(checkedIn).isNotNull();
         assertThat(checkedIn.attendanceStatus()).isEqualTo(AttendanceStatus.CHECKED_IN);
@@ -219,33 +222,72 @@ class StaffAttendanceAndAlertResolutionTest {
         assertThat(todayShift.getShiftStatus()).isEqualTo(ShiftStatus.ACTIVE);
         assertThat(todayShift.getCheckInAt()).isNotNull();
 
+        LocalDateTime firstCheckInTime = LocalDateTime.now().minusMinutes(90);
         StaffAttendanceLog openLog = new StaffAttendanceLog();
         openLog.setId("att-1");
         openLog.setStaff(staff);
         openLog.setShift(todayShift);
         openLog.setWorkDate(LocalDate.now());
         openLog.setWorkShift(WorkShift.MORNING);
-        openLog.setCheckInAt(LocalDateTime.now().minusMinutes(90));
+        openLog.setCheckInAt(firstCheckInTime);
         openLog.setAttendanceStatus(AttendanceStatus.CHECKED_IN);
         openLog.setCheckInSource("LOGIN");
 
+        // 2. Đăng xuất KHÔNG đóng Check-out (chỉ đặt offline tạm thời)
+        assertThat(attendanceService.recordLogoutCheckOut(STAFF_ID)).isNull();
+        assertThat(staff.getIsOnlineOnDuty()).isFalse();
+        assertThat(openLog.getAttendanceStatus()).isEqualTo(AttendanceStatus.CHECKED_IN);
+        assertThat(openLog.getCheckOutAt()).isNull();
+
+        // 3. Đăng nhập lại trong cùng ca -> giữ nguyên mốc Check-in lần đầu, không tạo bản ghi mới
         when(attendanceRepo.findFirstByStaff_IdAndAttendanceStatusOrderByCheckInAtDesc(
                 STAFF_ID, AttendanceStatus.CHECKED_IN)).thenReturn(Optional.of(openLog));
+        when(attendanceRepo.findFirstByStaff_IdAndShift_IdOrderByCheckInAtAsc(STAFF_ID, SHIFT_ID))
+                .thenReturn(Optional.of(openLog));
+        StaffAttendanceResponse reLogin = attendanceService.recordLoginCheckIn(STAFF_ID);
+        assertThat(reLogin).isNotNull();
+        assertThat(reLogin.checkInAt()).isEqualTo(firstCheckInTime);
+        assertThat(reLogin.attendanceStatus()).isEqualTo(AttendanceStatus.CHECKED_IN);
+        assertThat(staff.getIsOnlineOnDuty()).isTrue();
 
-        StaffAttendanceResponse checkedOut = attendanceService.recordLogoutCheckOut(STAFF_ID);
+        // 4. Chỉ khi bấm Check-out kết ca mới chốt CHECKED_OUT
+        StaffAttendanceResponse checkedOut = attendanceService.manualCheckOut(
+                staffActor, new StaffAttendanceActionRequest(null, "Xong ca"));
         assertThat(checkedOut).isNotNull();
         assertThat(checkedOut.attendanceStatus()).isEqualTo(AttendanceStatus.CHECKED_OUT);
-        assertThat(checkedOut.checkOutSource()).isEqualTo("LOGOUT");
+        assertThat(checkedOut.checkOutSource()).isEqualTo("MANUAL");
         assertThat(checkedOut.checkOutAt()).isNotNull();
         assertThat(checkedOut.durationMinutes()).isGreaterThanOrEqualTo(89L);
         assertThat(staff.getIsOnlineOnDuty()).isFalse();
         assertThat(todayShift.getCheckOutAt()).isNotNull();
 
-        // Manual check-out after already logged out is rejected cleanly
-        when(attendanceRepo.findFirstByStaff_IdAndAttendanceStatusOrderByCheckInAtDesc(
-                STAFF_ID, AttendanceStatus.CHECKED_IN)).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> attendanceService.manualCheckOut(staffActor, new StaffAttendanceActionRequest(null, "Xong ca")))
-                .hasMessageContaining("Check-in");
+        // 5. Phiên cũ quá giờ ca mà chưa Check-out -> tự động note "Quên Check-out"
+        MonitoringShift endedShift = new MonitoringShift();
+        endedShift.setId("shift-ended");
+        endedShift.setStaff(staff);
+        endedShift.setShiftDate(LocalDate.now().minusDays(1));
+        endedShift.setWorkShift(WorkShift.MORNING);
+        endedShift.setShiftStart(LocalTime.of(7, 0));
+        endedShift.setShiftEnd(LocalTime.of(15, 0));
+        endedShift.setShiftStatus(ShiftStatus.ACTIVE);
+
+        StaffAttendanceLog forgotLog = new StaffAttendanceLog();
+        forgotLog.setId("att-forgot");
+        forgotLog.setStaff(staff);
+        forgotLog.setShift(endedShift);
+        forgotLog.setWorkDate(LocalDate.now().minusDays(1));
+        forgotLog.setWorkShift(WorkShift.MORNING);
+        forgotLog.setCheckInAt(LocalDate.now().minusDays(1).atTime(7, 5));
+        forgotLog.setAttendanceStatus(AttendanceStatus.CHECKED_IN);
+        forgotLog.setCheckInSource("LOGIN");
+
+        when(attendanceRepo.searchLogs(any(), any(), any(), any(), any(), any()))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(forgotLog)));
+        var mgrPage = attendanceService.list(null, null, null, null, null, 0, 20);
+        assertThat(mgrPage.items()).hasSize(1);
+        assertThat(mgrPage.items().getFirst().checkOutSource()).isEqualTo("FORGOT_CHECKOUT");
+        assertThat(mgrPage.items().getFirst().checkOutAt()).isNull();
+        assertThat(mgrPage.items().getFirst().note()).contains("Quên Check-out");
     }
 
     @Test

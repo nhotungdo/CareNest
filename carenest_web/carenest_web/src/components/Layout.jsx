@@ -126,11 +126,26 @@ export default function Layout({ role }) {
   }, [refreshMyPermissions]);
 
   const activeStaff = role === 'staff' ? store.currentStaff : null;
+  const activeShiftId = role === 'staff' ? store.myAttendance?.activeShiftId || null : null;
   const activeShift = activeStaff
-    ? store.shifts.find((sh) => sh.staffId === activeStaff.id && (sh.status === 'ACTIVE' || sh.status === 'SCHEDULED'))
+    ? (activeShiftId
+        ? store.shifts.find((sh) => sh.id === activeShiftId) || null
+        : (!store.myAttendance
+            ? store.shifts.find((sh) => sh.staffId === activeStaff.id && (sh.status === 'ACTIVE' || sh.status === 'SCHEDULED')) || null
+            : null))
     : null;
   const shiftMeta = activeShift ? SHIFT_TYPES[activeShift.shiftType] : null;
+  const fallbackShiftTime =
+    !activeShift && store.myAttendance?.hasActiveShiftNow && store.myAttendance?.activeShiftStart
+      ? `Ca đang trực · ${String(store.myAttendance.activeShiftStart).slice(0, 5)} – ${String(store.myAttendance.activeShiftEnd || '').slice(0, 5)}`
+      : null;
   const activeAttendance = role === 'staff' ? store.myAttendance?.activeSession || null : null;
+  const completedShiftAttendance =
+    role === 'staff' && activeShiftId
+      ? (store.myAttendance?.todayLogs || []).find(
+          (l) => l.shiftId === activeShiftId && l.attendanceStatus === 'CHECKED_OUT'
+        ) || null
+      : null;
   const isNoShiftReadOnly = role === 'staff' && Boolean(store.myAttendance) && !store.myAttendance.hasActiveShiftNow;
   const [noShiftDismissed, setNoShiftDismissed] = useState(false);
 
@@ -203,7 +218,7 @@ export default function Layout({ role }) {
               <b>
                 {activeShift
                   ? `${shiftMeta?.label || activeShift.shiftType} · ${activeShift.shiftStart} – ${activeShift.shiftEnd}`
-                  : 'Chưa có ca đang mở'}
+                  : (fallbackShiftTime || 'Chưa có ca đang trực')}
               </b>
               <span>{activeStaff.clusterName}</span>
               <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid rgba(15,23,42,.08)', display: 'grid', gap: 6 }}>
@@ -213,10 +228,12 @@ export default function Layout({ role }) {
                   </span>
                 ) : (
                   <>
-                    <span style={{ fontSize: 12, fontWeight: 700, color: activeAttendance ? '#15803d' : '#b45309' }}>
+                    <span style={{ fontSize: 12, fontWeight: 700, color: activeAttendance ? '#15803d' : (completedShiftAttendance ? '#0f766e' : '#b45309') }}>
                       {activeAttendance
                         ? `● Đã Check-in lúc ${formatAttendanceTime(activeAttendance.checkInAt)}`
-                        : '○ Chưa Check-in vào ca'}
+                        : (completedShiftAttendance
+                            ? `✓ Đã Check-out lúc ${formatAttendanceTime(completedShiftAttendance.checkOutAt)}`
+                            : '○ Chưa Check-in vào ca')}
                     </span>
                     {activeAttendance ? (
                       <Button
@@ -228,7 +245,7 @@ export default function Layout({ role }) {
                       >
                         {store.attendanceBusy ? 'Đang xử lý...' : 'Check-out kết ca'}
                       </Button>
-                    ) : (
+                    ) : completedShiftAttendance ? null : (
                       <Button
                         variant="primary"
                         icon="login"
