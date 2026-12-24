@@ -71,6 +71,20 @@ public class VoiceSupportServiceImpl implements VoiceSupportService {
         }
     }
 
+    private Set<String> getActiveElderIdsForStaff(CustomUserDetails actor) {
+        if (staffAttendanceService == null || actor == null || actor.role() != UserRole.STAFF) {
+            return null;
+        }
+        return staffAttendanceService.getActiveShiftElderIds(actor.id());
+    }
+
+    private boolean canStaffViewSession(CustomUserDetails actor, VoiceSupportSession session, Set<String> activeElderIds) {
+        if (session.getHandledByStaff() != null) {
+            return session.getHandledByStaff().getId().equals(actor.id());
+        }
+        return activeElderIds == null || activeElderIds.contains(session.getElder().getId());
+    }
+
     @Override
     public List<VoiceSupportSessionResponse> list(
             CustomUserDetails actor, String elderId, VoiceSupportStatus status) {
@@ -79,6 +93,10 @@ public class VoiceSupportServiceImpl implements VoiceSupportService {
             List<VoiceSupportSession> rows = status == null
                     ? sessions.findByElder_IdOrderByRequestedAtDesc(elderId)
                     : sessions.findByElder_IdAndSessionStatusOrderByRequestedAtDesc(elderId, status);
+            if (actor.role() == UserRole.STAFF) {
+                Set<String> activeElderIds = getActiveElderIdsForStaff(actor);
+                rows = rows.stream().filter(s -> canStaffViewSession(actor, s, activeElderIds)).toList();
+            }
             return rows.stream().map(s -> toResponse(s, false, false)).toList();
         }
         if (actor.role() == UserRole.FAMILY_MEMBER || actor.role() == UserRole.ELDER) {
@@ -90,6 +108,10 @@ public class VoiceSupportServiceImpl implements VoiceSupportService {
         List<VoiceSupportSession> rows = status == null
                 ? sessions.findAllByOrderByRequestedAtDesc()
                 : sessions.findBySessionStatusOrderByRequestedAtDesc(status);
+        if (actor.role() == UserRole.STAFF) {
+            Set<String> activeElderIds = getActiveElderIdsForStaff(actor);
+            rows = rows.stream().filter(s -> canStaffViewSession(actor, s, activeElderIds)).toList();
+        }
         return rows.stream().map(s -> toResponse(s, false, false)).toList();
     }
 
@@ -97,6 +119,8 @@ public class VoiceSupportServiceImpl implements VoiceSupportService {
     public VoiceSupportSessionResponse getActiveForElder(CustomUserDetails actor, String elderId) {
         access.requireElderAccess(actor, elderId);
         return sessions.findFirstByElder_IdAndSessionStatusInOrderByRequestedAtDesc(elderId, OPEN_STATUSES)
+                .filter(s -> actor.role() != UserRole.STAFF
+                        || canStaffViewSession(actor, s, getActiveElderIdsForStaff(actor)))
                 .map(s -> toResponse(s, false, true))
                 .orElse(null);
     }
@@ -421,7 +445,13 @@ public class VoiceSupportServiceImpl implements VoiceSupportService {
     }
 
     private void requireSessionAccess(CustomUserDetails actor, VoiceSupportSession session) {
-        if (actor.role() == UserRole.STAFF || actor.role() == UserRole.MANAGER) {
+        if (actor.role() == UserRole.MANAGER) {
+            return;
+        }
+        if (actor.role() == UserRole.STAFF) {
+            if (!canStaffViewSession(actor, session, getActiveElderIdsForStaff(actor))) {
+                throw new ForbiddenException("Phiên hỗ trợ giọng nói này không thuộc ca trực hoặc không do bạn phụ trách.");
+            }
             return;
         }
         access.requireElderAccess(actor, session.getElder().getId());

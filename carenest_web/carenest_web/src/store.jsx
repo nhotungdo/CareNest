@@ -292,6 +292,14 @@ export function StoreProvider({ children }) {
       (evt) => {
         if (evt?.type?.startsWith('voice.') && evt?.payload) {
           const sessionItem = evt.payload;
+          if (streamRole === 'staff') {
+            if (sessionItem.handledByStaffId && sessionItem.handledByStaffId !== authSession?.userId) {
+              return;
+            }
+            if (!sessionItem.handledByStaffId && !activeShiftElderIdsRef.current.has(sessionItem.elderId)) {
+              return;
+            }
+          }
           setVoiceSessions((prev) => {
             const exists = prev.some((s) => s.id === sessionItem.id);
             return exists

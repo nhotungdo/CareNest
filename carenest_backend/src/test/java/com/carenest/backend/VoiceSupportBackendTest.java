@@ -35,12 +35,14 @@ import com.carenest.backend.security.UserDataAccess;
 import com.carenest.backend.service.AlertStreamService;
 import com.carenest.backend.service.EmergencyAlertService;
 import com.carenest.backend.service.MonitoringShiftService;
+import com.carenest.backend.service.StaffAttendanceService;
 import com.carenest.backend.service.impl.VoiceSupportServiceImpl;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -102,6 +104,7 @@ class VoiceSupportBackendTest {
     @MockitoBean MonitoringShiftService shiftService;
     @MockitoBean EmergencyAlertService emergencyAlertService;
     @MockitoBean AlertStreamService streamService;
+    @MockitoBean StaffAttendanceService staffAttendanceService;
 
     private FamilyMember family;
     private Elder elder;
@@ -333,6 +336,51 @@ class VoiceSupportBackendTest {
                         .file(badFile)
                         .header("Authorization", staff1Auth))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void uc23_sessionsAreScopedToHandlingStaffOrActiveShift() throws Exception {
+        String staff1Auth = bearer(STAFF1_ID, UserRole.STAFF);
+        String staff2Auth = bearer(STAFF2_ID, UserRole.STAFF);
+
+        VoiceSupportSession handledByStaff1 = new VoiceSupportSession();
+        handledByStaff1.setId(SESSION_ID);
+        handledByStaff1.setElder(elder);
+        handledByStaff1.setHandledByStaff(staff1);
+        handledByStaff1.setSessionStatus(VoiceSupportStatus.COMPLETED);
+        handledByStaff1.setRequestedAt(LocalDateTime.now());
+
+        String requestedId = "60000000-0000-0000-0000-000000000002";
+        VoiceSupportSession unhandled = new VoiceSupportSession();
+        unhandled.setId(requestedId);
+        unhandled.setElder(elder);
+        unhandled.setSessionStatus(VoiceSupportStatus.REQUESTED);
+        unhandled.setRequestedAt(LocalDateTime.now());
+
+        when(sessions.findAllByOrderByRequestedAtDesc()).thenReturn(List.of(handledByStaff1, unhandled));
+        when(sessions.findById(SESSION_ID)).thenReturn(Optional.of(handledByStaff1));
+        when(sessions.findById(requestedId)).thenReturn(Optional.of(unhandled));
+        when(staffAttendanceService.getActiveShiftElderIds(STAFF1_ID)).thenReturn(Set.of(ELDER_ID));
+        when(staffAttendanceService.getActiveShiftElderIds(STAFF2_ID)).thenReturn(Set.of());
+
+        // Staff 1 sees both own handled session and active-shift unhandled session
+        mvc.perform(get("/api/v1/voice-support").header("Authorization", staff1Auth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(2));
+
+        // Staff 2 sees neither session and gets 403 on direct detail access
+        mvc.perform(get("/api/v1/voice-support").header("Authorization", staff2Auth))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(0));
+
+        mvc.perform(get("/api/v1/voice-support/" + SESSION_ID).header("Authorization", staff2Auth))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(get("/api/v1/voice-support/" + requestedId).header("Authorization", staff2Auth))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(get("/api/v1/voice-support/" + SESSION_ID).header("Authorization", staff1Auth))
+                .andExpect(status().isOk());
     }
 
     private String bearer(String id, UserRole role) {

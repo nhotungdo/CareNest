@@ -1,6 +1,7 @@
 package com.carenest.backend.service.impl;
 
 import com.carenest.backend.dto.response.EmergencyAlertResponse;
+import com.carenest.backend.dto.response.VoiceSupportSessionResponse;
 import com.carenest.backend.enums.UserRole;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.AlertStreamService;
@@ -89,6 +90,21 @@ public class AlertStreamServiceImpl implements AlertStreamService {
         }
     }
 
+    private boolean canReceiveCustomEvent(Subscriber sub, String eventType, Object payload) {
+        if (sub.role() != UserRole.STAFF || eventType == null || !eventType.startsWith("voice.")) {
+            return true;
+        }
+        if (!(payload instanceof VoiceSupportSessionResponse dto)) {
+            return true;
+        }
+        if (dto.handledByStaffId() != null) {
+            return dto.handledByStaffId().equals(sub.userId());
+        }
+        return staffAttendanceService == null
+                || (dto.elderId() != null
+                        && staffAttendanceService.getActiveShiftElderIds(sub.userId()).contains(dto.elderId()));
+    }
+
     @Override
     public void broadcastCustomEvent(String eventType, Object payload) {
         Map<String, Object> envelope = Map.of(
@@ -96,6 +112,9 @@ public class AlertStreamServiceImpl implements AlertStreamService {
                 "payload", payload,
                 "timestamp", Instant.now().toString());
         for (Subscriber sub : subscribers) {
+            if (!canReceiveCustomEvent(sub, eventType, payload)) {
+                continue;
+            }
             try {
                 sub.emitter().send(SseEmitter.event().name(eventType).data(envelope));
             } catch (IOException ex) {
