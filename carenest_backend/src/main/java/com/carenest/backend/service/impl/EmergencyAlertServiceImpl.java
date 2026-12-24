@@ -66,9 +66,6 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class EmergencyAlertServiceImpl implements EmergencyAlertService {
-    private static final long DEDUP_WINDOW_SECONDS = 120L;
-    private static final Set<AlertTriggerSource> DEDUP_SOURCES =
-            Set.of(AlertTriggerSource.WATCH_SOS, AlertTriggerSource.NO_RESPONSE, AlertTriggerSource.CAMERA_STROKE);
     private static final List<AlertStatus> OPEN_STATUSES = List.of(AlertStatus.NEW, AlertStatus.PROCESSING);
 
     private final EmergencyAlertRepository repository;
@@ -292,26 +289,6 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
             Optional<EmergencyAlert> replayed = findAlertByClientEventId(elder.getId(), clientEventId);
             if (replayed.isPresent()) {
                 return toResponse(replayed.get(), true);
-            }
-        }
-
-        // UC-15: Deduplicate repeated WATCH_SOS / NO_RESPONSE within 120 seconds for an open incident
-        if (DEDUP_SOURCES.contains(source)) {
-            Optional<EmergencyAlert> existing = repository
-                    .findFirstByElder_IdAndTriggerSourceAndAlertStatusInAndLastTriggeredAtAfterOrderByLastTriggeredAtDesc(
-                            elder.getId(), source, OPEN_STATUSES, eventTime.minusSeconds(DEDUP_WINDOW_SECONDS));
-            if (existing.isPresent()) {
-                EmergencyAlert alert = existing.get();
-                int count = alert.getOccurrenceCount() == null ? 1 : alert.getOccurrenceCount();
-                alert.setOccurrenceCount(count + 1);
-                alert.setLastTriggeredAt(eventTime);
-                EmergencyAlert saved = repository.save(alert);
-                if (clientEventId != null) {
-                    recordClientEventId(elder.getId(), clientEventId, saved.getId());
-                }
-                EmergencyAlertResponse response = toResponse(saved, true);
-                streamService.broadcast("alert.deduplicated", response);
-                return response;
             }
         }
 

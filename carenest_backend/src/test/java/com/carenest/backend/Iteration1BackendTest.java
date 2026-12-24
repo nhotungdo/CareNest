@@ -148,6 +148,7 @@ class Iteration1BackendTest {
         when(staffs.findByIdAndAccountStatus(STAFF1_ID, AccountStatus.ACTIVE)).thenReturn(Optional.of(staff1));
         when(staffs.findByIdAndAccountStatus(STAFF2_ID, AccountStatus.ACTIVE)).thenReturn(Optional.of(staff2));
         when(families.findByIdAndAccountStatus(FAMILY_ID, AccountStatus.ACTIVE)).thenReturn(Optional.of(family));
+        when(elders.findByIdAndAccountStatus(ELDER1_ID, AccountStatus.ACTIVE)).thenReturn(Optional.of(elder1));
 
         when(staffs.findById(STAFF1_ID)).thenReturn(Optional.of(staff1));
         when(staffs.findById(STAFF2_ID)).thenReturn(Optional.of(staff2));
@@ -292,32 +293,21 @@ class Iteration1BackendTest {
                 .andExpect(jsonPath("$.data[0].fullName").value("Bac Nguyen Thi Lan"));
     }
 
-    // --- UC-15: SOS Trigger, Auto-Assignment & 120s Deduplication ---
+    // --- UC-15: SOS Trigger & Auto-Assignment (no 120s dedup) ---
 
     @Test
-    void sosTriggerAutoAssignsStaffAndDeduplicatesWithin120Seconds() {
+    void sosTriggerAutoAssignsStaffAndCreatesNewAlertEachPress() {
         LocalDate today = LocalDate.of(2026, 12, 8);
         MonitoringShift covering = makeShift(SHIFT_ID, staff1, today, WorkShift.AFTERNOON,
                 LocalTime.of(14, 0), LocalTime.of(22, 0), ShiftStatus.ACTIVE, elder1);
         when(shifts.findCoveringElder(eq(ELDER1_ID), any())).thenReturn(List.of(covering));
         when(smartwatches.findByElder_Id(ELDER1_ID)).thenReturn(Optional.empty());
-        when(alerts.findFirstByElder_IdAndTriggerSourceAndAlertStatusInAndLastTriggeredAtAfterOrderByLastTriggeredAtDesc(
-                eq(ELDER1_ID), eq(AlertTriggerSource.WATCH_SOS), any(), any())).thenReturn(Optional.empty());
         when(problemSolvings.findFirstByAlert_IdOrderBySolvedAtDesc(any())).thenReturn(Optional.empty());
 
-        EmergencyAlert stored = new EmergencyAlert();
+        java.util.concurrent.atomic.AtomicInteger seq = new java.util.concurrent.atomic.AtomicInteger(0);
         when(alerts.save(any(EmergencyAlert.class))).thenAnswer(inv -> {
             EmergencyAlert a = inv.getArgument(0);
-            if (a.getId() == null) a.setId(ALERT_ID);
-            stored.setId(a.getId());
-            stored.setElder(a.getElder());
-            stored.setTriggerSource(a.getTriggerSource());
-            stored.setSeverity(a.getSeverity());
-            stored.setAlertStatus(a.getAlertStatus());
-            stored.setAssignedStaff(a.getAssignedStaff());
-            stored.setOccurrenceCount(a.getOccurrenceCount());
-            stored.setLastTriggeredAt(a.getLastTriggeredAt());
-            stored.setIsSimulated(a.getIsSimulated());
+            if (a.getId() == null) a.setId(seq.incrementAndGet() == 1 ? ALERT_ID : "90000000-0000-0000-0000-000000000002");
             return a;
         });
 
@@ -330,43 +320,29 @@ class Iteration1BackendTest {
         assertThat(first.deduplicated()).isFalse();
         assertThat(first.isSimulated()).isTrue();
 
-        when(alerts.findFirstByElder_IdAndTriggerSourceAndAlertStatusInAndLastTriggeredAtAfterOrderByLastTriggeredAtDesc(
-                eq(ELDER1_ID), eq(AlertTriggerSource.WATCH_SOS), any(), any())).thenReturn(Optional.of(stored));
-
         var second = alertService.triggerSos(staffActor, new SosTriggerRequest(
                 ELDER1_ID, AlertTriggerSource.WATCH_SOS, true, false, false, "Repeat SOS"));
-        assertThat(second.id()).isEqualTo(ALERT_ID);
-        assertThat(second.occurrenceCount()).isEqualTo(2);
-        assertThat(second.deduplicated()).isTrue();
+        assertThat(second.id()).isNotEqualTo(ALERT_ID);
+        assertThat(second.occurrenceCount()).isEqualTo(1);
+        assertThat(second.deduplicated()).isFalse();
     }
 
-    // --- UC-11: Alert Auto-Linkage & 120s Deduplication ---
+    // --- UC-11: Alert Auto-Linkage (no 120s dedup) ---
 
     @Test
-    void secondaryAlertSourceAutoLinksStaffAndDeduplicatesWithin120Seconds() {
+    void secondaryAlertSourceAutoLinksStaffAndCreatesNewAlertEachTrigger() {
         LocalDate today = LocalDate.of(2026, 12, 8);
         MonitoringShift covering = makeShift(SHIFT_ID, staff1, today, WorkShift.AFTERNOON,
                 LocalTime.of(14, 0), LocalTime.of(22, 0), ShiftStatus.ACTIVE, elder1);
 
         when(shifts.findCoveringElder(eq(ELDER1_ID), any())).thenReturn(List.of(covering));
         when(smartwatches.findByElder_Id(ELDER1_ID)).thenReturn(Optional.empty());
-        when(alerts.findFirstByElder_IdAndTriggerSourceAndAlertStatusInAndLastTriggeredAtAfterOrderByLastTriggeredAtDesc(
-                eq(ELDER1_ID), eq(AlertTriggerSource.NO_RESPONSE), any(), any())).thenReturn(Optional.empty());
         when(problemSolvings.findFirstByAlert_IdOrderBySolvedAtDesc(any())).thenReturn(Optional.empty());
 
-        EmergencyAlert stored = new EmergencyAlert();
+        java.util.concurrent.atomic.AtomicInteger seq = new java.util.concurrent.atomic.AtomicInteger(0);
         when(alerts.save(any(EmergencyAlert.class))).thenAnswer(inv -> {
             EmergencyAlert a = inv.getArgument(0);
-            if (a.getId() == null) a.setId("alert-src-1");
-            stored.setId(a.getId());
-            stored.setElder(a.getElder());
-            stored.setTriggerSource(a.getTriggerSource());
-            stored.setSeverity(a.getSeverity());
-            stored.setAlertStatus(a.getAlertStatus());
-            stored.setAssignedStaff(a.getAssignedStaff());
-            stored.setOccurrenceCount(a.getOccurrenceCount());
-            stored.setLastTriggeredAt(a.getLastTriggeredAt());
-            stored.setIsSimulated(a.getIsSimulated());
+            if (a.getId() == null) a.setId("alert-src-" + seq.incrementAndGet());
             return a;
         });
 
@@ -380,14 +356,11 @@ class Iteration1BackendTest {
         assertThat(first.occurrenceCount()).isEqualTo(1);
         assertThat(first.deduplicated()).isFalse();
 
-        when(alerts.findFirstByElder_IdAndTriggerSourceAndAlertStatusInAndLastTriggeredAtAfterOrderByLastTriggeredAtDesc(
-                eq(ELDER1_ID), eq(AlertTriggerSource.NO_RESPONSE), any(), any())).thenReturn(Optional.of(stored));
-
         var second = alertService.triggerSos(staffActor, new SosTriggerRequest(
                 ELDER1_ID, AlertTriggerSource.NO_RESPONSE, true, true, false, "Repeat No Response"));
-        assertThat(second.id()).isEqualTo("alert-src-1");
-        assertThat(second.occurrenceCount()).isEqualTo(2);
-        assertThat(second.deduplicated()).isTrue();
+        assertThat(second.id()).isEqualTo("alert-src-2");
+        assertThat(second.occurrenceCount()).isEqualTo(1);
+        assertThat(second.deduplicated()).isFalse();
     }
 
     // --- UC-16: Alert Detail, Acknowledge Lock & Resolve ---
@@ -472,7 +445,7 @@ class Iteration1BackendTest {
     }
 
     @Test
-    void sosHttpReturns201ForNewAnd200ForDeduplicatedAndStreamRequiresStaffOrManager() throws Exception {
+    void sosHttpReturns201EveryPressAndStreamAllowsStaffAndFamily() throws Exception {
         LocalDate today = LocalDate.of(2026, 12, 8);
         MonitoringShift covering = makeShift(SHIFT_ID, staff1, today, WorkShift.AFTERNOON,
                 LocalTime.of(14, 0), LocalTime.of(22, 0), ShiftStatus.ACTIVE, elder1);
@@ -480,24 +453,12 @@ class Iteration1BackendTest {
         when(smartwatches.findByElder_Id(ELDER1_ID)).thenReturn(Optional.empty());
         when(problemSolvings.findFirstByAlert_IdOrderBySolvedAtDesc(any())).thenReturn(Optional.empty());
 
-        EmergencyAlert stored = new EmergencyAlert();
+        java.util.concurrent.atomic.AtomicInteger seq = new java.util.concurrent.atomic.AtomicInteger(0);
         when(alerts.save(any(EmergencyAlert.class))).thenAnswer(inv -> {
             EmergencyAlert a = inv.getArgument(0);
-            if (a.getId() == null) a.setId(ALERT_ID);
-            stored.setId(a.getId());
-            stored.setElder(a.getElder());
-            stored.setTriggerSource(a.getTriggerSource());
-            stored.setSeverity(a.getSeverity());
-            stored.setAlertStatus(a.getAlertStatus());
-            stored.setAssignedStaff(a.getAssignedStaff());
-            stored.setOccurrenceCount(a.getOccurrenceCount());
-            stored.setLastTriggeredAt(a.getLastTriggeredAt());
-            stored.setIsSimulated(a.getIsSimulated());
+            if (a.getId() == null) a.setId(seq.incrementAndGet() == 1 ? ALERT_ID : "90000000-0000-0000-0000-000000000002");
             return a;
         });
-
-        when(alerts.findFirstByElder_IdAndTriggerSourceAndAlertStatusInAndLastTriggeredAtAfterOrderByLastTriggeredAtDesc(
-                eq(ELDER1_ID), eq(AlertTriggerSource.WATCH_SOS), any(), any())).thenReturn(Optional.empty());
 
         mvc.perform(post("/api/v1/emergency-alerts/sos")
                         .header("Authorization", bearer(STAFF1_ID, UserRole.STAFF))
@@ -509,32 +470,33 @@ class Iteration1BackendTest {
                 .andExpect(jsonPath("$.data.deduplicated").value(false))
                 .andExpect(jsonPath("$.data.occurrenceCount").value(1));
 
-        when(alerts.findFirstByElder_IdAndTriggerSourceAndAlertStatusInAndLastTriggeredAtAfterOrderByLastTriggeredAtDesc(
-                eq(ELDER1_ID), eq(AlertTriggerSource.WATCH_SOS), any(), any())).thenReturn(Optional.of(stored));
-
         mvc.perform(post("/api/v1/emergency-alerts/sos")
                         .header("Authorization", bearer(STAFF1_ID, UserRole.STAFF))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"elderId":"%s","triggerSource":"WATCH_SOS","isSimulated":true}
                                 """.formatted(ELDER1_ID)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.deduplicated").value(true))
-                .andExpect(jsonPath("$.data.occurrenceCount").value(2));
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.deduplicated").value(false))
+                .andExpect(jsonPath("$.data.occurrenceCount").value(1));
 
-        // SSE stream requires valid bearer token
+        // SSE stream requires valid bearer token and allows Staff & Family
         mvc.perform(get("/api/v1/emergency-alerts/stream"))
                 .andExpect(status().isUnauthorized());
         mvc.perform(get("/api/v1/emergency-alerts/stream")
                         .header("Authorization", bearer(STAFF1_ID, UserRole.STAFF)))
                 .andExpect(status().isOk())
                 .andExpect(request().asyncStarted());
+        mvc.perform(get("/api/v1/emergency-alerts/stream")
+                        .header("Authorization", bearer(FAMILY_ID, UserRole.FAMILY_MEMBER)))
+                .andExpect(status().isOk())
+                .andExpect(request().asyncStarted());
     }
 
     @Test
-    void familyCannotSubscribeToSseStreamOrAcknowledge() throws Exception {
+    void familyCannotAcknowledgeAndElderCannotSubscribeToSseStream() throws Exception {
         mvc.perform(get("/api/v1/emergency-alerts/stream")
-                        .header("Authorization", bearer(FAMILY_ID, UserRole.FAMILY_MEMBER)))
+                        .header("Authorization", bearer(ELDER1_ID, UserRole.ELDER)))
                 .andExpect(status().isForbidden());
         mvc.perform(patch("/api/v1/emergency-alerts/{id}/acknowledge", ALERT_ID)
                         .header("Authorization", bearer(FAMILY_ID, UserRole.FAMILY_MEMBER)))

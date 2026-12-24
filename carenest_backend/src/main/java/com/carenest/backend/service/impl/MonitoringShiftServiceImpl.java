@@ -24,7 +24,9 @@ import com.carenest.backend.service.MonitoringShiftService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -206,6 +208,14 @@ public class MonitoringShiftServiceImpl implements MonitoringShiftService {
     public Optional<Staff> findResponsibleStaffForElder(String elderId) {
         List<MonitoringShift> covering = shifts.findCoveringElder(elderId, OPEN_SHIFT_STATUSES);
         if (!covering.isEmpty()) {
+            LocalDateTime now = LocalDateTime.now();
+            Optional<Staff> activeNow = covering.stream()
+                    .filter(sh -> StaffAttendanceServiceImpl.isWithinShiftWindow(sh, now))
+                    .map(MonitoringShift::getStaff)
+                    .findFirst();
+            if (activeNow.isPresent()) {
+                return activeNow;
+            }
             return Optional.of(covering.getFirst().getStaff());
         }
         Optional<Staff> directStaff = elders.findById(elderId)
@@ -274,23 +284,37 @@ public class MonitoringShiftServiceImpl implements MonitoringShiftService {
             throw new BadRequestException("Shift start and end times cannot be identical");
         }
 
-        List<MonitoringShift> sameDayShifts =
-                shifts.findByShiftDateAndShiftStatusNot(request.shiftDate(), ShiftStatus.CANCELLED);
+        LocalDateTime reqStart = request.shiftDate().atTime(request.shiftStart());
+        LocalDateTime reqEnd = request.shiftDate().atTime(request.shiftEnd());
+        if (!request.shiftEnd().isAfter(request.shiftStart())) {
+            reqEnd = reqEnd.plusDays(1);
+        }
 
-        for (MonitoringShift existing : sameDayShifts) {
+        List<MonitoringShift> candidateShifts = new ArrayList<>();
+        for (LocalDate d : List.of(
+                request.shiftDate().minusDays(1),
+                request.shiftDate(),
+                request.shiftDate().plusDays(1))) {
+            candidateShifts.addAll(shifts.findByShiftDateAndShiftStatusNot(d, ShiftStatus.CANCELLED));
+        }
+
+        for (MonitoringShift existing : candidateShifts) {
             if (editingId != null && editingId.equals(existing.getId())) {
                 continue;
             }
-            if (!intervalsOverlap(request.shiftStart(), request.shiftEnd(),
-                    existing.getShiftStart(), existing.getShiftEnd())) {
+            if (!existing.getStaff().getId().equals(request.staffId())) {
                 continue;
             }
-
-            if (existing.getStaff().getId().equals(request.staffId())) {
+            LocalDateTime exStart = existing.getShiftDate().atTime(existing.getShiftStart());
+            LocalDateTime exEnd = existing.getShiftDate().atTime(existing.getShiftEnd());
+            if (!existing.getShiftEnd().isAfter(existing.getShiftStart())) {
+                exEnd = exEnd.plusDays(1);
+            }
+            if (reqStart.isBefore(exEnd) && exStart.isBefore(reqEnd)) {
                 throw new ConflictException(
                         "Staff schedule overlap: " + existing.getStaff().getFullName()
                                 + " already has a shift " + existing.getShiftStart() + "-" + existing.getShiftEnd()
-                                + " on " + request.shiftDate());
+                                + " on " + existing.getShiftDate());
             }
         }
     }

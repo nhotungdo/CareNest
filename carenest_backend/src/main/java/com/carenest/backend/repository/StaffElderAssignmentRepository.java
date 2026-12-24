@@ -41,6 +41,10 @@ public class StaffElderAssignmentRepository {
                 .orElse(List.of());
     }
 
+    public List<String> extractElderIds(Staff staff) {
+        return staff == null ? List.of() : parseIds(staff.getAssignedElderIdsJson());
+    }
+
     public List<Object[]> findStaffAndElderIdsByStaffIds(Collection<String> staffIds) {
         if (staffIds == null || staffIds.isEmpty()) return List.of();
         List<Object[]> out = new ArrayList<>();

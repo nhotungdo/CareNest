@@ -64,7 +64,22 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
 
         // Chỉ tính Check-in khi Staff đang trong khung giờ ca trực được Manager giao
         MonitoringShift currentShift = findActiveShiftInWindow(staffId, now).orElse(null);
+        Optional<StaffAttendanceLog> existingOpen =
+                logs.findFirstByStaff_IdAndAttendanceStatusOrderByCheckInAtDesc(staffId, AttendanceStatus.CHECKED_IN);
         if (currentShift == null) {
+            // Tự động chốt phiên Check-in cũ bị treo từ ca trước đã kết thúc
+            if (existingOpen.isPresent()) {
+                StaffAttendanceLog stale = existingOpen.get();
+                if (stale.getShift() == null || !isWithinShiftWindow(stale.getShift(), now)) {
+                    stale.setCheckOutAt(now);
+                    stale.setAttendanceStatus(AttendanceStatus.CHECKED_OUT);
+                    stale.setCheckOutSource("LOGOUT");
+                    if (stale.getNote() == null || stale.getNote().isBlank()) {
+                        stale.setNote("Tự động chốt ca cũ đã kết thúc");
+                    }
+                    logs.save(stale);
+                }
+            }
             if (Boolean.TRUE.equals(staff.getIsOnlineOnDuty())) {
                 staff.setIsOnlineOnDuty(false);
                 staffs.save(staff);
@@ -72,8 +87,6 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
             return null;
         }
 
-        Optional<StaffAttendanceLog> existingOpen =
-                logs.findFirstByStaff_IdAndAttendanceStatusOrderByCheckInAtDesc(staffId, AttendanceStatus.CHECKED_IN);
         if (existingOpen.isPresent()) {
             StaffAttendanceLog open = existingOpen.get();
             boolean sameAssignedShift = open.getShift() != null
@@ -187,16 +200,18 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
             throw new ForbiddenException();
         }
         Staff staff = staffs.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
-        StaffAttendanceResponse active = logs
-                .findFirstByStaff_IdAndAttendanceStatusOrderByCheckInAtDesc(actor.id(), AttendanceStatus.CHECKED_IN)
-                .map(this::toResponse)
-                .orElse(null);
+        MonitoringShift currentShift = findActiveShiftInWindow(actor.id(), LocalDateTime.now()).orElse(null);
+        StaffAttendanceResponse active = currentShift == null
+                ? null
+                : logs.findFirstByStaff_IdAndAttendanceStatusOrderByCheckInAtDesc(actor.id(), AttendanceStatus.CHECKED_IN)
+                        .filter(log -> log.getShift() != null && currentShift.getId().equals(log.getShift().getId()))
+                        .map(this::toResponse)
+                        .orElse(null);
         List<StaffAttendanceResponse> todayLogs = logs
                 .findByStaff_IdAndWorkDateOrderByCheckInAtDesc(actor.id(), LocalDate.now())
                 .stream()
                 .map(this::toResponse)
                 .toList();
-        MonitoringShift currentShift = findActiveShiftInWindow(actor.id(), LocalDateTime.now()).orElse(null);
         List<String> elderIds = currentShift == null ? Collections.emptyList() : extractShiftElderIds(currentShift);
         return new StaffMyAttendanceResponse(
                 staff.getId(),

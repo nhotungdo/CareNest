@@ -93,8 +93,14 @@ public class ShiftHandoverServiceImpl implements ShiftHandoverService {
         LocalDate targetDate = date == null ? LocalDate.now() : date;
         LocalDateTime dayStart = targetDate.atStartOfDay();
         LocalDateTime dayEnd = targetDate.plusDays(1).atStartOfDay().minusNanos(1);
+        Set<String> allowedElderIds = staffAttendanceService == null
+                ? null
+                : staffAttendanceService.getActiveShiftElderIds(actor.id());
 
-        List<EmergencyAlert> openAlertRows = alerts.findByAlertStatusInOrderByLastTriggeredAtDesc(OPEN_STATUSES);
+        List<EmergencyAlert> openAlertRows = alerts.findByAlertStatusInOrderByLastTriggeredAtDesc(OPEN_STATUSES)
+                .stream()
+                .filter(a -> allowedElderIds == null || allowedElderIds.contains(a.getElder().getId()))
+                .toList();
         Set<String> openAlertElderIds = openAlertRows.stream()
                 .map(a -> a.getElder().getId())
                 .collect(Collectors.toSet());
@@ -117,7 +123,10 @@ public class ShiftHandoverServiceImpl implements ShiftHandoverService {
                 })
                 .toList();
 
-        List<EmergencyAlert> dayAlerts = alerts.findByCreatedAtBetweenOrderByLastTriggeredAtDesc(dayStart, dayEnd);
+        List<EmergencyAlert> dayAlerts = alerts.findByCreatedAtBetweenOrderByLastTriggeredAtDesc(dayStart, dayEnd)
+                .stream()
+                .filter(a -> allowedElderIds == null || allowedElderIds.contains(a.getElder().getId()))
+                .toList();
         int resolvedToday = 0;
         int falseAlarmCount = 0;
         for (EmergencyAlert a : dayAlerts) {
@@ -131,32 +140,46 @@ public class ShiftHandoverServiceImpl implements ShiftHandoverService {
         }
 
         List<EmergencyDispatchLog> dayDispatches =
-                dispatchLogs.findByDispatchedAtBetweenOrderByDispatchedAtDesc(dayStart, dayEnd);
+                dispatchLogs.findByDispatchedAtBetweenOrderByDispatchedAtDesc(dayStart, dayEnd)
+                        .stream()
+                        .filter(d -> allowedElderIds == null
+                                || (d.getAlert() != null && allowedElderIds.contains(d.getAlert().getElder().getId())))
+                        .toList();
         List<EmergencyDispatchLogResponse> dispatchResponses = dayDispatches.stream()
                 .map(this::toDispatchResponse)
                 .toList();
 
         List<ProblemSolving> remeasureRows =
-                problemSolvings.findByRemeasureRequestedTrueAndSolvedAtBetweenOrderBySolvedAtDesc(dayStart, dayEnd);
+                problemSolvings.findByRemeasureRequestedTrueAndSolvedAtBetweenOrderBySolvedAtDesc(dayStart, dayEnd)
+                        .stream()
+                        .filter(ps -> allowedElderIds == null
+                                || allowedElderIds.contains(ps.getAlert().getElder().getId()))
+                        .toList();
         Set<String> remeasureElderIds = remeasureRows.stream()
                 .map(ps -> ps.getAlert().getElder().getId())
                 .collect(Collectors.toSet());
 
-        // Tổng hợp người cao tuổi trong các ca của ngày (lọc theo workShift nếu chọn), hoặc toàn bộ hộ trong DB
+        // Tổng hợp người cao tuổi trong ca trực hiện tại của Staff (không lộ hộ của Staff khác)
         Map<String, Elder> elderMap = new LinkedHashMap<>();
-        List<MonitoringShift> dayShifts = shifts.findByShiftDateAndShiftStatusNot(targetDate, ShiftStatus.CANCELLED);
-        for (MonitoringShift sh : dayShifts) {
-            if (workShift != null && sh.getWorkShift() != workShift) {
-                continue;
+        if (allowedElderIds != null) {
+            for (String eid : allowedElderIds) {
+                elders.findById(eid).ifPresent(e -> elderMap.putIfAbsent(e.getId(), e));
             }
-            for (MonitoringShiftElder link : sh.getShiftElders()) {
-                Elder e = link.getElder();
-                elderMap.putIfAbsent(e.getId(), e);
+        } else {
+            List<MonitoringShift> dayShifts = shifts.findByShiftDateAndShiftStatusNot(targetDate, ShiftStatus.CANCELLED);
+            for (MonitoringShift sh : dayShifts) {
+                if (workShift != null && sh.getWorkShift() != workShift) {
+                    continue;
+                }
+                for (MonitoringShiftElder link : sh.getShiftElders()) {
+                    Elder e = link.getElder();
+                    elderMap.putIfAbsent(e.getId(), e);
+                }
             }
-        }
-        if (elderMap.isEmpty()) {
-            for (Elder e : elders.findAll()) {
-                elderMap.putIfAbsent(e.getId(), e);
+            if (elderMap.isEmpty()) {
+                for (Elder e : elders.findAll()) {
+                    elderMap.putIfAbsent(e.getId(), e);
+                }
             }
         }
 

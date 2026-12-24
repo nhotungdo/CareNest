@@ -378,6 +378,12 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
           ? 'Bác nói: "$spokenText"'
           : 'Đang gửi tín hiệu khẩn cấp tới Staff...';
     });
+    // Phát ngay giọng nói trấn an song song với việc gửi cảnh báo SOS tới Staff & Người thân.
+    final Future<void> speakFuture = WatchVoiceSpeaker.shared.speak(
+      triggerSource == 'NO_RESPONSE'
+          ? 'Chưa thấy phản hồi, đã gửi cảnh báo tới nhân viên trực và người thân!'
+          : 'Đã gửi tín hiệu cấp cứu tới nhân viên trực và người thân, bác giữ bình tĩnh nhé!',
+    );
     try {
       final EmergencyAlertResult res = await _emergencyService.triggerSosAlert(
         elderId: elder.id,
@@ -391,17 +397,11 @@ class _WatchSosScreenState extends State<WatchSosScreen> {
       if (!mounted) return;
       setState(() {
         _lastAlert = res;
-        _infoText = res.deduplicated
-            ? 'Gộp ×${res.occurrenceCount} (120s)'
-            : (triggerSource == 'NO_RESPONSE'
-                ? 'Đã gửi: Không phản hồi'
-                : 'Đã phát SOS tới Staff!');
+        _infoText = triggerSource == 'NO_RESPONSE'
+            ? 'Đã gửi: Không phản hồi'
+            : 'Đã phát SOS tới Staff & Người thân!';
       });
-      await WatchVoiceSpeaker.shared.speak(
-        triggerSource == 'NO_RESPONSE'
-            ? 'Chưa thấy phản hồi, đã gửi cảnh báo tới nhân viên trực!'
-            : 'Đã gửi tín hiệu cấp cứu tới nhân viên trực, bác giữ bình tĩnh nhé!',
-      );
+      await speakFuture;
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _errorText = e.message);

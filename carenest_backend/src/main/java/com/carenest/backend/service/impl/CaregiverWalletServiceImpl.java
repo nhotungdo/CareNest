@@ -24,6 +24,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -255,28 +256,32 @@ public class CaregiverWalletServiceImpl implements CaregiverWalletService {
         String note = String.format("Chiết khấu %d%% (Hệ thống +%dđ · Caregiver +%dđ)",
                 split.commissionPercent(), split.platformFeeVnd(), split.caregiverNetVnd());
 
-        jdbc.update("""
-                INSERT INTO financial_transactions (
-                    id, transaction_code, family_member_id, elder_id, elder_name,
-                    service_request_id, category, direction, title,
-                    gross_amount_vnd, depreciation_amount_vnd, damage_deduction_vnd,
-                    accessory_deduction_vnd, upgrade_fund_vnd, platform_fee_vnd, caregiver_net_vnd, net_amount_vnd,
-                    condition_grade, missing_accessories, status, payment_method, note, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, 'CARE_BOOKING', 'INFLOW', ?, ?, 0, 0, 0, 0, ?, ?, ?, 'A', 0, 'COMPLETED', 'QR_TRANSFER', ?, ?)
-                """,
-                UUID.randomUUID().toString(),
-                txCode,
-                familyId,
-                elderId,
-                elderName,
-                request.getId(),
-                title,
-                split.grossVnd(),
-                split.platformFeeVnd(),
-                split.caregiverNetVnd(),
-                split.grossVnd(),
-                note,
-                Timestamp.valueOf(time != null ? time : LocalDateTime.now()));
+        try {
+            jdbc.update("""
+                    INSERT INTO financial_transactions (
+                        id, transaction_code, family_member_id, elder_id, elder_name,
+                        service_request_id, category, direction, title,
+                        gross_amount_vnd, depreciation_amount_vnd, damage_deduction_vnd,
+                        accessory_deduction_vnd, upgrade_fund_vnd, platform_fee_vnd, caregiver_net_vnd, net_amount_vnd,
+                        condition_grade, missing_accessories, status, payment_method, note, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, 'CARE_BOOKING', 'INFLOW', ?, ?, 0, 0, 0, 0, ?, ?, ?, 'A', 0, 'COMPLETED', 'QR_TRANSFER', ?, ?)
+                    """,
+                    UUID.randomUUID().toString(),
+                    txCode,
+                    familyId,
+                    elderId,
+                    elderName,
+                    request.getId(),
+                    title,
+                    split.grossVnd(),
+                    split.platformFeeVnd(),
+                    split.caregiverNetVnd(),
+                    split.grossVnd(),
+                    note,
+                    Timestamp.valueOf(time != null ? time : LocalDateTime.now()));
+        } catch (DuplicateKeyException ignored) {
+            // Đã có giao dịch CARE_BOOKING cho service_request_id này (idempotent khi request song song)
+        }
     }
 
     @Override
@@ -297,26 +302,30 @@ public class CaregiverWalletServiceImpl implements CaregiverWalletService {
         String elderId = request.getElder() != null ? request.getElder().getId() : null;
         String elderName = request.getElder() != null ? request.getElder().getFullName() : null;
         long amount = request.getBookedPriceVnd();
-        jdbc.update("""
-                INSERT INTO financial_transactions (
-                    id, transaction_code, family_member_id, elder_id, elder_name,
-                    service_request_id, category, direction, title,
-                    gross_amount_vnd, depreciation_amount_vnd, damage_deduction_vnd,
-                    accessory_deduction_vnd, upgrade_fund_vnd, platform_fee_vnd, caregiver_net_vnd, net_amount_vnd,
-                    condition_grade, missing_accessories, status, payment_method, note, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, 'CARE_BOOKING_REFUND', 'REFUND', ?, ?, 0, 0, 0, 0, 0, 0, ?, 'A', 0, 'REFUNDED', 'BANK_REFUND', ?, ?)
-                """,
-                UUID.randomUUID().toString(),
-                txCode,
-                familyId,
-                elderId,
-                elderName,
-                request.getId(),
-                "Hoàn tiền đơn chưa ghép được Caregiver: " + request.getServiceName(),
-                amount,
-                amount,
-                reason != null && !reason.isBlank() ? reason : "Hoàn 100% cho Người nhà do chưa ghép được Caregiver",
-                Timestamp.valueOf(time != null ? time : LocalDateTime.now()));
+        try {
+            jdbc.update("""
+                    INSERT INTO financial_transactions (
+                        id, transaction_code, family_member_id, elder_id, elder_name,
+                        service_request_id, category, direction, title,
+                        gross_amount_vnd, depreciation_amount_vnd, damage_deduction_vnd,
+                        accessory_deduction_vnd, upgrade_fund_vnd, platform_fee_vnd, caregiver_net_vnd, net_amount_vnd,
+                        condition_grade, missing_accessories, status, payment_method, note, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, 'CARE_BOOKING_REFUND', 'REFUND', ?, ?, 0, 0, 0, 0, 0, 0, ?, 'A', 0, 'REFUNDED', 'BANK_REFUND', ?, ?)
+                    """,
+                    UUID.randomUUID().toString(),
+                    txCode,
+                    familyId,
+                    elderId,
+                    elderName,
+                    request.getId(),
+                    "Hoàn tiền đơn chưa ghép được Caregiver: " + request.getServiceName(),
+                    amount,
+                    amount,
+                    reason != null && !reason.isBlank() ? reason : "Hoàn 100% cho Người nhà do chưa ghép được Caregiver",
+                    Timestamp.valueOf(time != null ? time : LocalDateTime.now()));
+        } catch (DuplicateKeyException ignored) {
+            // Đã có giao dịch CARE_BOOKING_REFUND cho service_request_id này (idempotent khi request song song)
+        }
     }
 
     @Override
@@ -343,8 +352,11 @@ public class CaregiverWalletServiceImpl implements CaregiverWalletService {
             request.setCaregiverPayoutVnd(payout);
         }
 
-        caregiver.setWalletBalanceVnd(safeWallet(caregiver) + payout);
-        caregivers.save(caregiver);
+        // Khóa dòng Caregiver (PESSIMISTIC_WRITE) để tránh race condition với withdraw/topUp đồng thời
+        Caregiver locked = caregivers.findForUpdate(caregiver.getId()).orElse(caregiver);
+        locked.setWalletBalanceVnd(safeWallet(locked) + payout);
+        caregivers.save(locked);
+        caregiver.setWalletBalanceVnd(locked.getWalletBalanceVnd());
         request.setPayoutSettledAt(time);
 
         int updatedRows = jdbc.update("""

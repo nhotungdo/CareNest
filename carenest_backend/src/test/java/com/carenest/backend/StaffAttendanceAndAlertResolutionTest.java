@@ -114,8 +114,6 @@ class StaffAttendanceAndAlertResolutionTest {
     @Test
     void triggerSosAlwaysInitializesElderRespondedOnWatchAsFalse() {
         when(elderRepo.findById(ELDER_ID)).thenReturn(Optional.of(elder));
-        when(alertRepo.findFirstByElder_IdAndTriggerSourceAndAlertStatusInAndLastTriggeredAtAfterOrderByLastTriggeredAtDesc(
-                eq(ELDER_ID), eq(AlertTriggerSource.WATCH_SOS), any(), any())).thenReturn(Optional.empty());
         when(smartwatchRepo.findByElder_Id(ELDER_ID)).thenReturn(Optional.empty());
         when(shiftService.findResponsibleStaffForElder(ELDER_ID)).thenReturn(Optional.empty());
         when(alertRepo.save(any(EmergencyAlert.class))).thenAnswer(inv -> {

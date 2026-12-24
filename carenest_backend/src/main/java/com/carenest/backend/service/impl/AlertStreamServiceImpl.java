@@ -3,6 +3,7 @@ package com.carenest.backend.service.impl;
 import com.carenest.backend.dto.response.EmergencyAlertResponse;
 import com.carenest.backend.dto.response.VoiceSupportSessionResponse;
 import com.carenest.backend.enums.UserRole;
+import com.carenest.backend.repository.ElderRepository;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.AlertStreamService;
 import com.carenest.backend.service.StaffAttendanceService;
@@ -27,6 +28,9 @@ public class AlertStreamServiceImpl implements AlertStreamService {
 
     @Autowired(required = false)
     private StaffAttendanceService staffAttendanceService;
+
+    @Autowired(required = false)
+    private ElderRepository elderRepository;
 
     /**
      * Đăng ký một kết nối Server-Sent Events (SSE) mới để nhận cảnh báo thời gian thực không cần tải lại trang.
@@ -58,10 +62,16 @@ public class AlertStreamServiceImpl implements AlertStreamService {
     }
 
     private boolean canReceiveAlert(Subscriber sub, EmergencyAlertResponse alert) {
-        if (sub.role() != UserRole.STAFF || staffAttendanceService == null || alert == null || alert.elderId() == null) {
+        if (alert == null || alert.elderId() == null) {
             return true;
         }
-        return staffAttendanceService.getActiveShiftElderIds(sub.userId()).contains(alert.elderId());
+        if (sub.role() == UserRole.FAMILY_MEMBER) {
+            return elderRepository != null && elderRepository.existsByIdAndGuardianId(alert.elderId(), sub.userId());
+        }
+        if (sub.role() == UserRole.STAFF && staffAttendanceService != null) {
+            return staffAttendanceService.getActiveShiftElderIds(sub.userId()).contains(alert.elderId());
+        }
+        return true;
     }
 
     /**
@@ -91,7 +101,13 @@ public class AlertStreamServiceImpl implements AlertStreamService {
     }
 
     private boolean canReceiveCustomEvent(Subscriber sub, String eventType, Object payload) {
-        if (sub.role() != UserRole.STAFF || eventType == null || !eventType.startsWith("voice.")) {
+        if (eventType == null || !eventType.startsWith("voice.")) {
+            return true;
+        }
+        if (sub.role() == UserRole.FAMILY_MEMBER) {
+            return false;
+        }
+        if (sub.role() != UserRole.STAFF) {
             return true;
         }
         if (!(payload instanceof VoiceSupportSessionResponse dto)) {

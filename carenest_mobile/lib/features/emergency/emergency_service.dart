@@ -1,6 +1,9 @@
 import 'dart:typed_data';
 
 import 'package:carenest_mobile/core/network/api_client.dart';
+import 'package:carenest_mobile/features/emergency/alert_sse_client_io.dart'
+    if (dart.library.js_interop) 'package:carenest_mobile/features/emergency/alert_sse_client_web.dart'
+    as alert_sse;
 
 /// Hồ sơ người cao tuổi thật tải từ `GET /api/v1/elders`.
 class ElderSummary {
@@ -761,6 +764,21 @@ class EmergencyService {
     } catch (_) {
       return null;
     }
+  }
+
+  /// Đăng ký nhận cảnh báo khẩn cấp realtime qua SSE (`GET /api/v1/emergency-alerts/stream`).
+  void Function() subscribeAlertStream({
+    required void Function(String eventType) onEvent,
+  }) {
+    final String? token = _apiClient.authToken;
+    if (token == null || token.isEmpty) {
+      return () {};
+    }
+    return alert_sse.subscribeAlertSse(
+      baseUrl: _apiClient.baseUrl,
+      token: token,
+      onEvent: onEvent,
+    );
   }
 
   /// UC-23: Kết thúc hoặc hủy phiên hỗ trợ giọng nói từ Đồng hồ / Mobile.

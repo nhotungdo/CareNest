@@ -106,8 +106,8 @@ public class VoiceSupportServiceImpl implements VoiceSupportService {
             throw new ForbiddenException();
         }
         List<VoiceSupportSession> rows = status == null
-                ? sessions.findAllByOrderByRequestedAtDesc()
-                : sessions.findBySessionStatusOrderByRequestedAtDesc(status);
+                ? sessions.findTop200ByOrderByRequestedAtDesc()
+                : sessions.findTop200BySessionStatusOrderByRequestedAtDesc(status);
         if (actor.role() == UserRole.STAFF) {
             Set<String> activeElderIds = getActiveElderIdsForStaff(actor);
             rows = rows.stream().filter(s -> canStaffViewSession(actor, s, activeElderIds)).toList();
@@ -136,7 +136,9 @@ public class VoiceSupportServiceImpl implements VoiceSupportService {
     @Transactional
     public VoiceSupportSessionResponse requestSupport(
             CustomUserDetails actor, RequestVoiceSupportRequest request) {
-        if (actor.role() != UserRole.STAFF && actor.role() != UserRole.MANAGER) {
+        if (actor.role() == UserRole.STAFF) {
+            requireShiftForElder(actor, request.elderId());
+        } else if (actor.role() != UserRole.MANAGER) {
             access.requireElderAccess(actor, request.elderId());
         }
         Elder elder = elders.findById(request.elderId()).orElseThrow(ResourceNotFoundException::new);
@@ -145,12 +147,18 @@ public class VoiceSupportServiceImpl implements VoiceSupportService {
                 sessions.findFirstByElder_IdAndSessionStatusInOrderByRequestedAtDesc(elder.getId(), OPEN_STATUSES);
         if (existing.isPresent()) {
             VoiceSupportSession open = existing.get();
-            if (actor.role() == UserRole.STAFF && open.getHandledByStaff() == null) {
-                Staff staff = staffs.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
-                open.setHandledByStaff(staff);
-                open.setSessionStatus(VoiceSupportStatus.CONNECTED);
-                open.setAcceptedAt(LocalDateTime.now());
-                sessions.save(open);
+            if (actor.role() == UserRole.STAFF) {
+                if (open.getHandledByStaff() != null && !open.getHandledByStaff().getId().equals(actor.id())) {
+                    throw new ConflictException("Phiên hỗ trợ đang do nhân viên "
+                            + open.getHandledByStaff().getFullName() + " phụ trách.");
+                }
+                if (open.getHandledByStaff() == null) {
+                    Staff staff = staffs.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
+                    open.setHandledByStaff(staff);
+                    open.setSessionStatus(VoiceSupportStatus.CONNECTED);
+                    open.setAcceptedAt(LocalDateTime.now());
+                    sessions.save(open);
+                }
             }
             return toResponse(open, true, true);
         }

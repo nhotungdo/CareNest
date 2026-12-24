@@ -246,7 +246,7 @@ public class SecurityConfig {
                             .requestMatchers(HttpMethod.PUT, "/api/v1/monitoring-config/elders/{elderId}")
                             .hasAnyRole("ADMIN", "MANAGER", "STAFF")
                             .requestMatchers(HttpMethod.GET, "/api/v1/emergency-alerts/stream")
-                            .hasAnyRole("STAFF", "MANAGER")
+                            .hasAnyRole("FAMILY_MEMBER", "STAFF", "MANAGER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/emergency-alerts/watch/pending-verification")
                             .hasAnyRole("FAMILY_MEMBER", "ELDER", "STAFF", "MANAGER")
                             .requestMatchers(HttpMethod.GET, "/api/v1/emergency-alerts", "/api/v1/emergency-alerts/{id}")

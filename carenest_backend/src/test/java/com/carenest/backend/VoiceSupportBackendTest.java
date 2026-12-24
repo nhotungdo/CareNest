@@ -357,7 +357,7 @@ class VoiceSupportBackendTest {
         unhandled.setSessionStatus(VoiceSupportStatus.REQUESTED);
         unhandled.setRequestedAt(LocalDateTime.now());
 
-        when(sessions.findAllByOrderByRequestedAtDesc()).thenReturn(List.of(handledByStaff1, unhandled));
+        when(sessions.findTop200ByOrderByRequestedAtDesc()).thenReturn(List.of(handledByStaff1, unhandled));
         when(sessions.findById(SESSION_ID)).thenReturn(Optional.of(handledByStaff1));
         when(sessions.findById(requestedId)).thenReturn(Optional.of(unhandled));
         when(staffAttendanceService.getActiveShiftElderIds(STAFF1_ID)).thenReturn(Set.of(ELDER_ID));

@@ -45,7 +45,6 @@ export function StoreProvider({ children }) {
 
   // Device/Thresholds state (Hiep UC-08/UC-13)
   const [selectedElderId, setSelectedElderId] = useState('');
-  const [mockCameras, setMockCameras] = useState([]);
   const [mockWatches, setMockWatches] = useState([]);
   const [mockVitals, setMockVitals] = useState([]);
   const [mockVitalAlerts, setMockVitalAlerts] = useState([]);
@@ -795,8 +794,6 @@ export function StoreProvider({ children }) {
     runMaintenance,
     selectedElderId,
     setSelectedElderId,
-    mockCameras,
-    setMockCameras,
     mockWatches,
     setMockWatches,
     mockVitals,

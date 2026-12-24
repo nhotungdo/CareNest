@@ -10,7 +10,11 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface VoiceSupportSessionRepository extends JpaRepository<VoiceSupportSession, String> {
     List<VoiceSupportSession> findAllByOrderByRequestedAtDesc();
 
+    List<VoiceSupportSession> findTop200ByOrderByRequestedAtDesc();
+
     List<VoiceSupportSession> findBySessionStatusOrderByRequestedAtDesc(VoiceSupportStatus status);
+
+    List<VoiceSupportSession> findTop200BySessionStatusOrderByRequestedAtDesc(VoiceSupportStatus status);
 
     List<VoiceSupportSession> findByElder_IdOrderByRequestedAtDesc(String elderId);
 

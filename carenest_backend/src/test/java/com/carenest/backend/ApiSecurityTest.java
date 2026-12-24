@@ -180,7 +180,7 @@ class ApiSecurityTest {
                 "/admins/system-updates/{id}/rollback", "/admins/{id}",
                 "/staffs", "/staffs/me/elders", "/staffs/{id}", "/staffs/{id}/assigned-elders",
                 "/staffs/{id}/duty-status", "/staffs/{id}/account-status",
-                "/shifts", "/shifts/{id}",
+                "/shifts", "/shifts/me", "/shifts/{id}",
                 "/staff-attendance", "/staff-attendance/me/current",
                 "/staff-attendance/check-in", "/staff-attendance/check-out",
                 "/shift-handovers", "/shift-handovers/briefing", "/shift-handovers/{id}/acknowledge",

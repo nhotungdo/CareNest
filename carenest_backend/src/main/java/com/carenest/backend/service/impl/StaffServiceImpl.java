@@ -249,7 +249,7 @@ public class StaffServiceImpl implements StaffService {
             Map<String, Integer> otherStaffCountByElder = new HashMap<>();
             for (Staff otherStaff : repository.findAll()) {
                 if (staffId.equals(otherStaff.getId())) continue;
-                for (String elderId : staffElderAssignments.findElderIdsByStaffId(otherStaff.getId())) {
+                for (String elderId : staffElderAssignments.extractElderIds(otherStaff)) {
                     if (uniqueElderIds.contains(elderId)) {
                         otherStaffCountByElder.merge(elderId, 1, Integer::sum);
                     }

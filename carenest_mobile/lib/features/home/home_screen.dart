@@ -39,6 +39,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _isCheckingAlerts = false;
   bool _isAlertPopupOpen = false;
   final Set<String> _dismissedAlertSignatures = <String>{};
+  void Function()? _unsubscribeAlertStream;
 
   late final EmergencyService _emergencyService =
       widget.emergencyService ?? EmergencyService();
@@ -50,6 +51,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _loadActiveElder();
     if (CareNestSession.instance.isAuthenticated ||
         widget.emergencyService != null) {
+      if (CareNestSession.instance.isAuthenticated) {
+        _unsubscribeAlertStream = _emergencyService.subscribeAlertStream(
+          onEvent: (String eventType) {
+            if (!mounted) return;
+            if (eventType == 'alert.created' || eventType == 'alert.dispatched') {
+              unawaited(_checkOpenAlerts());
+            }
+          },
+        );
+      }
       _alertTimer = Timer.periodic(const Duration(seconds: 5), (_) {
         _checkOpenAlerts();
         _loadLatestVitals();
@@ -60,6 +71,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _unsubscribeAlertStream?.call();
+    _unsubscribeAlertStream = null;
     _alertTimer?.cancel();
     super.dispose();
   }
