@@ -93,6 +93,20 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, 
             """)
     List<ServiceRequest> findMatchingNotices(String familyId, Pageable page);
 
+    @Query("""
+            select r from ServiceRequest r
+            where r.elder.id = :elderId
+              and (r.matchingWarnedAt is not null or r.matchingFailedAt is not null)
+            order by coalesce(r.matchingFailedAt, r.matchingWarnedAt) desc, r.id
+            """)
+    List<ServiceRequest> findMatchingNoticesByElder(@Param("elderId") String elderId, Pageable page);
+
+    Optional<ServiceRequest> findByIdAndElder_Id(String id, String elderId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from ServiceRequest r where r.id = :id and r.elder.id = :elderId")
+    Optional<ServiceRequest> findElderDraftForUpdate(@Param("id") String id, @Param("elderId") String elderId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from ServiceRequest r where r.id = :id and r.familyMember.id = :familyId")
     Optional<ServiceRequest> findFamilyDraftForUpdate(String id, String familyId);
@@ -222,6 +236,22 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, 
             @Param("terminal") Collection<ServiceRequestStatus> terminal,
             @Param("now") LocalDateTime now, Pageable page);
 
+    String ELDER_REQUESTS = """
+            select r from ServiceRequest r
+            where r.elder.id = :elderId
+              and (r.status <> DRAFT_WAITING_FAMILY or
+                   (r.scheduledEnd is null and r.catalogService is null) or
+            """ + DRAFT_END + " > :now)";
+
+    @Query(ELDER_REQUESTS)
+    Page<ServiceRequest> findByElderNonExpired(@Param("elderId") String elderId, @Param("now") LocalDateTime now, Pageable page);
+
+    @Query(ELDER_REQUESTS + " " + """
+            order by case when r.status = DRAFT_WAITING_FAMILY then 0 else 1 end,
+                     r.requestedTime asc
+            """)
+    Page<ServiceRequest> findForElderReview(@Param("elderId") String elderId, @Param("now") LocalDateTime now, Pageable page);
+
     @Query("""
             select r from ServiceRequest r
             where r.status = DRAFT_WAITING_FAMILY
@@ -262,6 +292,20 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, 
             order by r.requestedTime desc, r.id desc
             """)
     Page<ServiceRequest> jobHistory(@Param("actor") String actor, @Param("family") boolean family,
+            @Param("terminal") Collection<ServiceRequestStatus> terminal,
+            @Param("now") LocalDateTime now, Pageable page);
+
+    @Query("""
+            select r from ServiceRequest r
+            where r.elder.id = :elderId
+              and (r.status in :terminal
+                   or (r.status = ASSIGNED
+                       and r.checkedInAt is null and r.scheduledEnd <= :now)
+                   or (r.status = FAMILY_APPROVED
+                       and r.paidAt is not null and r.caregiver is null and r.requestedTime <= :now))
+            order by r.requestedTime desc, r.id desc
+            """)
+    Page<ServiceRequest> findElderJobHistory(@Param("elderId") String elderId,
             @Param("terminal") Collection<ServiceRequestStatus> terminal,
             @Param("now") LocalDateTime now, Pageable page);
     Page<ServiceRequest> findByElder_Id(String elderId, Pageable page);

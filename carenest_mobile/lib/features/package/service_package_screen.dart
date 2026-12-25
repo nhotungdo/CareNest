@@ -240,23 +240,6 @@ class _ServicePackageScreenState extends State<ServicePackageScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // T06: Chặn hoàn toàn tài khoản Người cao tuổi (ELDER)
-    if (CareNestSession.instance.isSoloElder) {
-      return Scaffold(
-        backgroundColor: AppColors.background,
-        appBar: AppBar(title: const Text('Đăng ký & Thanh toán')),
-        body: const Center(
-          child: Padding(
-            padding: EdgeInsets.all(24),
-            child: Text(
-              'Mục Đăng ký & Thanh toán chỉ dành cho tài khoản Gia đình (Người thanh toán chính).',
-              textAlign: TextAlign.center,
-            ),
-          ),
-        ),
-      );
-    }
-
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(

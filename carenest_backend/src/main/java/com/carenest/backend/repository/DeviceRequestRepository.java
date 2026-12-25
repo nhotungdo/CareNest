@@ -55,6 +55,20 @@ public class DeviceRequestRepository {
         return JsonPayloadCodec.toPage(list, page);
     }
 
+    public Page<DeviceRequest> findByElder_IdOrderByCreatedAtDesc(String elderId, Pageable page) {
+        List<DeviceRequest> list = feedbacks.findAll().stream()
+                .filter(f -> f.getCategory() == FeedbackCategory.DEVICE_REQUEST)
+                .map(this::toDeviceRequest)
+                .filter(d -> elderId != null
+                        && d.getElder() != null
+                        && elderId.equals(d.getElder().getId()))
+                .sorted(Comparator.comparing(
+                        (DeviceRequest d) -> d.getCreatedAt() == null ? LocalDateTime.MIN : d.getCreatedAt()
+                ).reversed())
+                .toList();
+        return JsonPayloadCodec.toPage(list, page);
+    }
+
     public Optional<DeviceRequest> findById(String id) {
         if (id == null) return Optional.empty();
         return feedbacks.findById(id)
@@ -65,8 +79,16 @@ public class DeviceRequestRepository {
     public DeviceRequest save(DeviceRequest entity) {
         Feedback fb = entity.getId() != null ? feedbacks.findById(entity.getId()).orElseGet(Feedback::new) : new Feedback();
         fb.setCategory(FeedbackCategory.DEVICE_REQUEST);
-        fb.setSenderType(FeedbackSenderType.FAMILY_MEMBER);
-        fb.setSenderId(entity.getFamilyMember() != null ? entity.getFamilyMember().getId() : UUID.randomUUID().toString());
+        if (entity.getFamilyMember() != null) {
+            fb.setSenderType(FeedbackSenderType.FAMILY_MEMBER);
+            fb.setSenderId(entity.getFamilyMember().getId());
+        } else if (entity.getElder() != null) {
+            fb.setSenderType(FeedbackSenderType.ELDER);
+            fb.setSenderId(entity.getElder().getId());
+        } else {
+            fb.setSenderType(FeedbackSenderType.FAMILY_MEMBER);
+            fb.setSenderId(UUID.randomUUID().toString());
+        }
         fb.setContent(entity.getDescription() != null ? entity.getDescription() : "");
         fb.setStatus(entity.getStatus() == DeviceRequestStatus.RESOLVED ? FeedbackStatus.RESOLVED : FeedbackStatus.NEW);
         fb.setHandledByAdmin(entity.getHandledByAdmin());

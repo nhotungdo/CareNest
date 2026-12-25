@@ -310,13 +310,21 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @Transactional(readOnly = true)
     public OtpSendResponse sendOtp(OtpSendRequest request) {
-        if (!isUserAccountRole(request.accountType()) && request.accountType() != UserRole.CAREGIVER) {
+        if (!isUserAccountRole(request.accountType())
+                && request.accountType() != UserRole.ELDER
+                && request.accountType() != UserRole.CAREGIVER) {
             throw new ForbiddenException();
         }
         String phone = validateStrictPhone(request.phone());
-        boolean exists = isUserAccountRole(request.accountType())
-                ? familyMembers.existsByPhone(phone)
-                : caregivers.existsByPhone(phone);
+        boolean exists;
+        if (request.accountType() == UserRole.ELDER) {
+            exists = elders.existsByPhone(phone) || familyMembers.existsByPhone(phone);
+        } else if (isUserAccountRole(request.accountType())) {
+            exists = familyMembers.existsByPhone(phone)
+                    || elders.findByPhone(phone).map(e -> hasText(e.getPasswordHash())).orElse(false);
+        } else {
+            exists = caregivers.existsByPhone(phone);
+        }
         if (exists) {
             throw new ConflictException();
         }
@@ -356,7 +364,9 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @Transactional
     public AuthResponse register(RegisterRequest request) {
-        if (!isUserAccountRole(request.accountType()) && request.accountType() != UserRole.CAREGIVER) {
+        if (!isUserAccountRole(request.accountType())
+                && request.accountType() != UserRole.ELDER
+                && request.accountType() != UserRole.CAREGIVER) {
             throw new ForbiddenException();
         }
         if (request.password().getBytes(StandardCharsets.UTF_8).length > 72) {
@@ -377,6 +387,76 @@ public class AuthServiceImpl implements AuthService {
             throw new BadRequestException();
         }
         otpStore.remove(phone);
+
+        if (request.accountType() == UserRole.ELDER) {
+            if (elders.existsByPhone(phone) || familyMembers.existsByPhone(phone)) {
+                throw new ConflictException();
+            }
+            String rawElderName = VietnameseNameValidator.normalizeAndValidate(
+                    hasText(request.elderFullName()) ? request.elderFullName() : request.fullName(),
+                    "Họ và tên Người cao tuổi");
+            Gender elderGender = request.elderGender() != null ? request.elderGender() : Gender.FEMALE;
+            String formattedElderName = ElderServiceImpl.formatElderHonorificName(rawElderName, elderGender);
+
+            LocalDate dob;
+            if (request.elderDateOfBirth() != null) {
+                dob = request.elderDateOfBirth();
+            } else if (request.elderAge() != null) {
+                dob = LocalDate.now().minusYears(request.elderAge());
+            } else {
+                dob = LocalDate.of(1950, 1, 1);
+            }
+
+            String emergencyPhone = hasText(request.localEmergencyPhone())
+                    ? request.localEmergencyPhone().replaceAll("\\s+", "").trim()
+                    : phone;
+
+            Elder existingUnclaimed = ElderServiceImpl.findExistingMatch(elders, rawElderName, dob)
+                    .filter(existing -> !hasText(existing.getPasswordHash()) && !hasText(existing.getPhone()))
+                    .orElse(null);
+
+            Elder targetElder;
+            if (existingUnclaimed != null) {
+                targetElder = existingUnclaimed;
+                ElderServiceImpl.mergeRegistrationDetailsIntoExistingElder(
+                        targetElder,
+                        request.elderHomeAddress(),
+                        request.elderMedicalHistoryNotes(),
+                        emergencyPhone);
+            } else {
+                targetElder = new Elder();
+                managers.findFirstByAccountStatusOrderByCreatedAtAscIdAsc(AccountStatus.ACTIVE)
+                        .ifPresent(targetElder::setManagedByManager);
+                targetElder.setFullName(formattedElderName);
+                targetElder.setDateOfBirth(dob);
+                targetElder.setGender(elderGender);
+                targetElder.setRelationshipWithFamily(null);
+                targetElder.setHomeAddress(nonBlankOrDefault(request.elderHomeAddress(), "Chưa cập nhật địa chỉ"));
+                if (hasText(request.elderMedicalHistoryNotes())) {
+                    targetElder.setMedicalHistoryNotes(request.elderMedicalHistoryNotes().trim());
+                }
+                targetElder.setLocalEmergencyPhone(emergencyPhone);
+                targetElder.setProfileStatus(ElderProfileStatus.ACTIVE);
+            }
+            targetElder.setPhone(phone);
+            targetElder.setPasswordHash(passwordEncoder.encode(request.password()));
+            targetElder.setAccountStatus(AccountStatus.ACTIVE);
+            if (targetElder.getManagedByManager() == null) {
+                managers.findFirstByAccountStatusOrderByCreatedAtAscIdAsc(AccountStatus.ACTIVE)
+                        .ifPresent(targetElder::setManagedByManager);
+            }
+
+            Elder savedElder = elders.save(targetElder);
+            if (request.elderHomePoint() != null && hasText(request.elderHomeAddress())) {
+                careLocations.save(CareLocationStore.HOME, savedElder.getId(),
+                        savedElder.getHomeAddress(), request.elderHomePoint());
+            }
+
+            CustomUserDetails principal = new CustomUserDetails(
+                    savedElder.getId(), savedElder.getPhone(), UserRole.ELDER,
+                    true, false, null, savedElder.getFullName());
+            return issueAuthResponse(principal, PERSISTENT_SESSION_EXPIRATION_MS);
+        }
 
         String primaryFullName = VietnameseNameValidator.normalizeAndValidate(
                 request.fullName(), "Họ và tên Người giám hộ");
@@ -673,6 +753,7 @@ public class AuthServiceImpl implements AuthService {
                         role.name() + ":" + resolved.method().name() + ":" + resolved.value());
                 checkedPassword = true;
                 if (user.isEnabled() && user.isAccountNonLocked()
+                        && hasText(user.getPassword())
                         && passwordEncoder.matches(password, user.getPassword())) {
                     user.eraseCredentials();
                     matched.add(user);
@@ -866,6 +947,14 @@ public class AuthServiceImpl implements AuthService {
         }).orElse(false)) {
             return;
         }
+        if (elders.findByPhone(phone).map(e -> {
+            e.setPasswordHash(encoded);
+            elders.save(e);
+            revokeTokensBeforeNow(e.getId(), UserRole.ELDER);
+            return true;
+        }).orElse(false)) {
+            return;
+        }
         if (caregivers.findByPhone(phone).map(c -> {
             c.setPasswordHash(encoded);
             caregivers.save(c);
@@ -912,6 +1001,8 @@ public class AuthServiceImpl implements AuthService {
     private UserRole findExistingPhoneRole(String phone) {
         if (familyMembers.existsByPhone(phone))
             return UserRole.FAMILY_MEMBER;
+        if (elders.existsByPhone(phone))
+            return UserRole.ELDER;
         if (caregivers.existsByPhone(phone))
             return UserRole.CAREGIVER;
         if (staffs.existsByPhone(phone))
@@ -937,11 +1028,11 @@ public class AuthServiceImpl implements AuthService {
     private List<UserRole> resolveChannelRoles(String channel) {
         if (channel == null || channel.isBlank()) {
             return List.of(UserRole.ADMIN, UserRole.MANAGER, UserRole.STAFF,
-                    UserRole.FAMILY_MEMBER, UserRole.CAREGIVER);
+                    UserRole.FAMILY_MEMBER, UserRole.ELDER, UserRole.CAREGIVER);
         }
         return switch (channel.trim().toUpperCase(Locale.ROOT)) {
             case "WEB" -> List.of(UserRole.ADMIN, UserRole.MANAGER, UserRole.STAFF);
-            case "MOBILE" -> List.of(UserRole.FAMILY_MEMBER, UserRole.CAREGIVER);
+            case "MOBILE" -> List.of(UserRole.FAMILY_MEMBER, UserRole.ELDER, UserRole.CAREGIVER);
             default -> throw new BadRequestException();
         };
     }

@@ -6,6 +6,7 @@ import com.carenest.backend.dto.response.FeedbackResponse;
 import com.carenest.backend.dto.response.PageResponse;
 import com.carenest.backend.entity.Admin;
 import com.carenest.backend.entity.Caregiver;
+import com.carenest.backend.entity.Elder;
 import com.carenest.backend.entity.FamilyMember;
 import com.carenest.backend.entity.Feedback;
 import com.carenest.backend.entity.Manager;
@@ -19,6 +20,7 @@ import com.carenest.backend.exception.ForbiddenException;
 import com.carenest.backend.exception.ResourceNotFoundException;
 import com.carenest.backend.repository.AdminRepository;
 import com.carenest.backend.repository.CaregiverRepository;
+import com.carenest.backend.repository.ElderRepository;
 import com.carenest.backend.repository.FamilyMemberRepository;
 import com.carenest.backend.repository.FeedbackRepository;
 import com.carenest.backend.repository.ManagerRepository;
@@ -45,6 +47,9 @@ public class FeedbackServiceImpl implements FeedbackService {
 
     @Autowired(required = false)
     private FeedbackSheetArchiveService archiveSheetService;
+
+    @Autowired(required = false)
+    private ElderRepository elders;
 
     void setArchiveSheetService(FeedbackSheetArchiveService archiveSheetService) {
         this.archiveSheetService = archiveSheetService;
@@ -81,6 +86,7 @@ public class FeedbackServiceImpl implements FeedbackService {
         }
         FeedbackSenderType senderType = switch (actor.role()) {
             case FAMILY_MEMBER -> FeedbackSenderType.FAMILY_MEMBER;
+            case ELDER -> FeedbackSenderType.ELDER;
             case CAREGIVER -> FeedbackSenderType.CAREGIVER;
             case STAFF -> FeedbackSenderType.STAFF;
             default -> throw new ForbiddenException();
@@ -216,6 +222,11 @@ public class FeedbackServiceImpl implements FeedbackService {
             case FAMILY_MEMBER -> familyMembers.findById(entity.getSenderId())
                     .map(FamilyMember::getFullName)
                     .orElse("Người giám hộ");
+            case ELDER -> elders != null
+                    ? elders.findById(entity.getSenderId())
+                            .map(Elder::getFullName)
+                            .orElse("Người cao tuổi")
+                    : "Người cao tuổi";
             case CAREGIVER -> caregivers.findById(entity.getSenderId())
                     .map(Caregiver::getFullName)
                     .orElse("Người chăm sóc");

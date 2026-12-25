@@ -85,9 +85,7 @@ class _LoginScreenState extends State<LoginScreen> {
               final CareNestSession s = CareNestSession.instance;
               final String targetRoute = s.isCaregiver
                   ? AppRoutes.caregiverEntry(s)
-                  : s.isSoloElder
-                      ? AppRoutes.soloElderHome
-                      : AppRoutes.home;
+                  : AppRoutes.home;
               Navigator.of(pinContext).pushNamedAndRemoveUntil(
                 targetRoute,
                 (_) => false,

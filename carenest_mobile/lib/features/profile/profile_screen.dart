@@ -87,10 +87,20 @@ class ProfileScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final CareNestSession session = CareNestSession.instance;
-    final String elderName = activeElder?.displayName ?? 'Bà Nguyễn Thị Lan';
+    final String elderName = activeElder?.displayName ??
+        (session.isSoloElder &&
+                session.fullName != null &&
+                session.fullName!.isNotEmpty
+            ? session.fullName!
+            : 'Bà Nguyễn Thị Lan');
     final int elderAge = _computeAge(activeElder?.dateOfBirth);
     final String familyLine;
-    if (activeElder != null) {
+    if (session.isSoloElder) {
+      final String phoneText = activeElder?.phone ?? session.phone ?? '';
+      familyLine = phoneText.isNotEmpty
+          ? 'Tài khoản Người cao tuổi tự quản lý · $phoneText'
+          : 'Tài khoản Người cao tuổi tự quản lý';
+    } else if (activeElder != null) {
       if (activeElder!.guardians.isNotEmpty) {
         final String rep = activeElder!.guardians
             .map((GuardianLinkModel g) => g.fullName)
@@ -125,20 +135,22 @@ class ProfileScreen extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Column(
+              Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'CareNest · Người giám hộ',
-                    style: TextStyle(
+                    session.isSoloElder
+                        ? 'CareNest · Người cao tuổi'
+                        : 'CareNest · Người giám hộ',
+                    style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: AppColors.primary,
                       letterSpacing: 0.25,
                     ),
                   ),
-                  SizedBox(height: 2),
-                  Text(
+                  const SizedBox(height: 2),
+                  const Text(
                     'Hồ sơ & Thiết bị',
                     style: TextStyle(
                       fontSize: 23,
@@ -264,63 +276,61 @@ class ProfileScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 16),
 
-                    // Gói dịch vụ & Thanh toán QR (chỉ hiển thị cho Family Member, ẩn hoàn toàn với Người cao tuổi)
-                    if (!session.isSoloElder) ...[
-                      Material(
-                        color: AppColors.card,
-                        clipBehavior: Clip.antiAlias,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(20),
-                          side: const BorderSide(
-                            color: AppColors.primary,
-                            width: 1.2,
-                          ),
-                        ),
-                        child: _DeviceLinkRow(
-                          iconBg: const Color(0xFFFEF3C7),
-                          iconColor: const Color(0xFFB45309),
-                          icon: Icons.workspace_premium_rounded,
-                          title: 'Đăng ký & Thanh toán',
-                          subtitle:
-                              'Gói Cơ bản / Dùng thử 3 tháng · Cấp mã Serial thiết bị',
-                          onTap: () async {
-                            await Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => ServicePackageScreen(
-                                  initialElderId: activeElder?.id,
-                                ),
-                              ),
-                            );
-                            onReloadElders?.call();
-                          },
+                    // Gói dịch vụ & Thanh toán QR (dùng chung cho Người giám hộ và Người cao tuổi tự quản lý)
+                    Material(
+                      color: AppColors.card,
+                      clipBehavior: Clip.antiAlias,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
+                        side: const BorderSide(
+                          color: AppColors.primary,
+                          width: 1.2,
                         ),
                       ),
-                      const SizedBox(height: 10),
-                      Material(
-                        color: AppColors.card,
-                        clipBehavior: Clip.antiAlias,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(20),
-                          side: const BorderSide(color: AppColors.cardBorder),
-                        ),
-                        child: _DeviceLinkRow(
-                          iconBg: const Color(0xFFE0F2FE),
-                          iconColor: const Color(0xFF0369A1),
-                          icon: Icons.receipt_long_rounded,
-                          title: 'Lịch sử giao dịch',
-                          subtitle:
-                              'Xem các khoản thanh toán gói, đặt lịch & hoàn trả',
-                          onTap: () async {
-                            await Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => const TransactionHistoryScreen(),
+                      child: _DeviceLinkRow(
+                        iconBg: const Color(0xFFFEF3C7),
+                        iconColor: const Color(0xFFB45309),
+                        icon: Icons.workspace_premium_rounded,
+                        title: 'Đăng ký & Thanh toán',
+                        subtitle:
+                            'Gói Cơ bản / Dùng thử 3 tháng · Cấp mã Serial thiết bị',
+                        onTap: () async {
+                          await Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => ServicePackageScreen(
+                                initialElderId: activeElder?.id,
                               ),
-                            );
-                          },
-                        ),
+                            ),
+                          );
+                          onReloadElders?.call();
+                        },
                       ),
-                      const SizedBox(height: 16),
-                    ],
+                    ),
+                    const SizedBox(height: 10),
+                    Material(
+                      color: AppColors.card,
+                      clipBehavior: Clip.antiAlias,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
+                        side: const BorderSide(color: AppColors.cardBorder),
+                      ),
+                      child: _DeviceLinkRow(
+                        iconBg: const Color(0xFFE0F2FE),
+                        iconColor: const Color(0xFF0369A1),
+                        icon: Icons.receipt_long_rounded,
+                        title: 'Lịch sử giao dịch',
+                        subtitle:
+                            'Xem các khoản thanh toán gói, đặt lịch & hoàn trả',
+                        onTap: () async {
+                          await Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const TransactionHistoryScreen(),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 16),
 
                     // Section 1: Thiết bị AI giám sát
                     const Text(

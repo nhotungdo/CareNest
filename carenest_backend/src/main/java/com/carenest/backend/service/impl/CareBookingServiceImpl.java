@@ -170,6 +170,10 @@ public class CareBookingServiceImpl implements CareBookingService {
         return confirmBooking(request, input, service, time, actor, paymentDeviceId);
     }
 
+    private com.carenest.backend.entity.Elder throwNotFoundElder() {
+        throw new ResourceNotFoundException();
+    }
+
     private CatalogService requestService(ServiceRequest request) {
         return request.getCatalogService() != null ? request.getCatalogService()
                 : catalog.resolveRequestService(request.getServiceName()).orElse(null);

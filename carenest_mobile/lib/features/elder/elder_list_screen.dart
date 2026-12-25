@@ -98,7 +98,7 @@ class _ElderListScreenState extends State<ElderListScreen> {
                     Text(elder.displayName, style: AppTextStyles.heading2),
                     const SizedBox(height: 2),
                     Text(
-                      '${age != null ? '$age tuổi · ' : ''}${elder.genderLabel} · ${elder.relationshipWithFamily ?? 'Người giám hộ'}',
+                      '${age != null ? '$age tuổi · ' : ''}${elder.genderLabel}${elder.relationshipWithFamily != null && elder.relationshipWithFamily!.isNotEmpty ? ' · ${elder.relationshipWithFamily}' : (CareNestSession.instance.isSoloElder ? ' · Tự quản lý' : '')}',
                       style: AppTextStyles.caption,
                     ),
                   ],
@@ -274,13 +274,15 @@ class _ElderListScreenState extends State<ElderListScreen> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: AppColors.primary,
-        foregroundColor: Colors.white,
-        onPressed: () => _openCreateOrEdit(),
-        icon: const Icon(Icons.person_add_alt_1_rounded),
-        label: const Text('Thêm Người cao tuổi'),
-      ),
+      floatingActionButton: CareNestSession.instance.isSoloElder
+          ? null
+          : FloatingActionButton.extended(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+              onPressed: () => _openCreateOrEdit(),
+              icon: const Icon(Icons.person_add_alt_1_rounded),
+              label: const Text('Thêm Người cao tuổi'),
+            ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
@@ -292,14 +294,16 @@ class _ElderListScreenState extends State<ElderListScreen> {
                     color: AppColors.primaryLight,
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  child: const Row(
+                  child: Row(
                     children: [
-                      Icon(Icons.shield_outlined, color: AppColors.primary),
-                      SizedBox(width: 10),
+                      const Icon(Icons.shield_outlined, color: AppColors.primary),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          'Người giám hộ trực tiếp tạo thêm Người cao tuổi mới, liên kết nhiều Người giám hộ và cập nhật SĐT khẩn cấp.',
-                          style: TextStyle(
+                          CareNestSession.instance.isSoloElder
+                              ? 'Quản lý thông tin cá nhân, địa chỉ nhà, lưu ý bệnh lý và SĐT liên hệ khẩn cấp của bạn.'
+                              : 'Người giám hộ trực tiếp tạo thêm Người cao tuổi mới, liên kết nhiều Người giám hộ và cập nhật SĐT khẩn cấp.',
+                          style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                             color: AppColors.primary,

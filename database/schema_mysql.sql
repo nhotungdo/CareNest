@@ -342,7 +342,7 @@ CREATE TABLE `feedbacks` (
   CONSTRAINT `fk_feedbacks_admin` FOREIGN KEY (`handled_by_admin_id`) REFERENCES `admins` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_feedbacks_manager` FOREIGN KEY (`handled_by_manager_id`) REFERENCES `managers` (`id`) ON DELETE SET NULL,
   CONSTRAINT `chk_feedbacks_category` CHECK ((`category` in (_utf8mb4'AI',_utf8mb4'SYSTEM',_utf8mb4'CAREGIVER',_utf8mb4'DEVICE_REQUEST'))),
-  CONSTRAINT `chk_feedbacks_sender` CHECK ((`sender_type` in (_utf8mb4'FAMILY_MEMBER',_utf8mb4'CAREGIVER',_utf8mb4'STAFF'))),
+  CONSTRAINT `chk_feedbacks_sender` CHECK ((`sender_type` in (_utf8mb4'FAMILY_MEMBER',_utf8mb4'ELDER',_utf8mb4'CAREGIVER',_utf8mb4'STAFF'))),
   CONSTRAINT `chk_feedbacks_status` CHECK ((`status` in (_utf8mb4'NEW',_utf8mb4'REVIEWED',_utf8mb4'RESOLVED')))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE `financial_transactions` (
@@ -550,7 +550,7 @@ CREATE TABLE `service_requests` (
   CONSTRAINT `fk_service_request_catalog` FOREIGN KEY (`catalog_service_id`) REFERENCES `service_catalog` (`id`),
   CONSTRAINT `fk_service_requests_caregiver` FOREIGN KEY (`caregiver_id`) REFERENCES `caregivers` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_service_requests_elder` FOREIGN KEY (`elder_id`) REFERENCES `elders` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_service_requests_family` FOREIGN KEY (`family_member_id`) REFERENCES `guardian` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_service_requests_family` FOREIGN KEY (`family_member_id`) REFERENCES `guardian` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_service_requests_manager` FOREIGN KEY (`manager_id`) REFERENCES `managers` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_service_requests_watch` FOREIGN KEY (`smartwatch_id`) REFERENCES `smartwatches` (`id`) ON DELETE SET NULL,
   CONSTRAINT `chk_service_requests_status` CHECK ((`status` in (_utf8mb4'DRAFT_WAITING_FAMILY',_utf8mb4'FAMILY_APPROVED',_utf8mb4'FAMILY_REJECTED',_utf8mb4'ASSIGNED',_utf8mb4'IN_PROGRESS',_utf8mb4'COMPLETED',_utf8mb4'CANCELLED',_utf8mb4'NOT_PERFORMED')))

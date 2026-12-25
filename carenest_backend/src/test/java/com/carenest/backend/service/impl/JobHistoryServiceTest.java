@@ -58,14 +58,27 @@ class JobHistoryServiceTest {
     }
 
     @Test
-    void blocksCaregiverReviewsAndWatchHistory() {
+    void blocksCaregiverReviewsAndStaffHistory() {
         assertThatThrownBy(() -> service.reviews(actor("caregiver", UserRole.CAREGIVER), "caregiver", 0, 20))
                 .isInstanceOf(ForbiddenException.class);
         assertThatThrownBy(() -> service.reviews(actor("caregiver", UserRole.CAREGIVER), "other", 0, 20))
                 .isInstanceOf(ForbiddenException.class);
-        assertThatThrownBy(() -> service.history(actor("elder", UserRole.ELDER), 0, 20))
+        assertThatThrownBy(() -> service.history(actor("staff", UserRole.STAFF), 0, 20))
                 .isInstanceOf(ForbiddenException.class);
         verifyNoInteractions(requests, ratings);
+    }
+
+    @Test
+    void elderCanReadOwnJobHistory() {
+        var request = booking();
+        request.setId("elder-job");
+        when(requests.findElderJobHistory(eq("elder"), any(), any(), eq(PageRequest.of(0, 20))))
+                .thenReturn(new PageImpl<>(List.of(request)));
+        when(ratings.findAllById(List.of("elder-job"))).thenReturn(List.of());
+
+        var page = service.history(actor("elder", UserRole.ELDER), 0, 20);
+        assertThat(page.items()).hasSize(1);
+        assertThat(page.items().getFirst().id()).isEqualTo("elder-job");
     }
 
     @Test

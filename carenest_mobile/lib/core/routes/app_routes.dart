@@ -5,6 +5,7 @@ import 'package:carenest_mobile/features/profile/caregiver_profile_screen.dart';
 import 'package:carenest_mobile/core/network/carenest_session.dart';
 import 'package:carenest_mobile/features/auth/caregiver_profile_step_screen.dart';
 import 'package:carenest_mobile/features/auth/caregiver_register_screen.dart';
+import 'package:carenest_mobile/features/auth/elder_register_screen.dart';
 import 'package:carenest_mobile/features/auth/family_register_screen.dart';
 import 'package:carenest_mobile/features/auth/forgot_password_screen.dart';
 import 'package:carenest_mobile/features/auth/login_screen.dart';
@@ -32,6 +33,7 @@ abstract final class AppRoutes {
   static const String login = '/login';
   static const String registerRole = '/register-role';
   static const String registerFamily = '/register-family';
+  static const String registerElder = '/register-elder';
   static const String registerCaregiver = '/register-caregiver';
   static const String caregiverSubmitProfile = '/caregiver-submit-profile';
   static const String caregiverHome = '/caregiver-home';
@@ -83,6 +85,11 @@ abstract final class AppRoutes {
       case registerFamily:
         return MaterialPageRoute<void>(
           builder: (_) => const FamilyRegisterScreen(),
+          settings: settings,
+        );
+      case registerElder:
+        return MaterialPageRoute<void>(
+          builder: (_) => const ElderRegisterScreen(),
           settings: settings,
         );
       case registerCaregiver:

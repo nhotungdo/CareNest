@@ -500,9 +500,7 @@ function DeviceExcelImportModal({ elders, existingItems = [], onImported }) {
                   <td>{r.modelName || '—'}</td>
                   <td><b>{r.serialNumber || '—'}</b></td>
                   <td>
-                    <Badge tone={r.deviceType === 'CAMERA' ? 'teal' : 'blue'}>
-                      {r.deviceType === 'CAMERA' ? 'Camera AI' : 'Smartwatch AI'}
-                    </Badge>
+                    <Badge tone="blue">Smartwatch AI</Badge>
                   </td>
                   <td>
                     {r.matchedElder ? (
@@ -795,9 +793,7 @@ export default function AdminDeviceManagement({ tabBar = null }) {
                   </td>
                   <td>{item.modelName || '—'}</td>
                   <td>
-                    <Badge tone={item.deviceType === 'CAMERA' ? 'teal' : 'blue'}>
-                      {item.deviceType === 'CAMERA' ? 'Camera AI' : 'Smartwatch AI'}
-                    </Badge>
+                    <Badge tone="blue">Smartwatch AI</Badge>
                   </td>
                   <td>
                     <Badge
