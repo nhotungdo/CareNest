@@ -171,14 +171,20 @@ public class ServiceRequest {
                 && checkedOutAt != null && careReport != null && careReport.isObject();
     }
 
+    public boolean isDirectPayment() {
+        return paymentMethod == BookingPaymentMethod.PAY_LATER;
+    }
+
+    public boolean isPaymentReady() {
+        return paidAt != null || paymentMethod == BookingPaymentMethod.PAY_LATER;
+    }
+
     public String careStatusAt(LocalDateTime time) {
         if (status == ServiceRequestStatus.ASSIGNED && checkedInAt == null
                 && scheduledEnd != null && !scheduledEnd.isAfter(time)) {
             return ServiceRequestStatus.NOT_PERFORMED.name();
         }
-        if (status == ServiceRequestStatus.FAMILY_APPROVED
-                && (paidAt != null || paymentMethod == BookingPaymentMethod.PAY_LATER)
-                && caregiver == null
+        if (status == ServiceRequestStatus.FAMILY_APPROVED && isPaymentReady() && caregiver == null
                 && !requestedTime.isAfter(time)) {
             return "MATCHING_FAILED";
         }

@@ -45,7 +45,6 @@ public interface CareBookingService {
                     checkedOutAt, reviewable, careReport, careProgress, servicePoint, paymentMethod,
                     false, false, null, null);
         }
-
         public Booking(String id, long version, String serviceName, String elderName, String catalogServiceId,
                 LocalDateTime startsAt, LocalDateTime endsAt, String address, Long priceVnd, LocalDateTime paidAt,
                 boolean confirmed, boolean demoEnabled, Payment payment, ServiceOption service,

@@ -323,6 +323,8 @@ class _CaregiverWorkHomeState extends State<CaregiverWorkHome> {
         }
         final wallet = snapshot.requireData;
         final bool eligible = wallet['eligibleForJobs'] == true;
+        final int dailyLimit = (wallet['restrictedDailyJobLimit'] as num?)?.toInt() ?? 1;
+        final int todayCount = (wallet['todayAssignedJobsCount'] as num?)?.toInt() ?? 0;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -332,7 +334,9 @@ class _CaregiverWorkHomeState extends State<CaregiverWorkHome> {
                   child: Text('Ví CareNest', style: AppTextStyles.heading2),
                 ),
                 _WorkBadge(
-                  label: eligible ? 'Đang nhận đơn' : 'Cần nạp ký quỹ',
+                  label: eligible
+                      ? 'Đủ ví · Không giới hạn'
+                      : (dailyLimit <= 0 ? 'Cần nạp thêm ví' : 'Ít đơn ($todayCount/$dailyLimit đơn/ngày)'),
                   background: eligible ? const Color(0xFFDCFCE7) : const Color(0xFFFFEADC),
                   foreground: eligible ? const Color(0xFF166534) : const Color(0xFF9A3412),
                 ),

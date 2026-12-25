@@ -90,9 +90,7 @@ public class CareBookingServiceImpl implements CareBookingService {
         if (request.getStatus() != ServiceRequestStatus.IN_PROGRESS
                 && request.getStatus() != ServiceRequestStatus.NOT_PERFORMED) {
             requireApproved(request);
-        } else if (request.getStatus() == ServiceRequestStatus.IN_PROGRESS
-                && request.getPaidAt() == null
-                && request.getPaymentMethod() != BookingPaymentMethod.PAY_LATER) {
+        } else if (request.getStatus() == ServiceRequestStatus.IN_PROGRESS && !request.isPaymentReady()) {
             requireApproved(request);
         } else if (request.getStatus() == ServiceRequestStatus.NOT_PERFORMED && request.getMatchingFailedAt() == null) {
             requireApproved(request);
@@ -240,6 +238,15 @@ public class CareBookingServiceImpl implements CareBookingService {
         long price = input.priceVnd() > 0 ? input.priceVnd() : service.getPriceVnd();
         request.setScheduledEnd(input.startsAt().plusMinutes(duration));
         request.setBookedPriceVnd(price);
+        var resolvedMode = input.paymentMode() != null
+                ? input.paymentMode()
+                : (request.getPaymentMode() != null ? request.getPaymentMode() : ServiceRequest.PaymentMode.ONLINE);
+        request.setPaymentMode(resolvedMode);
+        if (walletService != null && price > 0) {
+            var split = walletService.calculateSplit(price);
+            request.setPlatformFeeVnd(split.platformFeeVnd());
+            request.setCaregiverPayoutVnd(split.caregiverNetVnd());
+        }
         var address = confirmationAddress(request, input);
         if (input.servicePoint() != null && !Objects.equals(address, input.address().strip())) {
             throw new ConflictException("Địa chỉ thực hiện đã thay đổi. Vui lòng tải lại và xác nhận vị trí.");
@@ -256,10 +263,12 @@ public class CareBookingServiceImpl implements CareBookingService {
                 ? input.paymentMethod()
                 : (request.getPaymentMethod() != null ? request.getPaymentMethod() : BookingPaymentMethod.PAY_NOW);
         request.setPaymentMethod(method);
+        if (method == BookingPaymentMethod.PAY_LATER) {
+            request.setWatchRejectionSeenAt(null);
+        }
         requests.saveAndFlush(request);
         careLocations.save(CareLocationStore.BOOKING, request.getId(), request.getServiceAddress(), point);
         if (method == BookingPaymentMethod.PAY_LATER) {
-            request.setWatchRejectionSeenAt(null);
             events.publishEvent(new ReadyForMatching(request.getId()));
             return view(request, null, time, actor, paymentDeviceId);
         }
@@ -316,6 +325,9 @@ public class CareBookingServiceImpl implements CareBookingService {
             String paymentDeviceId) {
         requireDemo();
         var request = lock(actor, id);
+        if (request.isDirectPayment()) {
+            throw new ConflictException("Đơn thanh toán trực tiếp cho Caregiver không cần quét QR online.");
+        }
         var attempt = payments.findByIdAndRequest_Id(attemptId, id).orElseThrow(ResourceNotFoundException::new);
         var time = now();
         var latest = latest(id);

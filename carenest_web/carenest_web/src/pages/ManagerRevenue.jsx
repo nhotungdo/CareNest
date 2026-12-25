@@ -23,9 +23,10 @@ function formatDateTime(iso) {
 
 const CATEGORY_LABELS = {
   DEVICE_PACKAGE: 'Gói thiết bị',
-  CARE_BOOKING: 'Đặt lịch chăm sóc',
+  CARE_BOOKING: 'Đặt lịch chăm sóc (Online)',
+  CARE_BOOKING_DIRECT: 'Thu trực tiếp (Trừ ví)',
   CARE_BOOKING_REFUND: 'Hoàn tiền đặt lịch',
-  CAREGIVER_TOPUP: 'Caregiver nạp ký quỹ',
+  CAREGIVER_TOPUP: 'Caregiver nạp ví',
   CAREGIVER_WITHDRAW: 'Caregiver rút ví',
   TRIAL_RETURN_REFUND: 'Hoàn trả & Khấu hao',
   MONTHLY_SUBSCRIPTION: 'Phí duy trì tháng',
@@ -39,6 +40,7 @@ const CAREGIVER_SIDE_CATEGORIES = new Set([
   'CAREGIVER_TOPUP',
   'CAREGIVER_WITHDRAW',
   'CARE_BOOKING',
+  'CARE_BOOKING_DIRECT',
   'BOOKING_PAYMENT',
   'CARE_BOOKING_REFUND',
 ]);
@@ -57,6 +59,9 @@ function CaregiverPolicyModal({ initialPolicy, onSaved, onClose }) {
   const [minWalletVnd, setMinWalletVnd] = useState(
     initialPolicy?.minWalletVnd ?? 100000
   );
+  const [restrictedDailyJobLimit, setRestrictedDailyJobLimit] = useState(
+    initialPolicy?.restrictedDailyJobLimit ?? 1
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -67,12 +72,17 @@ function CaregiverPolicyModal({ initialPolicy, onSaved, onClose }) {
     e.preventDefault();
     const pct = Number(commissionPercent);
     const minWallet = Number(minWalletVnd);
+    const dailyLimit = Number(restrictedDailyJobLimit);
     if (Number.isNaN(pct) || pct < 0 || pct > 50) {
       setError('Tỷ lệ hoa hồng phải từ 0% đến 50%.');
       return;
     }
     if (Number.isNaN(minWallet) || minWallet < 0) {
-      setError('Số dư ký quỹ tối thiểu không được âm.');
+      setError('Mức ví tối thiểu không được âm.');
+      return;
+    }
+    if (Number.isNaN(dailyLimit) || dailyLimit < 0 || dailyLimit > 20) {
+      setError('Giới hạn đơn/ngày khi ví thấp phải từ 0 đến 20.');
       return;
     }
     setSaving(true);
@@ -81,6 +91,7 @@ function CaregiverPolicyModal({ initialPolicy, onSaved, onClose }) {
       const updated = await carenestApi.updateCaregiverWalletPolicy({
         commissionPercent: Math.round(pct),
         minWalletVnd: Math.round(minWallet),
+        restrictedDailyJobLimit: Math.round(dailyLimit),
       });
       onSaved(updated);
     } catch (err) {
@@ -90,8 +101,8 @@ function CaregiverPolicyModal({ initialPolicy, onSaved, onClose }) {
   };
 
   return (
-    <form onSubmit={handleSubmit} className="stack">
-      <div className="grid-2 form">
+    <form onSubmit={handleSubmit} className="stack form">
+      <div className="grid-3">
         <label>
           Tỷ lệ hoa hồng hệ thống (%)
           <input
@@ -104,13 +115,24 @@ function CaregiverPolicyModal({ initialPolicy, onSaved, onClose }) {
           />
         </label>
         <label>
-          Ký quỹ tối thiểu nhận đơn (VNĐ)
+          Mức ví tối thiểu
           <input
             type="number"
             min={0}
             step={10000}
             value={minWalletVnd}
             onChange={(e) => setMinWalletVnd(e.target.value)}
+            required
+          />
+        </label>
+        <label>
+          Giới hạn đơn/ngày khi ví dưới mức tối thiểu
+          <input
+            type="number"
+            min={0}
+            max={20}
+            value={restrictedDailyJobLimit}
+            onChange={(e) => setRestrictedDailyJobLimit(e.target.value)}
             required
           />
         </label>
@@ -130,8 +152,16 @@ function CaregiverPolicyModal({ initialPolicy, onSaved, onClose }) {
           <b>{formatVnd(sampleNet)}</b>
         </div>
         <div className="row between" style={{ marginTop: 4 }}>
-          <span>Điều kiện Caregiver được nhận đơn</span>
-          <b>Ví ≥ {formatVnd(minWalletVnd)}</b>
+          <span>Khi ví ≥ {formatVnd(minWalletVnd)}</span>
+          <b>Nhận không giới hạn đơn/ngày</b>
+        </div>
+        <div className="row between">
+          <span>Khi ví &lt; {formatVnd(minWalletVnd)}</span>
+          <b>
+            {Number(restrictedDailyJobLimit) <= 0
+              ? 'Khóa nhận đơn mới'
+              : `Tối đa ${Math.round(Number(restrictedDailyJobLimit) || 0)} đơn/ngày`}
+          </b>
         </div>
       </div>
 
@@ -318,7 +348,7 @@ function CaregiverDetailContent({ item }) {
                 <div style={{ minWidth: 0 }}>
                   <div className="row tight" style={{ flexWrap: 'wrap' }}>
                     <b>{tx.transactionCode}</b>
-                    <Badge tone={tx.category === 'CARE_BOOKING' ? 'teal' : isOutflow ? 'orange' : 'green'}>
+                    <Badge tone={tx.category === 'CARE_BOOKING' ? 'teal' : tx.category === 'CARE_BOOKING_DIRECT' ? 'blue' : isOutflow ? 'orange' : 'green'}>
                       {CATEGORY_LABELS[tx.category] || tx.category}
                     </Badge>
                   </div>
@@ -333,7 +363,13 @@ function CaregiverDetailContent({ item }) {
                     <>
                       <div>Khách trả: <b>{formatVnd(tx.grossAmountVnd)}</b></div>
                       <small className="ok-text">Hệ thống: +{formatVnd(tx.platformFeeVnd)}</small>
-                      <small style={{ color: '#0369a1' }}>Caregiver: +{formatVnd(tx.caregiverNetVnd)}</small>
+                      <small style={{ color: '#0369a1' }}>Caregiver (cộng ví): +{formatVnd(tx.caregiverNetVnd)}</small>
+                    </>
+                  ) : tx.category === 'CARE_BOOKING_DIRECT' ? (
+                    <>
+                      <div>Thu trực tiếp: <b>{formatVnd(tx.grossAmountVnd)}</b></div>
+                      <small className="ok-text">Hệ thống: +{formatVnd(tx.platformFeeVnd)} (trừ ví)</small>
+                      <small style={{ color: '#0369a1' }}>Caregiver giữ: {formatVnd(tx.caregiverNetVnd)}</small>
                     </>
                   ) : (
                     <b style={{ color: isOutflow ? '#dc2626' : '#15803d' }}>
@@ -354,7 +390,7 @@ export default function ManagerRevenue() {
   const { match, notify, setModal } = useStore();
   const [summary, setSummary] = useState(null);
   const [caregivers, setCaregivers] = useState([]);
-  const [policy, setPolicy] = useState({ commissionPercent: 10, minWalletVnd: 100000 });
+  const [policy, setPolicy] = useState({ commissionPercent: 10, minWalletVnd: 100000, restrictedDailyJobLimit: 1 });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [directionFilter, setDirectionFilter] = useState('ALL');
@@ -368,7 +404,7 @@ export default function ManagerRevenue() {
       const [revData, cgData, policyData] = await Promise.all([
         carenestApi.getManagerRevenue(),
         carenestApi.getManagerCaregiverRevenue().catch(() => []),
-        carenestApi.getCaregiverWalletPolicy().catch(() => ({ commissionPercent: 10, minWalletVnd: 100000 })),
+        carenestApi.getCaregiverWalletPolicy().catch(() => ({ commissionPercent: 10, minWalletVnd: 100000, restrictedDailyJobLimit: 1 })),
       ]);
       setSummary(revData || null);
       setCaregivers(Array.isArray(cgData) ? cgData : []);
@@ -454,6 +490,7 @@ export default function ManagerRevenue() {
     setModal({
       title: 'Cấu hình % Hoa hồng & Ký quỹ Caregiver',
       className: 'modal-wide',
+      hideFooter: true,
       content: (
         <CaregiverPolicyModal
           initialPolicy={policy}
@@ -461,7 +498,7 @@ export default function ManagerRevenue() {
           onSaved={async (updated) => {
             setModal(null);
             if (updated) setPolicy(updated);
-            notify(`Đã cập nhật hoa hồng hệ thống ${updated?.commissionPercent ?? 10}% · Ký quỹ ${formatVnd(updated?.minWalletVnd ?? 100000)}.`);
+            notify(`Đã cập nhật hoa hồng ${updated?.commissionPercent ?? 10}% · Ví tối thiểu ${formatVnd(updated?.minWalletVnd ?? 100000)} · Ít đơn ${updated?.restrictedDailyJobLimit ?? 1}/ngày.`);
             await loadRevenue();
           }}
         />
@@ -502,7 +539,7 @@ export default function ManagerRevenue() {
         sub="Theo dõi 4 chỉ số tài chính tổng hợp, dòng tiền thiết bị (trái) và đối soát hoa hồng từng Caregiver (phải)"
       >
         <Button variant="outline" icon="tune" className="lg" onClick={openPolicyModal}>
-          Hoa hồng {policy?.commissionPercent ?? 10}% · Ký quỹ {formatVnd(policy?.minWalletVnd ?? 100000)}
+          Hoa hồng {policy?.commissionPercent ?? 10}% · Ví {formatVnd(policy?.minWalletVnd ?? 100000)} · Ít đơn {policy?.restrictedDailyJobLimit ?? 1}/ngày
         </Button>
       </PageHead>
 
@@ -692,7 +729,11 @@ export default function ManagerRevenue() {
                           <div className="row tight" style={{ flexWrap: 'wrap' }}>
                             <b>{cg.fullName}</b>
                             <Badge tone={cg.eligibleForJobs ? 'green' : 'orange'}>
-                              {cg.eligibleForJobs ? 'Đủ ký quỹ' : 'Khóa nhận đơn'}
+                              {cg.eligibleForJobs
+                                ? 'Đủ mức ví'
+                                : ((policy?.restrictedDailyJobLimit ?? 1) <= 0
+                                    ? 'Khóa nhận đơn'
+                                    : `Giới hạn ${policy?.restrictedDailyJobLimit ?? 1} đơn/ngày`)}
                             </Badge>
                           </div>
                           <small>{cg.phone} · {cg.completedJobsCount} đơn hoàn thành · Khách trả {formatVnd(cg.totalGrossVnd)}</small>

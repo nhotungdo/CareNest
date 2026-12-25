@@ -61,7 +61,7 @@ export const PageHead = ({ title, sub, children }) => (
   <div className="page-head">
     <div>
       <h1>{title}</h1>
-      <p>{sub}</p>
+      {sub && <p>{sub}</p>}
     </div>
     {children}
   </div>

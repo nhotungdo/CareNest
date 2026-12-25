@@ -108,8 +108,15 @@ class _CaregiverWalletScreenState extends State<CaregiverWalletScreen> {
       _showMessage('Số dư ví hiện tại đang là 0 ₫.');
       return;
     }
+    if (available <= 0) {
+      _showMessage(
+        'Số dư khả dụng là 0 ₫. Hệ thống giữ lại tối thiểu ${formatCaregiverVnd(minRequired)} trong ví để duy trì nhận đơn và trừ phí đơn trực tiếp.',
+        isError: true,
+      );
+      return;
+    }
 
-    final Map<String, dynamic>? payload = await showDialog<Map<String, dynamic>>(
+    final int? withdrawAmount = await showDialog<int>(
       context: context,
       builder: (ctx) => _WithdrawDialog(
         balance: balance,
@@ -117,16 +124,14 @@ class _CaregiverWalletScreenState extends State<CaregiverWalletScreen> {
         minRequired: minRequired,
       ),
     );
-    if (!mounted || payload == null) return;
+    if (!mounted || withdrawAmount == null || withdrawAmount <= 0) return;
 
     await _submitAction(
       () => widget.client.post(
         '${CaregiverWalletScreen.walletPath}/withdraw',
-        body: payload,
+        body: {'mode': 'AVAILABLE_ONLY', 'amountVnd': withdrawAmount},
       ),
-      successMessage: payload['mode'] == 'FULL_LOCK'
-          ? 'Đã rút toàn bộ ví. Hãy nạp lại ${formatCaregiverVnd(minRequired)} khi muốn nhận đơn trở lại.'
-          : 'Đã rút tiền thành công.',
+      successMessage: 'Đã rút ${formatCaregiverVnd(withdrawAmount)} thành công.',
     );
   }
 
@@ -173,6 +178,11 @@ class _CaregiverWalletScreenState extends State<CaregiverWalletScreen> {
   Widget build(BuildContext context) {
     final wallet = _wallet;
     final bool eligible = wallet?['eligibleForJobs'] == true;
+    final int balance = (wallet?['walletBalanceVnd'] as num?)?.round() ?? 0;
+    final int minRequired = (wallet?['minRequiredWalletVnd'] as num?)?.round() ?? 100000;
+    final int available = (wallet?['withdrawableAvailableVnd'] as num?)?.round() ?? 0;
+    final int dailyLimit = (wallet?['restrictedDailyJobLimit'] as num?)?.toInt() ?? 1;
+    final int todayCount = (wallet?['todayAssignedJobsCount'] as num?)?.toInt() ?? 0;
     final List<Map<String, dynamic>> txs = (wallet?['transactions'] as List? ?? const [])
         .whereType<Map<String, dynamic>>()
         .toList();
@@ -225,7 +235,11 @@ class _CaregiverWalletScreenState extends State<CaregiverWalletScreen> {
                                     borderRadius: BorderRadius.circular(20),
                                   ),
                                   child: Text(
-                                    eligible ? 'Đang mở nhận đơn' : 'Khóa nhận đơn',
+                                    eligible
+                                        ? 'Đủ ví · Không giới hạn'
+                                        : (dailyLimit <= 0
+                                            ? 'Cần nạp thêm ví'
+                                            : 'Ít đơn ($todayCount/$dailyLimit đơn/ngày)'),
                                     style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w700,
@@ -237,11 +251,21 @@ class _CaregiverWalletScreenState extends State<CaregiverWalletScreen> {
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              formatCaregiverVnd(wallet?['walletBalanceVnd']),
+                              formatCaregiverVnd(balance),
                               style: const TextStyle(
                                 fontSize: 28,
                                 fontWeight: FontWeight.w800,
                                 color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              eligible
+                                  ? 'Rút khả dụng tối đa: ${formatCaregiverVnd(available)} (giữ tối thiểu ${formatCaregiverVnd(minRequired)})'
+                                  : 'Ví dưới ${formatCaregiverVnd(minRequired)}: tối đa $dailyLimit đơn/ngày · Nạp thêm ${formatCaregiverVnd((minRequired - balance) > 0 ? (minRequired - balance) : 0)} để nhận không giới hạn',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.primaryLight,
                               ),
                             ),
                             const SizedBox(height: 14),
@@ -606,6 +630,7 @@ class _TopUpQrScreenState extends State<_TopUpQrScreen> {
   Widget _buildSuccessView() {
     final wallet = _updatedWallet!;
     final bool eligible = wallet['eligibleForJobs'] == true;
+    final int dailyLimit = (wallet['restrictedDailyJobLimit'] as num?)?.toInt() ?? 1;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -666,7 +691,9 @@ class _TopUpQrScreenState extends State<_TopUpQrScreen> {
               ),
               _DetailRow(
                 label: 'Trạng thái nhận đơn',
-                value: eligible ? 'Đang mở nhận đơn' : 'Khóa nhận đơn',
+                value: eligible
+                    ? 'Đủ ví · Không giới hạn đơn'
+                    : (dailyLimit <= 0 ? 'Cần nạp thêm ví' : 'Giới hạn $dailyLimit đơn/ngày'),
               ),
             ],
           ),
@@ -746,10 +773,10 @@ class _WithdrawDialog extends StatefulWidget {
 }
 
 class _WithdrawDialogState extends State<_WithdrawDialog> {
-  late String _mode = widget.available > 0 ? 'AVAILABLE_ONLY' : 'FULL_LOCK';
   late final TextEditingController _controller = TextEditingController(
-    text: widget.available > 0 ? '${widget.available}' : '${widget.balance}',
+    text: '${widget.available}',
   );
+  String? _errorText;
 
   @override
   void dispose() {
@@ -757,94 +784,49 @@ class _WithdrawDialogState extends State<_WithdrawDialog> {
     super.dispose();
   }
 
-  Widget _modeOption({
-    required String value,
-    required bool enabled,
-    required String title,
-    required String subtitle,
-    required VoidCallback onSelect,
-  }) {
-    final bool selected = _mode == value;
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: enabled ? onSelect : null,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(
-              selected ? Icons.radio_button_checked : Icons.radio_button_off,
-              color: !enabled
-                  ? AppColors.cardBorder
-                  : selected
-                      ? AppColors.primary
-                      : AppColors.textSecondary,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: AppTextStyles.fieldLabel.copyWith(
-                      color: enabled ? AppColors.textPrimary : AppColors.hint,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(subtitle, style: AppTextStyles.caption),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+  void _submit() {
+    final amount = int.tryParse(_controller.text.replaceAll(RegExp(r'\D'), ''));
+    if (amount == null || amount <= 0 || amount > widget.available) {
+      setState(() {
+        _errorText =
+            'Nhập số tiền từ 1 ₫ đến ${formatCaregiverVnd(widget.available)}.';
+      });
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    Navigator.of(context).pop(amount);
   }
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Rút tiền từ ví (Demo)'),
+      title: const Text('Rút tiền từ ví'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _modeOption(
-              value: 'AVAILABLE_ONLY',
-              enabled: widget.available > 0,
-              title: 'Rút phần khả dụng',
-              subtitle:
-                  'Tối đa ${formatCaregiverVnd(widget.available)} (giữ lại ${formatCaregiverVnd(widget.minRequired)} để tiếp tục nhận đơn)',
-              onSelect: () => setState(() {
-                _mode = 'AVAILABLE_ONLY';
-                _controller.text = '${widget.available}';
-              }),
+            Text(
+              'Số dư hiện tại: ${formatCaregiverVnd(widget.balance)}\n'
+              'Giữ lại tối thiểu: ${formatCaregiverVnd(widget.minRequired)}\n'
+              'Có thể rút tối đa: ${formatCaregiverVnd(widget.available)}',
+              style: AppTextStyles.caption,
             ),
-            _modeOption(
-              value: 'FULL_LOCK',
-              enabled: true,
-              title: 'Rút toàn bộ ví & Khóa nhận đơn',
-              subtitle:
-                  'Rút hết ${formatCaregiverVnd(widget.balance)}. Bạn sẽ không nhận được đơn mới cho tới khi nạp lại tối thiểu ${formatCaregiverVnd(widget.minRequired)}.',
-              onSelect: () => setState(() {
-                _mode = 'FULL_LOCK';
-                _controller.text = '${widget.balance}';
-              }),
-            ),
-            if (_mode == 'AVAILABLE_ONLY') ...[
-              const SizedBox(height: 8),
-              TextField(
-                controller: _controller,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Số tiền muốn rút (VNĐ)',
-                  border: OutlineInputBorder(),
-                ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _controller,
+              keyboardType: TextInputType.number,
+              onChanged: (_) {
+                if (_errorText != null) {
+                  setState(() => _errorText = null);
+                }
+              },
+              decoration: InputDecoration(
+                labelText: 'Số tiền muốn rút (VNĐ)',
+                errorText: _errorText,
+                border: const OutlineInputBorder(),
               ),
-            ],
+            ),
           ],
         ),
       ),
@@ -857,18 +839,8 @@ class _WithdrawDialogState extends State<_WithdrawDialog> {
           child: const Text('Hủy'),
         ),
         FilledButton(
-          style: FilledButton.styleFrom(
-            backgroundColor: _mode == 'FULL_LOCK' ? AppColors.danger : AppColors.primary,
-          ),
-          onPressed: () {
-            FocusScope.of(context).unfocus();
-            final amount = int.tryParse(_controller.text.replaceAll(RegExp(r'\D'), ''));
-            Navigator.of(context).pop({
-              'mode': _mode,
-              if (_mode == 'AVAILABLE_ONLY') 'amountVnd': amount ?? widget.available,
-            });
-          },
-          child: Text(_mode == 'FULL_LOCK' ? 'Rút hết & Khóa' : 'Xác nhận rút'),
+          onPressed: _submit,
+          child: const Text('Xác nhận rút'),
         ),
       ],
     );

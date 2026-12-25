@@ -4,12 +4,12 @@ import { Badge, Icon, PageHead } from '../components/ui.jsx';
 import { carenestApi } from '../data/api.js';
 import { useDeviceScope } from '../data/useDeviceScope.js';
 
-function toLocalIso(date) {
+export function toLocalIso(date) {
   const pad = (n) => String(n).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
-function formatDateTime(iso) {
+export function formatDateTime(iso) {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return String(iso);
@@ -27,7 +27,7 @@ function formatDateOnly(date) {
   return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`;
 }
 
-function buildAverageBuckets(records, range, hrLow, hrHigh, spo2Min) {
+export function buildAverageBuckets(records, range, hrLow, hrHigh, spo2Min) {
   const groups = new Map();
   const pad = (n) => String(n).padStart(2, '0');
 
@@ -90,7 +90,7 @@ function buildAverageBuckets(records, range, hrLow, hrHigh, spo2Min) {
     });
 }
 
-function SingleVitalChart({ title, unit, points, valueKey, minScale, maxScale, ticks, color, warnCheck, thresholdLow, thresholdHigh, compact = false }) {
+export function SingleVitalChart({ title, unit, points, valueKey, minScale, maxScale, ticks, color, warnCheck, thresholdLow, thresholdHigh, compact = false }) {
   const ordered = useMemo(() => [...points].reverse(), [points]);
   const width = compact ? 430 : 480;
   const height = compact ? 78 : 105;
@@ -189,7 +189,7 @@ function SingleVitalChart({ title, unit, points, valueKey, minScale, maxScale, t
   );
 }
 
-function VitalTrendSvg({ points, hrLow, hrHigh, spo2Min, compact = false }) {
+export function VitalTrendSvg({ points, hrLow, hrHigh, spo2Min, compact = false }) {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: compact ? 6 : 10 }}>
       <SingleVitalChart

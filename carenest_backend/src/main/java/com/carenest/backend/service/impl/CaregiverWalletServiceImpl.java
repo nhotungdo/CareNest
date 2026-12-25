@@ -35,8 +35,13 @@ import org.springframework.transaction.annotation.Transactional;
 public class CaregiverWalletServiceImpl implements CaregiverWalletService {
     public static final int DEFAULT_COMMISSION_PERCENT = 10;
     public static final long DEFAULT_MIN_WALLET_VND = 100_000L;
+    public static final int DEFAULT_RESTRICTED_DAILY_JOB_LIMIT = 1;
     private static final String POLICY_GROUP = "CAREGIVER_WALLET_POLICY";
     private static final String POLICY_KEY = "DEFAULT";
+    private static final List<ServiceRequestStatus> DAILY_JOB_STATUSES = List.of(
+            ServiceRequestStatus.ASSIGNED,
+            ServiceRequestStatus.IN_PROGRESS,
+            ServiceRequestStatus.COMPLETED);
 
     private final JdbcTemplate jdbc;
     private final CaregiverRepository caregivers;
@@ -45,9 +50,9 @@ public class CaregiverWalletServiceImpl implements CaregiverWalletService {
     private void ensureDefaultPolicyRow() {
         jdbc.update("""
                 INSERT INTO system_configs (id, config_group, config_key, payload_json, is_active)
-                VALUES (UUID(), ?, ?, JSON_OBJECT('commissionPercent', ?, 'minWalletVnd', ?), TRUE)
+                VALUES (UUID(), ?, ?, JSON_OBJECT('commissionPercent', ?, 'minWalletVnd', ?, 'restrictedDailyJobLimit', ?), TRUE)
                 ON DUPLICATE KEY UPDATE config_key = config_key
-                """, POLICY_GROUP, POLICY_KEY, DEFAULT_COMMISSION_PERCENT, DEFAULT_MIN_WALLET_VND);
+                """, POLICY_GROUP, POLICY_KEY, DEFAULT_COMMISSION_PERCENT, DEFAULT_MIN_WALLET_VND, DEFAULT_RESTRICTED_DAILY_JOB_LIMIT);
     }
 
     @Override
@@ -56,6 +61,7 @@ public class CaregiverWalletServiceImpl implements CaregiverWalletService {
         List<CaregiverPolicyConfig> rows = jdbc.query("""
                 SELECT COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.commissionPercent')) AS SIGNED), 10) AS commission_pct,
                        COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.minWalletVnd')) AS SIGNED), 100000) AS min_wallet,
+                       COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.restrictedDailyJobLimit')) AS SIGNED), 1) AS daily_limit,
                        updated_at
                 FROM system_configs
                 WHERE config_group = ? AND config_key = ?
@@ -64,12 +70,13 @@ public class CaregiverWalletServiceImpl implements CaregiverWalletService {
             return new CaregiverPolicyConfig(
                     Math.max(0, Math.min(50, rs.getInt("commission_pct"))),
                     Math.max(0L, rs.getLong("min_wallet")),
+                    Math.max(0, Math.min(20, rs.getInt("daily_limit"))),
                     ts == null ? null : ts.toLocalDateTime());
         }, POLICY_GROUP, POLICY_KEY);
         if (!rows.isEmpty()) {
             return rows.getFirst();
         }
-        return new CaregiverPolicyConfig(DEFAULT_COMMISSION_PERCENT, DEFAULT_MIN_WALLET_VND, null);
+        return new CaregiverPolicyConfig(DEFAULT_COMMISSION_PERCENT, DEFAULT_MIN_WALLET_VND, DEFAULT_RESTRICTED_DAILY_JOB_LIMIT, null);
     }
 
     @Override
@@ -86,18 +93,24 @@ public class CaregiverWalletServiceImpl implements CaregiverWalletService {
         long minWallet = request != null && request.minWalletVnd() != null
                 ? request.minWalletVnd()
                 : current.minWalletVnd();
+        int dailyLimit = request != null && request.restrictedDailyJobLimit() != null
+                ? request.restrictedDailyJobLimit()
+                : current.restrictedDailyJobLimit();
         if (pct < 0 || pct > 50) {
             throw new BadRequestException("Tỷ lệ hoa hồng hệ thống phải nằm trong khoảng 0% - 50%.");
         }
         if (minWallet < 0) {
             throw new BadRequestException("Mức ký quỹ tối thiểu không được âm.");
         }
+        if (dailyLimit < 0 || dailyLimit > 20) {
+            throw new BadRequestException("Giới hạn đơn/ngày khi ví dưới mức tối thiểu phải từ 0 đến 20.");
+        }
         jdbc.update("""
                 UPDATE system_configs
-                SET payload_json = JSON_OBJECT('commissionPercent', ?, 'minWalletVnd', ?),
+                SET payload_json = JSON_OBJECT('commissionPercent', ?, 'minWalletVnd', ?, 'restrictedDailyJobLimit', ?),
                     updated_at = CURRENT_TIMESTAMP
                 WHERE config_group = ? AND config_key = ?
-                """, pct, minWallet, POLICY_GROUP, POLICY_KEY);
+                """, pct, minWallet, dailyLimit, POLICY_GROUP, POLICY_KEY);
         return getPolicy();
     }
 
@@ -130,11 +143,6 @@ public class CaregiverWalletServiceImpl implements CaregiverWalletService {
         }
         long current = safeWallet(cg);
         long updated = current + amount;
-        if (policy.minWalletVnd() > 0 && updated < policy.minWalletVnd()) {
-            throw new BadRequestException(String.format(
-                    "Sau khi nạp, số dư ví phải đạt tối thiểu %,dđ để mở nhận đơn.",
-                    policy.minWalletVnd()).replace(',', '.'));
-        }
         cg.setWalletBalanceVnd(updated);
         caregivers.save(cg);
 
@@ -174,39 +182,26 @@ public class CaregiverWalletServiceImpl implements CaregiverWalletService {
                 ? request.mode()
                 : WithdrawMode.AVAILABLE_ONLY;
 
-        long withdrawAmount;
-        String title;
-        String note;
         if (mode == WithdrawMode.FULL_LOCK) {
-            boolean hasActiveJob = requests.existsByCaregiver_IdAndStatus(cg.getId(), ServiceRequestStatus.IN_PROGRESS)
-                    || !requests.findByCaregiver_IdAndStatusIn(
-                            cg.getId(),
-                            List.of(ServiceRequestStatus.ASSIGNED, ServiceRequestStatus.IN_PROGRESS),
-                            org.springframework.data.domain.Pageable.unpaged()).isEmpty();
-            if (hasActiveJob) {
-                throw new ConflictException("Bạn đang có ca chăm sóc đã nhận hoặc đang thực hiện, chưa thể rút toàn bộ ví.");
-            }
-            withdrawAmount = balance;
-            cg.setWalletBalanceVnd(0L);
-            title = "Rút toàn bộ ví Caregiver (Khóa nhận đơn)";
-            note = "Rút hết số dư kể cả tiền ký quỹ · Tự khóa quyền nhận đơn mới cho tới khi nạp lại";
-        } else {
-            long available = Math.max(0L, balance - policy.minWalletVnd());
-            if (available <= 0) {
-                throw new ConflictException(String.format(
-                        "Số dư khả dụng là 0đ (hệ thống giữ tối thiểu %,dđ để duy trì nhận đơn). Nếu muốn rút toàn bộ, chọn 'Rút hết & khóa nhận đơn'.",
-                        policy.minWalletVnd()).replace(',', '.'));
-            }
-            withdrawAmount = request != null && request.amountVnd() != null ? request.amountVnd() : available;
-            if (withdrawAmount <= 0 || withdrawAmount > available) {
-                throw new BadRequestException(String.format(
-                        "Số tiền rút phải từ 1đ đến %,dđ (cần giữ lại tối thiểu %,dđ).",
-                        available, policy.minWalletVnd()).replace(',', '.'));
-            }
-            cg.setWalletBalanceVnd(balance - withdrawAmount);
-            title = "Rút thu nhập khả dụng Caregiver";
-            note = "Đã giữ lại tối thiểu " + policy.minWalletVnd() + "đ trong ví nhận đơn";
+            throw new ConflictException(String.format(
+                    "Cần giữ tối thiểu %,dđ trong ví để duy trì nhận đơn và trừ hoa hồng đơn trực tiếp. Bạn chỉ có thể rút phần tiền dư vượt mức này.",
+                    policy.minWalletVnd()).replace(',', '.'));
         }
+        long available = Math.max(0L, balance - policy.minWalletVnd());
+        if (available <= 0) {
+            throw new ConflictException(String.format(
+                    "Số dư khả dụng là 0đ (hệ thống giữ lại tối thiểu %,dđ trong ví để duy trì nhận đơn và trừ phí đơn trực tiếp).",
+                    policy.minWalletVnd()).replace(',', '.'));
+        }
+        long withdrawAmount = request != null && request.amountVnd() != null ? request.amountVnd() : available;
+        if (withdrawAmount <= 0 || withdrawAmount > available) {
+            throw new BadRequestException(String.format(
+                    "Số tiền rút phải từ 1đ đến %,dđ (cần giữ lại tối thiểu %,dđ).",
+                    available, policy.minWalletVnd()).replace(',', '.'));
+        }
+        cg.setWalletBalanceVnd(balance - withdrawAmount);
+        String title = "Rút thu nhập khả dụng Caregiver";
+        String note = "Đã giữ lại tối thiểu " + policy.minWalletVnd() + "đ trong ví";
         caregivers.save(cg);
 
         String txCode = "RUT-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
@@ -354,10 +349,50 @@ public class CaregiverWalletServiceImpl implements CaregiverWalletService {
 
         // Khóa dòng Caregiver (PESSIMISTIC_WRITE) để tránh race condition với withdraw/topUp đồng thời
         Caregiver locked = caregivers.findForUpdate(caregiver.getId()).orElse(caregiver);
-        locked.setWalletBalanceVnd(safeWallet(locked) + payout);
+        boolean isDirect = request.isDirectPayment();
+        long currentBalance = safeWallet(locked);
+        if (isDirect) {
+            locked.setWalletBalanceVnd(Math.max(0L, currentBalance - fee));
+        } else {
+            locked.setWalletBalanceVnd(currentBalance + payout);
+        }
         caregivers.save(locked);
         caregiver.setWalletBalanceVnd(locked.getWalletBalanceVnd());
         request.setPayoutSettledAt(time);
+
+        if (isDirect) {
+            String txCode = "TT-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+            String familyId = request.getFamilyMember() != null ? request.getFamilyMember().getId() : null;
+            String elderId = request.getElder() != null ? request.getElder().getId() : null;
+            String elderName = request.getElder() != null ? request.getElder().getFullName() : null;
+            int pct = gross > 0 ? (int) Math.round((fee * 100.0) / gross) : DEFAULT_COMMISSION_PERCENT;
+            jdbc.update("""
+                    INSERT INTO financial_transactions (
+                        id, transaction_code, family_member_id, elder_id, elder_name,
+                        caregiver_id, caregiver_name, service_request_id,
+                        category, direction, title,
+                        gross_amount_vnd, depreciation_amount_vnd, damage_deduction_vnd,
+                        accessory_deduction_vnd, upgrade_fund_vnd, platform_fee_vnd, caregiver_net_vnd, net_amount_vnd,
+                        condition_grade, missing_accessories, status, payment_method, note, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'CARE_BOOKING_DIRECT', 'COMMISSION', ?, ?, 0, 0, 0, 0, ?, ?, ?, 'A', 0, 'COMPLETED', 'DIRECT_CAREGIVER', ?, ?)
+                    """,
+                    UUID.randomUUID().toString(),
+                    txCode,
+                    familyId,
+                    elderId,
+                    elderName,
+                    caregiver.getId(),
+                    caregiver.getFullName(),
+                    request.getId(),
+                    "Thu trực tiếp: " + request.getServiceName(),
+                    gross,
+                    fee,
+                    payout,
+                    fee,
+                    String.format("Khách trả trực tiếp %dđ · Trừ ví %d%% (-%dđ)", gross, pct, fee),
+                    Timestamp.valueOf(time != null ? time : LocalDateTime.now()));
+            return payout;
+        }
 
         int updatedRows = jdbc.update("""
                 UPDATE financial_transactions
@@ -548,7 +583,7 @@ public class CaregiverWalletServiceImpl implements CaregiverWalletService {
             for (CaregiverRevenueOrderItem item : list) {
                 if (!"COMPLETED".equals(item.status())) continue;
                 switch (item.category()) {
-                    case "CARE_BOOKING" -> {
+                    case "CARE_BOOKING", "CARE_BOOKING_DIRECT" -> {
                         completedJobs++;
                         totalGross += item.grossAmountVnd();
                         totalFee += item.platformFeeVnd();
@@ -587,13 +622,18 @@ public class CaregiverWalletServiceImpl implements CaregiverWalletService {
                 SELECT id, transaction_code, category,
                        CASE
                            WHEN category = 'CARE_BOOKING' AND payment_method = 'PAY_LATER_CAREGIVER' THEN 'OUTFLOW'
+                           WHEN category = 'CARE_BOOKING_DIRECT' THEN 'OUTFLOW'
                            ELSE direction
                        END AS effective_direction,
-                       title,
+                       CASE
+                           WHEN category = 'CARE_BOOKING_DIRECT' THEN CONCAT('Trừ hoa hồng: ', REPLACE(title, 'Thu trực tiếp: ', ''))
+                           ELSE title
+                       END AS effective_title,
                        gross_amount_vnd, COALESCE(platform_fee_vnd, 0) AS platform_fee_vnd,
                        CASE
                            WHEN category = 'CARE_BOOKING' AND payment_method = 'PAY_LATER_CAREGIVER' THEN COALESCE(platform_fee_vnd, 0)
                            WHEN category = 'CARE_BOOKING' THEN COALESCE(caregiver_net_vnd, 0)
+                           WHEN category = 'CARE_BOOKING_DIRECT' THEN COALESCE(platform_fee_vnd, 0)
                            ELSE net_amount_vnd
                        END AS effective_net_vnd,
                        status, payment_method, note, created_at
@@ -608,7 +648,7 @@ public class CaregiverWalletServiceImpl implements CaregiverWalletService {
                     rs.getString("transaction_code"),
                     rs.getString("category"),
                     rs.getString("effective_direction"),
-                    rs.getString("title"),
+                    rs.getString("effective_title"),
                     rs.getLong("gross_amount_vnd"),
                     rs.getLong("platform_fee_vnd"),
                     rs.getLong("effective_net_vnd"),
@@ -630,6 +670,9 @@ public class CaregiverWalletServiceImpl implements CaregiverWalletService {
                 } else {
                     totalEarned += tx.netAmountVnd();
                 }
+            } else if ("CARE_BOOKING_DIRECT".equals(tx.category())) {
+                completedJobs++;
+                totalEarned += Math.max(0L, tx.grossAmountVnd() - tx.platformFeeVnd());
             } else if ("CAREGIVER_WITHDRAW".equals(tx.category())) {
                 totalWithdrawn += tx.netAmountVnd();
             }
@@ -639,6 +682,9 @@ public class CaregiverWalletServiceImpl implements CaregiverWalletService {
         boolean eligible = cg.getAccountStatus() == AccountStatus.ACTIVE
                 && cg.getRecruitmentStatus() == RecruitmentStatus.APPROVED
                 && balance >= policy.minWalletVnd();
+        var today = LocalDateTime.now(CaregiverSchedule.WORK_ZONE).toLocalDate();
+        int todayCount = (int) requests.countCaregiverDailyJobs(
+                cg.getId(), DAILY_JOB_STATUSES, today.atStartOfDay(), today.plusDays(1).atStartOfDay());
 
         return new CaregiverWalletResponse(
                 cg.getId(),
@@ -648,6 +694,8 @@ public class CaregiverWalletServiceImpl implements CaregiverWalletService {
                 available,
                 eligible,
                 policy.commissionPercent(),
+                policy.restrictedDailyJobLimit(),
+                todayCount,
                 completedJobs,
                 totalEarned,
                 totalWithdrawn,

@@ -162,8 +162,7 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
                 Pageable.unpaged(org.springframework.data.domain.Sort.by("requestedTime", "id")))
                 .stream()
                 .filter(request -> (request.getStatus() != ServiceRequestStatus.COMPLETED
-                        && (request.getPaidAt() != null
-                                || request.getPaymentMethod() == BookingPaymentMethod.PAY_LATER))
+                        && request.isPaymentReady())
                         || (request.getStatus() == ServiceRequestStatus.COMPLETED
                                 && request.getPaymentMethod() == BookingPaymentMethod.PAY_LATER
                                 && request.getPayoutSettledAt() == null))
@@ -261,11 +260,23 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
             fail(request, time);
         } else if (!time.isBefore(offer.getExpiresAt())) {
             process(request, time);
-        } else if (accept && ready(request) && !hasRequiredWalletBalance(caregiver, request)) {
-            long minWallet = Math.max(requiredMinWalletVnd(), requiredPayLaterCommission(request));
+        } else if (accept && ready(request) && request.isDirectPayment()
+                && safeWalletBalance(caregiver) < estimatePlatformFee(request)) {
+            long requiredFee = estimatePlatformFee(request);
             throw new ConflictException(String.format(
-                    "Ví ký quỹ của bạn đang dưới mức tối thiểu %,dđ. Vui lòng nạp thêm để nhận đơn.",
-                    minWallet).replace(',', '.'));
+                    "Đơn thanh toán trực tiếp cần ví có tối thiểu %,dđ để khấu trừ hoa hồng sau khi hoàn thành ca.",
+                    requiredFee).replace(',', '.'));
+        } else if (accept && ready(request) && !hasRequiredWalletBalance(caregiver) && !withinRestrictedDailyCap(caregiver, request)) {
+            long minWallet = requiredMinWalletVnd();
+            int dailyLimit = restrictedDailyJobLimit();
+            if (dailyLimit <= 0) {
+                throw new ConflictException(String.format(
+                        "Ví của bạn đang dưới mức tối thiểu %,dđ. Vui lòng nạp thêm để nhận đơn.",
+                        minWallet).replace(',', '.'));
+            }
+            throw new ConflictException(String.format(
+                    "Ví dưới mức tối thiểu %,dđ chỉ được nhận tối đa %d đơn/ngày. Hãy nạp thêm vào ví để nhận không giới hạn.",
+                    minWallet, dailyLimit).replace(',', '.'));
         } else if (accept && ready(request) && eligible(caregiver, request)) {
             complete(offer, State.ACCEPTED, time);
             closePending(request, State.UNAVAILABLE, time);
@@ -411,7 +422,7 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
         request.setMatchingFailedAt(time);
         request.setMatchingNextAt(null);
         request.setWatchRejectionSeenAt(null);
-        if (walletService != null && request.getPaidAt() != null) {
+        if (walletService != null && request.getPaidAt() != null && !request.isDirectPayment()) {
             walletService.recordBookingRefund(request, time, "Hoàn 100% do quá hạn tìm Caregiver");
         }
     }
@@ -498,7 +509,7 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
     private boolean eligible(Caregiver caregiver, ServiceRequest request) {
         return caregiver.getAccountStatus() == AccountStatus.ACTIVE
                 && caregiver.getRecruitmentStatus() == RecruitmentStatus.APPROVED
-                && hasRequiredWalletBalance(caregiver, request)
+                && walletEligibleForOffer(caregiver, request)
                 && schedule.available(caregiver.getId(), request.getRequestedTime(), request.getScheduledEnd());
     }
 
@@ -506,35 +517,72 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
         return walletService != null ? walletService.getPolicy().minWalletVnd() : 0L;
     }
 
-    private long requiredPayLaterCommission(ServiceRequest request) {
-        if (request == null || request.getPaymentMethod() != BookingPaymentMethod.PAY_LATER
-                || request.getBookedPriceVnd() == null || request.getBookedPriceVnd() <= 0) {
-            return 0L;
-        }
-        if (request.getPlatformFeeVnd() != null) {
-            return Math.max(0L, request.getPlatformFeeVnd());
-        }
-        if (walletService != null) {
-            return walletService.calculateSplit(request.getBookedPriceVnd()).platformFeeVnd();
-        }
-        return Math.round(request.getBookedPriceVnd() * 0.10);
+    private int restrictedDailyJobLimit() {
+        return walletService != null ? walletService.getPolicy().restrictedDailyJobLimit() : 1;
     }
 
-    private boolean hasRequiredWalletBalance(Caregiver caregiver, ServiceRequest request) {
-        long minRequired = Math.max(requiredMinWalletVnd(), requiredPayLaterCommission(request));
-        if (minRequired <= 0) {
+    private long safeWalletBalance(Caregiver caregiver) {
+        return caregiver == null || caregiver.getWalletBalanceVnd() == null
+                ? 0L
+                : Math.max(0L, caregiver.getWalletBalanceVnd());
+    }
+
+    private long estimatePlatformFee(ServiceRequest request) {
+        if (request == null) {
+            return 0L;
+        }
+        if (request.getPlatformFeeVnd() != null && request.getPlatformFeeVnd() >= 0) {
+            return request.getPlatformFeeVnd();
+        }
+        long price = request.getBookedPriceVnd() == null ? 0L : Math.max(0L, request.getBookedPriceVnd());
+        if (price <= 0) {
+            return 0L;
+        }
+        if (walletService != null) {
+            return walletService.calculateSplit(price).platformFeeVnd();
+        }
+        return Math.round(price * 0.10);
+    }
+
+    private boolean hasRequiredWalletBalance(Caregiver caregiver) {
+        long minWallet = requiredMinWalletVnd();
+        if (minWallet <= 0) {
             return true;
         }
-        long balance = caregiver.getWalletBalanceVnd() == null ? 0L : caregiver.getWalletBalanceVnd();
-        return balance >= minRequired;
+        return safeWalletBalance(caregiver) >= minWallet;
+    }
+
+    private boolean withinRestrictedDailyCap(Caregiver caregiver, ServiceRequest request) {
+        int limit = restrictedDailyJobLimit();
+        if (limit <= 0) {
+            return false;
+        }
+        if (request == null || request.getRequestedTime() == null) {
+            return true;
+        }
+        var day = request.getRequestedTime().toLocalDate();
+        long count = requests.countCaregiverDailyJobs(
+                caregiver.getId(),
+                List.of(ServiceRequestStatus.ASSIGNED, ServiceRequestStatus.IN_PROGRESS, ServiceRequestStatus.COMPLETED),
+                day.atStartOfDay(),
+                day.plusDays(1).atStartOfDay());
+        return count < limit;
+    }
+
+    private boolean walletEligibleForOffer(Caregiver caregiver, ServiceRequest request) {
+        if (request != null && request.isDirectPayment()
+                && safeWalletBalance(caregiver) < estimatePlatformFee(request)) {
+            return false;
+        }
+        return hasRequiredWalletBalance(caregiver) || withinRestrictedDailyCap(caregiver, request);
+    }
     }
 
     private boolean ready(ServiceRequest request) {
         return request.getStatus() == ServiceRequestStatus.FAMILY_APPROVED && request.getCaregiver() == null
                 && request.getManager() != null && request.getElder().getManagedByManager() != null
                 && request.getManager().getId().equals(request.getElder().getManagedByManager().getId())
-                && (request.getPaidAt() != null || request.getPaymentMethod() == BookingPaymentMethod.PAY_LATER)
-                && request.getCatalogService() != null
+                && request.isPaymentReady() && request.getCatalogService() != null
                 && request.getBookedPriceVnd() != null && request.getBookedPriceVnd() >= 0
                 && request.getScheduledEnd() != null
                 && request.getScheduledEnd().isAfter(request.getRequestedTime());

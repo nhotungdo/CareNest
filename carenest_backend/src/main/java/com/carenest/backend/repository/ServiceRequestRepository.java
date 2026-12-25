@@ -236,21 +236,8 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, 
             @Param("terminal") Collection<ServiceRequestStatus> terminal,
             @Param("now") LocalDateTime now, Pageable page);
 
-    String ELDER_REQUESTS = """
-            select r from ServiceRequest r
-            where r.elder.id = :elderId
-              and (r.status <> DRAFT_WAITING_FAMILY or
-                   (r.scheduledEnd is null and r.catalogService is null) or
-            """ + DRAFT_END + " > :now)";
-
     @Query(ELDER_REQUESTS)
     Page<ServiceRequest> findByElderNonExpired(@Param("elderId") String elderId, @Param("now") LocalDateTime now, Pageable page);
-
-    @Query(ELDER_REQUESTS + " " + """
-            order by case when r.status = DRAFT_WAITING_FAMILY then 0 else 1 end,
-                     r.requestedTime asc
-            """)
-    Page<ServiceRequest> findForElderReview(@Param("elderId") String elderId, @Param("now") LocalDateTime now, Pageable page);
 
     @Query("""
             select r from ServiceRequest r
@@ -268,6 +255,19 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, 
               and r.requestedTime <= :matchingCutoff
             """)
     List<ServiceRequest> findOverdueUnpaidApproved(@Param("matchingCutoff") LocalDateTime matchingCutoff, Pageable page);
+
+    @Query("""
+            select count(r) from ServiceRequest r
+            where r.caregiver.id = :caregiverId
+              and r.status in :statuses
+              and r.requestedTime >= :dayStart
+              and r.requestedTime < :dayEnd
+            """)
+    long countCaregiverDailyJobs(
+            @Param("caregiverId") String caregiverId,
+            @Param("statuses") Collection<ServiceRequestStatus> statuses,
+            @Param("dayStart") LocalDateTime dayStart,
+            @Param("dayEnd") LocalDateTime dayEnd);
 
     @Modifying
     @Query("delete from ServiceRequest r where r.status = DRAFT_WAITING_FAMILY and "

@@ -38,6 +38,7 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
   List<Map<String, dynamic>> _elders = [];
   DateTime? _starts;
   DateTime? _ends;
+  String _paymentMode = 'PAY_NOW';
   bool _busy = false;
   String? _error;
 
@@ -97,6 +98,10 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
       _ends = DateTime.tryParse(booking['endsAt']?.toString() ?? '');
       _address.text = booking['address']?.toString() ?? '';
       _servicePoint = carePointFromJson(booking['servicePoint']);
+      final mode = booking['paymentMethod']?.toString();
+      if (mode == 'PAY_NOW' || mode == 'PAY_LATER') {
+        _paymentMode = mode!;
+      }
     }
     return booking;
   });
@@ -270,10 +275,7 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
       'durationMinutes': _effectiveDurationMinutes,
       'startsAt': starts.toIso8601String(),
       'address': _address.text.trim(),
-      'paymentMethod':
-          (!_creating && booking['paymentMethod'] == 'PAY_LATER')
-          ? 'PAY_LATER'
-          : 'PAY_NOW',
+      'paymentMethod': _paymentMode,
       if (!_usesDraftHomePoint) 'servicePoint': carePointJson(point),
     };
     _request(() async {
@@ -613,7 +615,25 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
                 Text('Tổng thanh toán · ${_formatMoney(_effectivePriceVnd)}'),
               ]),
           ],
-          const SizedBox(height: 16),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: _paymentModeOption(
+                  value: 'PAY_NOW',
+                  title: 'Thanh toán online (QR)',
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _paymentModeOption(
+                  value: 'PAY_LATER',
+                  title: 'Trả trực tiếp Caregiver',
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
           if (!_creating && service == null)
             const Text(
               'Dịch vụ không còn khả dụng. Bạn có thể đặt dịch vụ mới.',
@@ -712,7 +732,6 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
           ),
         ] else if (demo && pending) ...[
           const SizedBox(height: 16),
-          const Center(child: Text('QR demo — không chuyển tiền')),
           Image.asset(
             'assets/images/carenest_payment_demo_qr.png',
             width: 164,
@@ -876,7 +895,9 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
             style: AppTextStyles.heading1.copyWith(color: AppColors.primary),
           ),
           Text(
-            'Thời điểm thanh toán · ${_formatTime(booking['paidAt'])}',
+            isDirect
+                ? 'Khách thanh toán trực tiếp cho Caregiver khi hoàn thành ca.'
+                : 'Thời điểm thanh toán · ${_formatTime(booking['paidAt'])}',
             style: AppTextStyles.body,
           ),
           if (payLater)
@@ -894,6 +915,48 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
               style: AppTextStyles.caption,
             ),
         ],
+      ),
+    );
+  }
+
+  Widget _paymentModeOption({
+    required String value,
+    required String title,
+  }) {
+    final selected = _paymentMode == value;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _busy ? null : () => setState(() => _paymentMode = value),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.primaryLight : AppColors.card,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: selected ? AppColors.primary : AppColors.cardBorder,
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              selected ? Icons.radio_button_checked : Icons.radio_button_off,
+              color: selected ? AppColors.primary : AppColors.textSecondary,
+              size: 18,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                title,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected ? AppColors.primary : AppColors.textPrimary,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

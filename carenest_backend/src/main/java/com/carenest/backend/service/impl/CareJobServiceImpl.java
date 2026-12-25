@@ -216,8 +216,7 @@ public class CareJobServiceImpl implements CareJobService {
                 || caregiver.getRecruitmentStatus() != RecruitmentStatus.APPROVED) {
             throw new ForbiddenException();
         }
-        if ((request.getPaidAt() == null && request.getPaymentMethod() != BookingPaymentMethod.PAY_LATER)
-                || request.getScheduledEnd() == null
+        if (!request.isPaymentReady() || request.getScheduledEnd() == null
                 || !request.getScheduledEnd().isAfter(request.getRequestedTime())
                 || request.getMatchingState() != ServiceRequest.MatchingState.CONFIRMED) {
             throw new ConflictException("Ca chưa đủ điều kiện chăm sóc.");

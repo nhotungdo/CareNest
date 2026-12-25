@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import Layout from './components/Layout.jsx';
 import Login from './pages/Login.jsx';
 import { StaffAlerts, StaffFamilies } from './pages/Staff.jsx';
+import StaffVitals from './pages/StaffVitals.jsx';
 import { AlertDetail } from './pages/AlertDetail.jsx';
 import { StaffBriefing } from './pages/StaffBriefing.jsx';
 import { VoiceSupport } from './pages/VoiceSupport.jsx';
@@ -29,6 +30,7 @@ export default function App() {
         <Route path="voice-support" element={<VoiceSupport />} />
         <Route path="alerts/:id" element={<AlertDetail />} />
         <Route path="families" element={<StaffFamilies />} />
+        <Route path="vitals" element={<StaffVitals />} />
       </Route>
       <Route path="/manager" element={<Layout role="manager" />}>
         <Route index element={<ManagerHome />} />

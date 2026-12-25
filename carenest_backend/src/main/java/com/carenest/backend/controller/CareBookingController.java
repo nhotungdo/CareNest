@@ -24,7 +24,12 @@ public class CareBookingController {
             @NotNull @PositiveOrZero Long version, @NotNull @Positive Long priceVnd,
             @NotNull @Min(1) @Max(1440) Integer durationMinutes, @NotNull LocalDateTime startsAt,
             @NotBlank @Size(max = 500) String address, LocationPoint servicePoint,
-            BookingPaymentMethod paymentMethod) {}
+            BookingPaymentMethod paymentMethod) {
+        public ConfirmInput(String catalogServiceId, Long version, Long priceVnd, Integer durationMinutes,
+                LocalDateTime startsAt, String address, LocationPoint servicePoint) {
+            this(catalogServiceId, version, priceVnd, durationMinutes, startsAt, address, servicePoint, null);
+        }
+    }
 
     public record DemoResult(@NotNull DemoOutcome outcome) {}
 
