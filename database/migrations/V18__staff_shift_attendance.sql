@@ -36,5 +36,5 @@ CREATE TABLE IF NOT EXISTS staff_attendance_logs (
     CONSTRAINT fk_staff_attendance_shift FOREIGN KEY (shift_id) REFERENCES monitoring_shifts(id) ON DELETE SET NULL,
     CONSTRAINT chk_staff_attendance_status CHECK (attendance_status IN ('CHECKED_IN', 'CHECKED_OUT')),
     CONSTRAINT chk_staff_attendance_in_source CHECK (check_in_source IN ('LOGIN', 'MANUAL')),
-    CONSTRAINT chk_staff_attendance_out_source CHECK (check_out_source IS NULL OR check_out_source IN ('LOGOUT', 'MANUAL'))
+    CONSTRAINT chk_staff_attendance_out_source CHECK (check_out_source IS NULL OR check_out_source IN ('LOGOUT', 'MANUAL', 'FORGOT_CHECKOUT'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

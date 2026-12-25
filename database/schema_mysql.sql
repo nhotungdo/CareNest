@@ -623,7 +623,7 @@ CREATE TABLE `staff_attendance_logs` (
   CONSTRAINT `fk_staff_attendance_shift` FOREIGN KEY (`shift_id`) REFERENCES `monitoring_shifts` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_staff_attendance_staff` FOREIGN KEY (`staff_id`) REFERENCES `staffs` (`id`) ON DELETE CASCADE,
   CONSTRAINT `chk_staff_attendance_in_source` CHECK ((`check_in_source` in (_utf8mb4'LOGIN',_utf8mb4'MANUAL'))),
-  CONSTRAINT `chk_staff_attendance_out_source` CHECK (((`check_out_source` is null) or (`check_out_source` in (_utf8mb4'LOGOUT',_utf8mb4'MANUAL')))),
+  CONSTRAINT `chk_staff_attendance_out_source` CHECK (((`check_out_source` is null) or (`check_out_source` in (_utf8mb4'LOGOUT',_utf8mb4'MANUAL',_utf8mb4'FORGOT_CHECKOUT')))),
   CONSTRAINT `chk_staff_attendance_status` CHECK ((`attendance_status` in (_utf8mb4'CHECKED_IN',_utf8mb4'CHECKED_OUT')))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE `staffs` (

@@ -35,6 +35,7 @@ import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -50,7 +51,7 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public StaffAttendanceResponse recordLoginCheckIn(String staffId) {
         if (staffId == null || staffId.isBlank()) {
             return null;
@@ -104,7 +105,7 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
     }
 
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public StaffAttendanceResponse recordLogoutCheckOut(String staffId) {
         if (staffId == null || staffId.isBlank()) {
             return null;

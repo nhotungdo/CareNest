@@ -63,6 +63,27 @@ public class SchemaCompatibilityConfig {
                     }
                 }
             }
+            try (PreparedStatement checkConstraint = conn.prepareStatement("""
+                    SELECT CHECK_CLAUSE FROM information_schema.CHECK_CONSTRAINTS
+                    WHERE CONSTRAINT_SCHEMA = DATABASE()
+                      AND CONSTRAINT_NAME = 'chk_staff_attendance_out_source'
+                    """);
+                 ResultSet rs = checkConstraint.executeQuery()) {
+                if (rs.next()) {
+                    String clause = rs.getString(1);
+                    if (clause != null && !clause.toUpperCase().contains("FORGOT_CHECKOUT")) {
+                        try (Statement alter = conn.createStatement()) {
+                            alter.execute("""
+                                    ALTER TABLE staff_attendance_logs
+                                      DROP CHECK chk_staff_attendance_out_source,
+                                      ADD CONSTRAINT chk_staff_attendance_out_source
+                                        CHECK (check_out_source IS NULL OR check_out_source IN ('LOGOUT', 'MANUAL', 'FORGOT_CHECKOUT'))
+                                    """);
+                            log.info("Updated chk_staff_attendance_out_source to allow FORGOT_CHECKOUT.");
+                        }
+                    }
+                }
+            }
         } catch (Exception ex) {
             log.debug("Skipped service_requests.payment_method pre-check: {}", ex.getMessage());
         }
