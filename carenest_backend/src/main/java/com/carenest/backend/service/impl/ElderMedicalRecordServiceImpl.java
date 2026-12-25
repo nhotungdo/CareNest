@@ -451,6 +451,9 @@ public class ElderMedicalRecordServiceImpl implements ElderMedicalRecordService 
                 && elders.existsByIdAndGuardianId(elderId, actor.id())) {
             return;
         }
+        if (actor.role() == UserRole.ELDER && elderId.equals(actor.id())) {
+            return;
+        }
         throw new ForbiddenException();
     }
 

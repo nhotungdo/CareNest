@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/constants/app_text_styles.dart';
 import 'package:carenest_mobile/features/auth/caregiver_register_screen.dart';
+import 'package:carenest_mobile/features/auth/elder_register_screen.dart';
 import 'package:carenest_mobile/features/auth/family_register_screen.dart';
 import 'package:carenest_mobile/shared/widgets/auth_ui.dart';
 
@@ -20,12 +21,13 @@ class _RegisterRoleScreenState extends State<RegisterRoleScreen> {
   String _selectedRole = 'FAMILY_MEMBER';
 
   void _continueToForm() {
+    final Widget destination = switch (_selectedRole) {
+      'FAMILY_MEMBER' => const FamilyRegisterScreen(),
+      'ELDER' => const ElderRegisterScreen(),
+      _ => const CaregiverRegisterScreen(),
+    };
     Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => _selectedRole == 'FAMILY_MEMBER'
-            ? const FamilyRegisterScreen()
-            : const CaregiverRegisterScreen(),
-      ),
+      MaterialPageRoute<void>(builder: (_) => destination),
     );
   }
 
@@ -62,7 +64,28 @@ class _RegisterRoleScreenState extends State<RegisterRoleScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final bool isElderly = _selectedRole == 'FAMILY_MEMBER';
+    final bool isFamily = _selectedRole == 'FAMILY_MEMBER';
+    final bool isElder = _selectedRole == 'ELDER';
+    final IconData dropdownIcon = isFamily
+        ? Icons.family_restroom_rounded
+        : isElder
+            ? Icons.elderly_rounded
+            : Icons.volunteer_activism_rounded;
+    final IconData previewIcon = isFamily
+        ? Icons.favorite_border_rounded
+        : isElder
+            ? Icons.elderly_rounded
+            : Icons.badge_outlined;
+    final String previewTitle = isFamily
+        ? 'Tài khoản Người giám hộ'
+        : isElder
+            ? 'Tài khoản Người cao tuổi'
+            : 'Tài khoản Đối tác Người chăm sóc';
+    final String previewDesc = isFamily
+        ? 'Đăng ký tài khoản Người giám hộ để quản lý hồ sơ Người cao tuổi & kết nối Đồng hồ thông minh AI.'
+        : isElder
+            ? 'Người cao tuổi tự đăng ký tài khoản độc lập, không cần Người giám hộ, theo dõi sức khỏe và đặt lịch chăm sóc trực tiếp.'
+            : 'Nhập số điện thoại 10 số, mật khẩu và xác thực OTP, sau đó chuyển sang màn hình nộp hồ sơ.';
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -140,15 +163,20 @@ class _RegisterRoleScreenState extends State<RegisterRoleScreen> {
                                     decoration: buildAuthInputDecoration(
                                       context: context,
                                       hintText: 'Chọn vai trò sử dụng',
-                                      prefixIcon: isElderly
-                                          ? Icons.elderly_rounded
-                                          : Icons.volunteer_activism_rounded,
+                                      prefixIcon: dropdownIcon,
                                     ),
                                     items: const [
                                       DropdownMenuItem<String>(
                                         value: 'FAMILY_MEMBER',
                                         child: Text(
                                           'Người giám hộ (Đăng ký theo dõi Người cao tuổi)',
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      DropdownMenuItem<String>(
+                                        value: 'ELDER',
+                                        child: Text(
+                                          'Người cao tuổi (Tự đăng ký tài khoản)',
                                           overflow: TextOverflow.ellipsis,
                                         ),
                                       ),
@@ -188,9 +216,7 @@ class _RegisterRoleScreenState extends State<RegisterRoleScreen> {
                                           ),
                                           alignment: Alignment.center,
                                           child: Icon(
-                                            isElderly
-                                                ? Icons.favorite_border_rounded
-                                                : Icons.badge_outlined,
+                                            previewIcon,
                                             color: AppColors.primary,
                                             size: 23,
                                           ),
@@ -202,16 +228,12 @@ class _RegisterRoleScreenState extends State<RegisterRoleScreen> {
                                                 CrossAxisAlignment.start,
                                             children: [
                                               Text(
-                                                isElderly
-                                                    ? 'Tài khoản Người giám hộ'
-                                                    : 'Tài khoản Đối tác Người chăm sóc',
+                                                previewTitle,
                                                 style: AppTextStyles.heading2,
                                               ),
                                               const SizedBox(height: 4),
                                               Text(
-                                                isElderly
-                                                    ? 'Đăng ký tài khoản Người giám hộ để quản lý hồ sơ Người cao tuổi & kết nối Đồng hồ thông minh AI.'
-                                                    : 'Nhập số điện thoại 10 số, mật khẩu và xác thực OTP, sau đó chuyển sang màn hình nộp hồ sơ.',
+                                                previewDesc,
                                                 style: AppTextStyles.subtitle,
                                               ),
                                             ],

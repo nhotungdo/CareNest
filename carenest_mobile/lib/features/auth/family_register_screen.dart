@@ -787,21 +787,21 @@ class _FamilyRegisterScreenState extends State<FamilyRegisterScreen> {
                                         isExpanded: true,
                                         decoration: buildAuthInputDecoration(
                                           context: context,
-                                          hintText: 'Nữ (Bà)',
+                                          hintText: 'Nữ',
                                           borderRadius: 14,
                                         ),
                                         items: const [
                                           DropdownMenuItem<String>(
                                             value: 'FEMALE',
                                             child: Text(
-                                              'Nữ (Bà)',
+                                              'Nữ',
                                               overflow: TextOverflow.ellipsis,
                                             ),
                                           ),
                                           DropdownMenuItem<String>(
                                             value: 'MALE',
                                             child: Text(
-                                              'Nam (Ông)',
+                                              'Nam',
                                               overflow: TextOverflow.ellipsis,
                                             ),
                                           ),

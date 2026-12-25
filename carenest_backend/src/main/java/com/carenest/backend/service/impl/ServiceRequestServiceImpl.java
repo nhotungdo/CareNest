@@ -90,6 +90,9 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
             case FAMILY_MEMBER -> pendingFirst
                     ? repository.findForGuardianReview(actor.id(), now(), pageRequest)
                     : repository.findByGuardianRequestAndElder(actor.id(), now(), pageRequest);
+            case ELDER -> pendingFirst
+                    ? repository.findForElderReview(actor.id(), now(), pageRequest)
+                    : repository.findByElderNonExpired(actor.id(), now(), pageRequest);
             case MANAGER -> repository.findByManager_IdAndElder_ManagedByManager_Id(
                     actor.id(), actor.id(), pageRequest);
             case CAREGIVER -> repository.findByCaregiver_IdAndStatusIn(actor.id(),
@@ -101,8 +104,10 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
 
     @Override
     public Draft detail(CustomUserDetails actor, String id) {
-        requireRole(actor, UserRole.FAMILY_MEMBER);
-        var request = repository.findByIdAndFamilyMember_IdAndElder_FamilyMember_Id(id, actor.id(), actor.id())
+        requireCustomer(actor);
+        var request = (actor.role() == UserRole.ELDER
+                ? repository.findByIdAndElder_Id(id, actor.id())
+                : repository.findByIdAndFamilyMember_IdAndElder_FamilyMember_Id(id, actor.id(), actor.id()))
                 .orElseThrow(ResourceNotFoundException::new);
         requireAvailableDraft(request, now());
         return draft(request);
@@ -112,12 +117,18 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
     @Transactional
     public Draft decide(CustomUserDetails actor, String id, long version, Decision decision, String reason,
             LocalDateTime startsAt) {
-        requireRole(actor, UserRole.FAMILY_MEMBER);
-        var request = repository.findFamilyDraftForUpdate(id, actor.id())
-                .orElseThrow(ResourceNotFoundException::new);
-        var currentFamily = request.getElder().getFamilyMember();
-        if (currentFamily == null || !actor.id().equals(currentFamily.getId())) {
-            throw new ResourceNotFoundException();
+        requireCustomer(actor);
+        ServiceRequest request;
+        if (actor.role() == UserRole.ELDER) {
+            request = repository.findElderDraftForUpdate(id, actor.id())
+                    .orElseThrow(ResourceNotFoundException::new);
+        } else {
+            request = repository.findFamilyDraftForUpdate(id, actor.id())
+                    .orElseThrow(ResourceNotFoundException::new);
+            var currentFamily = request.getElder().getFamilyMember();
+            if (currentFamily == null || !actor.id().equals(currentFamily.getId())) {
+                throw new ResourceNotFoundException();
+            }
         }
         var target = decision == Decision.APPROVE
                 ? ServiceRequestStatus.FAMILY_APPROVED : ServiceRequestStatus.FAMILY_REJECTED;
@@ -409,6 +420,12 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
 
     private void requireRole(CustomUserDetails actor, UserRole role) {
         if (actor == null || actor.role() != role) {
+            throw new ForbiddenException();
+        }
+    }
+
+    private void requireCustomer(CustomUserDetails actor) {
+        if (actor == null || (actor.role() != UserRole.FAMILY_MEMBER && actor.role() != UserRole.ELDER)) {
             throw new ForbiddenException();
         }
     }

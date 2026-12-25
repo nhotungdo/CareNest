@@ -45,6 +45,7 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
   bool _guardianBusy = false;
 
   bool get _isEditing => widget.existing != null;
+  bool get _isSoloElder => CareNestSession.instance.isSoloElder;
 
   @override
   void initState() {
@@ -126,23 +127,24 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
       'fullName': formattedName,
       'dateOfBirth': _dobCtrl.text.trim(),
       'gender': _gender,
-      'relationshipWithFamily': _relationshipCtrl.text.trim().isEmpty
-          ? 'Người giám hộ'
-          : _relationshipCtrl.text.trim(),
+      if (!_isSoloElder)
+        'relationshipWithFamily': _relationshipCtrl.text.trim().isEmpty
+            ? 'Người giám hộ'
+            : _relationshipCtrl.text.trim(),
       'homeAddress': _addressCtrl.text.trim(),
       if (_homePointChanged && _homePoint != null)
         'homePoint': carePointJson(_homePoint!),
       'localEmergencyPhone': _emergencyPhoneCtrl.text
           .replaceAll(RegExp(r'\s+'), '')
           .trim(),
-      if (cleanElderPhone.isNotEmpty)
+      if (!_isSoloElder && cleanElderPhone.isNotEmpty)
         'phone': cleanElderPhone
-      else if (_isEditing)
+      else if (!_isSoloElder && _isEditing)
         'phone': '',
       'medicalHistoryNotes': _medicalNotesCtrl.text.trim().isEmpty
           ? null
           : _medicalNotesCtrl.text.trim(),
-      if (coPhones.isNotEmpty) 'coGuardianPhones': coPhones,
+      if (!_isSoloElder && coPhones.isNotEmpty) 'coGuardianPhones': coPhones,
     };
 
     setState(() => _saving = true);
@@ -329,21 +331,21 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
                                       isExpanded: true,
                                       decoration: buildAuthInputDecoration(
                                         context: context,
-                                        hintText: 'Nữ (Bà)',
+                                        hintText: 'Nữ',
                                         prefixIcon: Icons.wc_rounded,
                                       ),
                                       items: const [
                                         DropdownMenuItem(
                                           value: 'FEMALE',
                                           child: Text(
-                                            'Nữ (Bà)',
+                                            'Nữ',
                                             overflow: TextOverflow.ellipsis,
                                           ),
                                         ),
                                         DropdownMenuItem(
                                           value: 'MALE',
                                           child: Text(
-                                            'Nam (Ông)',
+                                            'Nam',
                                             overflow: TextOverflow.ellipsis,
                                           ),
                                         ),
@@ -359,6 +361,7 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
                               ),
                             ],
                           ),
+                          if (!_isSoloElder) ...[
                             const SizedBox(height: 14),
                             const AuthFieldLabel('Mối quan hệ với bạn *'),
                             const SizedBox(height: 6),
@@ -376,6 +379,7 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
                                       ? 'Vui lòng nhập mối quan hệ'
                                       : null,
                             ),
+                          ],
                           const SizedBox(height: 14),
                           const AuthFieldLabel(
                             'Địa chỉ nơi ở & lắp thiết bị *',
@@ -447,33 +451,36 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
                                     ? 'Vui lòng nhập SĐT liên hệ khẩn cấp'
                                     : null,
                           ),
-                          const SizedBox(height: 14),
-                          const AuthFieldLabel(
-                            'SĐT Người cao tuổi (đăng nhập đồng hồ — không bắt buộc)',
-                          ),
-                          const SizedBox(height: 6),
-                          TextFormField(
-                            key: const ValueKey<String>('elder-phone-field'),
-                            controller: _elderPhoneCtrl,
-                            keyboardType: TextInputType.phone,
-                            textInputAction: TextInputAction.next,
-                            style: AppTextStyles.inputText,
-                            decoration: buildAuthInputDecoration(
-                              context: context,
-                              hintText:
-                                  '0918800001 (để trống nếu dùng SĐT người giám hộ)',
-                              prefixIcon: Icons.watch_outlined,
+                          if (!_isSoloElder) ...[
+                            const SizedBox(height: 14),
+                            const AuthFieldLabel(
+                              'SĐT Người cao tuổi (đăng nhập đồng hồ — không bắt buộc)',
                             ),
-                            validator: (String? v) {
-                              final String clean =
-                                  (v ?? '').replaceAll(RegExp(r'\s+'), '').trim();
-                              if (clean.isEmpty) return null;
-                              if (!RegExp(r'^0\d{9}$').hasMatch(clean)) {
-                                return 'SĐT phải gồm 10 chữ số bắt đầu bằng 0';
-                              }
-                              return null;
-                            },
-                          ),
+                            const SizedBox(height: 6),
+                            TextFormField(
+                              key: const ValueKey<String>('elder-phone-field'),
+                              controller: _elderPhoneCtrl,
+                              keyboardType: TextInputType.phone,
+                              textInputAction: TextInputAction.next,
+                              style: AppTextStyles.inputText,
+                              decoration: buildAuthInputDecoration(
+                                context: context,
+                                hintText:
+                                    '0918800001 (để trống nếu dùng SĐT người giám hộ)',
+                                prefixIcon: Icons.watch_outlined,
+                              ),
+                              validator: (String? v) {
+                                final String clean = (v ?? '')
+                                    .replaceAll(RegExp(r'\s+'), '')
+                                    .trim();
+                                if (clean.isEmpty) return null;
+                                if (!RegExp(r'^0\d{9}$').hasMatch(clean)) {
+                                  return 'SĐT phải gồm 10 chữ số bắt đầu bằng 0';
+                                }
+                                return null;
+                              },
+                            ),
+                          ],
                           const SizedBox(height: 14),
                           const AuthFieldLabel('Tiền sử bệnh lý / Lưu ý cấp cứu'),
                           const SizedBox(height: 6),
@@ -488,7 +495,7 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
                               prefixIcon: Icons.medical_information_outlined,
                             ),
                           ),
-                          if (!_isEditing) ...[
+                          if (!_isEditing && !_isSoloElder) ...[
                             const SizedBox(height: 14),
                             const AuthFieldLabel(
                               'SĐT Người giám hộ liên kết cùng (không bắt buộc)',
@@ -525,7 +532,7 @@ class _ElderFormScreenState extends State<ElderFormScreen> {
                         ],
                       ),
                     ),
-                    if (_isEditing) ...[
+                    if (_isEditing && !_isSoloElder) ...[
                       const SizedBox(height: 16),
                       AuthCard(
                         child: Column(

@@ -9,6 +9,7 @@ import 'package:carenest_mobile/core/network/server_discovery.dart';
 import 'package:carenest_mobile/core/routes/app_routes.dart';
 import 'package:carenest_mobile/features/auth/caregiver_profile_step_screen.dart';
 import 'package:carenest_mobile/features/auth/caregiver_register_screen.dart';
+import 'package:carenest_mobile/features/auth/elder_register_screen.dart';
 import 'package:carenest_mobile/features/auth/family_register_screen.dart';
 import 'package:carenest_mobile/features/auth/forgot_password_screen.dart';
 import 'package:carenest_mobile/features/auth/login_screen.dart';
@@ -467,7 +468,7 @@ void main() {
     expect(find.text('Đánh giá Sản phẩm AI & Người chăm sóc'), findsOneWidget);
   });
 
-  testWidgets('SoloElderHomeScreen keeps elder context and leaves booking to the family', (
+  testWidgets('ELDER account routes to unified HomeScreen matching Family UI with Elder context', (
     WidgetTester tester,
   ) async {
     await CareNestSession.instance.seedCachedSessionForTest(
@@ -479,47 +480,28 @@ void main() {
     );
     await CareNestSession.instance.restoreFromCache(verifyWithServer: false);
 
-    // Launching CareNestApp routes directly to SoloElderHomeScreen for role ELDER
+    // Launching CareNestApp routes directly to unified HomeScreen for role ELDER
     await tester.pumpWidget(const CareNestApp());
     await tester.pumpAndSettle();
 
-    expect(find.byType(SoloElderHomeScreen), findsOneWidget);
-    expect(find.byType(HomeScreen), findsNothing);
+    expect(find.byType(HomeScreen), findsOneWidget);
+    expect(find.text('CareNest · Người cao tuổi'), findsOneWidget);
+    expect(find.text('Ông Nguyễn Văn Hùng'), findsOneWidget);
 
-    // First-person Elder context & Ông prefix
-    expect(find.text('CareNest · Chăm sóc cá nhân'), findsOneWidget);
-    expect(find.text('Xin chào, Ông Nguyễn Văn Hùng'), findsOneWidget);
-    expect(find.text('Cần trợ giúp khẩn cấp 24/7'), findsOneWidget);
-    expect(find.text('Đồng hồ AI của tôi'), findsOneWidget);
-    expect(find.text('Lịch uống thuốc của tôi'), findsNothing);
-    expect(find.text('Cài đặt AI Bạn đồng hành'), findsNothing);
-    expect(find.text('Dịch vụ chăm sóc tại nhà'), findsOneWidget);
-    expect(find.text('Gia đình xác nhận và thanh toán'), findsOneWidget);
-
-    // Family approval UI is completely absent for Solo Elder!
-    expect(find.text('Yêu cầu cần duyệt'), findsNothing);
-    expect(find.text('Duyệt lịch'), findsNothing);
-    expect(find.text('Đồng hồ AI của Mẹ'), findsNothing);
-
-    expect(find.byKey(const ValueKey<String>('solo-direct-booking-btn')), findsNothing);
-
-    // Health tab in Solo Elder context
-    await tester.tap(find.text('Sức khỏe'));
+    // Same 4-tab layout as Family Member (Trang chủ · Chỉ số · Cảnh báo · Hồ sơ)
+    await tester.tap(find.text('Hồ sơ'));
     await tester.pumpAndSettle();
-    expect(find.byType(HealthScreen), findsOneWidget);
+    expect(find.text('Hồ sơ & Thiết bị'), findsOneWidget);
     expect(
-      find.text('14:15 · Yêu cầu đặt dịch vụ bằng giọng nói'),
+      find.textContaining('Tài khoản Người cao tuổi tự quản lý'),
       findsOneWidget,
     );
-
-    // Personal tab in Solo Elder context
-    await tester.tap(find.text('Cá nhân'));
-    await tester.pumpAndSettle();
-    expect(find.text('Hồ sơ của tôi'), findsOneWidget);
-    expect(find.textContaining('Tự đăng ký sử dụng độc lập'), findsOneWidget);
+    expect(find.text('Đăng ký & Thanh toán'), findsOneWidget);
+    expect(find.text('Lịch sử giao dịch'), findsOneWidget);
+    expect(find.text('Yêu cầu thiết bị'), findsOneWidget);
   });
 
-  testWidgets('UC-01 RegisterRoleScreen dropdown routes to Family and Người chăm sóc forms', (
+  testWidgets('UC-01 RegisterRoleScreen dropdown routes to Family, Elder, and Người chăm sóc forms', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(const MaterialApp(home: RegisterRoleScreen()));
@@ -538,6 +520,20 @@ void main() {
     await tester.ensureVisible(roleDropdown);
     await tester.tap(roleDropdown);
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Người cao tuổi (Tự đăng ký tài khoản)').last);
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(continueBtn);
+    await tester.tap(continueBtn);
+    await tester.pumpAndSettle();
+    expect(find.byType(ElderRegisterScreen), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(roleDropdown);
+    await tester.tap(roleDropdown);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Đối tác Người chăm sóc (Nhận việc)').last);
     await tester.pumpAndSettle();
 
@@ -545,6 +541,68 @@ void main() {
     await tester.tap(continueBtn);
     await tester.pumpAndSettle();
     expect(find.byType(CaregiverRegisterScreen), findsOneWidget);
+  });
+
+  testWidgets('ElderRegisterScreen submits standalone ELDER payload without guardian fields', (
+    WidgetTester tester,
+  ) async {
+    Map<String, dynamic>? capturedPayload;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ElderRegisterScreen(
+          onSubmitOverride: (Map<String, dynamic> payload) async {
+            capturedPayload = payload;
+          },
+        ),
+      ),
+    );
+
+    expect(find.text('Đăng ký Người cao tuổi'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('family-phone-field')),
+      findsNothing,
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('elder-reg-name-field')),
+      'Trần Thị Hoa',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('elder-reg-phone-field')),
+      '0917776655',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('elder-reg-password-field')),
+      '12345678',
+    );
+    final Finder addressField =
+        find.byKey(const ValueKey<String>('elder-reg-address-field'));
+    await tester.ensureVisible(addressField);
+    await tester.enterText(addressField, '128 Võ Văn Tần, Quận 3');
+
+    await tester.drag(
+      find.byType(SingleChildScrollView),
+      const Offset(0, -600),
+    );
+    await tester.pumpAndSettle();
+
+    final Finder submitBtn = find.widgetWithText(
+      ElevatedButton,
+      'Tạo tài khoản Người cao tuổi',
+    );
+    await tester.ensureVisible(submitBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(submitBtn);
+    await tester.pumpAndSettle();
+
+    expect(capturedPayload, isNotNull);
+    expect(capturedPayload!['accountType'], 'ELDER');
+    expect(capturedPayload!['fullName'], 'Bà Trần Thị Hoa');
+    expect(capturedPayload!['phone'], '0917776655');
+    expect(capturedPayload!['elderGender'], 'FEMALE');
+    expect(capturedPayload!.containsKey('familyMemberName'), isFalse);
+    expect(capturedPayload!.containsKey('familyMemberPhone'), isFalse);
   });
 
   testWidgets('UC-01 Family registration adds Ông/Bà prefix and uses Family Member phone', (
@@ -609,7 +667,7 @@ void main() {
     await tester.ensureVisible(genderDropdown);
     await tester.tap(genderDropdown);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Nam (Ông)').last);
+    await tester.tap(find.text('Nam').last);
     await tester.pumpAndSettle();
 
     final Finder relationshipField =

@@ -27,9 +27,7 @@ class CareNestApp extends StatelessWidget {
             : AppRoutes.login)
         : session.isCaregiver
             ? AppRoutes.caregiverEntry(session)
-            : session.isSoloElder
-                ? AppRoutes.soloElderHome
-                : AppRoutes.home;
+            : AppRoutes.home;
 
     return MaterialApp(
       title: 'CareNest',

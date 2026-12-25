@@ -45,25 +45,40 @@ public class DeviceRequestServiceImpl implements DeviceRequestService {
                     repository.findByFamilyMember_IdOrderByCreatedAtDesc(actor.id(), pageRequest)
                             .map(this::toResponse));
         }
+        if (actor.role() == UserRole.ELDER) {
+            return PageResponse.from(
+                    repository.findByElder_IdOrderByCreatedAtDesc(actor.id(), pageRequest)
+                            .map(this::toResponse));
+        }
         throw new ForbiddenException();
     }
 
     @Override
     @Transactional
     public DeviceRequestResponse create(CustomUserDetails actor, DeviceRequestCreateRequest request) {
-        if (actor == null || actor.role() != UserRole.FAMILY_MEMBER) {
+        if (actor == null || (actor.role() != UserRole.FAMILY_MEMBER && actor.role() != UserRole.ELDER)) {
             throw new ForbiddenException();
         }
-        FamilyMember guardian = familyMembers.findById(actor.id())
-                .orElseThrow(ResourceNotFoundException::new);
-
-        Elder elder = resolveGuardianElder(actor.id(), request.elderId());
+        FamilyMember guardian = null;
+        Elder elder;
+        String fallbackPhone;
+        if (actor.role() == UserRole.FAMILY_MEMBER) {
+            guardian = familyMembers.findById(actor.id())
+                    .orElseThrow(ResourceNotFoundException::new);
+            elder = resolveGuardianElder(actor.id(), request.elderId());
+            fallbackPhone = guardian.getPhone();
+        } else {
+            elder = elders.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
+            fallbackPhone = elder.getPhone() != null && !elder.getPhone().isBlank()
+                    ? elder.getPhone()
+                    : elder.getLocalEmergencyPhone();
+        }
         String address = elder.getHomeAddress() != null && !elder.getHomeAddress().isBlank()
                 ? elder.getHomeAddress().trim()
                 : "Chưa cập nhật địa chỉ";
         String phone = request.contactPhone() != null && !request.contactPhone().isBlank()
                 ? request.contactPhone().trim()
-                : guardian.getPhone();
+                : fallbackPhone;
 
         DeviceRequest entity = new DeviceRequest();
         entity.setElder(elder);

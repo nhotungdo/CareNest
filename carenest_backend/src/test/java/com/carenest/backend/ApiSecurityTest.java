@@ -1671,6 +1671,117 @@ class ApiSecurityTest {
                 .andExpect(jsonPath("$.data.phone").value("0918800002"));
     }
 
+    @Test
+    void standaloneElderCanSelfRegisterLoginViaOtpAndUseCustomerEndpoints(CapturedOutput output) throws Exception {
+        String elderPhone = "0916667788";
+        Manager defaultManager = activeManager();
+        when(elders.existsByPhone(elderPhone)).thenReturn(false);
+        when(families.existsByPhone(elderPhone)).thenReturn(false);
+        when(elders.findByPhone(elderPhone)).thenReturn(Optional.empty());
+        when(elders.findByDateOfBirth(LocalDate.of(1951, 4, 20))).thenReturn(List.of());
+        when(managers.findAll()).thenReturn(List.of(defaultManager));
+
+        Elder[] savedHolder = new Elder[1];
+        when(elders.save(any(Elder.class))).thenAnswer(inv -> {
+            Elder e = inv.getArgument(0);
+            if (e.getId() == null) {
+                e.setId(ELDER_ID);
+            }
+            savedHolder[0] = e;
+            return e;
+        });
+
+        // 1. Send registration OTP for standalone ELDER
+        mvc.perform(post("/api/v1/auth/send-otp")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"phone":"0916667788","accountType":"ELDER"}
+                                """))
+                .andExpect(status().isOk());
+        String regOtp = extractLatestTerminalOtp(output.getOut());
+
+        // 2. Complete standalone ELDER registration without any family member
+        String registerBody = mvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName": "Trần Văn Minh",
+                                  "phone": "0916667788",
+                                  "password": "test-password",
+                                  "accountType": "ELDER",
+                                  "otpCode": "%s",
+                                  "elderFullName": "Trần Văn Minh",
+                                  "elderDateOfBirth": "1951-04-20",
+                                  "elderGender": "MALE",
+                                  "elderHomeAddress": "45 Lê Lợi, Quận 1, TP.HCM"
+                                }
+                                """.formatted(regOtp)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.role").value("ELDER"))
+                .andExpect(jsonPath("$.data.fullName").value("Ông Trần Văn Minh"))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(savedHolder[0]).isNotNull();
+        assertThat(savedHolder[0].getPhone()).isEqualTo(elderPhone);
+        assertThat(savedHolder[0].getFamilyMember()).isNull();
+        assertThat(savedHolder[0].getRelationshipWithFamily()).isNull();
+        verify(families, never()).save(any());
+
+        // 3. Login via Mobile OTP resolves the standalone ELDER account
+        when(elders.findByPhone(elderPhone)).thenReturn(Optional.of(savedHolder[0]));
+        when(elders.findById(ELDER_ID)).thenReturn(Optional.of(savedHolder[0]));
+        when(elders.findByIdAndAccountStatus(ELDER_ID, AccountStatus.ACTIVE))
+                .thenReturn(Optional.of(savedHolder[0]));
+        when(families.findByPhone(elderPhone)).thenReturn(Optional.empty());
+        when(caregivers.findByPhone(elderPhone)).thenReturn(Optional.empty());
+
+        mvc.perform(post("/api/v1/auth/login/send-otp")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"identifier":"0916667788","password":"test-password","channel":"MOBILE","loginMethod":"PHONE"}
+                                """))
+                .andExpect(status().isOk());
+        String loginOtp = extractLatestTerminalOtp(output.getOut());
+
+        String loginBody = mvc.perform(post("/api/v1/auth/login/verify-otp")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"identifier":"0916667788","otpCode":"%s","channel":"MOBILE","loginMethod":"PHONE","rememberMe":true}
+                                """.formatted(loginOtp)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.role").value("ELDER"))
+                .andExpect(jsonPath("$.data.accountId").value(ELDER_ID))
+                .andReturn().getResponse().getContentAsString();
+        String elderToken = com.jayway.jsonpath.JsonPath.read(loginBody, "$.data.accessToken");
+
+        // 4. Standalone ELDER can access own profile, booking catalog, job history, feedbacks, and device requests
+        when(elders.findById(ELDER_ID)).thenReturn(Optional.of(savedHolder[0]));
+        when(careBookingService.catalog(any())).thenReturn(List.of());
+        when(jobHistoryService.history(any(), eq(0), eq(20)))
+                .thenReturn(new PageResponse<>(List.of(), 0, 20, 0, 0));
+        when(feedbacks.save(any(Feedback.class))).thenAnswer(inv -> {
+            Feedback f = inv.getArgument(0);
+            f.setId("fb-elder-1");
+            return f;
+        });
+
+        mvc.perform(get("/api/v1/elders").header("Authorization", "Bearer " + elderToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].id").value(ELDER_ID));
+        mvc.perform(get("/api/v1/service-requests/booking-catalog").header("Authorization", "Bearer " + elderToken))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/job-history").header("Authorization", "Bearer " + elderToken))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/v1/feedbacks")
+                        .header("Authorization", "Bearer " + elderToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"category":"SYSTEM","content":"Đồng hồ hiển thị rất rõ"}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.senderType").value("ELDER"));
+    }
+
     private String bearer() {
         return bearerFor(ACCOUNT_ID, PHONE, UserRole.FAMILY_MEMBER);
     }

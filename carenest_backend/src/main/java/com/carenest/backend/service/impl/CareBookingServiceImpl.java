@@ -55,8 +55,11 @@ public class CareBookingServiceImpl implements CareBookingService {
 
     @Override
     public List<MatchingNotice> matchingNotices(CustomUserDetails actor) {
-        requireFamily(actor);
-        return requests.findMatchingNotices(actor.id(), PageRequest.of(0, 50)).stream()
+        requireCustomer(actor);
+        var list = actor.role() == UserRole.ELDER
+                ? requests.findMatchingNoticesByElder(actor.id(), PageRequest.of(0, 50))
+                : requests.findMatchingNotices(actor.id(), PageRequest.of(0, 50));
+        return list.stream()
                 .map(r -> new MatchingNotice(r.getId(), r.getServiceName(), r.getRequestedTime(),
                         r.getMatchingWarnedAt(), r.getMatchingFailedAt()))
                 .toList();
@@ -64,7 +67,7 @@ public class CareBookingServiceImpl implements CareBookingService {
 
     @Override
     public List<ServiceOption> catalog(CustomUserDetails actor) {
-        requireFamily(actor);
+        requireCustomer(actor);
         return catalog.findAllByActiveTrueOrderByNameAscCodeAsc().stream()
                 .filter(s -> s.getPriceVnd() > 0)
                 .map(s -> new ServiceOption(s.getId(), s.getName(), s.getDurationMinutes(), s.getPriceVnd()))
@@ -73,8 +76,10 @@ public class CareBookingServiceImpl implements CareBookingService {
 
     @Override
     public Booking read(CustomUserDetails actor, String id) {
-        requireFamily(actor);
-        var request = requests.findByIdAndFamilyMember_IdAndElder_FamilyMember_Id(id, actor.id(), actor.id())
+        requireCustomer(actor);
+        var request = (actor.role() == UserRole.ELDER
+                ? requests.findByIdAndElder_Id(id, actor.id())
+                : requests.findByIdAndFamilyMember_IdAndElder_FamilyMember_Id(id, actor.id(), actor.id()))
                 .orElseThrow(ResourceNotFoundException::new);
         if (request.getStatus() != ServiceRequestStatus.IN_PROGRESS
                 && request.getStatus() != ServiceRequestStatus.NOT_PERFORMED) {
@@ -115,10 +120,14 @@ public class CareBookingServiceImpl implements CareBookingService {
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Booking create(CustomUserDetails actor, String elderId, Confirmation input) {
-        requireFamily(actor);
+        requireCustomer(actor);
         requireDemo();
-        var elder = elders.findByIdAndFamilyMember_Id(elderId, actor.id())
-                .orElseThrow(ResourceNotFoundException::new);
+        var elder = actor.role() == UserRole.ELDER
+                ? (actor.id().equals(elderId)
+                        ? elders.findById(elderId).orElseThrow(ResourceNotFoundException::new)
+                        : throwNotFoundElder())
+                : elders.findByIdAndFamilyMember_Id(elderId, actor.id())
+                        .orElseThrow(ResourceNotFoundException::new);
         var time = now();
         var service = validateConfirmation(input, time, null);
         var request = new ServiceRequest();
@@ -127,6 +136,10 @@ public class CareBookingServiceImpl implements CareBookingService {
         request.setStatus(ServiceRequestStatus.FAMILY_APPROVED);
         request.setFamilyDecidedAt(time.withNano(0));
         return confirmBooking(request, input, service, time);
+    }
+
+    private com.carenest.backend.entity.Elder throwNotFoundElder() {
+        throw new ResourceNotFoundException();
     }
 
     private CatalogService requestService(ServiceRequest request) {
@@ -301,7 +314,12 @@ public class CareBookingServiceImpl implements CareBookingService {
     }
 
     private ServiceRequest lock(CustomUserDetails actor, String id) {
-        requireFamily(actor);
+        requireCustomer(actor);
+        if (actor.role() == UserRole.ELDER) {
+            var request = requests.findElderDraftForUpdate(id, actor.id()).orElseThrow(ResourceNotFoundException::new);
+            requireApproved(request);
+            return request;
+        }
         var request = requests.findFamilyDraftForUpdate(id, actor.id()).orElseThrow(ResourceNotFoundException::new);
         var family = request.getElder().getFamilyMember();
         if (family == null || !actor.id().equals(family.getId())) {
@@ -319,8 +337,8 @@ public class CareBookingServiceImpl implements CareBookingService {
         }
     }
 
-    private void requireFamily(CustomUserDetails actor) {
-        if (actor == null || actor.role() != UserRole.FAMILY_MEMBER) {
+    private void requireCustomer(CustomUserDetails actor) {
+        if (actor == null || (actor.role() != UserRole.FAMILY_MEMBER && actor.role() != UserRole.ELDER)) {
             throw new ForbiddenException();
         }
     }

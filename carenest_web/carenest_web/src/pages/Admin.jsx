@@ -1660,7 +1660,7 @@ export function Settings() {
 }
 
 const providerMeta = {
-  GEMINI: { label: 'GEMINI_API_KEY', sub: 'Gemini AI Companion & Camera Vision', tone: 'teal' },
+  GEMINI: { label: 'GEMINI_API_KEY', sub: 'Gemini AI Companion', tone: 'teal' },
   GOOGLE_CLOUD: { label: 'GOOGLE_CLOUD_API_KEY', sub: 'Google Cloud STT & TTS', tone: 'blue' },
   CUSTOM: { label: 'Tích hợp khác', sub: 'Khóa tích hợp hệ thống / bên thứ 3', tone: 'purple' },
 };
@@ -1982,7 +1982,7 @@ export function ApiKeyManagement() {
             <label>
               Dịch vụ / Biến môi trường *
               <select value={provider} onChange={(e) => setProvider(e.target.value)}>
-                <option value="GEMINI">GEMINI_API_KEY (Gemini AI & Camera)</option>
+                <option value="GEMINI">GEMINI_API_KEY (Gemini AI)</option>
                 <option value="GOOGLE_CLOUD">GOOGLE_CLOUD_API_KEY (Google STT / TTS)</option>
                 <option value="CUSTOM">Khóa tích hợp khác (CUSTOM)</option>
               </select>
@@ -2110,9 +2110,7 @@ export function ApiKeyManagement() {
 }
 
 const deviceTypeMeta = {
-  CAMERA: { label: 'Camera AI', tone: 'blue' },
   SMARTWATCH: { label: 'Đồng hồ AI', tone: 'teal' },
-  BOTH: { label: 'Camera & Đồng hồ', tone: 'purple' },
   OTHER: { label: 'Thiết bị khác', tone: 'orange' },
 };
 

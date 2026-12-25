@@ -164,6 +164,9 @@ public class ElderServiceImpl implements ElderService {
         var pageRequest = ApiPage.of(page, size);
         Page<Elder> elders = switch (actor.role()) {
             case FAMILY_MEMBER -> repository.findByGuardianId(actor.id(), pageRequest);
+            case ELDER -> repository.findById(actor.id())
+                    .<Page<Elder>>map(e -> new org.springframework.data.domain.PageImpl<>(List.of(e), pageRequest, 1))
+                    .orElseGet(() -> Page.empty(pageRequest));
             case STAFF -> repository.findAccessibleByStaff(actor.id(), OPEN_SHIFT_STATUSES, pageRequest);
             case MANAGER, ADMIN -> repository.findAll(pageRequest);
             default -> throw new ForbiddenException();
@@ -176,6 +179,11 @@ public class ElderServiceImpl implements ElderService {
         switch (actor.role()) {
             case FAMILY_MEMBER -> {
                 if (!repository.existsByIdAndGuardianId(id, actor.id())) {
+                    throw new ForbiddenException();
+                }
+            }
+            case ELDER -> {
+                if (!id.equals(actor.id())) {
                     throw new ForbiddenException();
                 }
             }
@@ -276,8 +284,9 @@ public class ElderServiceImpl implements ElderService {
     public ElderResponse updateByFamily(CustomUserDetails actor, String id, ElderUpsertRequest request) {
         boolean isFamilyOwner = actor.role() == UserRole.FAMILY_MEMBER
                 && repository.existsByIdAndGuardianId(id, actor.id());
+        boolean isSelfElder = actor.role() == UserRole.ELDER && id.equals(actor.id());
         boolean isManager = actor.role() == UserRole.MANAGER;
-        if (!isFamilyOwner && !isManager) {
+        if (!isFamilyOwner && !isSelfElder && !isManager) {
             throw new ForbiddenException();
         }
         Elder elder = repository.findById(id).orElseThrow(ResourceNotFoundException::new);
@@ -292,10 +301,17 @@ public class ElderServiceImpl implements ElderService {
         }
         linkAdditionalGuardiansByPhone(elder, request.coGuardianPhones(), null);
         FamilyMember primary = elder.primaryGuardian();
-        String fallbackPhone = primary != null ? primary.getPhone() : elder.getLocalEmergencyPhone();
+        String fallbackPhone = primary != null
+                ? primary.getPhone()
+                : (elder.getPhone() != null && !elder.getPhone().isBlank()
+                        ? elder.getPhone()
+                        : elder.getLocalEmergencyPhone());
         applyElderFields(elder, request, fallbackPhone, isManager);
+        if (isSelfElder && elder.getGuardians().isEmpty()) {
+            elder.setRelationshipWithFamily(null);
+        }
         repository.save(elder);
-        if (isFamilyOwner) {
+        if (isFamilyOwner || isSelfElder) {
             saveHomePoint(elder, request);
         }
         return toResponse(elder);

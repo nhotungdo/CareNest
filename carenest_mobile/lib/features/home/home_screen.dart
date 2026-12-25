@@ -314,7 +314,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final String elderName = _activeElder?.displayName ?? 'Bà Nguyễn Thị Lan';
+    final CareNestSession session = CareNestSession.instance;
+    final String elderName = _activeElder?.displayName ??
+        (session.isSoloElder &&
+                session.fullName != null &&
+                session.fullName!.isNotEmpty
+            ? session.fullName!
+            : 'Bà Nguyễn Thị Lan');
 
     final List<Widget> tabs = <Widget>[
       _HomeDashboardTab(
@@ -438,6 +444,9 @@ class _HomeDashboardTabState extends State<_HomeDashboardTab> {
   }
 
   String get _reviewTitle {
+    if (CareNestSession.instance.isSoloElder) {
+      return 'Yêu cầu chăm sóc của bạn';
+    }
     final elder = widget.activeElder;
     final relationship = elder?.relationshipWithFamily?.trim().toLowerCase();
     final sender = switch (relationship) {
@@ -476,9 +485,11 @@ class _HomeDashboardTabState extends State<_HomeDashboardTab> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'CareNest · Người giám hộ',
-                      style: TextStyle(
+                    Text(
+                      CareNestSession.instance.isSoloElder
+                          ? 'CareNest · Người cao tuổi'
+                          : 'CareNest · Người giám hộ',
+                      style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: AppColors.primary,

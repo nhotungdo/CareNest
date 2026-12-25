@@ -39,10 +39,13 @@ public class JobHistoryServiceImpl implements JobHistoryService {
 
     @Override
     public BookingReview bookingReview(CustomUserDetails actor, String bookingId) {
-        if (requireParticipant(actor) != UserRole.FAMILY_MEMBER) {
+        var role = requireParticipant(actor);
+        if (!isCustomer(role)) {
             throw new ForbiddenException();
         }
-        requests.findByIdAndFamilyMember_IdAndElder_FamilyMember_Id(bookingId, actor.id(), actor.id())
+        (role == UserRole.ELDER
+                ? requests.findByIdAndElder_Id(bookingId, actor.id())
+                : requests.findByIdAndFamilyMember_IdAndElder_FamilyMember_Id(bookingId, actor.id(), actor.id()))
                 .orElseThrow(ResourceNotFoundException::new);
         return new BookingReview(ratings.findById(bookingId).map(this::review).orElse(null));
     }
@@ -51,10 +54,13 @@ public class JobHistoryServiceImpl implements JobHistoryService {
     public PageResponse<HistoryItem> history(CustomUserDetails actor, int page, int size) {
         var role = requireParticipant(actor);
         var time = now();
-        var results = requests.jobHistory(actor.id(), role == UserRole.FAMILY_MEMBER,
-                EnumSet.of(ServiceRequestStatus.COMPLETED, ServiceRequestStatus.CANCELLED,
-                        ServiceRequestStatus.NOT_PERFORMED), time, PageRequest.of(page, size));
-        Map<String, CaregiverJobReview> reviews = role == UserRole.FAMILY_MEMBER
+        var terminal = EnumSet.of(ServiceRequestStatus.COMPLETED, ServiceRequestStatus.CANCELLED,
+                ServiceRequestStatus.NOT_PERFORMED);
+        var results = role == UserRole.ELDER
+                ? requests.findElderJobHistory(actor.id(), terminal, time, PageRequest.of(page, size))
+                : requests.jobHistory(actor.id(), role == UserRole.FAMILY_MEMBER,
+                        terminal, time, PageRequest.of(page, size));
+        Map<String, CaregiverJobReview> reviews = isCustomer(role)
                 ? ratings.findAllById(results.stream().map(ServiceRequest::getId).toList()).stream()
                         .collect(Collectors.toMap(CaregiverJobReview::getBookingId, Function.identity()))
                 : Map.of();
@@ -64,13 +70,20 @@ public class JobHistoryServiceImpl implements JobHistoryService {
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Review rate(CustomUserDetails actor, String bookingId, ReviewInput input) {
-        if (requireParticipant(actor) != UserRole.FAMILY_MEMBER) {
+        var role = requireParticipant(actor);
+        if (!isCustomer(role)) {
             throw new ForbiddenException();
         }
-        var request = requests.findFamilyDraftForUpdate(bookingId, actor.id())
-                .orElseThrow(ResourceNotFoundException::new);
-        requests.findByIdAndFamilyMember_IdAndElder_FamilyMember_Id(bookingId, actor.id(), actor.id())
-                .orElseThrow(ResourceNotFoundException::new);
+        ServiceRequest request;
+        if (role == UserRole.ELDER) {
+            request = requests.findElderDraftForUpdate(bookingId, actor.id())
+                    .orElseThrow(ResourceNotFoundException::new);
+        } else {
+            request = requests.findFamilyDraftForUpdate(bookingId, actor.id())
+                    .orElseThrow(ResourceNotFoundException::new);
+            requests.findByIdAndFamilyMember_IdAndElder_FamilyMember_Id(bookingId, actor.id(), actor.id())
+                    .orElseThrow(ResourceNotFoundException::new);
+        }
         if (!request.isReviewable()) {
             throw new ConflictException("Chỉ đánh giá được khi ca đã check-out và có báo cáo chăm sóc.");
         }
@@ -92,7 +105,7 @@ public class JobHistoryServiceImpl implements JobHistoryService {
 
     @Override
     public Reviews reviews(CustomUserDetails actor, String caregiverId, int page, int size) {
-        if (requireParticipant(actor) != UserRole.FAMILY_MEMBER) {
+        if (!isCustomer(requireParticipant(actor))) {
             throw new ForbiddenException();
         }
         var caregiver = caregivers.findById(caregiverId).orElseThrow(ResourceNotFoundException::new);
@@ -145,13 +158,13 @@ public class JobHistoryServiceImpl implements JobHistoryService {
 
     private HistoryItem historyItem(ServiceRequest request, UserRole role, CaregiverJobReview rating, LocalDateTime time) {
         var caregiver = request.getCaregiver();
-        boolean family = role == UserRole.FAMILY_MEMBER;
+        boolean customer = isCustomer(role);
         return new HistoryItem(request.getId(), request.getServiceName(), request.careStatusAt(time), request.getRequestedTime(),
                 request.getScheduledEnd(), request.getCheckedInAt(), request.getCheckedOutAt(),
-                request.getCareReport(), family ? request.familyCareProgress() : null,
+                request.getCareReport(), customer ? request.familyCareProgress() : null,
                 rating == null ? null : review(rating),
-                family && caregiver != null ? caregiver.getId() : null,
-                family && caregiver != null ? caregiver.getFullName() : null);
+                customer && caregiver != null ? caregiver.getId() : null,
+                customer && caregiver != null ? caregiver.getFullName() : null);
     }
 
     private Review review(CaregiverJobReview rating) {
@@ -162,8 +175,13 @@ public class JobHistoryServiceImpl implements JobHistoryService {
         return new Review(rating.getStars(), null, null, null);
     }
 
+    private boolean isCustomer(UserRole role) {
+        return role == UserRole.FAMILY_MEMBER || role == UserRole.ELDER;
+    }
+
     private UserRole requireParticipant(CustomUserDetails actor) {
-        if (actor == null || (actor.role() != UserRole.CAREGIVER && actor.role() != UserRole.FAMILY_MEMBER)) {
+        if (actor == null
+                || (actor.role() != UserRole.CAREGIVER && !isCustomer(actor.role()))) {
             throw new ForbiddenException();
         }
         return actor.role();
