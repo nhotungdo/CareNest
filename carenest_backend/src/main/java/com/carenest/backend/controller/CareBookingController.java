@@ -2,6 +2,7 @@ package com.carenest.backend.controller;
 
 import com.carenest.backend.dto.LocationPoint;
 import com.carenest.backend.dto.response.ApiResponse;
+import com.carenest.backend.entity.ServiceRequest.PaymentMode;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.service.CareBookingService;
 import com.carenest.backend.service.CareBookingService.*;
@@ -22,7 +23,12 @@ public class CareBookingController {
     public record ConfirmInput(@NotBlank @Size(max = 36) String catalogServiceId,
             @NotNull @PositiveOrZero Long version, @NotNull @Positive Long priceVnd,
             @NotNull @Min(1) @Max(1440) Integer durationMinutes, @NotNull LocalDateTime startsAt,
-            @NotBlank @Size(max = 500) String address, LocationPoint servicePoint) {}
+            @NotBlank @Size(max = 500) String address, LocationPoint servicePoint, PaymentMode paymentMode) {
+        public ConfirmInput(String catalogServiceId, Long version, Long priceVnd, Integer durationMinutes,
+                LocalDateTime startsAt, String address, LocationPoint servicePoint) {
+            this(catalogServiceId, version, priceVnd, durationMinutes, startsAt, address, servicePoint, null);
+        }
+    }
 
     public record DemoResult(@NotNull DemoOutcome outcome) {}
 
@@ -46,7 +52,7 @@ public class CareBookingController {
             @Valid @RequestBody ConfirmInput input) {
         return ApiResponse.ok(service.confirm(actor, id, new Confirmation(input.catalogServiceId(),
                 input.version(), input.priceVnd(), input.durationMinutes(), input.startsAt().withNano(0),
-                input.address(), input.servicePoint())));
+                input.address(), input.servicePoint(), input.paymentMode())));
     }
 
     @PostMapping("/booking")
@@ -54,7 +60,7 @@ public class CareBookingController {
             @RequestParam @NotBlank @Size(max = 36) String elderId, @Valid @RequestBody ConfirmInput input) {
         return ApiResponse.ok(service.create(actor, elderId, new Confirmation(input.catalogServiceId(),
                 input.version(), input.priceVnd(), input.durationMinutes(), input.startsAt().withNano(0),
-                input.address(), input.servicePoint())));
+                input.address(), input.servicePoint(), input.paymentMode())));
     }
 
     @PostMapping("/{id}/booking/payment-attempts")

@@ -2,6 +2,7 @@ package com.carenest.backend.service;
 
 import com.carenest.backend.entity.AssignmentOffer.State;
 import com.carenest.backend.entity.ServiceRequest.MatchingState;
+import com.carenest.backend.entity.ServiceRequest.PaymentMode;
 import com.carenest.backend.security.CustomUserDetails;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -16,12 +17,20 @@ public interface AutomaticAssignmentService {
     record CaregiverJob(String id, String serviceName, LocalDateTime startsAt, LocalDateTime endsAt,
             LocalDateTime expiresAt, State state, Long priceVnd, String elderName,
             String address, String contactPhone, Long platformFeeVnd, Long caregiverPayoutVnd,
-            Integer commissionPercent) {
+            Integer commissionPercent, PaymentMode paymentMode) {
+        public CaregiverJob(String id, String serviceName, LocalDateTime startsAt, LocalDateTime endsAt,
+                LocalDateTime expiresAt, State state, Long priceVnd, String elderName,
+                String address, String contactPhone, Long platformFeeVnd, Long caregiverPayoutVnd,
+                Integer commissionPercent) {
+            this(id, serviceName, startsAt, endsAt, expiresAt, state, priceVnd, elderName, address, contactPhone,
+                    platformFeeVnd, caregiverPayoutVnd, commissionPercent, PaymentMode.ONLINE);
+        }
+
         public CaregiverJob(String id, String serviceName, LocalDateTime startsAt, LocalDateTime endsAt,
                 LocalDateTime expiresAt, State state, Long priceVnd, String elderName,
                 String address, String contactPhone) {
             this(id, serviceName, startsAt, endsAt, expiresAt, state, priceVnd, elderName, address, contactPhone,
-                    null, null, null);
+                    null, null, null, PaymentMode.ONLINE);
         }
     }
     record CaregiverJobs(List<CaregiverJob> offers, List<CaregiverJob> scheduled) {}

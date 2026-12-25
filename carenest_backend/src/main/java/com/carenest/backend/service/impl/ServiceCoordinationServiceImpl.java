@@ -162,7 +162,7 @@ public class ServiceCoordinationServiceImpl implements ServiceCoordinationServic
         if (request.getStatus() != ServiceRequestStatus.FAMILY_APPROVED || request.getCaregiver() != null) {
             return "Yêu cầu chưa sẵn sàng hoặc đã được phân công.";
         }
-        if (request.getPaidAt() == null) {
+        if (!request.isPaymentReady()) {
             return "Chưa có xác nhận thanh toán.";
         }
         if (request.getCatalogService() == null || request.getBookedPriceVnd() == null

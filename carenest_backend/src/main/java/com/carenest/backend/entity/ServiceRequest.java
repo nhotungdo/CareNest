@@ -76,6 +76,13 @@ public class ServiceRequest {
     @Column(name = "paid_at")
     private LocalDateTime paidAt;
 
+    public enum PaymentMode { ONLINE, DIRECT_CAREGIVER }
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "payment_mode", nullable = false, length = 24)
+    private PaymentMode paymentMode = PaymentMode.ONLINE;
+
     public enum MatchingState { NOT_STARTED, INVITING, RETRY_WAIT, NEEDS_MANAGER, CONFIRMED, MATCHING_FAILED }
 
     @Column(name = "service_address", columnDefinition = "TEXT")
@@ -165,12 +172,20 @@ public class ServiceRequest {
                 && checkedOutAt != null && careReport != null && careReport.isObject();
     }
 
+    public boolean isDirectPayment() {
+        return paymentMode == PaymentMode.DIRECT_CAREGIVER;
+    }
+
+    public boolean isPaymentReady() {
+        return paidAt != null || (isDirectPayment() && bookingConfirmedAt != null);
+    }
+
     public String careStatusAt(LocalDateTime time) {
         if (status == ServiceRequestStatus.ASSIGNED && checkedInAt == null
                 && scheduledEnd != null && !scheduledEnd.isAfter(time)) {
             return ServiceRequestStatus.NOT_PERFORMED.name();
         }
-        if (status == ServiceRequestStatus.FAMILY_APPROVED && paidAt != null && caregiver == null
+        if (status == ServiceRequestStatus.FAMILY_APPROVED && isPaymentReady() && caregiver == null
                 && !requestedTime.isAfter(time)) {
             return "MATCHING_FAILED";
         }

@@ -99,24 +99,29 @@ class CaregiverWalletAndRevenueTest {
     }
 
     @Test
-    void topUpRequiresMinimum100kAndWithdrawRespectsAvailableVsFullLock() {
-        assertThatThrownBy(() -> service.topUp(caregiverActor, new WalletTopUpRequest(50_000L)))
-                .isInstanceOf(BadRequestException.class);
+    void topUpAllowsPartialBuildUpAndWithdrawOnlyAllowsExcessOverMinWallet() {
+        var partialTopUp = service.topUp(caregiverActor, new WalletTopUpRequest(50_000L));
+        assertThat(partialTopUp.walletBalanceVnd()).isEqualTo(50_000L);
+        assertThat(partialTopUp.withdrawableAvailableVnd()).isZero();
+        assertThat(partialTopUp.eligibleForJobs()).isFalse();
 
-        var afterTopUp = service.topUp(caregiverActor, new WalletTopUpRequest(100_000L));
+        var afterTopUp = service.topUp(caregiverActor, new WalletTopUpRequest(50_000L));
         assertThat(afterTopUp.walletBalanceVnd()).isEqualTo(100_000L);
         assertThat(afterTopUp.withdrawableAvailableVnd()).isZero();
         assertThat(afterTopUp.eligibleForJobs()).isTrue();
 
-        // Trying AVAILABLE_ONLY with 100k balance fails
+        // Trying AVAILABLE_ONLY with 100k balance fails; FULL_LOCK is also disallowed
         assertThatThrownBy(() -> service.withdraw(caregiverActor, new WalletWithdrawRequest(WithdrawMode.AVAILABLE_ONLY, 10_000L)))
                 .isInstanceOf(ConflictException.class);
+        assertThatThrownBy(() -> service.withdraw(caregiverActor, new WalletWithdrawRequest(WithdrawMode.FULL_LOCK, null)))
+                .isInstanceOf(ConflictException.class);
 
-        // Settle a 180k completed job (10% fee = 18k -> +162k to caregiver -> balance 262k)
+        // Settle a 180k ONLINE job (10% fee = 18k -> +162k to caregiver -> balance 262k)
         ServiceRequest job = new ServiceRequest();
         job.setId("req-1");
         job.setServiceName("Nấu ăn 2 giờ");
         job.setBookedPriceVnd(180_000L);
+        job.setPaymentMode(ServiceRequest.PaymentMode.ONLINE);
         long payout = service.settleCompletedJob(caregiver, job, LocalDateTime.now());
         assertThat(payout).isEqualTo(162_000L);
         assertThat(caregiver.getWalletBalanceVnd()).isEqualTo(262_000L);
@@ -125,15 +130,20 @@ class CaregiverWalletAndRevenueTest {
         assertThat(service.settleCompletedJob(caregiver, job, LocalDateTime.now())).isZero();
         assertThat(caregiver.getWalletBalanceVnd()).isEqualTo(262_000L);
 
-        // Withdraw available 162k -> keeps 100k deposit
+        // Withdraw available 162k -> keeps 100k minimum in wallet
         var afterAvail = service.withdraw(caregiverActor, new WalletWithdrawRequest(WithdrawMode.AVAILABLE_ONLY, 162_000L));
         assertThat(afterAvail.walletBalanceVnd()).isEqualTo(100_000L);
         assertThat(afterAvail.eligibleForJobs()).isTrue();
 
-        // Full lock withdraws remaining 100k -> balance 0 and ineligible
-        var afterFull = service.withdraw(caregiverActor, new WalletWithdrawRequest(WithdrawMode.FULL_LOCK, null));
-        assertThat(afterFull.walletBalanceVnd()).isZero();
-        assertThat(afterFull.eligibleForJobs()).isFalse();
+        // Settle a 50k DIRECT_CAREGIVER job (10% fee = 5k -> deducts -5k from wallet -> balance 95k)
+        ServiceRequest directJob = new ServiceRequest();
+        directJob.setId("req-2");
+        directJob.setServiceName("Chăm sóc tại nhà");
+        directJob.setBookedPriceVnd(50_000L);
+        directJob.setPaymentMode(ServiceRequest.PaymentMode.DIRECT_CAREGIVER);
+        service.settleCompletedJob(caregiver, directJob, LocalDateTime.now());
+        assertThat(caregiver.getWalletBalanceVnd()).isEqualTo(95_000L);
+        assertThat(service.getWallet(caregiverActor).eligibleForJobs()).isFalse();
         verify(caregivers, org.mockito.Mockito.atLeast(4)).save(caregiver);
     }
 }

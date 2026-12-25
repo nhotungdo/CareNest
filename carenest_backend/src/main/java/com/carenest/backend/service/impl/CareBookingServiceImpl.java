@@ -79,7 +79,7 @@ public class CareBookingServiceImpl implements CareBookingService {
         if (request.getStatus() != ServiceRequestStatus.IN_PROGRESS
                 && request.getStatus() != ServiceRequestStatus.NOT_PERFORMED) {
             requireApproved(request);
-        } else if (request.getStatus() == ServiceRequestStatus.IN_PROGRESS && request.getPaidAt() == null) {
+        } else if (request.getStatus() == ServiceRequestStatus.IN_PROGRESS && !request.isPaymentReady()) {
             requireApproved(request);
         } else if (request.getStatus() == ServiceRequestStatus.NOT_PERFORMED && request.getMatchingFailedAt() == null) {
             requireApproved(request);
@@ -195,6 +195,15 @@ public class CareBookingServiceImpl implements CareBookingService {
         long price = input.priceVnd() > 0 ? input.priceVnd() : service.getPriceVnd();
         request.setScheduledEnd(input.startsAt().plusMinutes(duration));
         request.setBookedPriceVnd(price);
+        var resolvedMode = input.paymentMode() != null
+                ? input.paymentMode()
+                : (request.getPaymentMode() != null ? request.getPaymentMode() : ServiceRequest.PaymentMode.ONLINE);
+        request.setPaymentMode(resolvedMode);
+        if (walletService != null && price > 0) {
+            var split = walletService.calculateSplit(price);
+            request.setPlatformFeeVnd(split.platformFeeVnd());
+            request.setCaregiverPayoutVnd(split.caregiverNetVnd());
+        }
         var address = confirmationAddress(request, input);
         if (input.servicePoint() != null && !Objects.equals(address, input.address().strip())) {
             throw new ConflictException("Địa chỉ thực hiện đã thay đổi. Vui lòng tải lại và xác nhận vị trí.");
@@ -207,8 +216,13 @@ public class CareBookingServiceImpl implements CareBookingService {
         if (!point.valid()) {
             throw new BadRequestException("Tọa độ địa điểm chăm sóc không hợp lệ.");
         }
+        request.setWatchRejectionSeenAt(null);
         requests.saveAndFlush(request);
         careLocations.save(CareLocationStore.BOOKING, request.getId(), request.getServiceAddress(), point);
+        if (resolvedMode == ServiceRequest.PaymentMode.DIRECT_CAREGIVER) {
+            events.publishEvent(new Paid(request.getId()));
+            return view(request, null, time);
+        }
         var attempt = createAttempt(request, time);
         return view(request, attempt, time);
     }
@@ -220,6 +234,9 @@ public class CareBookingServiceImpl implements CareBookingService {
         var request = lock(actor, id);
         var time = now();
         var attempt = latest(id);
+        if (request.isDirectPayment()) {
+            throw new ConflictException("Đơn thanh toán trực tiếp cho Caregiver không cần quét QR online.");
+        }
         if (request.getPaidAt() != null) {
             return view(request, attempt, time);
         }
@@ -242,6 +259,9 @@ public class CareBookingServiceImpl implements CareBookingService {
     public Booking resolveDemo(CustomUserDetails actor, String id, String attemptId, DemoOutcome outcome) {
         requireDemo();
         var request = lock(actor, id);
+        if (request.isDirectPayment()) {
+            throw new ConflictException("Đơn thanh toán trực tiếp cho Caregiver không cần quét QR online.");
+        }
         var attempt = payments.findByIdAndRequest_Id(attemptId, id).orElseThrow(ResourceNotFoundException::new);
         var time = now();
         var latest = latest(id);
@@ -371,6 +391,7 @@ public class CareBookingServiceImpl implements CareBookingService {
                 && request.getRequestedTime().equals(input.startsAt())
                 && Objects.equals(request.getBookedPriceVnd(), input.priceVnd())
                 && Objects.equals(request.getServiceAddress(), confirmationAddress(request, input))
+                && (input.paymentMode() == null || input.paymentMode() == request.getPaymentMode())
                 && (input.servicePoint() == null || input.servicePoint().equals(
                         careLocations.read(CareLocationStore.BOOKING, request.getId(), request.getServiceAddress())))
                 && request.getScheduledEnd() != null
@@ -440,7 +461,8 @@ public class CareBookingServiceImpl implements CareBookingService {
                 request.getCheckedOutAt() == null ? null : request.getCareReport(),
                 request.familyCareProgress(),
                 confirmed(request) ? careLocations.read(CareLocationStore.BOOKING, request.getId(), address)
-                        : homePoint(request, address));
+                        : homePoint(request, address),
+                request.getPaymentMode() != null ? request.getPaymentMode() : ServiceRequest.PaymentMode.ONLINE);
     }
 
     private LocalDateTime now() {

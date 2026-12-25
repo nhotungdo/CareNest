@@ -193,7 +193,7 @@ public class CareJobServiceImpl implements CareJobService {
                 || caregiver.getRecruitmentStatus() != RecruitmentStatus.APPROVED) {
             throw new ForbiddenException();
         }
-        if (request.getPaidAt() == null || request.getScheduledEnd() == null
+        if (!request.isPaymentReady() || request.getScheduledEnd() == null
                 || !request.getScheduledEnd().isAfter(request.getRequestedTime())
                 || request.getMatchingState() != ServiceRequest.MatchingState.CONFIRMED) {
             throw new ConflictException("Ca chưa đủ điều kiện chăm sóc.");
@@ -232,7 +232,8 @@ public class CareJobServiceImpl implements CareJobService {
                 request.getStatus(), request.getRequestedTime(), request.getScheduledEnd(), time,
                 request.getCheckedInAt(), request.getCheckInCategory(), request.getCareProgress(),
                 request.getCheckedOutAt(), request.getCheckOutCategory(), request.getCareReport(),
-                price, fee, payout, request.getPayoutSettledAt());
+                price, fee, payout, request.getPayoutSettledAt(),
+                request.getPaymentMode() != null ? request.getPaymentMode() : ServiceRequest.PaymentMode.ONLINE);
     }
 
     LocalDateTime now() {

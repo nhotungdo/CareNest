@@ -403,7 +403,25 @@ class _CareJobScreenState extends State<CareJobScreen> {
                       'Check-in thực tế',
                       _date(job['checkedInAt']),
                     ),
-                  if (job['caregiverPayoutVnd'] != null)
+                  if (job['paymentMode'] == 'DIRECT_CAREGIVER') ...[
+                    _detail(
+                      Icons.payments_outlined,
+                      'Hình thức thanh toán',
+                      'Thu trực tiếp từ khách',
+                    ),
+                    if (job['bookedPriceVnd'] != null)
+                      _detail(
+                        Icons.request_quote_outlined,
+                        'Thu trực tiếp',
+                        formatCaregiverVnd(job['bookedPriceVnd']),
+                      ),
+                    if (job['platformFeeVnd'] != null)
+                      _detail(
+                        Icons.remove_circle_outline,
+                        'Trừ hoa hồng ví CareNest',
+                        '-${formatCaregiverVnd(job['platformFeeVnd'])}',
+                      ),
+                  ] else if (job['caregiverPayoutVnd'] != null)
                     _detail(
                       Icons.payments_outlined,
                       'Tiền dịch vụ',
@@ -417,7 +435,9 @@ class _CareJobScreenState extends State<CareJobScreen> {
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text(
-                        'Đã hoàn thành đơn · Đã cộng +${formatCaregiverVnd(job['caregiverPayoutVnd'])} vào Ví Caregiver.',
+                        job['paymentMode'] == 'DIRECT_CAREGIVER'
+                            ? 'Đã hoàn thành đơn thu trực tiếp · Đã khấu trừ -${formatCaregiverVnd(job['platformFeeVnd'] ?? 0)} từ Ví CareNest.'
+                            : 'Đã hoàn thành đơn · Đã cộng +${formatCaregiverVnd(job['caregiverPayoutVnd'])} vào Ví Caregiver.',
                         style: const TextStyle(
                           color: Color(0xFF166534),
                           fontWeight: FontWeight.w700,

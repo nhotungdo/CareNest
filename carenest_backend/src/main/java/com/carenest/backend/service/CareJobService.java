@@ -1,5 +1,6 @@
 package com.carenest.backend.service;
 
+import com.carenest.backend.entity.ServiceRequest.PaymentMode;
 import com.carenest.backend.enums.ServiceRequestStatus;
 import com.carenest.backend.security.CustomUserDetails;
 import com.fasterxml.jackson.annotation.JsonAlias;
@@ -25,13 +26,24 @@ public interface CareJobService {
             LocalDateTime startsAt, LocalDateTime endsAt, LocalDateTime serverTime,
             LocalDateTime checkedInAt, String checkInCategory, String progress,
             LocalDateTime checkedOutAt, String checkOutCategory, JsonNode careReport,
-            Long bookedPriceVnd, Long platformFeeVnd, Long caregiverPayoutVnd, LocalDateTime payoutSettledAt) {
+            Long bookedPriceVnd, Long platformFeeVnd, Long caregiverPayoutVnd, LocalDateTime payoutSettledAt,
+            PaymentMode paymentMode) {
+        public Job(String id, String elderName, String caregiverName, ServiceRequestStatus status,
+                LocalDateTime startsAt, LocalDateTime endsAt, LocalDateTime serverTime,
+                LocalDateTime checkedInAt, String checkInCategory, String progress,
+                LocalDateTime checkedOutAt, String checkOutCategory, JsonNode careReport,
+                Long bookedPriceVnd, Long platformFeeVnd, Long caregiverPayoutVnd, LocalDateTime payoutSettledAt) {
+            this(id, elderName, caregiverName, status, startsAt, endsAt, serverTime, checkedInAt, checkInCategory,
+                    progress, checkedOutAt, checkOutCategory, careReport, bookedPriceVnd, platformFeeVnd,
+                    caregiverPayoutVnd, payoutSettledAt, PaymentMode.ONLINE);
+        }
+
         public Job(String id, String elderName, String caregiverName, ServiceRequestStatus status,
                 LocalDateTime startsAt, LocalDateTime endsAt, LocalDateTime serverTime,
                 LocalDateTime checkedInAt, String checkInCategory, String progress,
                 LocalDateTime checkedOutAt, String checkOutCategory, JsonNode careReport) {
             this(id, elderName, caregiverName, status, startsAt, endsAt, serverTime, checkedInAt, checkInCategory,
-                    progress, checkedOutAt, checkOutCategory, careReport, null, null, null, null);
+                    progress, checkedOutAt, checkOutCategory, careReport, null, null, null, null, PaymentMode.ONLINE);
         }
     }
 

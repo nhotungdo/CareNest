@@ -2,6 +2,7 @@ package com.carenest.backend.service;
 
 import com.carenest.backend.dto.LocationPoint;
 import com.carenest.backend.entity.BookingPaymentAttempt.Status;
+import com.carenest.backend.entity.ServiceRequest.PaymentMode;
 import com.carenest.backend.security.CustomUserDetails;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Duration;
@@ -16,13 +17,30 @@ public interface CareBookingService {
 
     record ServiceOption(String id, String name, int durationMinutes, long priceVnd) {}
     record Confirmation(String catalogServiceId, long version, long priceVnd, int durationMinutes,
-            LocalDateTime startsAt, String address, LocationPoint servicePoint) {}
+            LocalDateTime startsAt, String address, LocationPoint servicePoint, PaymentMode paymentMode) {
+        public Confirmation(String catalogServiceId, long version, long priceVnd, int durationMinutes,
+                LocalDateTime startsAt, String address, LocationPoint servicePoint) {
+            this(catalogServiceId, version, priceVnd, durationMinutes, startsAt, address, servicePoint, null);
+        }
+    }
     record Payment(String id, Status status, long amountVnd, LocalDateTime expiresAt) {}
     record Booking(String id, long version, String serviceName, String elderName, String catalogServiceId,
             LocalDateTime startsAt, LocalDateTime endsAt, String address, Long priceVnd, LocalDateTime paidAt,
             boolean confirmed, boolean demoEnabled, Payment payment, ServiceOption service,
             String matchingState, LocalDateTime matchingWarnedAt,
-            LocalDateTime checkedInAt, LocalDateTime checkedOutAt, boolean reviewable, JsonNode careReport, String careProgress, LocationPoint servicePoint) {}
+            LocalDateTime checkedInAt, LocalDateTime checkedOutAt, boolean reviewable, JsonNode careReport, String careProgress, LocationPoint servicePoint,
+            PaymentMode paymentMode) {
+        public Booking(String id, long version, String serviceName, String elderName, String catalogServiceId,
+                LocalDateTime startsAt, LocalDateTime endsAt, String address, Long priceVnd, LocalDateTime paidAt,
+                boolean confirmed, boolean demoEnabled, Payment payment, ServiceOption service,
+                String matchingState, LocalDateTime matchingWarnedAt,
+                LocalDateTime checkedInAt, LocalDateTime checkedOutAt, boolean reviewable, JsonNode careReport,
+                String careProgress, LocationPoint servicePoint) {
+            this(id, version, serviceName, elderName, catalogServiceId, startsAt, endsAt, address, priceVnd, paidAt,
+                    confirmed, demoEnabled, payment, service, matchingState, matchingWarnedAt, checkedInAt,
+                    checkedOutAt, reviewable, careReport, careProgress, servicePoint, PaymentMode.ONLINE);
+        }
+    }
 
     record MatchingNotice(String bookingId, String serviceName, LocalDateTime startsAt,
             LocalDateTime warnedAt, LocalDateTime failedAt) {}

@@ -23,6 +23,7 @@ const config = {
         ['/staff/voice-support', 'support_agent', 'Hỗ trợ giọng nói', (s.voiceSessions || []).filter((v) => v.sessionStatus === 'REQUESTED' || v.sessionStatus === 'CONNECTED').length, 'orange', true],
         ['/staff/briefing', 'groups', 'Họp ca & Bàn giao', 0, 'purple', true],
         ['/staff/families', 'family_restroom', 'Hộ được giao', getAssignedElderlyForStaff(s.currentStaff?.id, s.shifts, s.families, s.currentStaff?.assignedElderIds).length, 'teal', true],
+        ['/staff/vitals', 'monitor_heart', 'Chỉ số sức khỏe', 0, 'teal', true],
       ];
     },
     search: {
@@ -31,6 +32,7 @@ const config = {
       'voice-support': 'Tìm người cao tuổi, lý do gọi hỗ trợ, nhân viên phụ trách...',
       alerts: 'Tìm trong chi tiết cảnh báo...',
       families: 'Tìm tên người cao tuổi, địa chỉ, SĐT...',
+      vitals: 'Tìm tên người cao tuổi, mã đồng hồ, địa chỉ, SĐT người thân...',
     },
   },
   manager: {
@@ -49,7 +51,7 @@ const config = {
       ['/manager/devices', 'devices', 'Quản lý thiết bị', 0, '', true],
       ['/manager/device-condition', 'fact_check', 'Quản lý tình trạng thiết bị', 0, '', true],
       ['/manager/reports', 'assessment', 'Báo cáo vận hành', 0, '', true],
-      ['/manager/revenue', 'payments', 'Quản lý dòng tiền', 0, 'green', true],
+      ['/manager/revenue', 'payments', 'Quản lý doanh thu', 0, 'green', true],
       ['/manager/profiles', 'folder_shared', 'Hồ sơ chung', s.elders.length + s.staffs.length + s.caregivers.length, 'teal', true],
       ['/manager/feedback', 'reviews', 'Feedback Caregiver', s.feedbacks.filter((f) => f.status === 'NEW').length, 'orange', true],
     ],

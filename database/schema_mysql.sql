@@ -512,6 +512,7 @@ CREATE TABLE `service_requests` (
   `caregiver_payout_vnd` bigint DEFAULT NULL,
   `payout_settled_at` datetime DEFAULT NULL,
   `paid_at` datetime DEFAULT NULL,
+  `payment_mode` varchar(24) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ONLINE',
   `assigned_at` datetime DEFAULT NULL,
   `service_address` text COLLATE utf8mb4_unicode_ci,
   `matching_state` varchar(24) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'NOT_STARTED',

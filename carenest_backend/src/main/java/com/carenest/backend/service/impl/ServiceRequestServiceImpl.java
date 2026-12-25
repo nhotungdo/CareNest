@@ -271,7 +271,7 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
     private static boolean isWatchBookingProgressNotice(ServiceRequest request) {
         return request.getStatus() == ServiceRequestStatus.ASSIGNED
                 || (request.getStatus() == ServiceRequestStatus.FAMILY_APPROVED
-                        && request.getPaidAt() != null
+                        && request.isPaymentReady()
                         && request.getMatchingState() != ServiceRequest.MatchingState.MATCHING_FAILED);
     }
 

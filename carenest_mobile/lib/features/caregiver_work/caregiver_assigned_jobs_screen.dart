@@ -240,9 +240,11 @@ class _CaregiverAssignedJobsScreenState
         subtitle: Padding(
           padding: const EdgeInsets.only(top: 4),
           child: Text(
-            payout != null
-                ? '${_time(job['startsAt'])}\nTiền dịch vụ: ${formatCaregiverVnd(payout)}'
-                : _time(job['startsAt']),
+            job['paymentMode'] == 'DIRECT_CAREGIVER'
+                ? '${_time(job['startsAt'])}\nThu trực tiếp: ${formatCaregiverVnd(job['priceVnd'])} · Trừ ví: -${formatCaregiverVnd(job['platformFeeVnd'] ?? 0)}'
+                : payout != null
+                    ? '${_time(job['startsAt'])}\nTiền dịch vụ: +${formatCaregiverVnd(payout)}'
+                    : _time(job['startsAt']),
             style: AppTextStyles.subtitle,
           ),
         ),
@@ -371,7 +373,22 @@ class _CaregiverJobDetailScreenState extends State<CaregiverJobDetailScreen> {
                   const Divider(height: 1, color: AppColors.cardBorder),
                   _info('Bắt đầu', _time(job['startsAt'])),
                   _info('Kết thúc', _time(job['endsAt'])),
-                  if (job['caregiverPayoutVnd'] != null)
+                  if (job['paymentMode'] == 'DIRECT_CAREGIVER') ...[
+                    _info(
+                      'Hình thức thanh toán',
+                      'Thanh toán trực tiếp cho Caregiver',
+                    ),
+                    if (job['priceVnd'] != null)
+                      _info(
+                        'Thu trực tiếp từ khách',
+                        formatCaregiverVnd(job['priceVnd']),
+                      ),
+                    if (job['platformFeeVnd'] != null)
+                      _info(
+                        'Khấu trừ hoa hồng vào ví',
+                        '-${formatCaregiverVnd(job['platformFeeVnd'])}',
+                      ),
+                  ] else if (job['caregiverPayoutVnd'] != null)
                     _info(
                       'Tiền dịch vụ',
                       '+${formatCaregiverVnd(job['caregiverPayoutVnd'])}',

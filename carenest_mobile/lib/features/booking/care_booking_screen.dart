@@ -38,6 +38,7 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
   List<Map<String, dynamic>> _elders = [];
   DateTime? _starts;
   DateTime? _ends;
+  String _paymentMode = 'ONLINE';
   bool _busy = false;
   String? _error;
 
@@ -97,6 +98,10 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
       _ends = DateTime.tryParse(booking['endsAt']?.toString() ?? '');
       _address.text = booking['address']?.toString() ?? '';
       _servicePoint = carePointFromJson(booking['servicePoint']);
+      final mode = booking['paymentMode']?.toString();
+      if (mode == 'ONLINE' || mode == 'DIRECT_CAREGIVER') {
+        _paymentMode = mode!;
+      }
     }
     return booking;
   });
@@ -264,6 +269,7 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
       'durationMinutes': _effectiveDurationMinutes,
       'startsAt': starts.toIso8601String(),
       'address': _address.text.trim(),
+      'paymentMode': _paymentMode,
       if (!_usesDraftHomePoint) 'servicePoint': carePointJson(point),
     };
     _request(() async {
@@ -282,12 +288,14 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
   Widget build(BuildContext context) {
     final booking = _booking;
     final paid = booking?['paidAt'] != null;
+    final isDirect = booking?['paymentMode'] == 'DIRECT_CAREGIVER';
     final confirmed = booking?['confirmed'] == true;
+    final ready = paid || (confirmed && isDirect);
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
         title: Text(
-          paid
+          ready
               ? 'Biên nhận'
               : confirmed
               ? 'Thanh toán'
@@ -311,7 +319,7 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
               ),
             ],
             if (booking != null)
-              if (paid) ...[
+              if (ready) ...[
                 _receipt(booking),
                 if (booking['careProgress'] case final String notes)
                   CareProgressCard(notes: notes),
@@ -579,7 +587,25 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
                 Text('Tổng thanh toán · ${_formatMoney(_effectivePriceVnd)}'),
               ]),
           ],
-          const SizedBox(height: 16),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: _paymentModeOption(
+                  value: 'ONLINE',
+                  title: 'Thanh toán online (QR)',
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _paymentModeOption(
+                  value: 'DIRECT_CAREGIVER',
+                  title: 'Trả trực tiếp Caregiver',
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
           if (!_creating && service == null)
             const Text(
               'Dịch vụ không còn khả dụng. Bạn có thể đặt dịch vụ mới.',
@@ -634,7 +660,6 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
           ),
         ] else if (demo && pending) ...[
           const SizedBox(height: 16),
-          const Center(child: Text('QR demo — không chuyển tiền')),
           Image.asset(
             'assets/images/carenest_payment_demo_qr.png',
             width: 164,
@@ -749,19 +774,25 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
 
   Widget _paymentReceipt(Map<String, dynamic> booking) {
     final attempt = booking['payment'] as Map<String, dynamic>?;
+    final isDirect = booking['paymentMode'] == 'DIRECT_CAREGIVER';
     return AuthCard(
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 8,
         children: [
-          const Text('Đã thanh toán', style: AppTextStyles.heading2),
+          Text(
+            isDirect ? 'Thanh toán trực tiếp cho Caregiver' : 'Đã thanh toán',
+            style: AppTextStyles.heading2,
+          ),
           Text(
             _formatMoney(booking['priceVnd']),
             style: AppTextStyles.heading1.copyWith(color: AppColors.primary),
           ),
           Text(
-            'Thời điểm thanh toán · ${_formatTime(booking['paidAt'])}',
+            isDirect
+                ? 'Khách thanh toán trực tiếp cho Caregiver khi hoàn thành ca.'
+                : 'Thời điểm thanh toán · ${_formatTime(booking['paidAt'])}',
             style: AppTextStyles.body,
           ),
           SelectableText(
@@ -774,6 +805,48 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
               style: AppTextStyles.caption,
             ),
         ],
+      ),
+    );
+  }
+
+  Widget _paymentModeOption({
+    required String value,
+    required String title,
+  }) {
+    final selected = _paymentMode == value;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _busy ? null : () => setState(() => _paymentMode = value),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.primaryLight : AppColors.card,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: selected ? AppColors.primary : AppColors.cardBorder,
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              selected ? Icons.radio_button_checked : Icons.radio_button_off,
+              color: selected ? AppColors.primary : AppColors.textSecondary,
+              size: 18,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                title,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected ? AppColors.primary : AppColors.textPrimary,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

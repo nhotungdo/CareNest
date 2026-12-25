@@ -16,11 +16,21 @@ public interface CaregiverWalletService {
     record CaregiverPolicyConfig(
             int commissionPercent,
             long minWalletVnd,
-            LocalDateTime updatedAt) {}
+            int restrictedDailyJobLimit,
+            LocalDateTime updatedAt) {
+        public CaregiverPolicyConfig(int commissionPercent, long minWalletVnd, LocalDateTime updatedAt) {
+            this(commissionPercent, minWalletVnd, 1, updatedAt);
+        }
+    }
 
     record CaregiverPolicyUpdateRequest(
             Integer commissionPercent,
-            Long minWalletVnd) {}
+            Long minWalletVnd,
+            Integer restrictedDailyJobLimit) {
+        public CaregiverPolicyUpdateRequest(Integer commissionPercent, Long minWalletVnd) {
+            this(commissionPercent, minWalletVnd, null);
+        }
+    }
 
     record CommissionSplit(
             long grossVnd,
@@ -50,6 +60,8 @@ public interface CaregiverWalletService {
             long withdrawableAvailableVnd,
             boolean eligibleForJobs,
             int commissionPercent,
+            int restrictedDailyJobLimit,
+            int todayAssignedJobsCount,
             int completedJobsCount,
             long totalEarnedVnd,
             long totalWithdrawnVnd,
