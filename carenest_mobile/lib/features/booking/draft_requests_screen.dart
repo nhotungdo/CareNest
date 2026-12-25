@@ -73,7 +73,9 @@ class _DraftRequestsScreenState extends State<DraftRequestsScreen> {
   Future<Map<String, dynamic>> _fetch() async {
     _refreshTimer?.cancel();
     final page = _page;
-    final data = await _client.get('$_path?page=$page&size=20&pendingFirst=true');
+    final data = await _client.get(
+      '$_path?page=$page&size=20&pendingFirst=true',
+    );
     if (!mounted || page != _page) return data;
     final now = DateTime.now();
     DateTime? nextUpdate;
@@ -177,6 +179,19 @@ class _DraftRequestsScreenState extends State<DraftRequestsScreen> {
                     padding: const EdgeInsets.only(bottom: 12),
                     child: _RequestCard(
                       request: item,
+                      onPay: item['awaitingPayment'] == true
+                          ? () async {
+                              await Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => CareBookingScreen(
+                                    requestId: item['id'] as String,
+                                    client: _client,
+                                  ),
+                                ),
+                              );
+                              if (mounted) _reload();
+                            }
+                          : null,
                       onTap: () async {
                         await Navigator.of(context).push(
                           MaterialPageRoute<void>(
@@ -457,25 +472,40 @@ class _DraftDetailState extends State<_DraftDetail> {
                     child: Row(
                       children: [
                         Expanded(
+                          flex: 7,
                           child: OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(0, 48),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 2,
+                              ),
+                            ),
                             onPressed: _saving
                                 ? null
                                 : () => Navigator.pop(context),
-                            child: const Text('Để xem sau'),
+                            child: const Text(
+                              'Để xem sau',
+                              textAlign: TextAlign.center,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 12),
                         Expanded(
-                          flex: 2,
+                          flex: 9,
                           child: FilledButton(
                             style: FilledButton.styleFrom(
                               backgroundColor: AppColors.primary,
+                              minimumSize: const Size(0, 48),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 2,
+                              ),
                             ),
                             onPressed: _saving || !canApprove
                                 ? null
                                 : () => _approve(draft),
                             child: Text(
                               _saving ? 'Đang lưu…' : 'Duyệt yêu cầu',
+                              textAlign: TextAlign.center,
                             ),
                           ),
                         ),
@@ -492,10 +522,11 @@ class _DraftDetailState extends State<_DraftDetail> {
 }
 
 class _RequestCard extends StatelessWidget {
-  const _RequestCard({required this.request, this.onTap});
+  const _RequestCard({required this.request, this.onTap, this.onPay});
 
   final Map<String, dynamic> request;
   final VoidCallback? onTap;
+  final VoidCallback? onPay;
 
   @override
   Widget build(BuildContext context) {
@@ -562,24 +593,48 @@ class _RequestCard extends StatelessWidget {
                       style: const TextStyle(color: AppColors.textSecondary),
                     ),
                     const SizedBox(height: 10),
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: tint,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        child: Text(
-                          overdue ? 'Đã quá hạn xác nhận' : _status(status),
-                          style: theme.labelMedium?.copyWith(
-                            color: tone,
-                            fontWeight: FontWeight.w700,
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: tint,
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            child: Text(
+                              overdue ? 'Đã quá hạn xác nhận' : _status(status),
+                              style: theme.labelMedium?.copyWith(
+                                color: tone,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                           ),
                         ),
-                      ),
+                        if (onPay != null)
+                          TextButton(
+                            onPressed: onPay,
+                            style: TextButton.styleFrom(
+                              foregroundColor: const Color(0xFF92400E),
+                              backgroundColor: const Color(0xFFFEF3C7),
+                              minimumSize: Size.zero,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              textStyle: theme.labelMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            child: const Text('Chưa thanh toán'),
+                          ),
+                      ],
                     ),
                     if (overdue) ...[
                       const SizedBox(height: 6),

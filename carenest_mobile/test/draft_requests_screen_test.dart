@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 class _DraftClient extends ApiClient {
   int version = 0;
+  bool? awaitingPayment;
   DateTime requestedTime = DateTime.now().add(const Duration(days: 3));
   String? changedStart;
   final submittedVersions = <int>[];
@@ -15,7 +16,10 @@ class _DraftClient extends ApiClient {
     'elderName': 'Người cao tuổi mẫu',
     'requestedTime': requestedTime.toIso8601String(),
     'durationMinutes': 120,
-    'status': 'DRAFT_WAITING_FAMILY',
+    'status': awaitingPayment == null
+        ? 'DRAFT_WAITING_FAMILY'
+        : 'FAMILY_APPROVED',
+    'awaitingPayment': awaitingPayment ?? false,
     'version': version,
   };
 
@@ -70,6 +74,49 @@ class _DraftClient extends ApiClient {
 }
 
 void main() {
+  testWidgets('payment badge opens booking and disappears after payment', (
+    tester,
+  ) async {
+    final client = _DraftClient()..awaitingPayment = true;
+    addTearDown(client.close);
+    await tester.pumpWidget(
+      MaterialApp(home: DraftRequestsScreen(client: client)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Đã duyệt'), findsOneWidget);
+    await tester.tap(find.text('Chưa thanh toán'));
+    await tester.pumpAndSettle();
+    expect(find.text('Xác nhận đặt dịch vụ'), findsWidgets);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Chưa thanh toán'));
+    await tester.pumpAndSettle();
+    client.awaitingPayment = false;
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Đã duyệt'), findsOneWidget);
+    expect(find.text('Chưa thanh toán'), findsNothing);
+  });
+
+  testWidgets('both draft actions fit on one line on a narrow phone', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(380, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final client = _DraftClient();
+    addTearDown(client.close);
+    await tester.pumpWidget(
+      MaterialApp(home: DraftRequestsScreen(client: client)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hỗ trợ ăn uống'));
+    await tester.pumpAndSettle();
+    for (final label in ['Để xem sau', 'Duyệt yêu cầu']) {
+      expect(tester.getSize(find.text(label)).height, lessThan(32));
+    }
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('short-notice draft needs a new time before approval', (
     tester,
   ) async {

@@ -140,8 +140,8 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, 
                 r.requestedTime))
             """;
 
-    String GUARDIAN_REQUESTS = """
-            select r from ServiceRequest r
+    String GUARDIAN_FILTER = """
+            from ServiceRequest r
             where r.familyMember.id = :familyId
               and exists (
                 select g from ElderGuardian g
@@ -151,13 +151,28 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, 
                    (r.scheduledEnd is null and r.catalogService is null) or
             """ + DRAFT_END + " > :now)";
 
+    String GUARDIAN_REQUESTS = "select r " + GUARDIAN_FILTER;
+
     @Query(GUARDIAN_REQUESTS)
     Page<ServiceRequest> findByGuardianRequestAndElder(String familyId, LocalDateTime now, Pageable page);
 
-    @Query(GUARDIAN_REQUESTS + " " + """
-            order by case when r.status = DRAFT_WAITING_FAMILY then 0 else 1 end,
-                     r.requestedTime asc
-            """)
+    @Query(value = GUARDIAN_REQUESTS + " " + """
+            order by case
+                       when r.status = DRAFT_WAITING_FAMILY then 0
+                       when r.status = FAMILY_APPROVED and r.paidAt is null then 1
+                       when r.status = IN_PROGRESS then 2
+                       when r.status = FAMILY_APPROVED and r.matchingState <> MATCHING_FAILED then 3
+                       when r.status = ASSIGNED then 4
+                       when r.status = COMPLETED then 5
+                       when r.status = NOT_PERFORMED then 6
+                       else 7
+                     end,
+                     case when r.status in (DRAFT_WAITING_FAMILY, ASSIGNED)
+                            or (r.status = FAMILY_APPROVED and
+                                (r.paidAt is null or r.matchingState <> MATCHING_FAILED))
+                          then r.requestedTime else null end asc,
+                     r.requestedTime desc, r.id asc
+            """, countQuery = "select count(r) " + GUARDIAN_FILTER)
     Page<ServiceRequest> findForGuardianReview(String familyId, LocalDateTime now, Pageable page);
 
     @Query("""

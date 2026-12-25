@@ -13,4 +13,5 @@ public record ServiceRequestResponse(
         String familyMemberName,
         Long priceVnd,
         Integer durationMinutes,
-        String elderId) {}
+        String elderId,
+        boolean awaitingPayment) {}
