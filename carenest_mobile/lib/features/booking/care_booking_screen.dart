@@ -605,15 +605,15 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
             ),
           if (service != null) ...[
             SizedBox(height: _creating ? 18 : 12),
-            if (_creating)
-              _costSummary(service)
-            else
-              _card([
-                if (_creating && _starts != null && _ends != null && _ends!.isAfter(_starts!))
-                  Text('Khung giờ · ${_formatRange(_starts, _ends)}'),
-                Text('Thời lượng · $_effectiveDurationMinutes phút'),
-                Text('Tổng thanh toán · ${_formatMoney(_effectivePriceVnd)}'),
-              ]),
+            _card([
+              if (_creating &&
+                  _starts != null &&
+                  _ends != null &&
+                  _ends!.isAfter(_starts!))
+                Text('Khung giờ · ${_formatRange(_starts, _ends)}'),
+              Text('Thời lượng · $_effectiveDurationMinutes phút'),
+              Text('Tổng thanh toán · ${_formatMoney(_effectivePriceVnd)}'),
+            ]),
           ],
           const SizedBox(height: 10),
           Row(
@@ -732,6 +732,12 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
           ),
         ] else if (demo && pending) ...[
           const SizedBox(height: 16),
+          const Text(
+            'QR demo — không chuyển tiền',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 8),
           Image.asset(
             'assets/images/carenest_payment_demo_qr.png',
             width: 164,
@@ -895,7 +901,7 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
             style: AppTextStyles.heading1.copyWith(color: AppColors.primary),
           ),
           Text(
-            isDirect
+            payLater && booking['paidAt'] == null
                 ? 'Khách thanh toán trực tiếp cho Caregiver khi hoàn thành ca.'
                 : 'Thời điểm thanh toán · ${_formatTime(booking['paidAt'])}',
             style: AppTextStyles.body,

@@ -576,7 +576,6 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
         }
         return hasRequiredWalletBalance(caregiver) || withinRestrictedDailyCap(caregiver, request);
     }
-    }
 
     private boolean ready(ServiceRequest request) {
         return request.getStatus() == ServiceRequestStatus.FAMILY_APPROVED && request.getCaregiver() == null

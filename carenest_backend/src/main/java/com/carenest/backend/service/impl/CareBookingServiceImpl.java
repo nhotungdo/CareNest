@@ -238,10 +238,6 @@ public class CareBookingServiceImpl implements CareBookingService {
         long price = input.priceVnd() > 0 ? input.priceVnd() : service.getPriceVnd();
         request.setScheduledEnd(input.startsAt().plusMinutes(duration));
         request.setBookedPriceVnd(price);
-        var resolvedMode = input.paymentMode() != null
-                ? input.paymentMode()
-                : (request.getPaymentMode() != null ? request.getPaymentMode() : ServiceRequest.PaymentMode.ONLINE);
-        request.setPaymentMode(resolvedMode);
         if (walletService != null && price > 0) {
             var split = walletService.calculateSplit(price);
             request.setPlatformFeeVnd(split.platformFeeVnd());

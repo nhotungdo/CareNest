@@ -115,8 +115,6 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, 
     @Query("select r from ServiceRequest r where r.id = :id and r.elder.id = :elderId")
     Optional<ServiceRequest> findElderRequestForUpdate(@Param("id") String id, @Param("elderId") String elderId);
 
-    Optional<ServiceRequest> findByIdAndElder_Id(String id, String elderId);
-
     @Query("""
             select r from ServiceRequest r
             where r.elder.id = :elderId
@@ -295,19 +293,6 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, 
             @Param("terminal") Collection<ServiceRequestStatus> terminal,
             @Param("now") LocalDateTime now, Pageable page);
 
-    @Query("""
-            select r from ServiceRequest r
-            where r.elder.id = :elderId
-              and (r.status in :terminal
-                   or (r.status = ASSIGNED
-                       and r.checkedInAt is null and r.scheduledEnd <= :now)
-                   or (r.status = FAMILY_APPROVED
-                       and r.paidAt is not null and r.caregiver is null and r.requestedTime <= :now))
-            order by r.requestedTime desc, r.id desc
-            """)
-    Page<ServiceRequest> findElderJobHistory(@Param("elderId") String elderId,
-            @Param("terminal") Collection<ServiceRequestStatus> terminal,
-            @Param("now") LocalDateTime now, Pageable page);
     Page<ServiceRequest> findByElder_Id(String elderId, Pageable page);
     Page<ServiceRequest> findByManager_IdAndElder_ManagedByManager_Id(String id, String managerId, Pageable page);
 
