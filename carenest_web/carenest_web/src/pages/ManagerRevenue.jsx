@@ -1,11 +1,446 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Badge, Button, PageHead } from '../components/ui.jsx';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Badge, Button, Icon, PageHead, Tabs } from '../components/ui.jsx';
 import { carenestApi } from '../data/api.js';
 import { useStore } from '../store.jsx';
 
 function formatVnd(amount) {
   const num = Number(amount) || 0;
   return `${Math.round(num).toLocaleString('vi-VN')}đ`;
+}
+
+function getCurrentYearMonth() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function getCurrentDateKey() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+function getYearMonthFromIso(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (!Number.isNaN(d.getTime())) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  }
+  const raw = String(iso).slice(0, 7);
+  return /^\d{4}-\d{2}$/.test(raw) ? raw : '';
+}
+
+function getDateKeyFromIso(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (!Number.isNaN(d.getTime())) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+  const raw = String(iso).slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : '';
+}
+
+function matchesPeriodFilter(iso, periodScope, selectedMonth, selectedDate) {
+  if (periodScope === 'MONTH' && selectedMonth) {
+    return getYearMonthFromIso(iso) === selectedMonth;
+  }
+  if (periodScope === 'DAY' && selectedDate) {
+    return getDateKeyFromIso(iso) === selectedDate;
+  }
+  return true;
+}
+
+function formatDateKeyLabel(ymd) {
+  if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd || '';
+  const [year, month, day] = ymd.split('-');
+  return `${day}/${month}/${year}`;
+}
+
+function addMonthsToDateKey(ymd, deltaMonths) {
+  if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd || '';
+  const [y, m, d] = ymd.split('-').map(Number);
+  const total = y * 12 + (m - 1) + deltaMonths;
+  const nextYear = Math.floor(total / 12);
+  const nextMonth = (total % 12) + 1;
+  const maxDay = new Date(nextYear, nextMonth, 0).getDate();
+  return `${nextYear}-${String(nextMonth).padStart(2, '0')}-${String(Math.min(d, maxDay)).padStart(2, '0')}`;
+}
+
+function VietnameseMonthPicker({ value, onChange }) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef(null);
+  const parsedYear = Number((value || getCurrentYearMonth()).split('-')[0]) || new Date().getFullYear();
+  const parsedMonth = Number((value || getCurrentYearMonth()).split('-')[1]) || new Date().getMonth() + 1;
+  const [viewYear, setViewYear] = useState(parsedYear);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const handleOutside = (e) => {
+      if (rootRef.current && !rootRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [open]);
+
+  const handleToggle = () => {
+    if (!open) setViewYear(parsedYear);
+    setOpen((prev) => !prev);
+  };
+
+  return (
+    <div ref={rootRef} style={{ position: 'relative' }}>
+      <button
+        type="button"
+        onClick={handleToggle}
+        aria-label="Chọn tháng và năm"
+        style={{
+          height: 31,
+          padding: '0 10px',
+          borderRadius: 10,
+          border: '1px solid var(--primary)',
+          background: 'var(--surface)',
+          color: 'var(--text)',
+          fontWeight: 600,
+          fontSize: 12.5,
+          fontFamily: 'inherit',
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 6,
+          cursor: 'pointer',
+          whiteSpace: 'nowrap',
+        }}
+      >
+        <Icon name="calendar_month" size={16} />
+        <span>{formatYearMonthLabel(value)}</span>
+      </button>
+
+      {open && (
+        <div
+          role="dialog"
+          aria-label="Lịch chọn tháng và năm"
+          style={{
+            position: 'absolute',
+            top: 'calc(100% + 6px)',
+            right: 0,
+            zIndex: 60,
+            width: 244,
+            background: 'var(--surface)',
+            border: '1px solid var(--line)',
+            borderRadius: 12,
+            padding: 12,
+            boxShadow: '0 12px 28px rgba(15, 23, 42, 0.14)',
+          }}
+        >
+          <div className="row between" style={{ marginBottom: 10 }}>
+            <button
+              type="button"
+              className="btn outline"
+              style={{ height: 28, padding: '0 8px' }}
+              onClick={() => setViewYear((y) => y - 1)}
+              aria-label="Năm trước"
+            >
+              <Icon name="chevron_left" size={16} />
+            </button>
+            <b>Năm {viewYear}</b>
+            <button
+              type="button"
+              className="btn outline"
+              style={{ height: 28, padding: '0 8px' }}
+              onClick={() => setViewYear((y) => y + 1)}
+              aria-label="Năm sau"
+            >
+              <Icon name="chevron_right" size={16} />
+            </button>
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+              gap: 6,
+            }}
+          >
+            {Array.from({ length: 12 }, (_, idx) => idx + 1).map((m) => {
+              const active = viewYear === parsedYear && m === parsedMonth;
+              const ym = `${viewYear}-${String(m).padStart(2, '0')}`;
+              return (
+                <button
+                  type="button"
+                  key={ym}
+                  onClick={() => {
+                    onChange(ym);
+                    setOpen(false);
+                  }}
+                  style={{
+                    height: 32,
+                    borderRadius: 8,
+                    border: active ? '1px solid var(--primary)' : '1px solid var(--line)',
+                    background: active ? 'var(--primary)' : 'var(--soft)',
+                    color: active ? '#fff' : 'var(--text)',
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Tháng {m}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="row between" style={{ marginTop: 10, paddingTop: 8, borderTop: '1px solid var(--line)' }}>
+            <button
+              type="button"
+              className="btn soft"
+              style={{ height: 28, padding: '0 10px', fontSize: 12 }}
+              onClick={() => {
+                const cur = getCurrentYearMonth();
+                onChange(cur);
+                setOpen(false);
+              }}
+            >
+              Tháng này
+            </button>
+            <button
+              type="button"
+              className="btn outline"
+              style={{ height: 28, padding: '0 10px', fontSize: 12 }}
+              onClick={() => setOpen(false)}
+            >
+              Đóng
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function VietnameseDayPicker({ value, onChange, maxDate }) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef(null);
+  const activeKey = value || getCurrentDateKey();
+  const [parsedYear, parsedMonth, parsedDay] = activeKey.split('-').map(Number);
+  const [viewYear, setViewYear] = useState(parsedYear || new Date().getFullYear());
+  const [viewMonth, setViewMonth] = useState(parsedMonth || new Date().getMonth() + 1);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const handleOutside = (e) => {
+      if (rootRef.current && !rootRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [open]);
+
+  const handleToggle = () => {
+    if (!open) {
+      setViewYear(parsedYear || new Date().getFullYear());
+      setViewMonth(parsedMonth || new Date().getMonth() + 1);
+    }
+    setOpen((prev) => !prev);
+  };
+
+  const shiftMonth = (delta) => {
+    const total = viewYear * 12 + (viewMonth - 1) + delta;
+    setViewYear(Math.floor(total / 12));
+    setViewMonth((total % 12) + 1);
+  };
+
+  const firstWeekday = (new Date(viewYear, viewMonth - 1, 1).getDay() + 6) % 7;
+  const daysInMonth = new Date(viewYear, viewMonth, 0).getDate();
+  const cells = [];
+  for (let i = 0; i < firstWeekday; i += 1) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d += 1) cells.push(d);
+
+  return (
+    <div ref={rootRef} style={{ position: 'relative' }}>
+      <button
+        type="button"
+        onClick={handleToggle}
+        aria-label="Chọn ngày"
+        style={{
+          height: 31,
+          padding: '0 10px',
+          borderRadius: 10,
+          border: '1px solid var(--primary)',
+          background: 'var(--surface)',
+          color: 'var(--text)',
+          fontWeight: 600,
+          fontSize: 12.5,
+          fontFamily: 'inherit',
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 6,
+          cursor: 'pointer',
+          whiteSpace: 'nowrap',
+        }}
+      >
+        <Icon name="calendar_today" size={15} />
+        <span>{formatDateKeyLabel(activeKey)}</span>
+      </button>
+
+      {open && (
+        <div
+          role="dialog"
+          aria-label="Lịch chọn ngày"
+          style={{
+            position: 'absolute',
+            top: 'calc(100% + 6px)',
+            right: 0,
+            zIndex: 60,
+            width: 274,
+            background: 'var(--surface)',
+            border: '1px solid var(--line)',
+            borderRadius: 12,
+            padding: 12,
+            boxShadow: '0 12px 28px rgba(15, 23, 42, 0.14)',
+          }}
+        >
+          <div className="row between" style={{ marginBottom: 8 }}>
+            <button
+              type="button"
+              className="btn outline"
+              style={{ height: 28, padding: '0 8px' }}
+              onClick={() => shiftMonth(-1)}
+              aria-label="Tháng trước"
+            >
+              <Icon name="chevron_left" size={16} />
+            </button>
+            <b>Tháng {viewMonth}/{viewYear}</b>
+            <button
+              type="button"
+              className="btn outline"
+              style={{ height: 28, padding: '0 8px' }}
+              onClick={() => shiftMonth(1)}
+              aria-label="Tháng sau"
+            >
+              <Icon name="chevron_right" size={16} />
+            </button>
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
+              gap: 4,
+              marginBottom: 4,
+              textAlign: 'center',
+            }}
+          >
+            {['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((w) => (
+              <small key={w} style={{ fontWeight: 700, color: 'var(--muted)' }}>
+                {w}
+              </small>
+            ))}
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
+              gap: 4,
+            }}
+          >
+            {cells.map((dayNum, idx) => {
+              if (!dayNum) return <span key={`blank-${idx}`} />;
+              const ymd = `${viewYear}-${String(viewMonth).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+              const active = viewYear === parsedYear && viewMonth === parsedMonth && dayNum === parsedDay;
+              const disabled = Boolean(maxDate && ymd > maxDate);
+              return (
+                <button
+                  type="button"
+                  key={ymd}
+                  disabled={disabled}
+                  onClick={() => {
+                    onChange(ymd);
+                    setOpen(false);
+                  }}
+                  style={{
+                    height: 30,
+                    borderRadius: 8,
+                    border: active ? '1px solid var(--primary)' : '1px solid transparent',
+                    background: active ? 'var(--primary)' : 'transparent',
+                    color: disabled ? '#cbd5e1' : active ? '#fff' : 'var(--text)',
+                    fontSize: 12.5,
+                    fontWeight: active ? 700 : 500,
+                    cursor: disabled ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  {dayNum}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="row between" style={{ marginTop: 10, paddingTop: 8, borderTop: '1px solid var(--line)' }}>
+            <button
+              type="button"
+              className="btn soft"
+              style={{ height: 28, padding: '0 10px', fontSize: 12 }}
+              onClick={() => {
+                onChange(getCurrentDateKey());
+                setOpen(false);
+              }}
+            >
+              Hôm nay
+            </button>
+            <button
+              type="button"
+              className="btn outline"
+              style={{ height: 28, padding: '0 10px', fontSize: 12 }}
+              onClick={() => setOpen(false)}
+            >
+              Đóng
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function formatYearMonthLabel(ym) {
+  if (!ym || !/^\d{4}-\d{2}$/.test(ym)) return ym || '';
+  const [year, month] = ym.split('-');
+  return `Tháng ${Number(month)}/${year}`;
+}
+
+function addMonthsToYearMonth(ym, deltaMonths) {
+  if (!ym || !/^\d{4}-\d{2}$/.test(ym)) return ym || '';
+  const [y, m] = ym.split('-').map(Number);
+  const total = y * 12 + (m - 1) + deltaMonths;
+  const nextYear = Math.floor(total / 12);
+  const nextMonth = (total % 12) + 1;
+  return `${nextYear}-${String(nextMonth).padStart(2, '0')}`;
+}
+
+function getPackageDurationMonths(tx) {
+  if (!tx) return 0;
+  if (tx.category === 'MONTHLY_SUBSCRIPTION') return 0;
+  const codeMatch = String(tx.packageCode || '').match(/(\d+)M$/i);
+  if (codeMatch) return Number(codeMatch[1]) || 0;
+  const titleMatch = String(tx.title || '').match(/(\d+)\s*tháng/i);
+  if (titleMatch) return Number(titleMatch[1]) || 0;
+  return 0;
+}
+
+function getAvailableProfitMonths(transactions, caregivers) {
+  const currentYm = getCurrentYearMonth();
+  const months = new Set([currentYm]);
+  for (const tx of transactions || []) {
+    const ym = getYearMonthFromIso(tx.createdAt);
+    if (ym && ym <= currentYm) months.add(ym);
+  }
+  for (const cg of caregivers || []) {
+    for (const tx of cg.transactions || []) {
+      const ym = getYearMonthFromIso(tx.createdAt);
+      if (ym && ym <= currentYm) months.add(ym);
+    }
+  }
+  return Array.from(months).sort((a, b) => b.localeCompare(a));
 }
 
 function formatDateTime(iso) {
@@ -220,6 +655,382 @@ function PaginationBar({ page, totalPages, onPageChange }) {
   );
 }
 
+function ProfitReportContent({ transactions, caregivers, initialScope, initialMonth, initialDate }) {
+  const availableMonths = useMemo(
+    () => getAvailableProfitMonths(transactions, caregivers),
+    [transactions, caregivers]
+  );
+  const [scope, setScope] = useState(() => (initialScope === 'DAY' ? 'DAY' : 'MONTH'));
+  const [month, setMonth] = useState(() =>
+    availableMonths.includes(initialMonth) ? initialMonth : availableMonths[0]
+  );
+  const [day, setDay] = useState(() => {
+    const today = getCurrentDateKey();
+    return initialDate && initialDate <= today ? initialDate : today;
+  });
+
+  const periodText = scope === 'DAY' ? `Ngày ${formatDateKeyLabel(day)}` : formatYearMonthLabel(month);
+
+  const report = useMemo(() => {
+    const matchesTargetPeriod = (iso) =>
+      scope === 'DAY' ? getDateKeyFromIso(iso) === day : getYearMonthFromIso(iso) === month;
+    const chrono = [...(transactions || [])].sort((a, b) =>
+      String(a.createdAt || '').localeCompare(String(b.createdAt || ''))
+    );
+    const pkgPurchases = chrono.filter(
+      (tx) => tx.category === 'DEVICE_PACKAGE' && tx.status === 'COMPLETED' && tx.direction === 'INFLOW'
+    );
+    const pkgReturns = chrono.filter(
+      (tx) => tx.category === 'TRIAL_RETURN_REFUND' && tx.status === 'REFUNDED'
+    );
+
+    const matchedPkgToRet = new Map();
+    const unmatchedReturns = [];
+    for (const ret of pkgReturns) {
+      const idx = pkgPurchases.findIndex(
+        (pkg) =>
+          !matchedPkgToRet.has(pkg.id) &&
+          (!ret.elderId || pkg.elderId === ret.elderId) &&
+          (!ret.packageCode || pkg.packageCode === ret.packageCode) &&
+          String(pkg.createdAt || '') <= String(ret.createdAt || '')
+      );
+      if (idx >= 0) {
+        matchedPkgToRet.set(pkgPurchases[idx].id, ret);
+      } else {
+        unmatchedReturns.push(ret);
+      }
+    }
+
+    let maturedRevenue = 0;
+    let maturedCount = 0;
+    let earlyReturnedGross = 0;
+    let earlyReturnedRefund = 0;
+    let earlyReturnedCount = 0;
+    let monthlySubRevenue = 0;
+    let otherOutflow = 0;
+
+    for (const pkg of pkgPurchases) {
+      const ret = matchedPkgToRet.get(pkg.id);
+      const net = Number(pkg.netAmountVnd) || 0;
+      if (ret) {
+        if (matchesTargetPeriod(ret.createdAt)) {
+          earlyReturnedGross += net;
+          earlyReturnedRefund += Number(ret.netAmountVnd) || 0;
+          earlyReturnedCount += 1;
+        }
+        continue;
+      }
+      const duration = getPackageDurationMonths(pkg);
+      if (scope === 'DAY') {
+        const purchaseDay = getDateKeyFromIso(pkg.createdAt);
+        const recognizedDay = duration > 0 ? addMonthsToDateKey(purchaseDay, duration) : purchaseDay;
+        if (recognizedDay === day) {
+          maturedRevenue += net;
+          maturedCount += 1;
+        }
+      } else {
+        const purchaseYm = getYearMonthFromIso(pkg.createdAt);
+        const recognizedYm = duration > 0 ? addMonthsToYearMonth(purchaseYm, duration) : purchaseYm;
+        if (recognizedYm === month) {
+          maturedRevenue += net;
+          maturedCount += 1;
+        }
+      }
+    }
+
+    for (const ret of unmatchedReturns) {
+      if (matchesTargetPeriod(ret.createdAt)) {
+        otherOutflow += Number(ret.netAmountVnd) || 0;
+      }
+    }
+
+    for (const tx of chrono) {
+      if (CAREGIVER_SIDE_CATEGORIES.has(tx.category)) continue;
+      if (tx.category === 'DEVICE_PACKAGE' || tx.category === 'TRIAL_RETURN_REFUND') continue;
+      if (!matchesTargetPeriod(tx.createdAt)) continue;
+      const net = Number(tx.netAmountVnd) || 0;
+      if (tx.status === 'COMPLETED' && tx.direction === 'INFLOW') {
+        monthlySubRevenue += net;
+      } else if ((tx.status === 'COMPLETED' && tx.direction === 'OUTFLOW') || tx.status === 'REFUNDED') {
+        otherOutflow += net;
+      }
+    }
+
+    let careGross = 0;
+    let careCommission = 0;
+    let careNet = 0;
+    let careOrders = 0;
+
+    for (const cg of caregivers || []) {
+      for (const tx of cg.transactions || []) {
+        if (!matchesTargetPeriod(tx.createdAt)) continue;
+        if (tx.status !== 'COMPLETED') continue;
+        if (tx.category === 'CARE_BOOKING' || tx.category === 'CARE_BOOKING_DIRECT') {
+          careOrders += 1;
+          careGross += Number(tx.grossAmountVnd) || 0;
+          careCommission += Number(tx.platformFeeVnd) || 0;
+          careNet += Number(tx.caregiverNetVnd) || 0;
+        }
+      }
+    }
+
+    const totalExpenses = earlyReturnedRefund + otherOutflow;
+    const deviceRevenue = maturedRevenue + earlyReturnedGross + monthlySubRevenue;
+    const deviceProfit = deviceRevenue - totalExpenses;
+    const totalRevenue = deviceRevenue + careCommission;
+    const totalProfit = totalRevenue - totalExpenses;
+
+    return {
+      maturedRevenue,
+      maturedCount,
+      earlyReturnedGross,
+      earlyReturnedRefund,
+      earlyReturnedCount,
+      monthlySubRevenue,
+      otherOutflow,
+      totalExpenses,
+      deviceRevenue,
+      deviceProfit,
+      careGross,
+      careCommission,
+      careNet,
+      careOrders,
+      totalRevenue,
+      totalProfit,
+    };
+  }, [transactions, caregivers, scope, month, day]);
+
+  return (
+    <div className="stack">
+      <div className="row between" style={{ flexWrap: 'wrap', gap: 10 }}>
+        <Tabs
+          items={[
+            ['MONTH', 'Theo tháng'],
+            ['DAY', 'Theo ngày'],
+          ]}
+          value={scope}
+          onChange={setScope}
+        />
+        {scope === 'DAY' ? (
+          <VietnameseDayPicker value={day} onChange={setDay} maxDate={getCurrentDateKey()} />
+        ) : (
+          <select
+            className="compact-select"
+            value={month}
+            onChange={(e) => setMonth(e.target.value)}
+            aria-label="Chọn tháng xem doanh thu và lợi nhuận"
+          >
+            {availableMonths.map((ym) => (
+              <option key={ym} value={ym}>
+                {formatYearMonthLabel(ym)}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+
+      <small>
+        Gói nhiều tháng chỉ tính doanh thu khi hết hạn hoặc hủy gói (≤ {scope === 'DAY' ? formatDateKeyLabel(getCurrentDateKey()) : formatYearMonthLabel(getCurrentYearMonth())})
+      </small>
+
+      <div className="grid-3">
+        <div className="info-box">
+          <small>Doanh thu ({periodText})</small>
+          <b className="ok-text" style={{ fontSize: 17, marginTop: 4 }}>
+            +{formatVnd(report.totalRevenue)}
+          </b>
+          <small>Gói đã hết hạn/hủy + Hoa hồng</small>
+        </div>
+        <div className="info-box">
+          <small>Chi phí &amp; Hoàn trả</small>
+          <b style={{ fontSize: 17, marginTop: 4, color: '#dc2626' }}>
+            -{formatVnd(report.totalExpenses)}
+          </b>
+          <small>Hoàn trả thiết bị + Chi vận hành</small>
+        </div>
+        <div className="info-box">
+          <small>Lợi nhuận ròng</small>
+          <b
+            style={{
+              fontSize: 17,
+              marginTop: 4,
+              color: report.totalProfit >= 0 ? '#0f766e' : '#dc2626',
+            }}
+          >
+            {report.totalProfit >= 0 ? `+${formatVnd(report.totalProfit)}` : `-${formatVnd(Math.abs(report.totalProfit))}`}
+          </b>
+          <small>Doanh thu − Chi phí</small>
+        </div>
+      </div>
+
+      <div className="info-box">
+        <b>1. Mảng Thiết bị &amp; Gói dịch vụ</b>
+        <div className="row between" style={{ marginTop: 6 }}>
+          <span>Gói hết hạn trong kỳ ({report.maturedCount} gói)</span>
+          <b className="ok-text">+{formatVnd(report.maturedRevenue)}</b>
+        </div>
+        {report.monthlySubRevenue > 0 && (
+          <div className="row between">
+            <span>Phí duy trì tháng</span>
+            <b className="ok-text">+{formatVnd(report.monthlySubRevenue)}</b>
+          </div>
+        )}
+        <div className="row between">
+          <span>Thu gói hủy trong kỳ ({report.earlyReturnedCount} gói)</span>
+          <b className="ok-text">+{formatVnd(report.earlyReturnedGross)}</b>
+        </div>
+        <div className="row between">
+          <span>Hoàn trả thiết bị cho khách</span>
+          <b style={{ color: '#dc2626' }}>-{formatVnd(report.earlyReturnedRefund)}</b>
+        </div>
+        {report.otherOutflow > 0 && (
+          <div className="row between">
+            <span>Chi vận hành / hoàn khác</span>
+            <b style={{ color: '#dc2626' }}>-{formatVnd(report.otherOutflow)}</b>
+          </div>
+        )}
+        <div className="row between" style={{ marginTop: 6, paddingTop: 6, borderTop: '1px solid var(--line)' }}>
+          <span>Lợi nhuận mảng thiết bị (Doanh thu gói − Hoàn/Chi)</span>
+          <b style={{ color: report.deviceProfit >= 0 ? '#0f766e' : '#dc2626' }}>
+            {report.deviceProfit >= 0
+              ? `+${formatVnd(report.deviceProfit)}`
+              : `-${formatVnd(Math.abs(report.deviceProfit))}`}
+          </b>
+        </div>
+      </div>
+
+      <div className="info-box">
+        <b>2. Mảng Hoa hồng Dịch vụ Caregiver ({report.careOrders} đơn hoàn thành)</b>
+        <div className="row between" style={{ marginTop: 6 }}>
+          <span>Tổng tiền khách thanh toán cho dịch vụ</span>
+          <b>{formatVnd(report.careGross)}</b>
+        </div>
+        <div className="row between">
+          <span>Phần thu nhập của Caregiver</span>
+          <b style={{ color: '#0369a1' }}>{formatVnd(report.careNet)}</b>
+        </div>
+        <div className="row between" style={{ marginTop: 6, paddingTop: 6, borderTop: '1px solid var(--line)' }}>
+          <span>Doanh thu hoa hồng CareNest hưởng</span>
+          <b className="ok-text">+{formatVnd(report.careCommission)}</b>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CashFlowDetailContent({ mode, transactions, totalVnd }) {
+  const isOutflow = mode === 'OUTFLOW';
+  const items = (transactions || []).filter((tx) =>
+    isOutflow
+      ? (tx.status === 'COMPLETED' && tx.direction === 'OUTFLOW') || tx.status === 'REFUNDED'
+      : tx.status === 'COMPLETED' && tx.direction === 'INFLOW'
+  );
+  const computedTotal = items.reduce((sum, tx) => sum + (Number(tx.netAmountVnd) || 0), 0);
+  const grouped = Object.values(
+    items.reduce((acc, tx) => {
+      const key = tx.category || 'OTHER';
+      if (!acc[key]) {
+        acc[key] = {
+          category: key,
+          label: CATEGORY_LABELS[key] || key,
+          count: 0,
+          totalVnd: 0,
+        };
+      }
+      acc[key].count += 1;
+      acc[key].totalVnd += Number(tx.netAmountVnd) || 0;
+      return acc;
+    }, {})
+  );
+
+  return (
+    <div className="stack">
+      <div className="info-box">
+        <small>
+          {isOutflow
+            ? 'Tổng hợp các giao dịch Chi ra đã hoàn tất (OUTFLOW) và Hoàn tiền (REFUNDED)'
+            : 'Tổng hợp các giao dịch Tiền đến đã hoàn tất (COMPLETED · INFLOW)'}
+        </small>
+        <div className="stack" style={{ gap: 6, marginTop: 8 }}>
+          {grouped.map((g) => (
+            <div key={g.category} className="row between">
+              <span>
+                {g.label} <small>({g.count} giao dịch)</small>
+              </span>
+              <b style={{ color: isOutflow ? '#dc2626' : '#15803d' }}>
+                {isOutflow ? `-${formatVnd(g.totalVnd)}` : `+${formatVnd(g.totalVnd)}`}
+              </b>
+            </div>
+          ))}
+        </div>
+        <div
+          className="row between"
+          style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--line)' }}
+        >
+          <b>Tổng cộng ({items.length} giao dịch)</b>
+          <b style={{ fontSize: 16, color: isOutflow ? '#dc2626' : '#15803d' }}>
+            {isOutflow
+              ? `-${formatVnd(totalVnd ?? computedTotal)}`
+              : `+${formatVnd(totalVnd ?? computedTotal)}`}
+          </b>
+        </div>
+      </div>
+
+      <div style={{ maxHeight: 360, overflowY: 'auto' }} className="stack">
+        {items.length === 0 ? (
+          <div className="empty">Chưa có giao dịch nào trong nhóm này.</div>
+        ) : (
+          items.map((tx) => {
+            const isRefund = tx.status === 'REFUNDED' || tx.direction === 'REFUND';
+            const party = tx.elderName || tx.caregiverName || 'Nội bộ / Hệ thống';
+            const deduction =
+              (tx.depreciationAmountVnd || 0) +
+              (tx.damageDeductionVnd || 0) +
+              (tx.accessoryDeductionVnd || 0);
+            return (
+              <div
+                key={tx.id || tx.transactionCode}
+                style={{
+                  border: '1px solid var(--line)',
+                  borderRadius: 10,
+                  padding: '10px 12px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 12,
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div className="row tight" style={{ flexWrap: 'wrap' }}>
+                    <b>{tx.transactionCode}</b>
+                    <Badge tone={isRefund ? 'blue' : isOutflow ? 'orange' : 'green'}>
+                      {CATEGORY_LABELS[tx.category] || tx.category}
+                    </Badge>
+                  </div>
+                  <div style={{ marginTop: 2 }}>{tx.title}</div>
+                  <small>
+                    {party} · {formatDateTime(tx.createdAt)}
+                  </small>
+                  {isRefund && deduction > 0 && (
+                    <div>
+                      <small>
+                        Gốc {formatVnd(tx.grossAmountVnd)} − Khấu hao/trừ {formatVnd(deduction)}
+                      </small>
+                    </div>
+                  )}
+                </div>
+                <b style={{ flexShrink: 0, color: isOutflow ? '#dc2626' : '#15803d' }}>
+                  {isOutflow ? `-${formatVnd(tx.netAmountVnd)}` : `+${formatVnd(tx.netAmountVnd)}`}
+                </b>
+              </div>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+}
+
 function TransactionDetailContent({ tx }) {
   const isRefund = tx.direction === 'REFUND';
   const isOutflow = tx.direction === 'OUTFLOW' || isRefund;
@@ -301,7 +1112,9 @@ function TransactionDetailContent({ tx }) {
 }
 
 function CaregiverDetailContent({ item }) {
-  const orders = item?.transactions || [];
+  const orders = (item?.transactions || []).filter(
+    (tx) => tx.category !== 'CAREGIVER_TOPUP' && tx.category !== 'CAREGIVER_WITHDRAW'
+  );
   return (
     <div className="stack">
       <div className="grid-3">
@@ -322,13 +1135,13 @@ function CaregiverDetailContent({ item }) {
           <b style={{ fontSize: 16, marginTop: 4, color: '#0369a1' }}>
             +{formatVnd(item.totalCaregiverNetVnd)}
           </b>
-          <small>Đã rút: {formatVnd(item.totalWithdrawnVnd)}</small>
+          <small>Sau chiết khấu hệ thống</small>
         </div>
       </div>
 
       <div style={{ maxHeight: 360, overflowY: 'auto' }} className="stack">
         {orders.length === 0 ? (
-          <div className="empty">Caregiver này chưa phát sinh đơn hàng hoặc nạp/rút ví.</div>
+          <div className="empty">Caregiver này chưa phát sinh đơn dịch vụ nào.</div>
         ) : (
           orders.map((tx) => {
             const isOutflow = tx.direction === 'OUTFLOW';
@@ -394,6 +1207,9 @@ export default function ManagerRevenue() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [directionFilter, setDirectionFilter] = useState('ALL');
+  const [periodScope, setPeriodScope] = useState('ALL');
+  const [selectedMonth, setSelectedMonth] = useState(getCurrentYearMonth);
+  const [selectedDate, setSelectedDate] = useState(getCurrentDateKey);
   const [txPage, setTxPage] = useState(1);
   const [cgPage, setCgPage] = useState(1);
 
@@ -423,9 +1239,34 @@ export default function ManagerRevenue() {
     return () => window.clearTimeout(timer);
   }, [loadRevenue]);
 
-  const transactions = useMemo(() => {
+  const periodTransactions = useMemo(() => {
     const list = summary?.transactions || [];
-    return list.filter((tx) => {
+    return list.filter((tx) => matchesPeriodFilter(tx.createdAt, periodScope, selectedMonth, selectedDate));
+  }, [summary, periodScope, selectedMonth, selectedDate]);
+
+  const cashFlowTotals = useMemo(() => {
+    if (periodScope === 'ALL') {
+      return {
+        inflowVnd: summary?.totalGrossRevenueVnd ?? 0,
+        outflowVnd: summary?.totalOutflowVnd ?? summary?.totalRefundsVnd ?? 0,
+      };
+    }
+    return periodTransactions.reduce(
+      (acc, tx) => {
+        const net = Number(tx.netAmountVnd) || 0;
+        if (tx.status === 'COMPLETED' && tx.direction === 'INFLOW') {
+          acc.inflowVnd += net;
+        } else if ((tx.status === 'COMPLETED' && tx.direction === 'OUTFLOW') || tx.status === 'REFUNDED') {
+          acc.outflowVnd += net;
+        }
+        return acc;
+      },
+      { inflowVnd: 0, outflowVnd: 0 }
+    );
+  }, [periodScope, summary, periodTransactions]);
+
+  const transactions = useMemo(() => {
+    return periodTransactions.filter((tx) => {
       if (CAREGIVER_SIDE_CATEGORIES.has(tx.category)) {
         return false;
       }
@@ -442,7 +1283,7 @@ export default function ManagerRevenue() {
         tx.note || ''
       );
     });
-  }, [summary, directionFilter, match]);
+  }, [periodTransactions, directionFilter, match]);
 
   const txTotalPages = Math.max(1, Math.ceil(transactions.length / PAGE_SIZE));
   const currentTxPage = Math.min(txPage, txTotalPages);
@@ -451,11 +1292,43 @@ export default function ManagerRevenue() {
     return transactions.slice(start, start + PAGE_SIZE);
   }, [transactions, currentTxPage]);
 
+  const periodCaregivers = useMemo(() => {
+    if (periodScope === 'ALL') return caregivers || [];
+    return (caregivers || [])
+      .map((cg) => {
+        const periodTxs = (cg.transactions || []).filter((tx) =>
+          matchesPeriodFilter(tx.createdAt, periodScope, selectedMonth, selectedDate)
+        );
+        let completedJobsCount = 0;
+        let totalGrossVnd = 0;
+        let totalPlatformFeeVnd = 0;
+        let totalCaregiverNetVnd = 0;
+        for (const tx of periodTxs) {
+          if (tx.status !== 'COMPLETED') continue;
+          if (tx.category === 'CARE_BOOKING' || tx.category === 'CARE_BOOKING_DIRECT') {
+            completedJobsCount += 1;
+            totalGrossVnd += Number(tx.grossAmountVnd) || 0;
+            totalPlatformFeeVnd += Number(tx.platformFeeVnd) || 0;
+            totalCaregiverNetVnd += Number(tx.caregiverNetVnd) || 0;
+          }
+        }
+        return {
+          ...cg,
+          completedJobsCount,
+          totalGrossVnd,
+          totalPlatformFeeVnd,
+          totalCaregiverNetVnd,
+          transactions: periodTxs,
+        };
+      })
+      .sort((a, b) => (b.totalGrossVnd || 0) - (a.totalGrossVnd || 0));
+  }, [caregivers, periodScope, selectedMonth, selectedDate]);
+
   const filteredCaregivers = useMemo(() => {
-    return (caregivers || []).filter((item) =>
+    return periodCaregivers.filter((item) =>
       match(item.fullName, item.phone, item.caregiverId)
     );
-  }, [caregivers, match]);
+  }, [periodCaregivers, match]);
 
   const cgTotalPages = Math.max(1, Math.ceil(filteredCaregivers.length / PAGE_SIZE));
   const currentCgPage = Math.min(cgPage, cgTotalPages);
@@ -474,17 +1347,6 @@ export default function ManagerRevenue() {
       { gross: 0, platform: 0, caregiverNet: 0 }
     );
   }, [filteredCaregivers]);
-
-  const allCaregiverTotals = useMemo(() => {
-    return (caregivers || []).reduce(
-      (acc, item) => ({
-        gross: acc.gross + (item.totalGrossVnd || 0),
-        platform: acc.platform + (item.totalPlatformFeeVnd || 0),
-        caregiverNet: acc.caregiverNet + (item.totalCaregiverNetVnd || 0),
-      }),
-      { gross: 0, platform: 0, caregiverNet: 0 }
-    );
-  }, [caregivers]);
 
   const openPolicyModal = () => {
     setModal({
@@ -522,6 +1384,44 @@ export default function ManagerRevenue() {
     });
   };
 
+  const periodLabel =
+    periodScope === 'MONTH'
+      ? formatYearMonthLabel(selectedMonth)
+      : periodScope === 'DAY'
+        ? `Ngày ${formatDateKeyLabel(selectedDate)}`
+        : 'Tất cả thời gian';
+
+  const openCashFlowDetail = (mode) => {
+    const isOutflow = mode === 'OUTFLOW';
+    setModal({
+      title: `${isOutflow ? 'Chi tiết Dòng tiền ĐI (Chi & Hoàn)' : 'Chi tiết Dòng tiền ĐẾN (Đã thu)'} · ${periodLabel}`,
+      className: 'modal-wide',
+      content: (
+        <CashFlowDetailContent
+          mode={mode}
+          transactions={periodTransactions}
+          totalVnd={isOutflow ? cashFlowTotals.outflowVnd : cashFlowTotals.inflowVnd}
+        />
+      ),
+    });
+  };
+
+  const openProfitModal = () => {
+    setModal({
+      title: 'Doanh thu & Lợi nhuận',
+      className: 'modal-wide',
+      content: (
+        <ProfitReportContent
+          transactions={summary?.transactions || []}
+          caregivers={caregivers || []}
+          initialScope={periodScope === 'DAY' ? 'DAY' : 'MONTH'}
+          initialMonth={periodScope === 'MONTH' ? selectedMonth : getCurrentYearMonth()}
+          initialDate={periodScope === 'DAY' ? selectedDate : getCurrentDateKey()}
+        />
+      ),
+    });
+  };
+
   const handleStatusChange = async (tx, nextStatus) => {
     try {
       await carenestApi.updateTransactionStatus(tx.id, { status: nextStatus });
@@ -534,48 +1434,81 @@ export default function ManagerRevenue() {
 
   return (
     <>
-      <PageHead
-        title="Quản lý Doanh thu"
-        sub="Theo dõi 4 chỉ số tài chính tổng hợp, dòng tiền thiết bị (trái) và đối soát hoa hồng từng Caregiver (phải)"
-      >
-        <Button variant="outline" icon="tune" className="lg" onClick={openPolicyModal}>
-          Hoa hồng {policy?.commissionPercent ?? 10}% · Ví {formatVnd(policy?.minWalletVnd ?? 100000)} · Ít đơn {policy?.restrictedDailyJobLimit ?? 1}/ngày
-        </Button>
+      <PageHead title="Quản lý Doanh thu">
+        <div className="stack" style={{ gap: 8, alignItems: 'flex-end' }}>
+          <div className="row wrap" style={{ gap: 8, alignItems: 'center', justifyContent: 'flex-end' }}>
+            <Tabs
+              items={[
+                ['ALL', 'Tất cả'],
+                ['MONTH', 'Theo tháng'],
+                ['DAY', 'Theo ngày'],
+              ]}
+              value={periodScope}
+              onChange={(next) => {
+                setPeriodScope(next);
+                setTxPage(1);
+                setCgPage(1);
+              }}
+            />
+            {periodScope === 'MONTH' && (
+              <VietnameseMonthPicker
+                value={selectedMonth}
+                onChange={(nextYm) => {
+                  setSelectedMonth(nextYm);
+                  setTxPage(1);
+                  setCgPage(1);
+                }}
+              />
+            )}
+            {periodScope === 'DAY' && (
+              <VietnameseDayPicker
+                value={selectedDate}
+                onChange={(nextDate) => {
+                  setSelectedDate(nextDate);
+                  setTxPage(1);
+                  setCgPage(1);
+                }}
+              />
+            )}
+          </div>
+          <div className="row wrap" style={{ gap: 8, justifyContent: 'flex-end' }}>
+            <Button variant="primary" icon="monitoring" className="lg" onClick={openProfitModal}>
+              Xem doanh thu &amp; lợi nhuận
+            </Button>
+            <Button variant="outline" icon="tune" className="lg" onClick={openPolicyModal}>
+              Hoa hồng {policy?.commissionPercent ?? 10}% · Ví {formatVnd(policy?.minWalletVnd ?? 100000)} · Ít đơn {policy?.restrictedDailyJobLimit ?? 1}/ngày
+            </Button>
+          </div>
+        </div>
       </PageHead>
 
       <div className="stack">
-        <div className="grid-4">
+        <div className="grid-2">
           <section className="card">
-            <small>Dòng tiền ĐẾN (Đã thu)</small>
-            <h2 className="ok-text" style={{ marginTop: 6 }}>
-              +{formatVnd(summary?.totalGrossRevenueVnd)}
-            </h2>
+            <div className="row between" style={{ alignItems: 'flex-start', gap: 12 }}>
+              <div>
+                <small>Dòng tiền ĐẾN (Đã thu) · {periodLabel}</small>
+                <h2 className="ok-text" style={{ marginTop: 6 }}>
+                  +{formatVnd(cashFlowTotals.inflowVnd)}
+                </h2>
+              </div>
+              <Button variant="outline" onClick={() => openCashFlowDetail('INFLOW')}>
+                Xem chi tiết
+              </Button>
+            </div>
           </section>
           <section className="card">
-            <small>Dòng tiền ĐI (Chi &amp; Hoàn)</small>
-            <h2 style={{ marginTop: 6, color: '#dc2626' }}>
-              -{formatVnd(summary?.totalOutflowVnd ?? summary?.totalRefundsVnd)}
-            </h2>
-          </section>
-          <section className="card">
-            <small>Lợi nhuận ròng (Đến - Đi)</small>
-            <h2
-              style={{
-                marginTop: 6,
-                color: (summary?.netRevenueVnd ?? 0) >= 0 ? '#0f766e' : '#dc2626',
-              }}
-            >
-              {formatVnd(summary?.netRevenueVnd)}
-            </h2>
-          </section>
-          <section className="card">
-            <small>Tiền thu từ dịch vụ Caregiver</small>
-            <h2 className="ok-text" style={{ marginTop: 6 }}>
-              +{formatVnd(allCaregiverTotals.platform)}
-            </h2>
-            <small>
-              Khách trả: {formatVnd(allCaregiverTotals.gross)} · Caregiver nhận: {formatVnd(allCaregiverTotals.caregiverNet)}
-            </small>
+            <div className="row between" style={{ alignItems: 'flex-start', gap: 12 }}>
+              <div>
+                <small>Dòng tiền ĐI (Chi &amp; Hoàn) · {periodLabel}</small>
+                <h2 style={{ marginTop: 6, color: '#dc2626' }}>
+                  -{formatVnd(cashFlowTotals.outflowVnd)}
+                </h2>
+              </div>
+              <Button variant="outline" onClick={() => openCashFlowDetail('OUTFLOW')}>
+                Xem chi tiết
+              </Button>
+            </div>
           </section>
         </div>
 
@@ -697,7 +1630,7 @@ export default function ManagerRevenue() {
           <div className="card flush">
             <div className="card-head pad" style={{ flexWrap: 'wrap', gap: 10, borderBottom: '1px solid var(--line)' }}>
               <div>
-                <h2>Dòng tiền từng Caregiver ({filteredCaregivers.length})</h2>
+                <h2>Dòng tiền từng Caregiver</h2>
                 <small>
                   Hệ thống nhận: <b style={{ display: 'inline', color: 'var(--ok)' }}>+{formatVnd(caregiverTotals.platform)}</b>
                   {' · '}Caregiver nhận: <b style={{ display: 'inline', color: '#0369a1' }}>+{formatVnd(caregiverTotals.caregiverNet)}</b>
