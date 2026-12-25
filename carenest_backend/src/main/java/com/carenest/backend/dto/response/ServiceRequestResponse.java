@@ -15,7 +15,8 @@ public record ServiceRequestResponse(
         Long priceVnd,
         Integer durationMinutes,
         String elderId,
-        BookingPaymentMethod paymentMethod) {
+        BookingPaymentMethod paymentMethod,
+        boolean awaitingPayment) {
     public ServiceRequestResponse(
             String id,
             String serviceName,
@@ -28,6 +29,22 @@ public record ServiceRequestResponse(
             Integer durationMinutes,
             String elderId) {
         this(id, serviceName, requestedTime, status, elderName, caregiverName, familyMemberName,
-                priceVnd, durationMinutes, elderId, BookingPaymentMethod.PAY_NOW);
+                priceVnd, durationMinutes, elderId, BookingPaymentMethod.PAY_NOW, false);
+    }
+
+    public ServiceRequestResponse(
+            String id,
+            String serviceName,
+            LocalDateTime requestedTime,
+            ServiceRequestStatus status,
+            String elderName,
+            String caregiverName,
+            String familyMemberName,
+            Long priceVnd,
+            Integer durationMinutes,
+            String elderId,
+            BookingPaymentMethod paymentMethod) {
+        this(id, serviceName, requestedTime, status, elderName, caregiverName, familyMemberName,
+                priceVnd, durationMinutes, elderId, paymentMethod, false);
     }
 }

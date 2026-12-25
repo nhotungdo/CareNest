@@ -479,6 +479,11 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
 
     private ServiceRequestResponse toResponse(ServiceRequest entity) {
         var service = requestService(entity);
+        var paymentMethod = entity.getPaymentMethod() != null
+                ? entity.getPaymentMethod() : BookingPaymentMethod.PAY_NOW;
+        boolean awaitingPayment = entity.getStatus() == ServiceRequestStatus.FAMILY_APPROVED
+                && entity.getPaidAt() == null
+                && paymentMethod != BookingPaymentMethod.PAY_LATER;
         return new ServiceRequestResponse(
                 entity.getId(),
                 entity.getServiceName(),
@@ -489,6 +494,7 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
                 entity.getFamilyMember() != null ? entity.getFamilyMember().getFullName() : null,
                 price(entity, service), duration(entity, service),
                 entity.getElder() != null ? entity.getElder().getId() : null,
-                entity.getPaymentMethod() != null ? entity.getPaymentMethod() : BookingPaymentMethod.PAY_NOW);
+                paymentMethod,
+                awaitingPayment);
     }
 }
