@@ -3,14 +3,17 @@ import { useNavigate } from 'react-router-dom';
 import { Avatar, Badge, Button, Icon, PageHead, Tabs } from '../components/ui.jsx';
 import PackageCancelRequestsPanel from '../components/PackageCancelRequestsPanel.jsx';
 import { formatTimeHHMM } from '../services/alertService.js';
+import { getAssignedElderlyForStaff } from '../services/shiftService.js';
 import {
   QUICK_STAFF_REPLIES,
   VOICE_STATUS_META,
   acceptVoiceSupportSession,
   endVoiceSupportSession,
   escalateVoiceSupportSession,
+  fetchVoiceAudioBlobUrl,
   getVoiceSupportSession,
   listVoiceSupportSessions,
+  requestVoiceSupportSession,
   sendVoiceSupportMessage,
 } from '../services/voiceSupportService.js';
 import { useStore } from '../store.jsx';
@@ -65,7 +68,11 @@ function formatShortDateVi(iso) {
 export function VoiceSupport() {
   const navigate = useNavigate();
   const {
+    authSession,
     currentStaff,
+    families,
+    shifts,
+    myAttendance,
     lastVoiceEvent,
     liveConnected,
     match,
@@ -82,6 +89,10 @@ export function VoiceSupport() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
+  const [showNewSession, setShowNewSession] = useState(false);
+  const [newElderId, setNewElderId] = useState('');
+  const [newReason, setNewReason] = useState('');
+
   const [messageInput, setMessageInput] = useState('');
   const [summaryNote, setSummaryNote] = useState('');
   const [showElderInfo, setShowElderInfo] = useState(false);
@@ -91,12 +102,76 @@ export function VoiceSupport() {
   const [recording, setRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [liveSubtitle, setLiveSubtitle] = useState('');
+  const [playingMsgId, setPlayingMsgId] = useState('');
 
   const recordTimerRef = useRef(null);
   const recordStartedAtRef = useRef(0);
   const recognitionRef = useRef(null);
+  const manualStopRef = useRef(false);
   const liveSubtitleRef = useRef('');
   const spokenIdsRef = useRef(new Set());
+  const audioPlayerRef = useRef(null);
+  const feedEndRef = useRef(null);
+
+  const isStaffRole = String(authSession?.role || '').toLowerCase() === 'staff';
+  const isReadOnlyShift = isStaffRole && myAttendance != null && myAttendance.hasActiveShiftNow === false;
+
+  const assignedElders = useMemo(() => {
+    const activeIds = Array.isArray(myAttendance?.activeShiftElderIds)
+      ? myAttendance.activeShiftElderIds
+      : [];
+    if (isStaffRole && activeIds.length > 0) {
+      const idSet = new Set(activeIds);
+      const scoped = families.filter((f) => idSet.has(f.id));
+      if (scoped.length > 0) return scoped;
+    }
+    return getAssignedElderlyForStaff(currentStaff?.id, shifts, families, currentStaff?.assignedElderIds);
+  }, [isStaffRole, myAttendance, families, currentStaff, shifts]);
+
+  const abortRecording = useCallback(() => {
+    manualStopRef.current = true;
+    setRecording(false);
+    clearInterval(recordTimerRef.current);
+    setRecordSeconds(0);
+    setLiveSubtitle('');
+    liveSubtitleRef.current = '';
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.abort();
+      } catch {
+        // ignore
+      }
+      recognitionRef.current = null;
+    }
+  }, []);
+
+  const stopReplayAudio = useCallback(() => {
+    if (audioPlayerRef.current) {
+      try {
+        audioPlayerRef.current.pause();
+        if (audioPlayerRef.current.dataset?.blobUrl) {
+          URL.revokeObjectURL(audioPlayerRef.current.dataset.blobUrl);
+        }
+      } catch {
+        // ignore
+      }
+      audioPlayerRef.current = null;
+    }
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+    }
+    setPlayingMsgId('');
+  }, []);
+
+  // Dọn dẹp Micro, timer và audio khi rời trang
+  useEffect(() => () => {
+    abortRecording();
+    stopReplayAudio();
+  }, [abortRecording, stopReplayAudio]);
 
   // Tải danh sách tất cả phiên hỗ trợ giọng nói từ Backend (GET /api/v1/voice-support)
   const loadSessions = useCallback(async () => {
@@ -118,7 +193,7 @@ export function VoiceSupport() {
     }
   }, [notify, setVoiceSessions]);
 
-  // Tải chi tiết nội dung hội thoại text của một phiên cụ thể (GET /api/v1/voice-support/{id})
+  // Tải chi tiết nội dung hội thoại của một phiên cụ thể (GET /api/v1/voice-support/{id})
   const loadDetail = useCallback(async (id) => {
     if (!id) {
       setDetail(null);
@@ -126,6 +201,12 @@ export function VoiceSupport() {
     }
     try {
       const data = await getVoiceSupportSession(id);
+      // Đánh dấu các tin nhắn ELDER lịch sử đã tồn tại để bật Loa không đọc lại tin cũ
+      (data?.messages || []).forEach((m) => {
+        if (m.senderRole === 'ELDER' && m.id) {
+          spokenIdsRef.current.add(m.id);
+        }
+      });
       setDetail(data);
     } catch {
       setDetail(null);
@@ -141,21 +222,39 @@ export function VoiceSupport() {
 
   useEffect(() => {
     const timer = setTimeout(() => {
+      abortRecording();
+      stopReplayAudio();
       loadDetail(selectedId);
     }, 0);
     return () => clearTimeout(timer);
-  }, [selectedId, loadDetail]);
+  }, [selectedId, loadDetail, abortRecording, stopReplayAudio]);
 
+  // Cập nhật trực tiếp từ SSE lastVoiceEvent (0ms latency, không gọi lại API thừa)
   useEffect(() => {
-    if (!lastVoiceEvent) return undefined;
+    const payload = lastVoiceEvent?.payload;
+    if (!payload?.id) return undefined;
     const timer = setTimeout(() => {
-      loadSessions();
-      if (lastVoiceEvent.sessionId && lastVoiceEvent.sessionId === selectedId) {
-        loadDetail(selectedId);
+      setSessions((prev) => {
+        const exists = prev.some((s) => s.id === payload.id);
+        return exists
+          ? prev.map((s) => (s.id === payload.id ? { ...s, ...payload } : s))
+          : [payload, ...prev];
+      });
+      if (payload.id === selectedId) {
+        setDetail(payload);
       }
     }, 0);
     return () => clearTimeout(timer);
-  }, [lastVoiceEvent, selectedId, loadSessions, loadDetail]);
+  }, [lastVoiceEvent, selectedId]);
+
+  // Dự phòng tự đồng bộ mỗi 5s nếu SSE mất kết nối để vẫn nhận được lời phản hồi từ đồng hồ
+  useEffect(() => {
+    if (liveConnected || !selectedId) return undefined;
+    const timer = setInterval(() => {
+      loadDetail(selectedId);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [liveConnected, selectedId, loadDetail]);
 
   useEffect(() => {
     if (!ttsEnabled || !detail?.messages?.length || typeof window === 'undefined' || !window.speechSynthesis) {
@@ -218,12 +317,60 @@ export function VoiceSupport() {
   const openCount = sessions.filter((s) => s.sessionStatus === 'REQUESTED' || s.sessionStatus === 'CONNECTED').length;
   const waitingCount = sessions.filter((s) => s.sessionStatus === 'REQUESTED').length;
 
+  // Khi đổi tab lọc Mở/Đóng/Ngày mà phiên đang chọn không còn trong danh sách -> chọn phiên đầu tiên hiển thị
+  useEffect(() => {
+    if (!filteredSessions.length) return undefined;
+    if (filteredSessions.some((s) => s.id === selectedId)) return undefined;
+    const timer = setTimeout(() => {
+      setSelectedId(filteredSessions[0].id);
+      setPendingAction(null);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [filteredSessions, selectedId]);
+
   const isOpen = detail && ['REQUESTED', 'CONNECTED'].includes(detail.sessionStatus);
   const lockedByOther =
     detail?.handledByStaffId && currentStaff?.id && detail.handledByStaffId !== currentStaff.id;
+  const canMutateSession = Boolean(isOpen && !lockedByOther && !isReadOnlyShift);
+
+  // Staff chủ động mở kênh hỗ trợ giọng nói mới tới đồng hồ một người cao tuổi trong ca trực
+  const handleStartNewSession = async (e) => {
+    e.preventDefault();
+    const elderId = newElderId || assignedElders[0]?.id;
+    if (!elderId || busy || isReadOnlyShift) return;
+    setBusy(true);
+    try {
+      const created = await requestVoiceSupportSession({
+        elderId,
+        requestReason: newReason.trim() || 'Nhân viên trực chủ động kết nối hỏi thăm qua đồng hồ.',
+      });
+      setStatusFilter('OPEN');
+      setSelectedDate('');
+      setSelectedId(created.id);
+      setDetail(created);
+      setSessions((prev) => {
+        const exists = prev.some((s) => s.id === created.id);
+        return exists
+          ? prev.map((s) => (s.id === created.id ? { ...s, ...created } : s))
+          : [created, ...prev];
+      });
+      setShowNewSession(false);
+      setNewReason('');
+      notify(
+        created.deduplicated
+          ? `Đã mở lại phiên thoại đang hoạt động của ${created.elderFullName}.`
+          : `Đã mở kênh giọng nói trực tiếp với ${created.elderFullName}!`
+      );
+    } catch (err) {
+      notify(err?.message || 'Không thể mở phiên hỗ trợ giọng nói mới.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   // Tiếp nhận phiên hỗ trợ giọng nói từ đồng hồ người cao tuổi (PATCH /api/v1/voice-support/{id}/accept)
   const handleAccept = async (sessionId) => {
+    if (busy || isReadOnlyShift) return;
     setBusy(true);
     try {
       const updated = await acceptVoiceSupportSession(sessionId);
@@ -237,10 +384,10 @@ export function VoiceSupport() {
     }
   };
 
-  // Gửi nội dung tin nhắn dạng text (lưu MySQL) để đồng hồ Wear OS phát 1 giọng TTS hệ thống (POST /{id}/messages)
+  // Gửi nội dung tin nhắn dạng text để Backend tạo giọng TTS và đồng hồ Wear OS phát ra loa
   const handleSend = async (textOverride) => {
     const content = (textOverride ?? messageInput).trim();
-    if (!content || !detail || busy) return;
+    if (!content || !detail || busy || !canMutateSession) return;
     setBusy(true);
     try {
       const updated = await sendVoiceSupportMessage(detail.id, {
@@ -249,12 +396,51 @@ export function VoiceSupport() {
       });
       setDetail(updated);
       if (textOverride === undefined) setMessageInput('');
-      await loadSessions();
+      setSessions((prev) => prev.map((s) => (s.id === updated.id ? { ...s, ...updated } : s)));
     } catch (err) {
       notify(err?.message || 'Không gửi được lời thoại.');
     } finally {
       setBusy(false);
     }
+  };
+
+  // Phát lại âm thanh TTS (MP3 từ backend nếu có, hoặc Web Speech Synthesis) của một tin nhắn thoại
+  const handleReplayMessage = async (msg) => {
+    if (!msg) return;
+    if (playingMsgId === msg.id) {
+      stopReplayAudio();
+      return;
+    }
+    stopReplayAudio();
+    setPlayingMsgId(msg.id);
+    if (msg.hasAudio) {
+      try {
+        const blobUrl = await fetchVoiceAudioBlobUrl(msg.id);
+        const audio = new Audio(blobUrl);
+        audio.dataset.blobUrl = blobUrl;
+        audioPlayerRef.current = audio;
+        audio.onended = () => stopReplayAudio();
+        audio.onerror = () => stopReplayAudio();
+        await audio.play();
+        return;
+      } catch {
+        // Fallback đọc bằng Web Speech Synthesis nếu không tải được file MP3
+      }
+    }
+    if (typeof window !== 'undefined' && window.speechSynthesis && msg.messageText) {
+      try {
+        const utter = new SpeechSynthesisUtterance(msg.messageText);
+        utter.lang = 'vi-VN';
+        utter.rate = 0.98;
+        utter.onend = () => setPlayingMsgId('');
+        utter.onerror = () => setPlayingMsgId('');
+        window.speechSynthesis.speak(utter);
+        return;
+      } catch {
+        // ignore
+      }
+    }
+    setPlayingMsgId('');
   };
 
   // Dừng Web Speech Recognition và lấy đoạn text cuối cùng vừa nhận diện được
@@ -285,11 +471,12 @@ export function VoiceSupport() {
       }
     });
 
-  // Bật/tắt micro trình duyệt (Web Speech STT) để chuyển giọng nói Staff thành text gửi trực tiếp về đồng hồ
+  // Bật/tắt micro trình duyệt (Web Speech STT) chuyển giọng nói Staff sang text để Đồng hồ phát TTS
   const handleToggleDirectVoice = async () => {
-    if (!detail || busy) return;
+    if (!detail || busy || !canMutateSession) return;
 
     if (recording) {
+      manualStopRef.current = true;
       setRecording(false);
       clearInterval(recordTimerRef.current);
       setBusy(true);
@@ -312,7 +499,7 @@ export function VoiceSupport() {
         setLiveSubtitle('');
         liveSubtitleRef.current = '';
         setMessageInput('');
-        await loadSessions();
+        setSessions((prev) => prev.map((s) => (s.id === updated.id ? { ...s, ...updated } : s)));
         notify(`Đã gửi lời thoại tới Đồng hồ của ${updated.elderFullName}!`);
       } catch (err) {
         notify(err?.message || 'Không gửi được lời thoại tới Đồng hồ.');
@@ -330,6 +517,7 @@ export function VoiceSupport() {
     }
 
     try {
+      manualStopRef.current = false;
       const speech = new SpeechRec();
       speech.lang = 'vi-VN';
       speech.continuous = true;
@@ -344,11 +532,21 @@ export function VoiceSupport() {
       };
       speech.onerror = (e) => {
         if (e?.error === 'not-allowed' || e?.error === 'service-not-allowed') {
+          abortRecording();
           notify('Trình duyệt chưa được cấp quyền Micro. Hãy cho phép Micro hoặc nhập chữ gửi trực tiếp.');
         } else if (e?.error === 'audio-capture') {
+          abortRecording();
           notify('Không tìm thấy Micro trên máy tính.');
         } else if (e?.error === 'network') {
+          abortRecording();
           notify('Lỗi mạng nhận diện giọng nói — vui lòng nhập chữ ở ô bên dưới để gửi ngay.');
+        }
+      };
+      speech.onend = () => {
+        if (!manualStopRef.current && recognitionRef.current === speech) {
+          recognitionRef.current = null;
+          clearInterval(recordTimerRef.current);
+          setRecording(false);
         }
       };
       speech.start();
@@ -362,30 +560,19 @@ export function VoiceSupport() {
         setRecordSeconds((s) => s + 1);
       }, 1000);
     } catch (err) {
+      abortRecording();
       notify(err?.message || 'Không mở được Micro trên trình duyệt.');
     }
   };
 
-  // Hủy bản ghi âm/nhận diện giọng nói đang dở mà không gửi đi
-  const handleCancelRecording = async () => {
-    setRecording(false);
-    clearInterval(recordTimerRef.current);
-    setRecordSeconds(0);
-    setLiveSubtitle('');
-    liveSubtitleRef.current = '';
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.abort();
-      } catch {
-        // ignore
-      }
-      recognitionRef.current = null;
-    }
+  // Hủy bản nhận diện giọng nói đang dở mà không gửi đi
+  const handleCancelRecording = () => {
+    abortRecording();
   };
 
   // Kết thúc phiên hỗ trợ giọng nói khi người cao tuổi đã ổn định (PATCH /api/v1/voice-support/{id}/end)
   const handleEndSession = async () => {
-    if (!detail || busy) return;
+    if (!detail || busy || !canMutateSession) return;
     setBusy(true);
     try {
       const updated = await endVoiceSupportSession(detail.id, {
@@ -405,7 +592,7 @@ export function VoiceSupport() {
 
   // Nâng cấp phiên thoại thành cảnh báo SOS khẩn cấp để điều phối 115 (POST /api/v1/voice-support/{id}/escalate)
   const handleEscalate = async () => {
-    if (!detail || busy) return;
+    if (!detail || busy || !canMutateSession) return;
     setBusy(true);
     try {
       const updated = await escalateVoiceSupportSession(detail.id, {
@@ -429,13 +616,21 @@ export function VoiceSupport() {
     }
   };
 
-  // Lấy chữ cái đầu tên người cao tuổi để hiển thị trong avatar tròn
-  const getInitial = (name) => (name ? name.trim().slice(-1).toUpperCase() : 'N');
+  // Lấy chữ cái đầu của tên (từ cuối trong họ tên tiếng Việt) để hiển thị trong avatar tròn
+  const getInitial = (name) => {
+    const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+    return parts.length ? parts[parts.length - 1][0].toUpperCase() : 'N';
+  };
 
   const chatMessages = useMemo(
     () => (detail?.messages || []).filter((m) => m.senderRole !== 'SYSTEM'),
     [detail]
   );
+
+  // Tự động cuộn xuống tin nhắn mới nhất mỗi khi chuyển phiên hoặc có lời thoại mới
+  useEffect(() => {
+    feedEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [chatMessages.length, selectedId]);
 
   return (
     <>
@@ -447,14 +642,85 @@ export function VoiceSupport() {
             {liveConnected ? 'SSE' : 'Đang nối...'}
           </Badge>
           <Button
+            variant="outline"
+            icon="refresh"
+            disabled={busy}
+            onClick={() => {
+              loadSessions();
+              if (selectedId) loadDetail(selectedId);
+            }}
+          >
+            Làm mới
+          </Button>
+          <Button
             variant={ttsEnabled ? 'tint' : 'outline'}
             icon={ttsEnabled ? 'volume_up' : 'volume_off'}
             onClick={() => setTtsEnabled((v) => !v)}
           >
             Loa: {ttsEnabled ? 'Bật' : 'Tắt'}
           </Button>
+          {!isReadOnlyShift && (
+            <Button
+              variant="primary"
+              icon="add_call"
+              disabled={busy || assignedElders.length === 0}
+              onClick={() => {
+                setNewElderId((prev) => prev || assignedElders[0]?.id || '');
+                setShowNewSession((v) => !v);
+              }}
+            >
+              Mở phiên mới
+            </Button>
+          )}
         </div>
       </PageHead>
+
+      {isReadOnlyShift && (
+        <div className="alert-banner warn" role="status" style={{ marginBottom: 12 }}>
+          <Icon name="visibility" size={18} />
+          <span>
+            Bạn đang ngoài khung giờ ca trực nên trang Hỗ trợ Giọng nói ở <b>chế độ chỉ xem</b> (không thể mở phiên mới, gửi thoại hay kết thúc phiên).
+          </span>
+        </div>
+      )}
+
+      {showNewSession && !isReadOnlyShift && (
+        <form className="card" onSubmit={handleStartNewSession} style={{ marginBottom: 14, padding: '12px 14px' }}>
+          <div className="row between wrap" style={{ gap: 10, alignItems: 'flex-end' }}>
+            <label style={{ flex: '1 1 220px' }}>
+              Chọn người cao tuổi trong ca trực
+              <select
+                value={newElderId || assignedElders[0]?.id || ''}
+                onChange={(e) => setNewElderId(e.target.value)}
+                disabled={busy}
+              >
+                {assignedElders.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.name}{e.phone ? ` · ${e.phone}` : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label style={{ flex: '2 1 260px' }}>
+              Lý do / Lời mở đầu (tùy chọn)
+              <input
+                value={newReason}
+                onChange={(e) => setNewReason(e.target.value)}
+                placeholder="VD: Hỏi thăm sức khỏe đầu ca trực..."
+                disabled={busy}
+              />
+            </label>
+            <div className="row tight">
+              <Button type="submit" variant="primary" icon="record_voice_over" disabled={busy || !assignedElders.length}>
+                {busy ? 'Đang mở...' : 'Kết nối đồng hồ'}
+              </Button>
+              <Button type="button" variant="outline" onClick={() => setShowNewSession(false)}>
+                Hủy
+              </Button>
+            </div>
+          </div>
+        </form>
+      )}
 
       <div style={{ marginBottom: 14 }}>
         <PackageCancelRequestsPanel onlyPending />
@@ -601,7 +867,7 @@ export function VoiceSupport() {
                   >
                     Hồ sơ
                   </Button>
-                  {detail.sessionStatus === 'REQUESTED' && (
+                  {detail.sessionStatus === 'REQUESTED' && !isReadOnlyShift && (
                     <Button variant="primary" icon="call" disabled={busy} onClick={() => handleAccept(detail.id)}>
                       Tiếp nhận
                     </Button>
@@ -615,7 +881,7 @@ export function VoiceSupport() {
                       Mở SOS
                     </Button>
                   )}
-                  {isOpen && !lockedByOther && (
+                  {canMutateSession && (
                     <>
                       <Button
                         variant="danger-soft"
@@ -638,6 +904,12 @@ export function VoiceSupport() {
                 </div>
               </div>
 
+              {detail.requestReason && (
+                <div className="voice-meta-strip">
+                  <span><Icon name="chat_bubble_outline" size={15} /><b>Nội dung yêu cầu:</b> {detail.requestReason}</span>
+                </div>
+              )}
+
               {/* Ngăn Hồ sơ thu gọn (chỉ mở khi bấm nút Hồ sơ) */}
               {showElderInfo && (
                 <div className="voice-info-drawer">
@@ -653,12 +925,19 @@ export function VoiceSupport() {
               )}
 
               {/* Thanh xác nhận gọn khi bấm Kết thúc / Chuyển SOS */}
-              {pendingAction && isOpen && !lockedByOther && (
+              {pendingAction && canMutateSession && (
                 <div className={`voice-action-confirm ${pendingAction === 'ESCALATE' ? 'danger' : ''}`}>
                   <input
                     className="voice-text-input"
                     value={summaryNote}
                     onChange={(e) => setSummaryNote(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        if (pendingAction === 'ESCALATE') handleEscalate();
+                        else handleEndSession();
+                      }
+                    }}
                     placeholder={
                       pendingAction === 'ESCALATE'
                         ? 'Lý do chuyển khẩn cấp SOS 115 (tùy chọn)...'
@@ -685,21 +964,42 @@ export function VoiceSupport() {
                     Chưa có lời thoại — bấm <b>Nói</b> hoặc nhập tin nhắn bên dưới.
                   </div>
                 ) : (
-                  chatMessages.map((m) => {
-                    const roleCls = m.senderRole === 'STAFF' ? 'staff' : 'elder';
-                    return (
-                      <div key={m.id} className={`voice-bubble ${roleCls}`}>
-                        <div className="voice-bubble-head">
-                          {roleCls === 'staff' ? 'Staff' : 'Bác'} · {formatTimeHHMM(m.createdAt)}
+                  <>
+                    {chatMessages.map((m) => {
+                      const roleCls = m.senderRole === 'STAFF' ? 'staff' : 'elder';
+                      const isPlaying = playingMsgId === m.id;
+                      return (
+                        <div key={m.id} className={`voice-bubble ${roleCls}`}>
+                          <div className="voice-bubble-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                            <span>{roleCls === 'staff' ? (m.senderName || 'Staff') : 'Bác'} · {formatTimeHHMM(m.createdAt)}</span>
+                            <button
+                              type="button"
+                              title={isPlaying ? 'Dừng phát' : 'Nghe lại lời thoại'}
+                              onClick={() => handleReplayMessage(m)}
+                              style={{
+                                background: 'transparent',
+                                border: 'none',
+                                padding: 0,
+                                cursor: 'pointer',
+                                color: 'inherit',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                opacity: isPlaying ? 1 : 0.75,
+                              }}
+                            >
+                              <Icon name={isPlaying ? 'stop_circle' : 'volume_up'} size={15} />
+                            </button>
+                          </div>
+                          <div>{m.messageText}</div>
                         </div>
-                        <div>{m.messageText}</div>
-                      </div>
-                    );
-                  })
+                      );
+                    })}
+                    <div ref={feedEndRef} />
+                  </>
                 )}
               </div>
 
-              {isOpen && !lockedByOther && (
+              {canMutateSession && (
                 <>
                   {recording && (
                     <div className="voice-live-bar">

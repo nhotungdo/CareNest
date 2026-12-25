@@ -2,7 +2,6 @@ import { ApiError, apiRequest } from './apiClient.js';
 
 export const TEMPLATE_TRIGGER_SOURCES = {
   WATCH_SOS: { label: 'Nút SOS Đồng hồ', short: 'Watch SOS', tone: 'red' },
-  CAMERA_STROKE: { label: 'Camera AI (Ngã / Đột quỵ)', short: 'Camera AI', tone: 'purple' },
   WATCH_VITAL_VIOLATION: { label: 'Chỉ số Sinh tồn vượt ngưỡng', short: 'Sinh tồn AI', tone: 'orange' },
   NO_RESPONSE: { label: 'Không phản hồi trên đồng hồ', short: 'Không phản hồi', tone: 'teal' },
 };

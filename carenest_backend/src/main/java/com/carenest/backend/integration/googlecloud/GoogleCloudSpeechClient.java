@@ -1,7 +1,12 @@
 package com.carenest.backend.integration.googlecloud;
 
 import com.carenest.backend.integration.ManagedApiKeyResolver;
+import java.io.ByteArrayOutputStream;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -170,32 +175,85 @@ public class GoogleCloudSpeechClient {
 
     @SuppressWarnings("unchecked")
     public String textToSpeechBase64(String text, String voiceName, double speakingRate) {
+        if (text == null || text.isBlank()) {
+            return "";
+        }
         String effectiveKey = resolveEffectiveApiKey();
-        if (effectiveKey == null || effectiveKey.isBlank()) {
-            return "";
+        if (effectiveKey != null && !effectiveKey.isBlank()) {
+            Map<String, Object> body = Map.of(
+                    "input", Map.of("text", text),
+                    "voice", Map.of(
+                            "languageCode", "vi-VN",
+                            "name", voiceName != null ? voiceName : "vi-VN-Neural2-A"
+                    ),
+                    "audioConfig", Map.of(
+                            "audioEncoding", "MP3",
+                            "speakingRate", speakingRate
+                    )
+            );
+            try {
+                Map<String, Object> res = restClient.post()
+                        .uri(ttsUrl + "?key=" + effectiveKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(body)
+                        .retrieve()
+                        .body(Map.class);
+                String audio = res != null ? String.valueOf(res.getOrDefault("audioContent", "")) : "";
+                if (!audio.isBlank()) {
+                    return audio;
+                }
+            } catch (Exception ex) {
+                log.warn("Google Cloud TTS request failed, falling back to free Vietnamese TTS: {}", ex.getMessage());
+            }
         }
-        Map<String, Object> body = Map.of(
-                "input", Map.of("text", text),
-                "voice", Map.of(
-                        "languageCode", "vi-VN",
-                        "name", voiceName != null ? voiceName : "vi-VN-Neural2-A"
-                ),
-                "audioConfig", Map.of(
-                        "audioEncoding", "MP3",
-                        "speakingRate", speakingRate
-                )
-        );
+        return synthesizeFallbackViTtsBase64(text);
+    }
+
+    // shortcut: fallback Google Translate TTS miễn phí khi chưa cấu hình GOOGLE_CLOUD_API_KEY; thay bằng key Google Cloud TTS trên production
+    private String synthesizeFallbackViTtsBase64(String text) {
         try {
-            Map<String, Object> res = restClient.post()
-                    .uri(ttsUrl + "?key=" + effectiveKey)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(body)
-                    .retrieve()
-                    .body(Map.class);
-            return res != null ? String.valueOf(res.getOrDefault("audioContent", "")) : "";
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            for (String chunk : splitTtsChunks(text.trim(), 180)) {
+                String encoded = URLEncoder.encode(chunk, StandardCharsets.UTF_8);
+                URI uri = URI.create(
+                        "https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=vi&q=" + encoded);
+                byte[] mp3 = restClient.get()
+                        .uri(uri)
+                        .header("User-Agent", "Mozilla/5.0")
+                        .retrieve()
+                        .body(byte[].class);
+                if (mp3 != null && mp3.length > 0) {
+                    out.write(mp3);
+                }
+            }
+            byte[] all = out.toByteArray();
+            return all.length > 0 ? Base64.getEncoder().encodeToString(all) : "";
         } catch (Exception ex) {
-            log.warn("Google TTS request failed: {}", ex.getMessage());
+            log.warn("Fallback Vietnamese TTS failed: {}", ex.getMessage());
             return "";
         }
+    }
+
+    private static List<String> splitTtsChunks(String text, int maxLen) {
+        List<String> chunks = new ArrayList<>();
+        int start = 0;
+        while (start < text.length()) {
+            int end = Math.min(text.length(), start + maxLen);
+            if (end < text.length()) {
+                int space = text.lastIndexOf(' ', end);
+                if (space > start + 20) {
+                    end = space;
+                }
+            }
+            String part = text.substring(start, end).trim();
+            if (!part.isEmpty()) {
+                chunks.add(part);
+            }
+            start = end;
+            while (start < text.length() && text.charAt(start) == ' ') {
+                start++;
+            }
+        }
+        return chunks;
     }
 }

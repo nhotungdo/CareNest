@@ -145,7 +145,7 @@ function StaffElderAssignmentPicker({
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Tìm tên người cao tuổi, địa chỉ, SĐT, mã Camera..."
+          placeholder="Tìm tên người cao tuổi, địa chỉ, SĐT, mã Đồng hồ..."
         />
       </label>
       <div
@@ -175,7 +175,7 @@ function StaffElderAssignmentPicker({
                       </Badge>
                     )}
                   </div>
-                  <small>{compact ? `${f.cam} · ${f.room}` : `${f.cam} · ${f.room} · ${f.address}`}</small>
+                  <small>{compact ? (f.watchSerial || f.phone) : `${f.watchSerial || 'Đồng hồ AI'} · ${f.address}`}</small>
                 </div>
               </label>
             );

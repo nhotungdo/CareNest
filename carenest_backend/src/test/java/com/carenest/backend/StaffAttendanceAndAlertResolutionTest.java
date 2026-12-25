@@ -20,6 +20,7 @@ import com.carenest.backend.enums.ProblemSolvingAction;
 import com.carenest.backend.enums.ProblemSolvingStatus;
 import com.carenest.backend.enums.ShiftStatus;
 import com.carenest.backend.enums.UserRole;
+import com.carenest.backend.enums.VerificationStatus;
 import com.carenest.backend.enums.WorkShift;
 import com.carenest.backend.exception.BadRequestException;
 import com.carenest.backend.repository.ElderRepository;
@@ -326,5 +327,93 @@ class StaffAttendanceAndAlertResolutionTest {
         attendanceService.requireActiveShiftForElder(staffActor, "elder-1");
         assertThatThrownBy(() -> attendanceService.requireActiveShiftForElder(staffActor, "elder-other"))
                 .isInstanceOf(com.carenest.backend.exception.ForbiddenException.class);
+    }
+
+    @Test
+    void shiftWindowSupportsEarlyGraceAndOvernightNightShift() {
+        LocalDate day = LocalDate.of(2026, 12, 26);
+
+        // Ca sáng 07:00–15:00: cho phép vào sớm 15 phút (06:50 OK, 06:40 chưa tới giờ)
+        MonitoringShift morning = new MonitoringShift();
+        morning.setShiftDate(day);
+        morning.setWorkShift(WorkShift.MORNING);
+        morning.setShiftStart(LocalTime.of(7, 0));
+        morning.setShiftEnd(LocalTime.of(15, 0));
+        assertThat(StaffAttendanceServiceImpl.isWithinShiftWindow(morning, day.atTime(6, 50))).isTrue();
+        assertThat(StaffAttendanceServiceImpl.isWithinShiftWindow(morning, day.atTime(6, 40))).isFalse();
+
+        // Ca đêm 23:00–07:00 của ngày hôm qua (25/12) tại 00:20 ngày 26/12 -> hợp lệ
+        MonitoringShift nightYesterday = new MonitoringShift();
+        nightYesterday.setShiftDate(day.minusDays(1));
+        nightYesterday.setWorkShift(WorkShift.NIGHT);
+        nightYesterday.setShiftStart(LocalTime.of(23, 0));
+        nightYesterday.setShiftEnd(LocalTime.of(7, 0));
+        assertThat(StaffAttendanceServiceImpl.isWithinShiftWindow(nightYesterday, day.atTime(0, 20))).isTrue();
+        assertThat(StaffAttendanceServiceImpl.isWithinShiftWindow(nightYesterday, day.atTime(7, 1))).isFalse();
+
+        // Ca đêm 23:00–07:00 được giao cho "Hôm nay" (26/12) khi đăng nhập rạng sáng 00:20 cùng ngày -> hợp lệ
+        MonitoringShift nightToday = new MonitoringShift();
+        nightToday.setShiftDate(day);
+        nightToday.setWorkShift(WorkShift.NIGHT);
+        nightToday.setShiftStart(LocalTime.of(23, 0));
+        nightToday.setShiftEnd(LocalTime.of(7, 0));
+        assertThat(StaffAttendanceServiceImpl.isWithinShiftWindow(nightToday, day.atTime(0, 20))).isTrue();
+        assertThat(StaffAttendanceServiceImpl.isWithinShiftWindow(nightToday, day.atTime(7, 1))).isFalse();
+        assertThat(StaffAttendanceServiceImpl.isWithinShiftWindow(nightToday, day.atTime(22, 45))).isTrue();
+    }
+
+    @Test
+    void getMyCurrentExposesNextUpcomingShiftWhenNotInActiveWindow() {
+        LocalDate tomorrow = LocalDate.now(StaffAttendanceServiceImpl.WORK_ZONE).plusDays(1);
+        MonitoringShift upcoming = new MonitoringShift();
+        upcoming.setId("shift-tomorrow");
+        upcoming.setStaff(staff);
+        upcoming.setShiftDate(tomorrow);
+        upcoming.setWorkShift(WorkShift.MORNING);
+        upcoming.setShiftStart(LocalTime.of(7, 0));
+        upcoming.setShiftEnd(LocalTime.of(15, 0));
+        upcoming.setShiftStatus(ShiftStatus.SCHEDULED);
+
+        when(staffRepo.findById(STAFF_ID)).thenReturn(Optional.of(staff));
+        when(shiftRepo.findByStaff_IdAndShiftStatusIn(eq(STAFF_ID), any())).thenReturn(List.of(upcoming));
+        when(attendanceRepo.findByStaff_IdAndWorkDateOrderByCheckInAtDesc(eq(STAFF_ID), any())).thenReturn(List.of());
+
+        var res = attendanceService.getMyCurrent(staffActor);
+        assertThat(res.hasActiveShiftNow()).isFalse();
+        assertThat(res.nextShiftDate()).isEqualTo(tomorrow.toString());
+        assertThat(res.nextShiftStart()).isEqualTo("07:00");
+        assertThat(res.nextShiftEnd()).isEqualTo("15:00");
+        assertThat(res.nextWorkShift()).isEqualTo("MORNING");
+    }
+
+    @Test
+    void expireTimedOutVerificationsMarksPendingOlderThan15SecondsAsNoReply() {
+        EmergencyAlert alert = new EmergencyAlert();
+        alert.setId(ALERT_ID);
+        alert.setElder(elder);
+        alert.setTriggerSource(AlertTriggerSource.WATCH_SOS);
+        alert.setSeverity(AlertSeverity.CRITICAL);
+        alert.setAlertStatus(AlertStatus.PROCESSING);
+        alert.setElderRespondedOnWatch(false);
+
+        ProblemSolving pendingPs = new ProblemSolving();
+        pendingPs.setId("ps-timeout");
+        pendingPs.setAlert(alert);
+        pendingPs.setStaff(staff);
+        pendingPs.setVerificationStatus(VerificationStatus.PENDING);
+        pendingPs.setVerificationSentAt(LocalDateTime.now().minusSeconds(16));
+
+        when(psRepo.findByVerificationStatusAndVerificationSentAtBefore(eq(VerificationStatus.PENDING), any()))
+                .thenReturn(List.of(pendingPs));
+        when(psRepo.save(any(ProblemSolving.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(alertRepo.save(any(EmergencyAlert.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        alertService.expireTimedOutVerifications();
+
+        assertThat(pendingPs.getVerificationStatus()).isEqualTo(VerificationStatus.NO_REPLY);
+        assertThat(pendingPs.getVerificationRepliedAt()).isNotNull();
+        assertThat(pendingPs.getElderConfirmReply()).contains("15 giây");
+        assertThat(alert.getElderRespondedOnWatch()).isFalse();
+        verify(streamService).broadcastEvent(eq("alert.verified"), any(), any());
     }
 }

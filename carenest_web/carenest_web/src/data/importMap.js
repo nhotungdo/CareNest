@@ -9,13 +9,13 @@ export function toProfiles(key, data) {
         group: 'Gia đình',
         name: `Gia đình ${elders.map((e) => e['Họ và tên']).join(', ') || g['Họ tên người đại diện']}`,
         info: `Đại diện: ${g['Họ tên người đại diện']} · ${g['Số điện thoại']}`,
-        scope: [...elders.flatMap((e) => [e['Mã camera'], e['Mã đồng hồ']]).filter(Boolean)].join(' · ') || g['Gói dịch vụ'],
+        scope: [...elders.flatMap((e) => [e['Mã đồng hồ']]).filter(Boolean)].join(' · ') || g['Gói dịch vụ'],
         status: 'Mới nhập', tone: 'orange',
       };
     });
   }
   const map = {
-    staff: ['Staff', 'Staff trực camera', (r) => [r['Cụm camera'], r['Ca trực']]],
+    staff: ['Staff', 'Staff trực ca', (r) => [r['Khu vực'], r['Ca trực']]],
     caregiver: ['Caregiver', 'Caregiver', (r) => [r['Dịch vụ'], r['Khu vực hoạt động']]],
   }[key];
   if (!map) return []; // Manager không nằm trong Hồ sơ chung
@@ -27,6 +27,6 @@ export function toProfiles(key, data) {
 }
 
 export function toAccounts(key, data) {
-  const [sheet, role] = { family: ['Gia_dinh', 'Family'], staff: ['Staff', 'Staff trực camera'], manager: ['Manager', 'Manager'], caregiver: ['Caregiver', 'Caregiver'] }[key];
+  const [sheet, role] = { family: ['Gia_dinh', 'Family'], staff: ['Staff', 'Staff trực ca'], manager: ['Manager', 'Manager'], caregiver: ['Caregiver', 'Caregiver'] }[key];
   return (data[sheet] || []).filter((r) => r.Email).map((r) => account(r.Email, role));
 }

@@ -77,7 +77,7 @@ public class EmergencyAlertController {
         return ApiResponse.ok(service.getPendingVerification(actor, elderId));
     }
 
-    /** Xem chi tiết cảnh báo gồm hồ sơ người cao tuổi, camera, sinh tồn mới nhất và lịch sử xử lý. */
+    /** Xem chi tiết cảnh báo gồm hồ sơ người cao tuổi, sinh tồn mới nhất và lịch sử xử lý. */
     @GetMapping("/{id}")
     @Operation(summary = "Get alert detail")
     public ApiResponse<EmergencyAlertDetailResponse> getDetail(

@@ -207,8 +207,6 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
         return 'Nút SOS Đồng hồ';
       case 'NO_RESPONSE':
         return 'Không phản hồi';
-      case 'CAMERA_STROKE':
-        return 'Camera AI';
       case 'WATCH_VITAL_VIOLATION':
       case 'VITAL_ABNORMAL':
         return 'Sinh tồn bất thường';
@@ -221,8 +219,6 @@ class _EmergencyScreenState extends State<EmergencyScreen> {
     switch (source) {
       case 'WATCH_SOS':
         return Icons.sos_rounded;
-      case 'CAMERA_STROKE':
-        return Icons.videocam_rounded;
       case 'WATCH_VITAL_VIOLATION':
       case 'VITAL_ABNORMAL':
         return Icons.monitor_heart_rounded;

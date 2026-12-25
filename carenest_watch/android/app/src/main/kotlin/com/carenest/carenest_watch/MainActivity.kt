@@ -403,12 +403,11 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
     ) {
         finishSpeak("interrupted")
         if (audioBase64.isNotBlank()) {
-            try {
-                playMp3Base64(audioBase64, volume)
-                result.success("mp3")
+            pendingSpeakResult = result
+            if (playAudioBase64(audioBase64, volume)) {
                 return
-            } catch (_: Exception) {
             }
+            pendingSpeakResult = null
         }
         if (text.isBlank()) {
             result.success("empty")
@@ -484,23 +483,52 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun playMp3Base64(audioBase64: String, volume: Float) {
-        val bytes = Base64.decode(audioBase64, Base64.DEFAULT)
-        val tempFile = File(cacheDir, "watch_tts.mp3")
-        FileOutputStream(tempFile).use { it.write(bytes) }
-        mediaPlayer?.release()
-        mediaPlayer = MediaPlayer().apply {
-            setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build()
-            )
-            setDataSource(tempFile.absolutePath)
-            setVolume(volume, volume)
-            setOnCompletionListener { mp -> mp.release() }
-            prepare()
-            start()
+    private fun playAudioBase64(audioBase64: String, volume: Float): Boolean {
+        return try {
+            val bytes = Base64.decode(audioBase64, Base64.DEFAULT)
+            if (bytes.isEmpty()) return false
+            val isWav = bytes.size >= 4 &&
+                bytes[0] == 'R'.code.toByte() &&
+                bytes[1] == 'I'.code.toByte() &&
+                bytes[2] == 'F'.code.toByte() &&
+                bytes[3] == 'F'.code.toByte()
+            val tempFile = File(cacheDir, if (isWav) "watch_voice.wav" else "watch_tts.mp3")
+            FileOutputStream(tempFile).use { it.write(bytes) }
+            mediaPlayer?.release()
+            val mp = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                setDataSource(tempFile.absolutePath)
+                setVolume(volume, volume)
+                setOnCompletionListener { player ->
+                    try { player.release() } catch (_: Exception) {}
+                    if (mediaPlayer === player) mediaPlayer = null
+                    mainHandler.post { finishSpeak("audio") }
+                }
+                setOnErrorListener { player, _, _ ->
+                    try { player.release() } catch (_: Exception) {}
+                    if (mediaPlayer === player) mediaPlayer = null
+                    mainHandler.post { finishSpeak("audio_error") }
+                    true
+                }
+                prepare()
+            }
+            mediaPlayer = mp
+            val timeoutMs = maxOf(5000L, (if (mp.duration > 0) mp.duration.toLong() else 15000L) + 3000L)
+            Log.d(TAG, "Playing ${if (isWav) "WAV" else "MP3"} audio: ${bytes.size} bytes, duration=${mp.duration}ms")
+            cancelSpeakTimeout()
+            val timeoutTask = Runnable { finishSpeak("audio_timeout") }
+            speakTimeoutRunnable = timeoutTask
+            mainHandler.postDelayed(timeoutTask, timeoutMs)
+            mp.start()
+            true
+        } catch (ex: Exception) {
+            Log.w(TAG, "playAudioBase64 failed: ${ex.message}")
+            false
         }
     }
 

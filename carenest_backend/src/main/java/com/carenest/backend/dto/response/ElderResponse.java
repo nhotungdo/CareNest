@@ -27,10 +27,6 @@ public record ElderResponse(
         String managedByManagerId,
         String assignedStaffId,
         String assignedStaffName,
-        String cameraSerialNumber,
-        String cameraRoomName,
-        String cameraSerial,
-        String cameraRoom,
         String smartwatchSerial,
         Integer latestHeartRate,
         Integer latestSpo2,
@@ -43,7 +39,7 @@ public record ElderResponse(
     public ElderResponse(String id, String fullName, Gender gender, ElderProfileStatus profileStatus) {
         this(id, fullName, null, null, gender, null, null, null, null, null, profileStatus,
                 null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null,
                 List.of(), List.of());
     }
 }

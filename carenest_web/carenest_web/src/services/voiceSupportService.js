@@ -10,7 +10,7 @@ export const VOICE_STATUS_META = {
 
 export const QUICK_STAFF_REPLIES = [
   'Cháu nghe rõ rồi ạ, bác đang thấy trong người thế nào?',
-  'Bác cứ ngồi yên hít thở đều nhé, cháu đang theo dõi qua camera.',
+  'Bác cứ ngồi yên hít thở đều nhé, cháu đang theo dõi chỉ số sức khỏe của bác.',
   'Bác đã uống thuốc theo lịch hôm nay chưa ạ?',
   'Cháu sẽ báo ngay cho người nhà của bác biết ạ.',
   'Nếu bác thấy chóng mặt hoặc khó thở, cháu sẽ điều phối cấp cứu 115 ngay.',

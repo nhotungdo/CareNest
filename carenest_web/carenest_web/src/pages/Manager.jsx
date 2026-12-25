@@ -117,12 +117,6 @@ const recruitmentMeta = {
   REJECTED: { label: 'Đã từ chối', tone: 'red' },
 };
 
-const shiftText = {
-  MORNING: 'Ca sáng (07:00–15:00)',
-  AFTERNOON: 'Ca chiều (15:00–23:00)',
-  NIGHT: 'Ca đêm (23:00–07:00)',
-};
-
 function formatDateTime(iso) {
   if (!iso) return '—';
   const d = new Date(iso);
@@ -132,10 +126,6 @@ function formatDateTime(iso) {
 
 function isStaffOnline(s) {
   return s.dutyStatus === 'ONLINE' || Boolean(s.isOnlineOnDuty);
-}
-
-function getStaffShift(s) {
-  return s.shiftPreference || s.workShift || 'MORNING';
 }
 
 export function ManagerHome() {
@@ -637,7 +627,7 @@ function EmergencyContactsEditor({ contacts, onChange }) {
           <label>
             Ghi chú điều phối khẩn cấp
             <input
-              placeholder="VD: Gọi đầu tiên khi Camera AI phát hiện té ngã hoặc không phản hồi..."
+              placeholder="VD: Gọi đầu tiên khi Đồng hồ AI phát hiện SOS hoặc không phản hồi..."
               value={c.note}
               onChange={(e) => updateAt(idx, 'note', e.target.value)}
             />
@@ -1116,6 +1106,7 @@ export function ElderlyManagement() {
   const {
     elders,
     staffs,
+    shifts,
     createElderProfile,
     updateElderProfile,
     addElderGuardian,
@@ -1128,6 +1119,33 @@ export function ElderlyManagement() {
   const [tab, setTab] = useState('all');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(6);
+
+  const assignedStaffNamesByElder = useMemo(() => {
+    const staffMap = new Map((staffs || []).map((s) => [s.id, s]));
+    const byElder = new Map();
+    const addStaff = (elderId, name) => {
+      if (!elderId || !name) return;
+      if (!byElder.has(elderId)) byElder.set(elderId, new Set());
+      byElder.get(elderId).add(name);
+    };
+    for (const s of staffs || []) {
+      for (const eid of s.assignedElderIds || []) {
+        addStaff(eid, s.fullName);
+      }
+    }
+    for (const sh of shifts || []) {
+      if (sh.status !== 'ACTIVE' && sh.status !== 'SCHEDULED') continue;
+      const st = staffMap.get(sh.staffId);
+      if (!st) continue;
+      for (const eid of sh.elderlyIds || []) {
+        addStaff(eid, st.fullName);
+      }
+    }
+    for (const e of elders || []) {
+      if (e.assignedStaffName) addStaff(e.id, e.assignedStaffName);
+    }
+    return byElder;
+  }, [staffs, shifts, elders]);
 
   const activeCount = elders.filter((e) => !e.profileStatus || e.profileStatus === 'ACTIVE').length;
   const inactiveCount = elders.length - activeCount;
@@ -1229,7 +1247,7 @@ export function ElderlyManagement() {
     <>
       <PageHead
         title="Quản lý hồ sơ người dùng"
-        sub="Manager quản lý thông tin tài khoản đăng nhập, hồ sơ bệnh lý, phân công Staff trực Camera và danh bạ Liên hệ khẩn cấp của Người cao tuổi"
+        sub="Manager quản lý thông tin tài khoản đăng nhập, hồ sơ bệnh lý, phân công Staff trực ca và danh bạ Liên hệ khẩn cấp của Người cao tuổi"
       />
 
       <div className="grid-4">
@@ -1323,7 +1341,19 @@ export function ElderlyManagement() {
                   <small>{e.medicalHistoryNotes || 'Không có ghi chú bệnh lý đặc biệt'}</small>
                 </td>
                 <td>
-                  <b>{e.assignedStaffName || 'Chưa gán Staff'}</b>
+                  {(() => {
+                    const assignedNames = Array.from(assignedStaffNamesByElder.get(e.id) || []);
+                    if (assignedNames.length === 0) {
+                      return <b>Chưa gán Staff</b>;
+                    }
+                    return (
+                      <div className="row tight wrap" style={{ gap: 4, marginBottom: 4 }}>
+                        {assignedNames.map((name) => (
+                          <Badge key={name} tone="blue">{name}</Badge>
+                        ))}
+                      </div>
+                    );
+                  })()}
                   <small>
                     {e.smartwatchSerial ? `Watch: ${e.smartwatchSerial}` : 'Chưa gắn Smartwatch'}
                   </small>
@@ -1357,152 +1387,6 @@ export function ElderlyManagement() {
           pageSizeOptions={[6, 10, 20]}
           label="hồ sơ Người cao tuổi"
         />
-      </div>
-    </>
-  );
-}
-
-export function Profiles() {
-  const { elders, staffs, caregivers, updateElderProfile, match, setModal } = useStore();
-  const [tab, setTab] = useState('all');
-
-  const openEditElder = (elder) => {
-    setModal({
-      title: `Chỉnh sửa Hồ sơ: ${elder.fullName}`,
-      className: 'modal-xl',
-      content: (
-        <ElderProfileModal
-          key={elder.id}
-          existing={elder}
-          elders={elders}
-          staffs={staffs}
-          onSave={async (id, payload) => {
-            await updateElderProfile(id, payload);
-            setModal(null);
-          }}
-        />
-      ),
-    });
-  };
-
-  const combined = [
-    ...elders.map((e) => ({
-      id: `elder-${e.id}`,
-      rawElder: e,
-      group: 'Người cao tuổi',
-      tone: 'green',
-      name: e.fullName,
-      info: Array.isArray(e.guardians) && e.guardians.length > 0
-        ? `Người giám hộ: ${e.guardians.map((g) => `${g.fullName} (${g.phone})`).join(', ')} · SĐT khẩn: ${e.localEmergencyPhone || '—'}`
-        : `Người giám hộ: ${e.familyMemberName || '—'} · SĐT khẩn: ${e.localEmergencyPhone || e.familyMemberPhone || '—'}`,
-      scope: e.smartwatchSerial || 'Chưa gắn Smartwatch',
-      status: e.accountStatus === 'LOCKED' ? 'TK Tạm khóa' : (e.profileStatus || 'ACTIVE'),
-      statusTone: e.accountStatus === 'LOCKED' ? 'red' : (e.profileStatus === 'ACTIVE' ? 'green' : 'orange'),
-      rows: [
-        ['Nhóm', 'Người cao tuổi & Người giám hộ'],
-        ['Danh sách Người giám hộ', Array.isArray(e.guardians) && e.guardians.length > 0
-          ? e.guardians.map((g) => `${g.fullName} · ${g.phone} (${g.relationship || 'Người giám hộ'})`).join(' | ')
-          : `${e.familyMemberName || '—'} (${e.familyMemberPhone || '—'})`],
-        ['Trạng thái Tài khoản', e.accountStatus || 'ACTIVE'],
-        ['Địa chỉ', e.homeAddress ? (
-          <span className="addr-inline" style={{ justifyContent: 'flex-end' }}>
-            <span>{e.homeAddress}</span>
-            <GoogleMapLink address={e.homeAddress} label="Google Map" />
-          </span>
-        ) : '—'],
-        ['Liên hệ khẩn cấp chính', e.localEmergencyPhone || e.familyMemberPhone || '—'],
-        ['Tiền sử bệnh lý', e.medicalHistoryNotes || '—'],
-        ['Đồng hồ AI', e.smartwatchSerial || 'Chưa gắn'],
-      ],
-    })),
-    ...staffs.map((s) => {
-      const online = isStaffOnline(s);
-      const shiftKey = getStaffShift(s);
-      return {
-        id: `staff-${s.id}`,
-        group: 'Staff giám sát',
-        tone: 'purple',
-        name: s.staffCode ? `${s.fullName} (${s.staffCode})` : s.fullName,
-        info: `SĐT: ${s.phone}${s.clusterName ? ` · ${s.clusterName}` : ''}`,
-        scope: shiftText[shiftKey] || shiftKey,
-        status: s.accountStatus === 'LOCKED' ? 'Đã khóa' : online ? 'Đang trực' : 'Nghỉ ca',
-        statusTone: s.accountStatus === 'LOCKED' ? 'red' : online ? 'green' : 'blue',
-        rows: [
-          ['Nhóm', 'Staff giám sát'],
-          ['Mã nhân viên', s.staffCode || '—'],
-          ['SĐT', s.phone],
-          ['Ca trực mặc định', shiftText[shiftKey] || shiftKey],
-          ['Trạng thái tài khoản', s.accountStatus],
-        ],
-      };
-    }),
-    ...caregivers.map((c) => ({
-      id: `cg-${c.id}`,
-      group: 'Người chăm sóc',
-      tone: 'teal',
-      name: c.fullName,
-      info: `SĐT: ${c.phone}`,
-      scope: `Tuyển dụng: ${(recruitmentMeta[c.recruitmentStatus] || {}).label || c.recruitmentStatus}`,
-      status: c.accountStatus,
-      statusTone: c.accountStatus === 'ACTIVE' ? 'green' : 'red',
-      rows: [
-        ['Nhóm', 'Người chăm sóc'],
-        ['SĐT', c.phone],
-        ['Khu vực muốn nhận việc', c.preferredWorkArea || 'Chưa cung cấp'],
-        ['Trạng thái tuyển dụng', c.recruitmentStatus],
-        ['Trạng thái tài khoản', c.accountStatus],
-      ],
-    })),
-  ];
-
-  const list = combined.filter(
-    (p) => (tab === 'all' || p.group === tab) && match(p.name, p.info, p.scope, p.group),
-  );
-
-  return (
-    <>
-      <PageHead
-        title="Hồ sơ chung hệ thống"
-        sub="Danh sách thực tế Người cao tuổi, Staff giám sát và Người chăm sóc từ backend MySQL"
-      >
-        <Tabs
-          value={tab}
-          onChange={setTab}
-          items={[
-            ['all', `Tất cả (${combined.length})`],
-            ['Người cao tuổi', `Người cao tuổi (${elders.length})`],
-            ['Staff giám sát', `Staff (${staffs.length})`],
-            ['Người chăm sóc', `Người chăm sóc (${caregivers.length})`],
-          ]}
-        />
-      </PageHead>
-      <div className="card flush">
-        <div className="card-head pad">
-          <h2><Icon name="folder_shared" size={20} />Danh sách hồ sơ đang quản lý</h2>
-          <small className="strong">Hiển thị {list.length} hồ sơ</small>
-        </div>
-        <Table head={['Họ tên / Tài khoản', 'Nhóm hồ sơ', 'Phạm vi / Thiết bị', 'Trạng thái', 'Thao tác']}>
-          {list.map((p) => (
-            <tr key={p.id}>
-              <td><b>{p.name}</b><small>{p.info}</small></td>
-              <td><Badge tone={p.tone}>{p.group}</Badge></td>
-              <td>{p.scope}</td>
-              <td><Badge tone={p.statusTone}>{p.status}</Badge></td>
-              <td>
-                <div className="row tight right">
-                  {p.rawElder && (
-                    <Button variant="primary" icon="edit" onClick={() => openEditElder(p.rawElder)}>
-                      Sửa & SĐT khẩn
-                    </Button>
-                  )}
-                  <Button variant="outline" onClick={() => setModal({ title: p.name, rows: p.rows })}>
-                    Xem chi tiết
-                  </Button>
-                </div>
-              </td>
-            </tr>
-          ))}
-        </Table>
       </div>
     </>
   );

@@ -64,7 +64,6 @@ const ACTION_LABELS = {
 export const FALSE_ALARM_REASONS = [
   { value: 'ACCIDENTAL_PRESS', label: 'Người cao tuổi bấm nhầm nút SOS' },
   { value: 'DEVICE_WEAR_ERROR', label: 'Đeo đồng hồ lỏng / sai vị trí đo' },
-  { value: 'CAMERA_FALSE_DETECTION', label: 'Camera AI nhận diện nhầm tư thế' },
   { value: 'OTHER', label: 'Lý do khác (ghi rõ trong ghi chú)' },
 ];
 
@@ -100,7 +99,6 @@ export function mapBackendAlert(dto) {
     title: dto.description || `Cảnh báo ${sourceType} — ${dto.elderFullName || ''}`.trim(),
     description: dto.description || `Phát hiện tín hiệu ${sourceType} từ hệ thống giám sát CareNest.`,
     vitalsSnapshot: null,
-    cameraInfo: null,
     elderDetail: null,
     timeline: [
       {
@@ -135,18 +133,7 @@ export function mapBackendAlertDetail(dto) {
         relation: 'Người giám hộ khẩn cấp',
         phone: elderDto.familyMemberPhone || elderDto.localEmergencyPhone || '115',
         localEmergencyPhone: elderDto.localEmergencyPhone || '115',
-        cam: dto.camera?.serialNumber || 'Chưa gán Camera',
-        room: dto.camera?.roomName || 'Chưa rõ vị trí',
         medicalHistory: elderDto.medicalHistoryNotes || 'Chưa có ghi chú tiền sử y tế.',
-      }
-    : null;
-
-  const cameraInfo = dto.camera
-    ? {
-        id: dto.camera.id,
-        camId: dto.camera.serialNumber || 'Chưa gán Camera',
-        room: dto.camera.roomName || 'Chưa rõ vị trí',
-        status: dto.camera.status || 'ONLINE',
       }
     : null;
 
@@ -222,7 +209,6 @@ export function mapBackendAlertDetail(dto) {
     title: dto.description || `Cảnh báo ${sourceType} — ${elderDto?.fullName || ''}`.trim(),
     description: dto.description || `Phát hiện tín hiệu ${sourceType} từ hệ thống giám sát CareNest.`,
     vitalsSnapshot,
-    cameraInfo,
     elderDetail,
     activeVerification: dto.activeVerification || null,
     dispatchLogs,

@@ -111,7 +111,6 @@ function InspectReturnModal({ item, policy, onUpdated, onClose }) {
     setError('');
     try {
       const updated = await carenestApi.inspectDeviceReturn(item.id, {
-        receivedCameraCount: 0,
         receivedWatchCount: Number(receivedWatchCount) || 0,
         returnReason,
         monthsUsed: Number(monthsUsed) || 1,

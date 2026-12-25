@@ -1,7 +1,9 @@
 package com.carenest.backend.service;
 
+import com.carenest.backend.dto.request.AutoScheduleRequest;
 import com.carenest.backend.dto.request.ShiftRequest;
 import com.carenest.backend.dto.response.AssignedElderResponse;
+import com.carenest.backend.dto.response.AutoScheduleResponse;
 import com.carenest.backend.dto.response.PageResponse;
 import com.carenest.backend.dto.response.ShiftResponse;
 import com.carenest.backend.entity.Staff;
@@ -18,4 +20,6 @@ public interface MonitoringShiftService {
     void delete(String id);
     List<AssignedElderResponse> listMyAssignedElders(CustomUserDetails actor);
     Optional<Staff> findResponsibleStaffForElder(String elderId);
+    AutoScheduleResponse previewAutoSchedule(AutoScheduleRequest request);
+    AutoScheduleResponse applyAutoSchedule(AutoScheduleRequest request);
 }

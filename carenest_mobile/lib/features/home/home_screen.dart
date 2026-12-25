@@ -118,8 +118,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   int _alertPriority(EmergencyAlertResult alert) {
     if (alert.isDispatched115) return 4;
     if (alert.severity.toUpperCase() == 'CRITICAL' ||
-        alert.triggerSource == 'WATCH_SOS' ||
-        alert.triggerSource == 'CAMERA_STROKE') {
+        alert.triggerSource == 'WATCH_SOS') {
       return 3;
     }
     if (alert.severity.toUpperCase() == 'HIGH') return 2;

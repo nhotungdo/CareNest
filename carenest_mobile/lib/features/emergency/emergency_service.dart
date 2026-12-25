@@ -318,30 +318,6 @@ class IncidentElderInfo {
   }
 }
 
-/// Thông tin Camera AI đính kèm trong báo cáo chi tiết sự cố (`EmergencyAlertDetailResponse.CameraSummary`).
-class IncidentCameraInfo {
-  const IncidentCameraInfo({
-    required this.id,
-    this.serialNumber,
-    this.roomName,
-    this.status,
-  });
-
-  final String id;
-  final String? serialNumber;
-  final String? roomName;
-  final String? status;
-
-  factory IncidentCameraInfo.fromJson(Map<String, dynamic> json) {
-    return IncidentCameraInfo(
-      id: (json['id'] as String?) ?? '',
-      serialNumber: json['serialNumber'] as String?,
-      roomName: json['roomName'] as String?,
-      status: json['status'] as String?,
-    );
-  }
-}
-
 /// Chỉ số sinh tồn & trạng thái Đồng hồ AI tại thời điểm sự cố (`EmergencyAlertDetailResponse.WatchVitalSummary`).
 class IncidentVitalSnapshot {
   const IncidentVitalSnapshot({
@@ -382,7 +358,6 @@ class IncidentReportDetail {
     required this.problemSolvings,
     required this.dispatchLogs,
     this.elder,
-    this.camera,
     this.latestVitals,
     this.activeVerification,
     this.watchVoiceAsked = false,
@@ -394,7 +369,6 @@ class IncidentReportDetail {
   final List<ProblemSolvingEntry> problemSolvings;
   final List<EmergencyDispatchSummary> dispatchLogs;
   final IncidentElderInfo? elder;
-  final IncidentCameraInfo? camera;
   final IncidentVitalSnapshot? latestVitals;
   final PendingVerification? activeVerification;
   final bool watchVoiceAsked;
@@ -413,10 +387,6 @@ class IncidentReportDetail {
     final Map<String, dynamic>? elderJson =
         json['elder'] is Map<String, dynamic>
             ? json['elder'] as Map<String, dynamic>
-            : null;
-    final Map<String, dynamic>? cameraJson =
-        json['camera'] is Map<String, dynamic>
-            ? json['camera'] as Map<String, dynamic>
             : null;
     final Map<String, dynamic>? vitalsJson =
         json['latestVitals'] is Map<String, dynamic>
@@ -449,7 +419,6 @@ class IncidentReportDetail {
           .map(EmergencyDispatchSummary.fromJson)
           .toList(),
       elder: elderJson != null ? IncidentElderInfo.fromJson(elderJson) : null,
-      camera: cameraJson != null ? IncidentCameraInfo.fromJson(cameraJson) : null,
       latestVitals:
           vitalsJson != null ? IncidentVitalSnapshot.fromJson(vitalsJson) : null,
       activeVerification: activeVerJson != null

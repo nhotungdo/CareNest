@@ -1,7 +1,9 @@
 package com.carenest.backend.service.impl;
 
+import com.carenest.backend.dto.request.AutoScheduleRequest;
 import com.carenest.backend.dto.request.ShiftRequest;
 import com.carenest.backend.dto.response.AssignedElderResponse;
+import com.carenest.backend.dto.response.AutoScheduleResponse;
 import com.carenest.backend.dto.response.PageResponse;
 import com.carenest.backend.dto.response.ShiftResponse;
 import com.carenest.backend.entity.Elder;
@@ -52,6 +54,9 @@ public class MonitoringShiftServiceImpl implements MonitoringShiftService {
 
     @Autowired(required = false)
     private StaffElderAssignmentRepository staffElderAssignments;
+
+    @Autowired(required = false)
+    private ShiftAutoScheduler autoScheduler;
 
     /**
      * Lấy danh sách kế hoạch ca trực có phân trang, hỗ trợ lọc theo ngày, loại ca (Sáng/Chiều/Đêm) hoặc nhân viên.
@@ -225,6 +230,120 @@ public class MonitoringShiftServiceImpl implements MonitoringShiftService {
             return directStaff;
         }
         return staffs.findByIsOnlineOnDutyTrueAndAccountStatus(AccountStatus.ACTIVE).stream().findFirst();
+    }
+
+    @Override
+    public AutoScheduleResponse previewAutoSchedule(AutoScheduleRequest request) {
+        return runAutoSchedule(request, false);
+    }
+
+    @Override
+    @Transactional
+    public AutoScheduleResponse applyAutoSchedule(AutoScheduleRequest request) {
+        return runAutoSchedule(request, true);
+    }
+
+    private AutoScheduleResponse runAutoSchedule(AutoScheduleRequest request, boolean apply) {
+        if (request == null || request.startDate() == null) {
+            throw new BadRequestException("Vui lòng chọn ngày bắt đầu xếp lịch.");
+        }
+        LocalDate today = LocalDate.now();
+        LocalDate tomorrow = today.plusDays(1);
+        LocalDate startDate = request.startDate();
+        LocalDate endDate = request.resolvedEndDate();
+        if (startDate.isBefore(today) || endDate.isAfter(tomorrow)) {
+            throw new BadRequestException("Chỉ hỗ trợ tự động xếp lịch trực cho hôm nay và ngày mai.");
+        }
+        if (endDate.isBefore(startDate)) {
+            throw new BadRequestException("Ngày kết thúc không được nhỏ hơn ngày bắt đầu.");
+        }
+
+        List<Staff> allStaffs = staffs.findAll();
+        List<Elder> allElders = elders.findAll();
+        Map<String, Set<String>> assignedByStaff = new LinkedHashMap<>();
+        for (Staff s : allStaffs) {
+            List<String> ids = staffElderAssignments != null
+                    ? staffElderAssignments.extractElderIds(s)
+                    : List.of();
+            assignedByStaff.put(s.getId(), new LinkedHashSet<>(ids));
+        }
+
+        List<MonitoringShift> existingShifts = new ArrayList<>();
+        for (LocalDate d = startDate.minusDays(1); !d.isAfter(endDate.plusDays(1)); d = d.plusDays(1)) {
+            existingShifts.addAll(shifts.findByShiftDateAndShiftStatusNot(d, ShiftStatus.CANCELLED));
+        }
+        Map<String, List<String>> existingElderMap = new LinkedHashMap<>();
+        for (MonitoringShift sh : existingShifts) {
+            existingElderMap.put(sh.getId(), extractElderIds(sh));
+        }
+
+        ShiftAutoScheduler scheduler = autoScheduler != null ? autoScheduler : new ShiftAutoScheduler();
+        ShiftAutoScheduler.PlanResult plan = scheduler.buildPlan(
+                request, allStaffs, allElders, assignedByStaff, existingShifts, existingElderMap);
+
+        int newAssignCount = plan.newAssignmentsByStaffId().values().stream()
+                .mapToInt(Set::size)
+                .sum();
+
+        if (apply) {
+            // 1. Bổ sung liên kết hộ–Staff vào staffs.assigned_elder_ids_json nếu có
+            if (staffElderAssignments != null && !plan.newAssignmentsByStaffId().isEmpty()) {
+                Map<String, Staff> staffMap = new LinkedHashMap<>();
+                for (Staff s : allStaffs) staffMap.put(s.getId(), s);
+                Map<String, Elder> elderMap = new LinkedHashMap<>();
+                for (Elder e : allElders) elderMap.put(e.getId(), e);
+                for (var entry : plan.newAssignmentsByStaffId().entrySet()) {
+                    Staff st = staffMap.get(entry.getKey());
+                    if (st == null) continue;
+                    for (String eid : entry.getValue()) {
+                        Elder el = elderMap.get(eid);
+                        if (el == null) continue;
+                        StaffElderAssignment link = new StaffElderAssignment();
+                        link.setStaff(st);
+                        link.setElder(el);
+                        staffElderAssignments.save(link);
+                    }
+                }
+            }
+
+            // 2. Xóa các ca SCHEDULED cũ nếu chọn ghi đè
+            if (!plan.shiftIdsToDelete().isEmpty()) {
+                shifts.deleteAllById(plan.shiftIdsToDelete());
+                shifts.flush();
+            }
+
+            // 3. Lưu các ca mới / cập nhật qua đúng pipeline validation của create/update
+            for (AutoScheduleResponse.PlannedShiftItem item : plan.plannedShifts()) {
+                ShiftRequest req = new ShiftRequest(
+                        item.staffId(),
+                        item.shiftDate(),
+                        item.workShift(),
+                        item.shiftStart(),
+                        item.shiftEnd(),
+                        item.elderIds(),
+                        ShiftStatus.SCHEDULED,
+                        "Tự động xếp lịch theo thuật toán");
+                if ("UPDATE".equals(item.action()) && item.existingShiftId() != null) {
+                    update(item.existingShiftId(), req);
+                } else {
+                    create(req);
+                }
+            }
+        }
+
+        return new AutoScheduleResponse(
+                startDate,
+                endDate,
+                apply,
+                ShiftAutoScheduler.MAX_STAFF_PER_ELDER_PER_DAY,
+                plan.createdCount(),
+                plan.updatedCount(),
+                plan.shiftIdsToDelete().size(),
+                newAssignCount,
+                plan.plannedShifts(),
+                plan.elderCoverage(),
+                plan.staffWorkloads(),
+                plan.gaps());
     }
 
     private Staff validateActiveStaff(String staffId) {

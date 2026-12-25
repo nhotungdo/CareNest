@@ -484,23 +484,14 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
       final List<Map<String, dynamic>> allMsgs =
           rawMsgs.whereType<Map<String, dynamic>>().toList();
 
-      // Chỉ chuyển hướng nút ♥ sang Staff nếu kênh Staff mới có hoạt động trong vòng 5 phút gần nhất,
-      // tránh phiên Staff cũ chưa đóng làm kẹt tính năng trò chuyện với AI trên đồng hồ.
-      bool isRecentStaffChannel = false;
-      if (session != null) {
-        final String lastTsRaw = allMsgs.isNotEmpty
-            ? (allMsgs.last['createdAt'] ?? '').toString()
-            : ((session['acceptedAt'] ?? session['requestedAt'] ?? '')
-                .toString());
-        final DateTime? lastTs = DateTime.tryParse(lastTsRaw);
-        isRecentStaffChannel = lastTs != null &&
-            DateTime.now().difference(lastTs).inMinutes.abs() <= 5;
-      }
+      // Khi phiên hỗ trợ giọng nói đang mở (REQUESTED / CONNECTED), luôn bật kênh thoại trực tiếp tới Staff
+      // (không so DateTime.now() với LocalDateTime từ server vì emulator UTC lệch 7 giờ so với giờ VN +07:00).
+      final String sessionStatus = (session?['sessionStatus'] ?? '').toString().toUpperCase();
+      final bool isActiveStaffChannel = session != null &&
+          (sessionStatus == 'REQUESTED' || sessionStatus == 'CONNECTED');
 
       final String? openSid =
-          (session != null && isRecentStaffChannel)
-              ? (session['id'] ?? '').toString()
-              : null;
+          isActiveStaffChannel ? (session['id'] ?? '').toString() : null;
       if (openSid != _activeStaffVoiceSessionId) {
         setState(() {
           _activeStaffVoiceSessionId =
@@ -521,20 +512,12 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
           .where((Map<String, dynamic> m) => m['senderRole'] == 'STAFF')
           .toList();
 
-      // Lần đồng bộ đầu tiên khi vừa mở app: bỏ qua các tin nhắn Staff cũ từ trước để không tự bật overlay.
+      // Lần đồng bộ đầu tiên khi vừa mở app: đánh dấu các tin Staff cũ để tránh tự bật overlay từ lịch sử trước đó.
       if (!_emergencyVoiceBaselineSynced) {
         _emergencyVoiceBaselineSynced = true;
-        final DateTime now = DateTime.now();
-        for (int i = 0; i < staffMsgs.length; i++) {
-          final Map<String, dynamic> m = staffMsgs[i];
+        for (final Map<String, dynamic> m in staffMsgs) {
           final String id = (m['id'] ?? '').toString();
-          if (id.isEmpty) continue;
-          final bool isLast = i == staffMsgs.length - 1;
-          final DateTime? createdAt =
-              DateTime.tryParse((m['createdAt'] ?? '').toString());
-          final bool isJustSent = createdAt != null &&
-              now.difference(createdAt).inSeconds.abs() <= 15;
-          if (!isLast || !isJustSent) {
+          if (id.isNotEmpty) {
             _playedStaffVoiceMsgIds.add(id);
           }
         }
@@ -565,10 +548,17 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
   /// Nghe giọng nói qua SpeechRecognizer; nếu thiết bị không có RecognitionService
   /// thì ghi âm WAV trực tiếp từ micro đồng hồ và chuyển văn bản qua Backend.
   Future<String> _listenTextWithAudioFallback() async {
+    bool timedOut = false;
     final String direct = (await _audio
             .startListening()
-            .timeout(const Duration(seconds: 12), onTimeout: () => ''))
+            .timeout(const Duration(seconds: 14), onTimeout: () {
+              timedOut = true;
+              return '';
+            }))
         .trim();
+    if (timedOut) {
+      await _audio.stopListening();
+    }
     if (direct != 'UNAVAILABLE') {
       return direct;
     }
@@ -705,8 +695,10 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
     Map<String, dynamic> latestMsg,
   ) async {
     final String sessionId = (session['id'] ?? '').toString();
+    final String msgId = (latestMsg['id'] ?? '').toString();
     final String msgText = (latestMsg['messageText'] ?? '').toString().trim();
-    if (msgText.isEmpty) return;
+    final bool hasAudio = latestMsg['hasAudio'] == true;
+    if (msgText.isEmpty && !hasAudio) return;
 
     await _audio.stopAudio();
     await _audio.stopListening();
@@ -715,15 +707,21 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
       _isEmergencyVoiceActive = true;
       _activeCareNotice = null;
       _emergencyVoiceTitle = 'Staff đang nói...';
-      _emergencyVoiceText = msgText;
+      _emergencyVoiceText = msgText.isNotEmpty ? msgText : 'Đang phát giọng nói từ Staff...';
     });
 
     try {
-      // Backend lưu text-only trong MySQL → đồng hồ phát trực tiếp 1 giọng hệ thống TTS tiếng Việt.
+      // Ưu tiên phát âm thanh giọng thật thu từ Staff; nếu không có file audio mới fallback TTS.
+      String audioB64 = '';
+      if (hasAudio && msgId.isNotEmpty) {
+        audioB64 = await _api.downloadVoiceAudioBase64(msgId);
+      }
+      if (!mounted) return;
       await _audio.speak(
         msgText,
         speechRate: _speechRate,
         volumeLevel: 100,
+        audioBase64: audioB64,
       );
       if (!mounted) return;
       setState(() {
@@ -739,6 +737,12 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
           sessionId: sessionId,
           messageText: elderReply,
         );
+        if (mounted) {
+          setState(() {
+            _lastElderText = elderReply;
+            _statusText = 'Đã gửi Staff: "$elderReply"';
+          });
+        }
         if (WatchEmergencyVoiceIntent.isEndVoiceSupportPhrase(elderReply)) {
           await _api.endVoiceSupport(
             sessionId: sessionId,

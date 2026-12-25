@@ -23,6 +23,8 @@ import {
 } from '../services/voiceSupportService.js';
 import { useStore } from '../store.jsx';
 
+const VERIFY_COUNTDOWN_SECONDS = 15;
+
 const CONCLUSION_OPTIONS = [
   {
     value: 'SAFE',
@@ -74,6 +76,7 @@ export function AlertDetail() {
     currentStaff,
     lastAlertEvent,
     lastVoiceEvent,
+    lastVitalEvent,
     acknowledgeAlert,
     resolveAlert,
     notify,
@@ -95,10 +98,12 @@ export function AlertDetail() {
   const [voiceSeconds, setVoiceSeconds] = useState(0);
   const [voiceSubtitle, setVoiceSubtitle] = useState('');
   const [voiceTextInput, setVoiceTextInput] = useState('');
+  const [verifyCountdown, setVerifyCountdown] = useState(VERIFY_COUNTDOWN_SECONDS);
   const voiceTimerRef = useRef(null);
   const voiceStartedAtRef = useRef(0);
   const voiceSpeechRef = useRef(null);
   const voiceSubtitleRef = useRef('');
+  const autoNoReplyKeyRef = useRef('');
 
   // Bước 2: Điều phối 115 & Liên hệ Người giám hộ
   const [dispatchHotline, setDispatchHotline] = useState('115');
@@ -192,6 +197,31 @@ export function AlertDetail() {
     return () => clearTimeout(timer);
   }, [lastVoiceEvent, detailAlert?.elderlyId]);
 
+  // Đồng bộ chỉ số sinh tồn realtime (HR, SpO2, Pin đồng hồ) từ Smartwatch qua SSE vital.synced
+  useEffect(() => {
+    const elderId = detailAlert?.elderlyId;
+    const v = lastVitalEvent?.payload;
+    if (!v || !elderId || v.elderId !== elderId) return undefined;
+    const timer = setTimeout(() => {
+      setDetailAlert((prev) => {
+        if (!prev) return prev;
+        const cur = prev.vitalsSnapshot || {};
+        return {
+          ...prev,
+          vitalsSnapshot: {
+            ...cur,
+            bpm: v.heartRate ?? cur.bpm,
+            spo2: v.spo2 ?? cur.spo2,
+            battery: v.batteryPercent ?? cur.battery,
+            watchOnline: true,
+            measuredAt: v.measuredAt || v.lastSyncAt || cur.measuredAt,
+          },
+        };
+      });
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [lastVitalEvent, detailAlert?.elderlyId]);
+
   const storeAlert = alerts.find((a) => a.id === id);
   const statusRank = { NEW: 0, ACKNOWLEDGED: 1, FALSE_ALARM: 2, RESOLVED: 3, DANGEROUS_RESOLVED: 4 };
   const mergedStatus = (() => {
@@ -214,6 +244,98 @@ export function AlertDetail() {
     : storeAlert;
 
   const alertSourceType = detailAlert?.sourceType || storeAlert?.sourceType || null;
+
+  // Dọn dẹp micro/timer khi rời trang Chi tiết cảnh báo
+  useEffect(() => () => {
+    clearInterval(voiceTimerRef.current);
+    if (voiceSpeechRef.current) {
+      try {
+        voiceSpeechRef.current.abort();
+      } catch {
+        // ignore
+      }
+      voiceSpeechRef.current = null;
+    }
+  }, []);
+
+  // Đếm ngược 15 giây sau khi gửi xác minh 1 lần: hết 15s không phản hồi -> tự động đánh dấu NO_REPLY
+  const pendingVerStatus = alert?.activeVerification?.verificationStatus || null;
+  const pendingVerSentAt = alert?.activeVerification?.verificationSentAt || null;
+  const alertClosedForCountdown =
+    alert?.status === 'RESOLVED' ||
+    alert?.status === 'DANGEROUS_RESOLVED' ||
+    alert?.status === 'FALSE_ALARM';
+  const lockedOtherForCountdown = Boolean(
+    alert?.status === 'ACKNOWLEDGED' &&
+      alert?.acknowledgedById &&
+      currentStaff &&
+      alert.acknowledgedById !== currentStaff.id
+  );
+
+  useEffect(() => {
+    if (!alert?.id || pendingVerStatus !== 'PENDING' || alertClosedForCountdown || lockedOtherForCountdown) {
+      return undefined;
+    }
+    const verifyKey = `${alert.id}:${pendingVerSentAt || 'pending'}`;
+    const sentMs = pendingVerSentAt ? new Date(pendingVerSentAt).getTime() : Number.NaN;
+    const elapsedSec = Number.isFinite(sentMs)
+      ? Math.max(0, Math.floor((Date.now() - sentMs) / 1000))
+      : 0;
+    const initialRemaining = Math.max(0, Math.min(VERIFY_COUNTDOWN_SECONDS, VERIFY_COUNTDOWN_SECONDS - elapsedSec));
+
+    let cancelled = false;
+    const triggerNoReply = async () => {
+      if (cancelled || autoNoReplyKeyRef.current === verifyKey) return;
+      autoNoReplyKeyRef.current = verifyKey;
+      try {
+        await replyVoiceVerification(alert.id, {
+          outcome: 'NO_REPLY',
+          replyText: 'Quá 15 giây chờ — không nhận được phản hồi từ đồng hồ.',
+        });
+        if (!cancelled) {
+          notify('Hết 15 giây chờ — đã tự động ghi nhận Không phản hồi từ đồng hồ.');
+        }
+      } catch {
+        // Bỏ qua nếu backend scheduler hoặc đồng hồ đã cập nhật trạng thái trước đó
+      } finally {
+        if (!cancelled) {
+          await loadDetail();
+        }
+      }
+    };
+
+    const initTimer = setTimeout(() => {
+      if (cancelled) return;
+      setVerifyCountdown(initialRemaining);
+      if (initialRemaining <= 0) {
+        triggerNoReply();
+      }
+    }, 0);
+
+    if (initialRemaining <= 0) {
+      return () => {
+        cancelled = true;
+        clearTimeout(initTimer);
+      };
+    }
+
+    let remaining = initialRemaining;
+    const interval = setInterval(() => {
+      remaining -= 1;
+      if (cancelled) return;
+      setVerifyCountdown(Math.max(0, remaining));
+      if (remaining <= 0) {
+        clearInterval(interval);
+        triggerNoReply();
+      }
+    }, 1000);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(initTimer);
+      clearInterval(interval);
+    };
+  }, [alert?.id, pendingVerStatus, pendingVerSentAt, alertClosedForCountdown, lockedOtherForCountdown, loadDetail, notify]);
 
   // Ưu tiên hiển thị mẫu câu hỏi khớp loại tình huống lên đầu
   const sortedTemplates = !alertSourceType
@@ -307,24 +429,6 @@ export function AlertDetail() {
     } catch (err) {
       setErrMsg(err.message || 'Không gửi được câu hỏi xác minh.');
       notify(err.message || 'Không gửi được câu hỏi xác minh.');
-    } finally {
-      setSendingVerify(false);
-    }
-  };
-
-  // Đánh dấu người cao tuổi không phản hồi sau khi hết thời gian chờ đồng hồ (POST /{id}/verify-reply)
-  const handleMarkNoReply = async () => {
-    setErrMsg('');
-    setSendingVerify(true);
-    try {
-      await replyVoiceVerification(alert.id, {
-        outcome: 'NO_REPLY',
-        replyText: 'Quá thời gian chờ — không nhận được phản hồi từ đồng hồ.',
-      });
-      notify('Đã ghi nhận trạng thái Không phản hồi từ đồng hồ.');
-      await loadDetail();
-    } catch (err) {
-      setErrMsg(err.message || 'Không cập nhật được trạng thái phản hồi.');
     } finally {
       setSendingVerify(false);
     }
@@ -495,7 +599,7 @@ export function AlertDetail() {
     }
   };
 
-  // Bật/tắt chế độ nói trực tiếp 2 chiều (Web Speech STT) ngay trong màn chi tiết cảnh báo
+  // Bật/tắt chế độ nói trực tiếp: chuyển giọng nói Staff sang text (STT) rồi gửi về Đồng hồ phát TTS
   const handleToggleDirectVoice = async () => {
     if (!alert?.elderlyId || voiceSending) return;
     setErrMsg('');
@@ -513,11 +617,11 @@ export function AlertDetail() {
         const transcript = (voiceSubtitleRef.current || voiceTextInput).trim();
         if (!transcript) {
           setErrMsg('Chưa nhận diện được lời nói — vui lòng nói rõ hơn hoặc nhập chữ bên dưới.');
-          setVoiceSending(false);
           return;
         }
         await sendDirectVoiceText(transcript, durationSec);
       } finally {
+        setVoiceSending(false);
         setVoiceSeconds(0);
       }
       return;
@@ -591,7 +695,7 @@ export function AlertDetail() {
   };
 
   const hrHigh = typeof vitals.bpm === 'number' && (vitals.bpm >= 105 || vitals.bpm <= 50);
-  const spo2Low = typeof vitals.spo2 === 'number' && vitals.spo2 <= 93;
+  const spo2Low = typeof vitals.spo2 === 'number' && vitals.spo2 < 95;
 
   const cleanSummary =
     alert.description && alert.description.trim() && alert.description.trim() !== (alert.title || '').trim()
@@ -687,7 +791,7 @@ export function AlertDetail() {
                 <small>Oxy máu (SpO2)</small>
                 <strong>{vitals.spo2}<span>%</span></strong>
                 <small className={spo2Low ? 'danger-text' : 'ok-text'}>
-                  {spo2Low ? 'SpO2 thấp (<94%)' : 'Bình thường (≥95%)'}
+                  {spo2Low ? 'SpO2 thấp (<95%)' : 'Bình thường (≥95%)'}
                 </small>
               </div>
               <div className="vital-box">
@@ -905,15 +1009,21 @@ export function AlertDetail() {
                 )}
 
                 {verification.verificationStatus === 'PENDING' && !isClosed && !lockedByOther && (
-                  <Button
-                    variant="outline"
-                    icon="phone_missed"
-                    className="block"
-                    disabled={sendingVerify}
-                    onClick={handleMarkNoReply}
-                  >
-                    Đánh dấu Không phản hồi (Quá giờ)
-                  </Button>
+                  <div className="alert-banner warn" role="status">
+                    <Icon name="timer" size={18} />
+                    <span>
+                      {verifyCountdown > 0 ? (
+                        <>
+                          Đang chờ phản hồi từ đồng hồ — tự động đánh dấu <b>Không phản hồi</b> sau{' '}
+                          <b>{verifyCountdown}s</b>
+                        </>
+                      ) : (
+                        <>
+                          Hết 15 giây chờ — đang ghi nhận trạng thái <b>Không phản hồi</b>...
+                        </>
+                      )}
+                    </span>
+                  </div>
                 )}
 
                 {/* Nói trực tiếp bằng giọng thật tới Đồng hồ sau khi gửi xác minh (đặc biệt khi phản hồi nguy cấp) */}

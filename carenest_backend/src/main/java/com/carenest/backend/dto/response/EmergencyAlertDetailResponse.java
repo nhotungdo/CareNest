@@ -25,7 +25,6 @@ public record EmergencyAlertDetailResponse(
         String acknowledgedByStaffId,
         String acknowledgedByStaffName,
         ElderSummary elder,
-        CameraSummary camera,
         WatchVitalSummary latestVitals,
         List<ProblemSolvingResponse> solvingHistory,
         PendingVerificationResponse activeVerification,
@@ -41,12 +40,6 @@ public record EmergencyAlertDetailResponse(
             String localEmergencyPhone,
             String familyMemberName,
             String familyMemberPhone) {}
-
-    public record CameraSummary(
-            String id,
-            String serialNumber,
-            String roomName,
-            String status) {}
 
     public record WatchVitalSummary(
             String smartwatchId,

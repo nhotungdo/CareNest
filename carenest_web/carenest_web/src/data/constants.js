@@ -35,7 +35,6 @@ export const SHIFT_TYPES = {
 };
 
 export const ALERT_SOURCES = {
-  CAMERA_STROKE: { code: 'CAMERA_STROKE', label: 'Camera · Đột quỵ / Té ngã', short: 'Camera · Té ngã', icon: 'videocam', tone: 'red' },
   WATCH_VITAL: { code: 'WATCH_VITAL', label: 'Đồng hồ · Sinh tồn bất thường', short: 'Sinh tồn bất thường', icon: 'monitor_heart', tone: 'orange' },
   WATCH_SOS: { code: 'WATCH_SOS', label: 'Đồng hồ · SOS Khẩn cấp', short: 'SOS Khẩn cấp', icon: 'sos', tone: 'red' },
   NO_RESPONSE: { code: 'NO_RESPONSE', label: 'Không phản hồi · Kiểm tra', short: 'Không phản hồi', icon: 'notifications_off', tone: 'purple' },
@@ -65,7 +64,7 @@ export const statusTone = {
 };
 
 export const roleTone = {
-  'Staff trực camera': 'purple',
+  'Staff trực ca': 'purple',
   Caregiver: 'teal',
   Family: 'green',
   'Gia đình': 'green',

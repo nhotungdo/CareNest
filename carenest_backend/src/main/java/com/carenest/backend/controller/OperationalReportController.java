@@ -57,7 +57,6 @@ public class OperationalReportController {
                 "SELECT COUNT(*) FROM emergency_alerts WHERE alert_status IN ('NEW', 'PROCESSING') AND created_at BETWEEN ? AND ?",
                 tsStart,
                 tsEnd);
-        int cameraStrokeAlerts = 0;
         int watchVitalAlerts = queryInt(
                 "SELECT COUNT(*) FROM emergency_alerts WHERE trigger_source = 'WATCH_VITAL_VIOLATION' AND created_at BETWEEN ? AND ?",
                 tsStart,
@@ -80,11 +79,8 @@ public class OperationalReportController {
                 tsStart,
                 tsEnd);
 
-        int camerasOnline = 0;
-        int camerasTotal = 0;
         int watchesConnected = queryInt("SELECT COUNT(*) FROM smartwatches WHERE is_connected = TRUE");
         int watchesTotal = queryInt("SELECT COUNT(*) FROM smartwatches");
-        int totalRecordings = 0;
         int totalVitals = queryInt(
                 "SELECT COUNT(*) FROM vital_records WHERE measured_at BETWEEN ? AND ?",
                 tsStart,
@@ -125,7 +121,6 @@ public class OperationalReportController {
                 "total", totalAlerts,
                 "resolved", resolvedAlerts,
                 "open", openAlerts,
-                "cameraStroke", cameraStrokeAlerts,
                 "watchVital", watchVitalAlerts,
                 "watchSos", watchSosAlerts));
         report.put("services", Map.of(
@@ -135,11 +130,8 @@ public class OperationalReportController {
                 "feedbackCount", feedbackCount,
                 "avgRating", avgRating));
         report.put("devices", Map.of(
-                "camerasOnline", camerasOnline,
-                "camerasTotal", camerasTotal,
                 "watchesConnected", watchesConnected,
                 "watchesTotal", watchesTotal,
-                "recordingsCount", totalRecordings,
                 "vitalsCount", totalVitals));
         report.put("elderBreakdown", byElder);
         return ApiResponse.ok(report);

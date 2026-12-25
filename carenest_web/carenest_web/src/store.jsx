@@ -38,6 +38,7 @@ export function StoreProvider({ children }) {
   const [lastAlertEvent, setLastAlertEvent] = useState(null);
   const [voiceSessions, setVoiceSessions] = useState([]);
   const [lastVoiceEvent, setLastVoiceEvent] = useState(null);
+  const [lastVitalEvent, setLastVitalEvent] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [authSession, setAuthSessionState] = useState(() => getAuthSession());
@@ -289,6 +290,39 @@ export function StoreProvider({ children }) {
     if (!canStreamAlerts) return undefined;
     const unsub = alertService.subscribeLiveAlerts(
       (evt) => {
+        if (evt?.type === 'vital.synced' && evt?.payload?.elderId) {
+          const v = evt.payload;
+          setFamilies((prev) =>
+            prev.map((f) =>
+              f.id === v.elderId
+                ? {
+                    ...f,
+                    bpm: v.heartRate ?? f.bpm,
+                    spo2: v.spo2 ?? f.spo2,
+                    watchBattery: v.batteryPercent ?? f.watchBattery,
+                    watchOnline: true,
+                    lastVitalAt: v.measuredAt || v.lastSyncAt || f.lastVitalAt,
+                  }
+                : f
+            )
+          );
+          setElders((prev) =>
+            prev.map((e) =>
+              e.id === v.elderId
+                ? {
+                    ...e,
+                    bpm: v.heartRate ?? e.bpm,
+                    spo2: v.spo2 ?? e.spo2,
+                    watchBattery: v.batteryPercent ?? e.watchBattery,
+                    watchOnline: true,
+                    lastVitalAt: v.measuredAt || v.lastSyncAt || e.lastVitalAt,
+                  }
+                : e
+            )
+          );
+          setLastVitalEvent({ payload: v, at: Date.now() });
+          return;
+        }
         if (evt?.type?.startsWith('voice.') && evt?.payload) {
           const sessionItem = evt.payload;
           if (streamRole === 'staff') {
@@ -359,7 +393,7 @@ export function StoreProvider({ children }) {
       (connected) => setLiveConnected(connected)
     );
     return unsub;
-  }, [canStreamAlerts, authSession?.userId, notify]);
+  }, [canStreamAlerts, streamRole, authSession?.userId, notify]);
 
   // --- Quản lý Staff (MySQL) ---
   const createStaff = async (payload) => {
@@ -758,6 +792,7 @@ export function StoreProvider({ children }) {
     voiceSessions,
     setVoiceSessions,
     lastVoiceEvent,
+    lastVitalEvent,
     loading,
     error,
     lastSyncedAt,

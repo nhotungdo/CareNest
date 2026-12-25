@@ -1,7 +1,9 @@
 package com.carenest.backend.controller;
 
+import com.carenest.backend.dto.request.AutoScheduleRequest;
 import com.carenest.backend.dto.request.ShiftRequest;
 import com.carenest.backend.dto.response.ApiResponse;
+import com.carenest.backend.dto.response.AutoScheduleResponse;
 import com.carenest.backend.dto.response.PageResponse;
 import com.carenest.backend.dto.response.ShiftResponse;
 import com.carenest.backend.enums.WorkShift;
@@ -86,5 +88,22 @@ public class MonitoringShiftController {
     @Operation(summary = "Delete shift")
     public void delete(@PathVariable @Pattern(regexp = UUID_REGEX) String id) {
         service.delete(id);
+    }
+
+    /** Xem trước kế hoạch tự động xếp ca trực theo thuật toán (không ghi DB). */
+    @PostMapping("/auto-schedule/preview")
+    @Operation(summary = "Preview automatic shift schedule")
+    public ApiResponse<AutoScheduleResponse> previewAutoSchedule(
+            @Valid @RequestBody AutoScheduleRequest request) {
+        return ApiResponse.ok(service.previewAutoSchedule(request));
+    }
+
+    /** Áp dụng và lưu kế hoạch tự động xếp ca trực vào hệ thống. */
+    @PostMapping("/auto-schedule/apply")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "Apply automatic shift schedule")
+    public ApiResponse<AutoScheduleResponse> applyAutoSchedule(
+            @Valid @RequestBody AutoScheduleRequest request) {
+        return ApiResponse.ok(service.applyAutoSchedule(request));
     }
 }

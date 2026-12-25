@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Avatar, Badge, Button, Icon, PageHead, Table, Tabs } from '../components/ui.jsx';
+import HeartRateCyclePanel from '../components/HeartRateCyclePanel.jsx';
+import { carenestApi } from '../data/api.js';
+import { formatDateTime } from './VitalsHistory.jsx';
 import {
   ALERT_SOURCES,
   ALERT_STATUS_META,
@@ -312,7 +315,7 @@ export function StaffAlerts() {
   );
 
   const sourceCounts = useMemo(() => {
-    const counts = { ALL: statusScopedAlerts.length, WATCH_SOS: 0, WATCH_VITAL: 0, CAMERA_STROKE: 0, NO_RESPONSE: 0 };
+    const counts = { ALL: statusScopedAlerts.length, WATCH_SOS: 0, WATCH_VITAL: 0, NO_RESPONSE: 0 };
     statusScopedAlerts.forEach((a) => {
       if (counts[a.sourceType] != null) counts[a.sourceType] += 1;
     });
@@ -367,7 +370,7 @@ export function StaffAlerts() {
     setPage(1);
   };
 
-  // Đổi tab lọc theo nguồn cảnh báo (SOS Đồng hồ / Sinh tồn / Camera / Không phản hồi)
+  // Đổi tab lọc theo nguồn cảnh báo (SOS Đồng hồ / Sinh tồn / Không phản hồi)
   const changeSourceTab = (next) => {
     setSourceTab(next);
     setPage(1);
@@ -450,54 +453,6 @@ export function StaffAlerts() {
           </div>
         </div>
       )}
-
-      {/* Lịch ca trực được Manager giao */}
-      {(() => {
-        const myShifts = shifts
-          .filter((s) => s.staffId === currentStaff?.id && (s.status === 'ACTIVE' || s.status === 'SCHEDULED'))
-          .sort((a, b) => String(a.shiftDate || '').localeCompare(String(b.shiftDate || '')) || String(a.shiftStart || '').localeCompare(String(b.shiftStart || '')));
-        if (!myShifts.length) return null;
-        return (
-          <section className="card" style={{ marginBottom: 12, padding: '12px 16px' }}>
-            <div className="row between wrap" style={{ gap: 8, marginBottom: 8 }}>
-              <b style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Icon name="calendar_month" size={18} />
-                Lịch ca trực được giao ({myShifts.length})
-              </b>
-              {myAttendance?.hasActiveShiftNow
-                ? <Badge tone="green">Đang trong khung giờ ca trực</Badge>
-                : <Badge tone="orange">Ngoài khung giờ ca hiện tại</Badge>}
-            </div>
-            <div className="row wrap" style={{ gap: 8 }}>
-              {myShifts.map((sh) => {
-                const shMeta = SHIFT_TYPES[sh.shiftType];
-                const isNow = myAttendance?.activeShiftId === sh.id;
-                return (
-                  <div
-                    key={sh.id}
-                    style={{
-                      border: `1px solid ${isNow ? '#16a34a' : '#e2e8f0'}`,
-                      background: isNow ? '#f0fdf4' : '#f8fafc',
-                      borderRadius: 8,
-                      padding: '6px 10px',
-                      fontSize: 13,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 8,
-                    }}
-                  >
-                    <Badge tone={shMeta?.tone || 'teal'}>{shMeta?.label || sh.shiftType}</Badge>
-                    <b>{sh.shiftDate}</b>
-                    <span>{sh.shiftStart} – {sh.shiftEnd}</span>
-                    <small className="muted">· {(sh.elderlyIds || []).length} hộ</small>
-                    {isNow && <Badge tone="green">Hiện tại</Badge>}
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        );
-      })()}
 
       {/* Tầng 2: 4 KPI bấm lọc nhanh */}
       <div className="grid-4">
@@ -660,7 +615,7 @@ export function StaffAlerts() {
                     </h3>
                     <p style={{ marginTop: 3, color: 'var(--muted)', fontSize: 13.5 }}>{a.description}</p>
 
-                    {/* Hộp thông số nhanh 1 ánh nhìn: Sinh tồn, Camera, Địa chỉ, SĐT người thân, Staff */}
+                    {/* Hộp thông số nhanh 1 ánh nhìn: Sinh tồn, Đồng hồ, Địa chỉ, SĐT người thân, Staff */}
                     <div className="alert-meta-bar alert-vitals-row">
                       {bpm != null && (
                         <span className={hrAbnormal ? 'danger-text' : ''}>
@@ -905,11 +860,12 @@ export function StaffAlerts() {
 
 // Trang danh sách Hộ được giao cho Staff quản lý
 export function StaffFamilies() {
-  const { families, shifts, alerts, currentStaff, refreshFromApi, match } = useStore();
+  const { families, shifts, alerts, currentStaff, refreshFromApi, match, setModal } = useStore();
   const { detail, call } = useFamilyActions();
   const navigate = useNavigate();
   const [scopeTab, setScopeTab] = useState('mine');
   const [refreshing, setRefreshing] = useState(false);
+  const [vitalMetaByElder, setVitalMetaByElder] = useState({});
 
   // Tự động đồng bộ danh sách hộ mới nhất từ Backend mỗi khi mở màn hình Hộ được giao
   useEffect(() => {
@@ -918,6 +874,32 @@ export function StaffFamilies() {
     }, 0);
     return () => clearTimeout(timer);
   }, [refreshFromApi]);
+
+  const loadVitalSnapshots = useCallback(async (eldersList) => {
+    if (!Array.isArray(eldersList) || eldersList.length === 0) {
+      setVitalMetaByElder({});
+      return;
+    }
+    const entries = await Promise.all(
+      eldersList.map(async (elder) => {
+        const [vitalRes, watchRes] = await Promise.all([
+          carenestApi.listVitalRecords(elder.id, 0, 1).catch(() => null),
+          carenestApi.listSmartwatches(elder.id, 0, 1).catch(() => null),
+        ]);
+        const latestRecord = Array.isArray(vitalRes?.items) ? vitalRes.items[0] || null : null;
+        const watch = Array.isArray(watchRes?.items) ? watchRes.items[0] || null : null;
+        return [elder.id, { latestRecord, watch }];
+      })
+    );
+    setVitalMetaByElder(Object.fromEntries(entries));
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      loadVitalSnapshots(families);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [families, loadVitalSnapshots]);
 
   const assignedList = useMemo(
     () => getAssignedElderlyForStaff(currentStaff?.id, shifts, families, currentStaff?.assignedElderIds),
@@ -939,19 +921,67 @@ export function StaffFamilies() {
     [assignedList, openAlertByElder]
   );
 
-  const onlineWatchCount = useMemo(
-    () => assignedList.filter((f) => f.watchOnline).length,
-    [assignedList]
+  const getHealthSnapshot = useCallback(
+    (f) => {
+      const meta = vitalMetaByElder[f.id] || {};
+      const rec = meta.latestRecord || null;
+      const watch = meta.watch || null;
+      const hrLow = Number(watch?.minHeartRateSetup ?? 50);
+      const hrHigh = Number(watch?.maxHeartRateSetup ?? 120);
+      const spo2Min = Number(watch?.minSpo2Setup ?? 92);
+      const hr = rec?.heartRate ?? (f.bpm !== '--' ? f.bpm : null);
+      const spo2 = rec?.spo2 ?? (f.spo2 !== '--' ? f.spo2 : null);
+      const hrNum = Number(hr);
+      const spo2Num = Number(spo2);
+      const hrOut = Number.isFinite(hrNum) && hrNum > 0 && (hrNum < hrLow || hrNum > hrHigh);
+      const spo2Out = Number.isFinite(spo2Num) && spo2Num > 0 && spo2Num < spo2Min;
+      const outOfRange = Boolean(rec?.isViolated || rec?.isAbnormal) || hrOut || spo2Out;
+      const battery = watch?.batteryPercent ?? f.watchBattery;
+      const online = watch?.isConnected ?? f.watchOnline;
+      return {
+        watch,
+        hr,
+        spo2,
+        hrLow,
+        hrHigh,
+        spo2Min,
+        hrOut,
+        spo2Out,
+        outOfRange,
+        measuredAt: rec?.measuredAt || null,
+        battery,
+        online,
+      };
+    },
+    [vitalMetaByElder]
   );
+
+  const onlineWatchCount = useMemo(
+    () => assignedList.filter((f) => getHealthSnapshot(f).online).length,
+    [assignedList, getHealthSnapshot]
+  );
+
+  const abnormalVitalCount = useMemo(
+    () => assignedList.filter((f) => getHealthSnapshot(f).outOfRange).length,
+    [assignedList, getHealthSnapshot]
+  );
+
+  const openHeartRateModal = (elder, watchConfig) => {
+    setModal({
+      title: `Đồ thị nhịp tim theo chu kỳ — ${elder.name}`,
+      className: 'modal-xl',
+      content: <HeartRateCyclePanel elder={elder} watchConfig={watchConfig} />,
+    });
+  };
 
   const sourceList = scopeTab === 'mine' ? assignedList : scopeTab === 'alert' ? alertList : families;
   const list = sourceList.filter((f) => match(f.name, f.cam, f.phone, f.relative, f.address));
-  const vital = { red: 'danger-text', orange: 'warn-text', blue: 'ok-text', green: 'ok-text' };
 
   const handleRefresh = async () => {
     setRefreshing(true);
     try {
       await refreshFromApi();
+      await loadVitalSnapshots(families);
     } finally {
       setRefreshing(false);
     }
@@ -963,8 +993,8 @@ export function StaffFamilies() {
         title="Hộ được giao"
         sub={
           currentStaff
-            ? `Hiển thị thông tin các hộ gia đình được giao cho ${currentStaff.fullName} (${currentStaff.staffCode}) quản lý.`
-            : 'Hiển thị thông tin các hộ gia đình được giao cho bạn quản lý.'
+            ? `Hiển thị thông tin các hộ gia đình và chỉ số sức khỏe được giao cho ${currentStaff.fullName} (${currentStaff.staffCode}) quản lý.`
+            : 'Hiển thị thông tin các hộ gia đình và chỉ số sức khỏe được giao cho bạn quản lý.'
         }
       >
         <div className="row tight wrap">
@@ -983,7 +1013,7 @@ export function StaffFamilies() {
         </div>
       </PageHead>
 
-      <div className="grid-3">
+      <div className="grid-4">
         <div className="card">
           <small>Hộ được giao</small>
           <strong style={{ display: 'block', fontSize: 24, marginTop: 4 }}>{assignedList.length}</strong>
@@ -1000,6 +1030,16 @@ export function StaffFamilies() {
           <small>{alertList.length > 0 ? 'Cần ưu tiên kiểm tra & xử lý' : 'Tất cả hộ đang ổn định'}</small>
         </div>
         <div className="card">
+          <small>Chỉ số SK vượt ngưỡng</small>
+          <strong
+            className={abnormalVitalCount > 0 ? 'danger-text' : 'ok-text'}
+            style={{ display: 'block', fontSize: 24, marginTop: 4 }}
+          >
+            {abnormalVitalCount}
+          </strong>
+          <small>{abnormalVitalCount > 0 ? 'Nhịp tim / SpO2 bất thường' : 'Các chỉ số trong ngưỡng an toàn'}</small>
+        </div>
+        <div className="card">
           <small>Đồng hồ đang trực tuyến</small>
           <strong style={{ display: 'block', fontSize: 24, marginTop: 4 }}>
             {onlineWatchCount} / {assignedList.length}
@@ -1010,7 +1050,7 @@ export function StaffFamilies() {
 
       <div className="card flush">
         <Table
-          head={['Người cao tuổi & Địa chỉ', 'Người thân khẩn cấp', 'Đồng hồ AI', 'Ca trực phụ trách', 'Trạng thái', 'Thao tác']}
+          head={['Người cao tuổi & Địa chỉ', 'Người thân khẩn cấp', 'Chỉ số sức khỏe & Đồng hồ', 'Ca trực phụ trách', 'Trạng thái', 'Thao tác']}
           empty={
             scopeTab === 'mine'
               ? `${currentStaff?.fullName || 'Bạn'} hiện chưa có hộ gia đình nào được giao quản lý.`
@@ -1025,7 +1065,7 @@ export function StaffFamilies() {
               shifts.find((s) => (s.status === 'ACTIVE' || s.status === 'SCHEDULED') && (s.elderlyIds || []).includes(f.id));
             const shMeta = activeShift ? SHIFT_TYPES[activeShift.shiftType] : null;
             const openAlert = openAlertByElder.get(f.id);
-            const rowTone = openAlert ? 'red' : statusTone[f.status] || 'teal';
+            const health = getHealthSnapshot(f);
             const isAssignedToMe =
               (currentStaff?.assignedElderIds || []).includes(f.id) || f.assignedStaffId === currentStaff?.id;
             return (
@@ -1047,9 +1087,20 @@ export function StaffFamilies() {
                   <small>{f.phone}</small>
                 </td>
                 <td>
-                  {f.cam} · {f.room}
-                  <small className={vital[rowTone]}>
-                    {f.watchOnline ? 'Online' : 'Offline'} · {f.bpm} bpm · SpO2 {f.spo2}% · Pin {f.watchBattery}%
+                  <div className="row tight wrap" style={{ gap: 6 }}>
+                    <b className={health.hrOut ? 'danger-text' : 'ok-text'}>
+                      ♥ {health.hr ?? '--'} bpm
+                    </b>
+                    <span>·</span>
+                    <b className={health.spo2Out ? 'danger-text' : 'ok-text'}>
+                      SpO2 {health.spo2 != null ? `${health.spo2}%` : '--'}
+                    </b>
+                    {health.outOfRange && <Badge tone="red">Vượt ngưỡng</Badge>}
+                  </div>
+                  <small>
+                    {health.online ? 'Online' : 'Offline'} · Pin {health.battery ?? '--'}%
+                    {' · '}Ngưỡng {health.hrLow}–{health.hrHigh} bpm
+                    {health.measuredAt ? ` · Đo ${formatDateTime(health.measuredAt)}` : ''}
                   </small>
                 </td>
                 <td>
@@ -1077,6 +1128,8 @@ export function StaffFamilies() {
                     <Badge tone="red">
                       {openAlert.status === 'NEW' ? 'SOS mới chưa nhận' : 'Đang xử lý sự cố'}
                     </Badge>
+                  ) : health.outOfRange ? (
+                    <Badge tone="orange">Cần theo dõi SK</Badge>
                   ) : (
                     <Badge tone={statusTone[f.status] || 'teal'}>{f.status}</Badge>
                   )}
@@ -1088,6 +1141,13 @@ export function StaffFamilies() {
                         Xử lý
                       </Button>
                     )}
+                    <Button
+                      variant="outline"
+                      icon="monitoring"
+                      onClick={() => openHeartRateModal(f, health.watch)}
+                    >
+                      Đồ thị nhịp tim
+                    </Button>
                     <Button variant="outline" onClick={() => detail(f.id)}>Hồ sơ</Button>
                     <Button variant="primary" onClick={() => call(f.id)}>Gọi người thân</Button>
                   </div>

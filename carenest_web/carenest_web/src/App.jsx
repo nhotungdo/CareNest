@@ -2,11 +2,10 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import Layout from './components/Layout.jsx';
 import Login from './pages/Login.jsx';
 import { StaffAlerts, StaffFamilies } from './pages/Staff.jsx';
-import StaffVitals from './pages/StaffVitals.jsx';
 import { AlertDetail } from './pages/AlertDetail.jsx';
 import { StaffBriefing } from './pages/StaffBriefing.jsx';
 import { VoiceSupport } from './pages/VoiceSupport.jsx';
-import { ManagerHome, Approvals, ElderlyManagement, Profiles, CaregiverFeedback } from './pages/Manager.jsx';
+import { ManagerHome, Approvals, ElderlyManagement, CaregiverFeedback } from './pages/Manager.jsx';
 import { ServiceCatalog } from './pages/ServiceCoordination.jsx';
 import Devices from './pages/Devices.jsx';
 import DeviceConditionManagement from './pages/DeviceConditionManagement.jsx';
@@ -30,7 +29,6 @@ export default function App() {
         <Route path="voice-support" element={<VoiceSupport />} />
         <Route path="alerts/:id" element={<AlertDetail />} />
         <Route path="families" element={<StaffFamilies />} />
-        <Route path="vitals" element={<StaffVitals />} />
       </Route>
       <Route path="/manager" element={<Layout role="manager" />}>
         <Route index element={<ManagerHome />} />
@@ -48,7 +46,6 @@ export default function App() {
         <Route path="vitals" element={<VitalsHistory />} />
         <Route path="reports" element={<OperationalReports />} />
         <Route path="revenue" element={<ManagerRevenue />} />
-        <Route path="profiles" element={<Profiles />} />
         <Route path="feedback" element={<CaregiverFeedback />} />
       </Route>
       <Route path="/admin" element={<Layout role="admin" />}>

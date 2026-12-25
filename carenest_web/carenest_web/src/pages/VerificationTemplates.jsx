@@ -286,7 +286,6 @@ export function VerificationTemplates() {
             items={[
               ['ALL', `Tất cả (${templates.length})`],
               ['WATCH_SOS', 'Nút SOS Đồng hồ'],
-              ['CAMERA_STROKE', 'Camera AI'],
               ['WATCH_VITAL_VIOLATION', 'Sinh tồn vượt ngưỡng'],
               ['NO_RESPONSE', 'Không phản hồi'],
               ...(customCount > 0 ? [['CUSTOM', `Tình huống khác (${customCount})`]] : []),

@@ -115,8 +115,6 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
         return 'Nút SOS Đồng hồ';
       case 'NO_RESPONSE':
         return 'Không phản hồi';
-      case 'CAMERA_STROKE':
-        return 'Camera AI';
       case 'VITAL_ABNORMAL':
         return 'Sinh tồn bất thường';
       default:
@@ -539,8 +537,6 @@ class _IncidentDetailSheetState extends State<_IncidentDetailSheet> {
         return 'Nút SOS Đồng hồ';
       case 'NO_RESPONSE':
         return 'Không phản hồi';
-      case 'CAMERA_STROKE':
-        return 'Camera AI phát hiện bất thường';
       case 'WATCH_VITAL_VIOLATION':
       case 'WATCH_VITAL':
       case 'VITAL_ABNORMAL':

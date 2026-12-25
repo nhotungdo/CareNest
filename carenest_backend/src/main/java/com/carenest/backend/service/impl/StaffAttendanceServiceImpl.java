@@ -26,6 +26,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.ZoneId;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
@@ -42,6 +43,8 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class StaffAttendanceServiceImpl implements StaffAttendanceService {
+    public static final ZoneId WORK_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+    public static final long EARLY_CHECKIN_GRACE_MINUTES = 15L;
     private static final List<ShiftStatus> OPEN_SHIFT_STATUSES =
             List.of(ShiftStatus.ACTIVE, ShiftStatus.SCHEDULED);
 
@@ -60,8 +63,7 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
         if (staff == null || staff.getAccountStatus() == AccountStatus.LOCKED) {
             return null;
         }
-        LocalDateTime now = LocalDateTime.now();
-        LocalDate today = now.toLocalDate();
+        LocalDateTime now = LocalDateTime.now(WORK_ZONE);
 
         // Chỉ tính Check-in khi Staff đang trong khung giờ ca trực được Manager giao
         MonitoringShift currentShift = findActiveShiftInWindow(staffId, now).orElse(null);
@@ -130,7 +132,7 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
             throw new ForbiddenException();
         }
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(WORK_ZONE);
         Optional<StaffAttendanceLog> existingOpen =
                 logs.findFirstByStaff_IdAndAttendanceStatusOrderByCheckInAtDesc(actor.id(), AttendanceStatus.CHECKED_IN);
         if (existingOpen.isPresent()) {
@@ -170,7 +172,7 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
         }
 
         String note = request == null ? null : trimOrNull(request.note());
-        StaffAttendanceResponse response = closeEntry(open, "MANUAL", note, LocalDateTime.now());
+        StaffAttendanceResponse response = closeEntry(open, "MANUAL", note, LocalDateTime.now(WORK_ZONE));
         if (Boolean.TRUE.equals(staff.getIsOnlineOnDuty())) {
             staff.setIsOnlineOnDuty(false);
             staffs.save(staff);
@@ -184,7 +186,9 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
             throw new ForbiddenException();
         }
         Staff staff = staffs.findById(actor.id()).orElseThrow(ResourceNotFoundException::new);
-        MonitoringShift currentShift = findActiveShiftInWindow(actor.id(), LocalDateTime.now()).orElse(null);
+        LocalDateTime now = LocalDateTime.now(WORK_ZONE);
+        MonitoringShift currentShift = findActiveShiftInWindow(actor.id(), now).orElse(null);
+        MonitoringShift nextShift = currentShift != null ? null : findNextUpcomingShift(actor.id(), now).orElse(null);
         StaffAttendanceResponse active = currentShift == null
                 ? null
                 : logs.findFirstByStaff_IdAndAttendanceStatusOrderByCheckInAtDesc(actor.id(), AttendanceStatus.CHECKED_IN)
@@ -192,7 +196,7 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
                         .map(this::toResponse)
                         .orElse(null);
         List<StaffAttendanceResponse> todayLogs = logs
-                .findByStaff_IdAndWorkDateOrderByCheckInAtDesc(actor.id(), LocalDate.now())
+                .findByStaff_IdAndWorkDateOrderByCheckInAtDesc(actor.id(), now.toLocalDate())
                 .stream()
                 .map(this::toResponse)
                 .toList();
@@ -208,7 +212,11 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
                 currentShift == null || currentShift.getShiftDate() == null ? null : currentShift.getShiftDate().toString(),
                 currentShift == null || currentShift.getShiftStart() == null ? null : currentShift.getShiftStart().toString(),
                 currentShift == null || currentShift.getShiftEnd() == null ? null : currentShift.getShiftEnd().toString(),
-                elderIds);
+                elderIds,
+                nextShift == null || nextShift.getShiftDate() == null ? null : nextShift.getShiftDate().toString(),
+                nextShift == null || nextShift.getShiftStart() == null ? null : nextShift.getShiftStart().toString(),
+                nextShift == null || nextShift.getShiftEnd() == null ? null : nextShift.getShiftEnd().toString(),
+                nextShift == null || nextShift.getWorkShift() == null ? null : nextShift.getWorkShift().name());
     }
 
     @Override
@@ -216,7 +224,7 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
         if (staffId == null || staffId.isBlank()) {
             return false;
         }
-        return findActiveShiftInWindow(staffId, LocalDateTime.now()).isPresent();
+        return findActiveShiftInWindow(staffId, LocalDateTime.now(WORK_ZONE)).isPresent();
     }
 
     @Override
@@ -224,7 +232,7 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
         if (actor == null || actor.role() != UserRole.STAFF) {
             return;
         }
-        if (findActiveShiftInWindow(actor.id(), LocalDateTime.now()).isEmpty()) {
+        if (findActiveShiftInWindow(actor.id(), LocalDateTime.now(WORK_ZONE)).isEmpty()) {
             throw new ForbiddenException(
                     "Bạn không được giao ca trực trong khung giờ hiện tại nên chỉ được phép xem.");
         }
@@ -235,7 +243,7 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
         if (actor == null || actor.role() != UserRole.STAFF) {
             return;
         }
-        MonitoringShift shift = findActiveShiftInWindow(actor.id(), LocalDateTime.now())
+        MonitoringShift shift = findActiveShiftInWindow(actor.id(), LocalDateTime.now(WORK_ZONE))
                 .orElseThrow(() -> new ForbiddenException(
                         "Bạn không được giao ca trực trong khung giờ hiện tại nên chỉ được phép xem."));
         if (elderId == null || elderId.isBlank()) {
@@ -253,7 +261,7 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
         if (staffId == null || staffId.isBlank()) {
             return Collections.emptySet();
         }
-        return findActiveShiftInWindow(staffId, LocalDateTime.now())
+        return findActiveShiftInWindow(staffId, LocalDateTime.now(WORK_ZONE))
                 .map(sh -> (Set<String>) new LinkedHashSet<>(extractShiftElderIds(sh)))
                 .orElse(Collections.emptySet());
     }
@@ -264,7 +272,18 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
                 .filter(sh -> isWithinShiftWindow(sh, now))
                 .min(Comparator
                         .comparingInt((MonitoringShift sh) -> sh.getShiftStatus() == ShiftStatus.ACTIVE ? 0 : 1)
+                        .thenComparingInt(sh -> isDirectShiftWindow(sh, now) ? 0 : 1)
                         .thenComparing(MonitoringShift::getShiftStart));
+    }
+
+    private Optional<MonitoringShift> findNextUpcomingShift(String staffId, LocalDateTime now) {
+        LocalDate today = now.toLocalDate();
+        LocalDate tomorrow = today.plusDays(1);
+        return shifts.findByStaff_IdAndShiftStatusIn(staffId, OPEN_SHIFT_STATUSES).stream()
+                .filter(sh -> sh.getShiftDate() != null && sh.getShiftStart() != null)
+                .filter(sh -> !sh.getShiftDate().isBefore(today) && !sh.getShiftDate().isAfter(tomorrow))
+                .filter(sh -> sh.getShiftDate().atTime(sh.getShiftStart()).isAfter(now))
+                .min(Comparator.comparing(sh -> sh.getShiftDate().atTime(sh.getShiftStart())));
     }
 
     static LocalDateTime resolveShiftEnd(MonitoringShift sh) {
@@ -300,13 +319,23 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
         }
     }
 
-    static boolean isWithinShiftWindow(MonitoringShift sh, LocalDateTime now) {
+    private static boolean isDirectShiftWindow(MonitoringShift sh, LocalDateTime now) {
+        LocalDateTime start = sh.getShiftDate().atTime(sh.getShiftStart()).minusMinutes(EARLY_CHECKIN_GRACE_MINUTES);
+        LocalDateTime end = resolveShiftEnd(sh);
+        return end != null && !now.isBefore(start) && !now.isAfter(end);
+    }
+
+    public static boolean isWithinShiftWindow(MonitoringShift sh, LocalDateTime now) {
         if (sh == null || sh.getShiftDate() == null || sh.getShiftStart() == null || sh.getShiftEnd() == null || now == null) {
             return false;
         }
-        LocalDateTime start = sh.getShiftDate().atTime(sh.getShiftStart());
-        LocalDateTime end = resolveShiftEnd(sh);
-        return !now.isBefore(start) && !now.isAfter(end);
+        if (isDirectShiftWindow(sh, now)) {
+            return true;
+        }
+        // Ca qua đêm (vd 23:00–07:00) giao trong ngày vẫn tính hợp lệ khi Staff đăng nhập rạng sáng cùng ngày
+        return !sh.getShiftEnd().isAfter(sh.getShiftStart())
+                && sh.getShiftDate().equals(now.toLocalDate())
+                && !now.toLocalTime().isAfter(sh.getShiftEnd());
     }
 
     private List<String> extractShiftElderIds(MonitoringShift sh) {
@@ -332,7 +361,7 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
             int size) {
         var pageRequest = ApiPage.of(page, size);
         Page<StaffAttendanceLog> result = logs.searchLogs(date, fromDate, toDate, staffId, status, pageRequest);
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(WORK_ZONE);
         for (StaffAttendanceLog row : result.getContent()) {
             if (row.getAttendanceStatus() == AttendanceStatus.CHECKED_IN
                     && row.getShift() != null
@@ -449,7 +478,7 @@ public class StaffAttendanceServiceImpl implements StaffAttendanceService {
         } else if ("FORGOT_CHECKOUT".equals(entity.getCheckOutSource()) && sh != null) {
             endRef = resolveShiftEnd(sh);
         } else {
-            endRef = LocalDateTime.now();
+            endRef = LocalDateTime.now(WORK_ZONE);
         }
         long mins = endRef == null ? 0L : Math.max(0L, Duration.between(entity.getCheckInAt(), endRef).toMinutes());
         return new StaffAttendanceResponse(

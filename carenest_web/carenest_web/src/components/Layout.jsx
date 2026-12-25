@@ -23,7 +23,6 @@ const config = {
         ['/staff/voice-support', 'support_agent', 'Hỗ trợ giọng nói', (s.voiceSessions || []).filter((v) => v.sessionStatus === 'REQUESTED' || v.sessionStatus === 'CONNECTED').length, 'orange', true],
         ['/staff/briefing', 'groups', 'Họp ca & Bàn giao', 0, 'purple', true],
         ['/staff/families', 'family_restroom', 'Hộ được giao', getAssignedElderlyForStaff(s.currentStaff?.id, s.shifts, s.families, s.currentStaff?.assignedElderIds).length, 'teal', true],
-        ['/staff/vitals', 'monitor_heart', 'Chỉ số sức khỏe', 0, 'teal', true],
       ];
     },
     search: {
@@ -32,7 +31,6 @@ const config = {
       'voice-support': 'Tìm người cao tuổi, lý do gọi hỗ trợ, nhân viên phụ trách...',
       alerts: 'Tìm trong chi tiết cảnh báo...',
       families: 'Tìm tên người cao tuổi, địa chỉ, SĐT...',
-      vitals: 'Tìm tên người cao tuổi, mã đồng hồ, địa chỉ, SĐT người thân...',
     },
   },
   manager: {
@@ -52,7 +50,6 @@ const config = {
       ['/manager/device-condition', 'fact_check', 'Quản lý tình trạng thiết bị', 0, '', true],
       ['/manager/reports', 'assessment', 'Báo cáo vận hành', 0, '', true],
       ['/manager/revenue', 'payments', 'Quản lý doanh thu', 0, 'green', true],
-      ['/manager/profiles', 'folder_shared', 'Hồ sơ chung', s.elders.length + s.staffs.length + s.caregivers.length, 'teal', true],
       ['/manager/feedback', 'reviews', 'Feedback Caregiver', s.feedbacks.filter((f) => f.status === 'NEW').length, 'orange', true],
     ],
     search: {
@@ -69,7 +66,6 @@ const config = {
       vitals: 'Tìm lịch sử nhịp tim, SpO2, vượt ngưỡng...',
       reports: 'Tìm thống kê sự cố, dịch vụ, thiết bị...',
       revenue: 'Tìm mã giao dịch, nội dung, dòng tiền đi/đến, tên người cao tuổi...',
-      profiles: 'Tìm hồ sơ Người giám hộ, Người cao tuổi, Staff hoặc Caregiver...',
       feedback: 'Tìm phản hồi dịch vụ Caregiver...',
     },
   },
@@ -149,11 +145,9 @@ export default function Layout({ role }) {
         ) || null
       : null;
   const isNoShiftReadOnly = role === 'staff' && Boolean(store.myAttendance) && !store.myAttendance.hasActiveShiftNow;
-  const [noShiftDismissed, setNoShiftDismissed] = useState(false);
-
-  useEffect(() => {
-    setNoShiftDismissed(false);
-  }, [store.authSession?.userId]);
+  const noShiftUserKey = store.authSession?.userId || 'anon';
+  const [dismissedNoShiftKey, setDismissedNoShiftKey] = useState(null);
+  const noShiftDismissed = dismissedNoShiftKey === noShiftUserKey;
 
   const handleLogoutClick = async (e) => {
     e.preventDefault();
@@ -353,20 +347,37 @@ export default function Layout({ role }) {
           </div>
         </div>
       )}
-      {isNoShiftReadOnly && !noShiftDismissed && (
-        <div className="overlay" onClick={() => setNoShiftDismissed(true)}>
-          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
-            <h3>Không được giao ca trực trong hôm nay</h3>
-            <p className="muted" style={{ margin: '10px 0 16px', lineHeight: 1.55 }}>
-              Hiện tại bạn không có ca trực được Manager phân công trong khung giờ làm việc này.
-              Tài khoản đang ở <b>chế độ chỉ xem</b> và không thể thao tác xử lý cảnh báo, hỗ trợ giọng nói hay bàn giao ca.
-            </p>
-            <Button variant="primary" className="block" onClick={() => setNoShiftDismissed(true)}>
-              Đã hiểu (Chỉ xem)
-            </Button>
+      {isNoShiftReadOnly && !noShiftDismissed && (() => {
+        const nextStart = store.myAttendance?.nextShiftStart ? String(store.myAttendance.nextShiftStart).slice(0, 5) : null;
+        const nextEnd = store.myAttendance?.nextShiftEnd ? String(store.myAttendance.nextShiftEnd).slice(0, 5) : null;
+        const nextDate = store.myAttendance?.nextShiftDate || null;
+        const nextShiftLabel = { MORNING: 'Ca sáng', AFTERNOON: 'Ca chiều', NIGHT: 'Ca đêm' }[store.myAttendance?.nextWorkShift] || 'Ca trực';
+        const hasUpcoming = Boolean(nextStart && nextEnd);
+        return (
+          <div className="overlay" onClick={() => setDismissedNoShiftKey(noShiftUserKey)}>
+            <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+              <h3>{hasUpcoming ? 'Chưa đến giờ vào ca trực' : 'Không được giao ca trực trong hôm nay'}</h3>
+              <p className="muted" style={{ margin: '10px 0 16px', lineHeight: 1.55 }}>
+                {hasUpcoming ? (
+                  <>
+                    Ca trực sắp tới của bạn: <b>{nextShiftLabel} ({nextStart} – {nextEnd})</b>
+                    {nextDate ? ` ngày ${nextDate}` : ''}. Bạn có thể vào ca sớm trước 15 phút.
+                    Hiện tại tài khoản đang ở <b>chế độ chỉ xem</b>.
+                  </>
+                ) : (
+                  <>
+                    Hiện tại bạn không có ca trực được Manager phân công trong khung giờ làm việc này.
+                    Tài khoản đang ở <b>chế độ chỉ xem</b> và không thể thao tác xử lý cảnh báo, hỗ trợ giọng nói hay bàn giao ca.
+                  </>
+                )}
+              </p>
+              <Button variant="primary" className="block" onClick={() => setDismissedNoShiftKey(noShiftUserKey)}>
+                Đã hiểu (Chỉ xem)
+              </Button>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
       {store.toast && <div className="toast" role="status">{store.toast}</div>}
     </div>
   );

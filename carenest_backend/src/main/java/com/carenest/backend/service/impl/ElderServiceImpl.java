@@ -347,6 +347,14 @@ public class ElderServiceImpl implements ElderService {
                 elder.setAssignedStaff(staff);
                 if (staffElderAssignments != null
                         && !staffElderAssignments.existsByStaff_IdAndElder_Id(staff.getId(), elder.getId())) {
+                    long currentAssignedCount = staffs.findAll().stream()
+                            .filter(s -> !s.getId().equals(staff.getId()))
+                            .filter(s -> staffElderAssignments.extractElderIds(s).contains(elder.getId()))
+                            .count();
+                    if (currentAssignedCount >= 2) {
+                        throw new ConflictException(
+                                "Mỗi hộ gia đình chỉ được phân công tối đa 2 Staff giám sát.");
+                    }
                     StaffElderAssignment assignment = new StaffElderAssignment();
                     assignment.setStaff(staff);
                     assignment.setElder(elder);
@@ -735,10 +743,6 @@ public class ElderServiceImpl implements ElderService {
                 manager != null ? manager.getId() : null,
                 staff != null ? staff.getId() : null,
                 staff != null ? staff.getFullName() : null,
-                null,
-                null,
-                null,
-                null,
                 watch != null ? watch.getSerialNumber() : null,
                 vital != null ? vital.getHeartRate() : null,
                 vital != null ? vital.getSpo2() : null,

@@ -39,8 +39,10 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
@@ -151,6 +153,7 @@ public class VitalRecordServiceImpl implements VitalRecordService {
         }
         watch.setLastSyncAt(now);
         smartwatches.save(watch);
+        broadcastVitalSynced(watch, outcome.record(), now);
 
         return new VitalSyncResponse(
                 toResponse(outcome.record()),
@@ -183,6 +186,7 @@ public class VitalRecordServiceImpl implements VitalRecordService {
         List<String> processedIds = new ArrayList<>();
         List<String> triggeredAlertIds = new ArrayList<>();
         Integer latestBattery = request.batteryPercent();
+        VitalRecord latestRecord = null;
 
         for (VitalBatchSyncRequest.Sample sample : ordered) {
             String cid = trimOrNull(sample.clientSampleId());
@@ -202,6 +206,7 @@ public class VitalRecordServiceImpl implements VitalRecordService {
                     sample.heartRate(),
                     sample.spo2(),
                     measuredAt);
+            latestRecord = outcome.record();
             savedCount++;
             if (cid != null) {
                 seenIds.add(cid);
@@ -227,6 +232,9 @@ public class VitalRecordServiceImpl implements VitalRecordService {
         }
         watch.setLastSyncAt(now);
         smartwatches.save(watch);
+        if (latestRecord != null) {
+            broadcastVitalSynced(watch, latestRecord, now);
+        }
 
         return new VitalBatchSyncResponse(
                 request.samples().size(),
@@ -238,6 +246,24 @@ public class VitalRecordServiceImpl implements VitalRecordService {
                 triggeredAlertIds,
                 watch.getBatteryPercent(),
                 now);
+    }
+
+    private void broadcastVitalSynced(Smartwatch watch, VitalRecord record, LocalDateTime lastSyncAt) {
+        if (streamService == null || watch == null || record == null || watch.getElder() == null) {
+            return;
+        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("id", record.getId());
+        payload.put("elderId", watch.getElder().getId());
+        payload.put("smartwatchId", watch.getId());
+        payload.put("heartRate", record.getHeartRate());
+        payload.put("spo2", record.getSpo2());
+        payload.put("batteryPercent", watch.getBatteryPercent());
+        payload.put("measuredAt", record.getMeasuredAt() != null ? record.getMeasuredAt().toString() : (lastSyncAt != null ? lastSyncAt.toString() : null));
+        payload.put("lastSyncAt", lastSyncAt != null ? lastSyncAt.toString() : null);
+        payload.put("isViolated", Boolean.TRUE.equals(record.getIsViolated()));
+        payload.put("watchOnline", true);
+        streamService.broadcastCustomEvent("vital.synced", payload);
     }
 
     private Smartwatch loadOwnedConnectedWatch(CustomUserDetails actor, String smartwatchId) {

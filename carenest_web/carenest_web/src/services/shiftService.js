@@ -46,7 +46,7 @@ export function mapBackendShift(dto) {
   };
 }
 
-/** Ánh xạ ElderResponse thật từ MySQL (elders + guardian + cameras + smartwatches + vital_records). */
+/** Ánh xạ ElderResponse thật từ MySQL (elders + guardian + smartwatches + vital_records). */
 export function mapBackendElder(dto, index = 0) {
   const tones = ['teal', 'blue', 'green', 'purple'];
   const fullName = dto.fullName || 'Người cao tuổi';
@@ -63,8 +63,9 @@ export function mapBackendElder(dto, index = 0) {
     relation: dto.relationshipWithFamily || 'Người giám hộ',
     phone: dto.guardianPhone || dto.localEmergencyPhone || '115',
     localEmergencyPhone: dto.localEmergencyPhone || '115',
-    cam: dto.cameraSerialNumber || 'Chưa gán Camera',
-    room: dto.cameraRoomName || 'Chưa rõ phòng',
+    watchSerial: dto.smartwatchSerial || '',
+    cam: dto.smartwatchSerial || 'Đồng hồ AI',
+    room: '',
     bpm: dto.latestHeartRate ?? '--',
     spo2: dto.latestSpo2 ?? '--',
     watchBattery: dto.watchBatteryPercent ?? '--',
@@ -231,6 +232,22 @@ export async function deleteShift(id, currentShifts) {
   }
   await apiRequest(`/shifts/${id}`, { method: 'DELETE' });
   return { deletedId: id };
+}
+
+/** Xem trước kế hoạch tự động xếp lịch ca trực theo thuật toán (POST /api/v1/shifts/auto-schedule/preview). */
+export async function previewAutoSchedule(payload) {
+  return apiRequest('/shifts/auto-schedule/preview', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+/** Áp dụng và lưu kế hoạch tự động xếp lịch ca trực (POST /api/v1/shifts/auto-schedule/apply). */
+export async function applyAutoSchedule(payload) {
+  return apiRequest('/shifts/auto-schedule/apply', {
+    method: 'POST',
+    body: payload,
+  });
 }
 
 /** Lấy danh sách người cao tuổi duy nhất đang được phân công cho một Staff (Bước 1: staff_elder_assignments + thông tin ca trực nếu có). */

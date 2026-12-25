@@ -59,6 +59,7 @@ import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -67,6 +68,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class EmergencyAlertServiceImpl implements EmergencyAlertService {
     private static final List<AlertStatus> OPEN_STATUSES = List.of(AlertStatus.NEW, AlertStatus.PROCESSING);
+    public static final long VERIFICATION_TIMEOUT_SECONDS = 15L;
 
     private final EmergencyAlertRepository repository;
     private final ElderRepository elders;
@@ -160,7 +162,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
     }
 
     /**
-     * Xem chi tiết một cảnh báo: tổng hợp thông tin người cao tuổi, SĐT người thân, thiết bị Camera (ẩn RTSP bí mật),
+     * Xem chi tiết một cảnh báo: tổng hợp thông tin người cao tuổi, SĐT người thân,
      * chỉ số sinh tồn Đồng hồ AI mới nhất và lịch sử xử lý ProblemSolving.
      */
     /** Lấy chi tiết đầy đủ một sự cố (hồ sơ người cao tuổi, sinh tồn, xác minh 1 lần, log điều phối 115) cho Staff & Guardian. */
@@ -254,7 +256,6 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
                 ackStaff == null ? null : ackStaff.getId(),
                 ackStaff == null ? null : ackStaff.getFullName(),
                 elderSummary,
-                null,
                 vitalSummary,
                 solvingResponses,
                 activeVerification,
@@ -265,7 +266,7 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
     /**
      * Kích hoạt cảnh báo SOS / Không phản hồi / Dữ liệu giả lập:
      * - Chống trùng lặp (Deduplication) trong cửa sổ 120 giây: gộp vào sự cố đang mở và tăng occurrenceCount.
-     * - Tự động gắn Camera/Smartwatch, tự động định tuyến Staff trực ca và đẩy sự kiện qua kênh SSE realtime.
+     * - Tự động gắn Smartwatch, tự động định tuyến Staff trực ca và đẩy sự kiện qua kênh SSE realtime.
      */
     @Override
     @Transactional
@@ -523,6 +524,31 @@ public class EmergencyAlertServiceImpl implements EmergencyAlertService {
         streamService.broadcastEvent("alert.verified",
                 toResponse(alert, false, savedPs.getStaff(), savedPs.getActionTaken()), response);
         return response;
+    }
+
+    /** Tự động đánh dấu Không phản hồi (NO_REPLY) sau 15 giây nếu đồng hồ chưa trả lời xác minh. */
+    @Scheduled(fixedDelay = 1000L)
+    @Transactional
+    public void expireTimedOutVerifications() {
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime cutoff = now.minusSeconds(VERIFICATION_TIMEOUT_SECONDS);
+        List<ProblemSolving> expired = problemSolvings
+                .findByVerificationStatusAndVerificationSentAtBefore(VerificationStatus.PENDING, cutoff);
+        for (ProblemSolving ps : expired) {
+            EmergencyAlert alert = ps.getAlert();
+            if (alert == null || alert.getAlertStatus() == AlertStatus.RESOLVED) {
+                continue;
+            }
+            ps.setVerificationStatus(VerificationStatus.NO_REPLY);
+            ps.setElderConfirmReply("Quá 15 giây chờ — không nhận được phản hồi từ đồng hồ.");
+            ps.setVerificationRepliedAt(now);
+            ProblemSolving savedPs = problemSolvings.save(ps);
+            alert.setElderRespondedOnWatch(false);
+            repository.save(alert);
+            PendingVerificationResponse response = toPendingVerification(savedPs);
+            streamService.broadcastEvent("alert.verified",
+                    toResponse(alert, false, savedPs.getStaff(), savedPs.getActionTaken()), response);
+        }
     }
 
     /**

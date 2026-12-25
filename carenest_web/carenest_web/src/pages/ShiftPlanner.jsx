@@ -8,7 +8,7 @@ import {
   listStaffAttendance,
   sourceLabelVi,
 } from '../services/attendanceService.js';
-import { intervalsOverlap } from '../services/shiftService.js';
+import { applyAutoSchedule, intervalsOverlap, previewAutoSchedule } from '../services/shiftService.js';
 import { useStore } from '../store.jsx';
 
 const SHIFT_FILTER = {
@@ -66,6 +66,7 @@ export function ShiftPlanner() {
     families,
     match,
     loadShiftsForDate,
+    refreshFromApi,
     createShift,
     updateShift,
     deleteShift,
@@ -115,6 +116,64 @@ export function ShiftPlanner() {
   const [staffQuery, setStaffQuery] = useState('');
   const [staffOpen, setStaffOpen] = useState(false);
   const [staffFilter, setStaffFilter] = useState('free'); // free | online | all
+
+  // Popup xác nhận nhanh Tự động xếp lịch trực (1 chạm: chỉ hỗ trợ Hôm nay hoặc Ngày mai)
+  const [autoOpen, setAutoOpen] = useState(false);
+  const [autoDate, setAutoDate] = useState(TODAY);
+  const [autoPreview, setAutoPreview] = useState(null);
+  const [autoBusy, setAutoBusy] = useState(false);
+  const [autoError, setAutoError] = useState('');
+
+  const buildAutoPayload = (targetDate) => ({
+    startDate: targetDate,
+    endDate: targetDate,
+    workShifts: ['MORNING', 'AFTERNOON', 'NIGHT'],
+    overwriteScheduled: false,
+    autoAssignMissingElders: true,
+  });
+
+  const loadAutoPreviewForDate = async (targetDate) => {
+    setAutoDate(targetDate);
+    setAutoBusy(true);
+    setAutoError('');
+    setAutoPreview(null);
+    try {
+      const res = await previewAutoSchedule(buildAutoPayload(targetDate));
+      setAutoPreview(res);
+    } catch (err) {
+      setAutoError(err?.message || 'Không thể tải danh sách lịch trực dự kiến.');
+    } finally {
+      setAutoBusy(false);
+    }
+  };
+
+  const openAutoModal = () => {
+    const initialDate = selectedDate === tomorrow ? tomorrow : TODAY;
+    setAutoOpen(true);
+    loadAutoPreviewForDate(initialDate);
+  };
+
+  const runAutoApply = async () => {
+    setAutoBusy(true);
+    setAutoError('');
+    try {
+      const res = await applyAutoSchedule(buildAutoPayload(autoDate));
+      setAutoOpen(false);
+      setAutoPreview(null);
+      setSelectedDate(autoDate);
+      await loadShiftsForDate(autoDate);
+      if (refreshFromApi) {
+        await refreshFromApi();
+      }
+      notify(
+        `Đã lưu lịch trực ngày ${formatDateVi(autoDate)}: tạo mới ${res.createdCount} ca, cập nhật ${res.updatedCount} ca.`
+      );
+    } catch (err) {
+      setAutoError(err?.message || 'Không thể lưu lịch trực tự động.');
+    } finally {
+      setAutoBusy(false);
+    }
+  };
 
   const loadAttendanceForDate = useCallback(async (dateStr) => {
     setAttendanceLoading(true);
@@ -652,6 +711,9 @@ export function ShiftPlanner() {
             <Icon name="badge" size={16} />
             Nhân viên trực
           </Link>
+          <Button variant="outline" icon="auto_awesome" className="lg" onClick={openAutoModal}>
+            Tự động xếp lịch
+          </Button>
           <Button variant="primary" icon="add_circle" className="lg" onClick={() => openCreateDrawer()}>
             {isFutureDate ? `Đặt lịch ngày ${formatDateVi(selectedDate).split(', ')[1]}` : 'Tạo ca trực mới'}
           </Button>
@@ -1494,8 +1556,8 @@ export function ShiftPlanner() {
                             </div>
                             <div className="elder-meta-row">
                               <span className="elder-meta-item">
-                                <Icon name="videocam" size={14} />
-                                {f.cam}{f.room ? ` · ${f.room}` : ''}
+                                <Icon name="watch" size={14} />
+                                {f.watchSerial || 'Đồng hồ AI'}
                               </span>
                               <span className="elder-meta-item">
                                 <Icon name="call" size={14} />
@@ -1536,6 +1598,188 @@ export function ShiftPlanner() {
               </Button>
             </div>
           </aside>
+        </div>
+      )}
+
+      {autoOpen && (
+        <div className="overlay" onClick={() => !autoBusy && setAutoOpen(false)}>
+          <div
+            className="modal"
+            role="dialog"
+            aria-modal="true"
+            style={{ maxWidth: 780, width: '94vw', maxHeight: '88vh', overflowY: 'auto' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="row between" style={{ marginBottom: 12 }}>
+              <div>
+                <h3 style={{ margin: 0 }}>Xác nhận lịch trực tự động</h3>
+                <small className="muted">
+                  Chọn <b>Hôm nay</b> hoặc <b>Ngày mai</b> — tối đa 2 Staff/hộ/ngày, tự xoay 3 ca Sáng · Chiều · Đêm.
+                </small>
+              </div>
+              <Button variant="ghost" icon="close" disabled={autoBusy} onClick={() => setAutoOpen(false)}>
+                Đóng
+              </Button>
+            </div>
+
+            <div className="row wrap" style={{ gap: 8, marginBottom: 14 }}>
+              <Button
+                variant={autoDate === TODAY ? 'primary' : 'outline'}
+                icon="today"
+                disabled={autoBusy}
+                onClick={() => loadAutoPreviewForDate(TODAY)}
+              >
+                Hôm nay ({formatDateVi(TODAY)})
+              </Button>
+              <Button
+                variant={autoDate === tomorrow ? 'primary' : 'outline'}
+                icon="event"
+                disabled={autoBusy}
+                onClick={() => loadAutoPreviewForDate(tomorrow)}
+              >
+                Ngày mai ({formatDateVi(tomorrow)})
+              </Button>
+            </div>
+
+            {autoError && (
+              <div className="alert-box danger" style={{ marginBottom: 12 }}>
+                {autoError}
+              </div>
+            )}
+
+            {autoBusy && !autoPreview && (
+              <div className="info-box" style={{ marginBottom: 12 }}>
+                Đang tính toán danh sách Staff trực ca cho {autoDate === TODAY ? 'hôm nay' : 'ngày mai'}...
+              </div>
+            )}
+
+            {autoPreview && (
+              <div className="stack" style={{ gap: 12 }}>
+                <div className="row wrap" style={{ gap: 8 }}>
+                  <Badge tone="blue">Tạo mới: {autoPreview.createdCount} ca</Badge>
+                  {autoPreview.updatedCount > 0 && (
+                    <Badge tone="teal">Cập nhật: {autoPreview.updatedCount} ca</Badge>
+                  )}
+                  <Badge tone={autoPreview.gaps.length === 0 ? 'green' : 'red'}>
+                    {autoPreview.gaps.length === 0
+                      ? 'Đủ 3 ca · Tối đa 2 Staff/hộ'
+                      : `Thiếu ${autoPreview.gaps.length} ca`}
+                  </Badge>
+                </div>
+
+                {autoPreview.gaps.length > 0 && (
+                  <div className="card" style={{ padding: 10, borderColor: 'var(--danger)' }}>
+                    <b className="danger-text">Cảnh báo thiếu nhân sự ({autoPreview.gaps.length})</b>
+                    <ul style={{ margin: '6px 0 0 18px', fontSize: 13 }}>
+                      {autoPreview.gaps.slice(0, 6).map((g, i) => (
+                        <li key={`${g.shiftDate}-${g.workShift}-${g.elderId}-${i}`}>
+                          <b>{g.elderName}</b> ({SHIFT_TYPES[g.workShift]?.label || g.workShift}): {g.reason}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                <div>
+                  <b style={{ display: 'block', marginBottom: 6 }}>
+                    Những Staff sẽ trực ca ngày {formatDateVi(autoDate)}
+                  </b>
+                  {autoPreview.plannedShifts.length === 0 ? (
+                    <div
+                      className="info-box"
+                      style={{
+                        background: '#ecfdf5',
+                        borderColor: '#10b981',
+                        color: '#065f46',
+                        fontWeight: 600,
+                      }}
+                    >
+                      Đã giao trực hết tất cả các hộ cho ngày {formatDateVi(autoDate)} rồi (đủ 3 ca Sáng · Chiều · Đêm).
+                    </div>
+                  ) : (
+                    <div style={{ maxHeight: 200, overflowY: 'auto' }}>
+                      <table className="tbl">
+                        <thead>
+                          <tr>
+                            <th>Ca trực</th>
+                            <th>Nhân viên trực</th>
+                            <th>Hộ phụ trách</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {autoPreview.plannedShifts.map((sh, idx) => (
+                            <tr key={`${sh.staffId}-${sh.workShift}-${idx}`}>
+                              <td>
+                                <Badge tone={SHIFT_TYPES[sh.workShift]?.tone || 'blue'}>
+                                  {SHIFT_TYPES[sh.workShift]?.label || sh.workShift} ({String(sh.shiftStart).slice(0, 5)}–{String(sh.shiftEnd).slice(0, 5)})
+                                </Badge>
+                              </td>
+                              <td>
+                                <b>{sh.staffName}</b> {sh.staffCode ? `(${sh.staffCode})` : ''}
+                              </td>
+                              <td style={{ fontSize: 13 }}>
+                                {(sh.elderNames || []).join(', ')}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <b style={{ display: 'block', marginBottom: 6 }}>
+                    Phân bổ theo từng hộ (Tối đa 2 Staff/ngày)
+                  </b>
+                  <div style={{ maxHeight: 200, overflowY: 'auto' }}>
+                    <table className="tbl">
+                      <thead>
+                        <tr>
+                          <th>Hộ người cao tuổi</th>
+                          <th>Ca sáng</th>
+                          <th>Ca chiều</th>
+                          <th>Ca đêm</th>
+                          <th>Staff/ngày</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {autoPreview.elderCoverage.map((row) => (
+                          <tr key={`${row.shiftDate}-${row.elderId}`}>
+                            <td><b>{row.elderName}</b></td>
+                            <td>{(row.morningStaffNames || []).join(', ') || '—'}</td>
+                            <td>{(row.afternoonStaffNames || []).join(', ') || '—'}</td>
+                            <td>{(row.nightStaffNames || []).join(', ') || '—'}</td>
+                            <td>
+                              <Badge tone={row.fullyCovered ? 'green' : 'orange'}>
+                                {row.distinctStaffInDay} / {autoPreview.maxStaffPerElderPerDay || 2} Staff
+                              </Badge>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="row right wrap" style={{ gap: 8, marginTop: 16 }}>
+              <Button variant="outline" disabled={autoBusy} onClick={() => setAutoOpen(false)}>
+                Hủy
+              </Button>
+              <Button
+                variant="primary"
+                icon="check_circle"
+                disabled={autoBusy || !autoPreview || (autoPreview.createdCount === 0 && autoPreview.updatedCount === 0)}
+                onClick={runAutoApply}
+              >
+                {autoBusy
+                  ? 'Đang lưu...'
+                  : `Xác nhận xếp lịch (${autoDate === TODAY ? 'Hôm nay' : 'Ngày mai'})`}
+              </Button>
+            </div>
+          </div>
         </div>
       )}
     </>

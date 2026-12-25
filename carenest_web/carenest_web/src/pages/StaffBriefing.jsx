@@ -215,7 +215,7 @@ export function StaffBriefing() {
 
   const allElders = useMemo(() => {
     const raw = (briefing?.elderHealthList || []).filter((e) =>
-      match(e.fullName, e.homeAddress, e.guardianName, e.guardianPhone, e.cameraSerialNumber)
+      match(e.fullName, e.homeAddress, e.guardianName, e.guardianPhone, e.smartwatchSerial)
     );
     return raw
       .map((e) => {
@@ -313,7 +313,7 @@ export function StaffBriefing() {
       const deviceLines = [];
       for (const e of allElders) {
         const issues = [];
-        if (e.cameraStatus === 'OFFLINE') issues.push(`Camera ${e.cameraSerialNumber || ''} offline`.trim());
+        if (e.watchConnected === false) issues.push('Đồng hồ AI offline');
         if (e.watchConnected === false) issues.push('Đồng hồ mất kết nối');
         if (e.watchBatteryPercent != null && e.watchBatteryPercent < 25) {
           issues.push(`Pin yếu ${e.watchBatteryPercent}%`);

@@ -123,7 +123,6 @@ class _EmergencyAlertPopupState extends State<EmergencyAlertPopup>
     return a.isDispatched115 ||
         a.severity.toUpperCase() == 'CRITICAL' ||
         a.triggerSource == 'WATCH_SOS' ||
-        a.triggerSource == 'CAMERA_STROKE' ||
         a.triggerSource == 'NO_RESPONSE';
   }
 
@@ -139,8 +138,6 @@ class _EmergencyAlertPopupState extends State<EmergencyAlertPopup>
   IconData get _headerIcon {
     if (widget.alert.isDispatched115) return Icons.local_hospital_rounded;
     switch (widget.alert.triggerSource) {
-      case 'CAMERA_STROKE':
-        return Icons.videocam_rounded;
       case 'WATCH_VITAL':
         return Icons.monitor_heart_rounded;
       case 'NO_RESPONSE':
@@ -156,8 +153,6 @@ class _EmergencyAlertPopupState extends State<EmergencyAlertPopup>
       return 'ĐÃ ĐIỀU PHỐI CẤP CỨU 115';
     }
     switch (widget.alert.triggerSource) {
-      case 'CAMERA_STROKE':
-        return 'CAMERA AI PHÁT HIỆN BẤT THƯỜNG';
       case 'WATCH_VITAL':
         return 'CẢNH BÁO CHỈ SỐ SINH TỒN';
       case 'NO_RESPONSE':

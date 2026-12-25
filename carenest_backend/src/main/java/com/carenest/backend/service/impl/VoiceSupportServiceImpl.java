@@ -20,6 +20,7 @@ import com.carenest.backend.exception.BadRequestException;
 import com.carenest.backend.exception.ConflictException;
 import com.carenest.backend.exception.ForbiddenException;
 import com.carenest.backend.exception.ResourceNotFoundException;
+import com.carenest.backend.integration.googlecloud.GoogleCloudSpeechClient;
 import com.carenest.backend.repository.ElderRepository;
 import com.carenest.backend.repository.StaffRepository;
 import com.carenest.backend.repository.VoiceSupportMessageRepository;
@@ -32,12 +33,18 @@ import com.carenest.backend.service.MonitoringShiftService;
 import com.carenest.backend.service.StaffAttendanceService;
 import org.springframework.beans.factory.annotation.Autowired;
 import com.carenest.backend.service.VoiceSupportService;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.time.LocalDateTime;
+import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.FileSystemResource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -48,6 +55,7 @@ import org.springframework.web.multipart.MultipartFile;
 public class VoiceSupportServiceImpl implements VoiceSupportService {
     private static final List<VoiceSupportStatus> OPEN_STATUSES =
             List.of(VoiceSupportStatus.REQUESTED, VoiceSupportStatus.CONNECTED);
+    private static final Path VOICE_UPLOAD_DIR = Paths.get("uploads", "voice-support");
     private static final long MAX_AUDIO_BYTES = 5L * 1024L * 1024L;
     private static final Set<String> ALLOWED_AUDIO_MIMES = Set.of(
             "audio/wav", "audio/x-wav", "audio/wave", "audio/mpeg", "audio/mp3",
@@ -64,6 +72,9 @@ public class VoiceSupportServiceImpl implements VoiceSupportService {
 
     @Autowired(required = false)
     private StaffAttendanceService staffAttendanceService;
+
+    @Autowired(required = false)
+    private GoogleCloudSpeechClient googleCloudSpeechClient;
 
     private void requireShiftForElder(CustomUserDetails actor, String elderId) {
         if (staffAttendanceService != null && actor != null && actor.role() == UserRole.STAFF) {
@@ -271,12 +282,19 @@ public class VoiceSupportServiceImpl implements VoiceSupportService {
             senderName = session.getElder().getFullName();
         }
 
+        String msgId = UUID.randomUUID().toString();
+        String cleanText = request.messageText().trim();
+
         VoiceSupportMessage msg = new VoiceSupportMessage();
+        msg.setId(msgId);
         msg.setSession(session);
         msg.setSenderRole(senderRole);
         msg.setSenderName(senderName);
-        msg.setMessageText(request.messageText().trim());
+        msg.setMessageText(cleanText);
         msg.setAudioDurationSec(request.audioDurationSec());
+        if (senderRole == VoiceMessageSenderRole.STAFF) {
+            attachGoogleTtsAudio(msg, msgId, cleanText);
+        }
         messages.save(msg);
 
         VoiceSupportSessionResponse dto = toResponse(session, false, true);
@@ -331,13 +349,20 @@ public class VoiceSupportServiceImpl implements VoiceSupportService {
         }
 
         String msgId = UUID.randomUUID().toString();
-        String cleanText = (messageText != null && !messageText.isBlank())
-                ? messageText.trim()
+        String transcript = (messageText != null && !messageText.isBlank()) ? messageText.trim() : "";
+        if (transcript.isEmpty() && googleCloudSpeechClient != null) {
+            try {
+                transcript = googleCloudSpeechClient.speechToText(audio.getBytes(), "vi-VN").trim();
+            } catch (IOException ignored) {
+                // fallback below
+            }
+        }
+        String cleanText = !transcript.isEmpty()
+                ? transcript
                 : (senderRole == VoiceMessageSenderRole.STAFF
                         ? "Tin nhắn thoại trực tiếp từ nhân viên " + senderName
                         : "Tin nhắn thoại từ " + senderName);
 
-        // Chỉ lưu nội dung text lời nói vào MySQL (không lưu file âm thanh trên local hay Cloud Storage).
         VoiceSupportMessage msg = new VoiceSupportMessage();
         msg.setId(msgId);
         msg.setSession(session);
@@ -345,9 +370,11 @@ public class VoiceSupportServiceImpl implements VoiceSupportService {
         msg.setSenderName(senderName);
         msg.setMessageText(cleanText);
         msg.setAudioDurationSec(audioDurationSec);
-        msg.setAudioStoragePath(null);
-        msg.setAudioMimeType(null);
-        msg.setAudioSizeBytes(null);
+
+        // Không lưu file ghi âm gốc từ Micro; chỉ chuyển text sang giọng Google Cloud TTS (MP3) để đồng hồ phát
+        if (senderRole == VoiceMessageSenderRole.STAFF) {
+            attachGoogleTtsAudio(msg, msgId, cleanText);
+        }
         messages.save(msg);
 
         VoiceSupportSessionResponse dto = toResponse(session, false, true);
@@ -355,11 +382,46 @@ public class VoiceSupportServiceImpl implements VoiceSupportService {
         return dto;
     }
 
+    private boolean attachGoogleTtsAudio(VoiceSupportMessage msg, String msgId, String text) {
+        if (googleCloudSpeechClient == null || text == null || text.isBlank()) {
+            return false;
+        }
+        String b64 = googleCloudSpeechClient.textToSpeechBase64(text, "vi-VN-Neural2-A", 0.95);
+        if (b64 == null || b64.isBlank()) {
+            return false;
+        }
+        try {
+            byte[] mp3Bytes = Base64.getDecoder().decode(b64);
+            if (mp3Bytes.length == 0) {
+                return false;
+            }
+            Files.createDirectories(VOICE_UPLOAD_DIR);
+            Path targetPath = VOICE_UPLOAD_DIR.resolve(msgId + ".mp3");
+            Files.write(targetPath.toAbsolutePath(), mp3Bytes);
+            msg.setAudioStoragePath(targetPath.toString());
+            msg.setAudioMimeType("audio/mpeg");
+            msg.setAudioSizeBytes(mp3Bytes.length);
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     @Override
     public VoiceAudioPayload getMessageAudio(CustomUserDetails actor, String messageId) {
         VoiceSupportMessage msg = messages.findById(messageId).orElseThrow(ResourceNotFoundException::new);
         requireSessionAccess(actor, msg.getSession());
-        throw new ResourceNotFoundException();
+        if (msg.getAudioStoragePath() == null || msg.getAudioStoragePath().isBlank()) {
+            throw new ResourceNotFoundException();
+        }
+        Path path = Paths.get(msg.getAudioStoragePath()).toAbsolutePath().normalize();
+        if (!Files.isRegularFile(path)) {
+            throw new ResourceNotFoundException();
+        }
+        String mime = (msg.getAudioMimeType() != null && !msg.getAudioMimeType().isBlank())
+                ? msg.getAudioMimeType()
+                : "audio/wav";
+        return new VoiceAudioPayload(new FileSystemResource(path), mime, path.getFileName().toString());
     }
 
     /** Kết thúc phiên hỗ trợ giọng nói khi người cao tuổi đã ổn định. */
