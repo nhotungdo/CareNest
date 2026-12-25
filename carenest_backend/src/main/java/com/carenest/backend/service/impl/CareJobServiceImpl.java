@@ -166,8 +166,31 @@ public class CareJobServiceImpl implements CareJobService {
         request.setCheckedOutAt(time);
         request.setCheckOutCategory(timing.name());
         request.setStatus(ServiceRequestStatus.COMPLETED);
-        if (walletService != null) {
+        if (walletService != null && request.getPaymentMethod() != BookingPaymentMethod.PAY_LATER) {
             walletService.settleCompletedJob(request.getCaregiver(), request, time);
+        }
+        return view(request, time);
+    }
+
+    @Override
+    public Job confirmPayment(CustomUserDetails actor, String id) {
+        var request = lock(actor, id);
+        var time = now();
+        if (request.getPaymentMethod() != BookingPaymentMethod.PAY_LATER) {
+            throw new ConflictException("Ca này không thuộc hình thức thanh toán sau cho Caregiver.");
+        }
+        if (request.getStatus() != ServiceRequestStatus.COMPLETED || request.getCheckedOutAt() == null) {
+            throw new ConflictException("Vui lòng hoàn thành và check-out ca chăm sóc trước khi xác nhận đã nhận tiền.");
+        }
+        if (walletService != null) {
+            walletService.settlePayLaterPayment(request.getCaregiver(), request, time);
+        } else {
+            if (request.getPaidAt() == null) {
+                request.setPaidAt(time);
+            }
+            if (request.getPayoutSettledAt() == null) {
+                request.setPayoutSettledAt(time);
+            }
         }
         return view(request, time);
     }
@@ -193,7 +216,8 @@ public class CareJobServiceImpl implements CareJobService {
                 || caregiver.getRecruitmentStatus() != RecruitmentStatus.APPROVED) {
             throw new ForbiddenException();
         }
-        if (request.getPaidAt() == null || request.getScheduledEnd() == null
+        if ((request.getPaidAt() == null && request.getPaymentMethod() != BookingPaymentMethod.PAY_LATER)
+                || request.getScheduledEnd() == null
                 || !request.getScheduledEnd().isAfter(request.getRequestedTime())
                 || request.getMatchingState() != ServiceRequest.MatchingState.CONFIRMED) {
             throw new ConflictException("Ca chưa đủ điều kiện chăm sóc.");
@@ -232,7 +256,9 @@ public class CareJobServiceImpl implements CareJobService {
                 request.getStatus(), request.getRequestedTime(), request.getScheduledEnd(), time,
                 request.getCheckedInAt(), request.getCheckInCategory(), request.getCareProgress(),
                 request.getCheckedOutAt(), request.getCheckOutCategory(), request.getCareReport(),
-                price, fee, payout, request.getPayoutSettledAt());
+                price, fee, payout, request.getPayoutSettledAt(),
+                request.getPaymentMethod() != null ? request.getPaymentMethod() : BookingPaymentMethod.PAY_NOW,
+                request.getPaidAt());
     }
 
     LocalDateTime now() {

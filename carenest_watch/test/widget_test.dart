@@ -83,7 +83,7 @@ class _FakeWatchAudioBridge extends WatchAudioBridge {
     this.recordedWav,
   });
 
-  final String listenResult;
+  String listenResult;
   final Uint8List? recordedWav;
   final List<String> spokenTexts = <String>[];
   final List<String> chimes = <String>[];
@@ -271,4 +271,66 @@ void main() {
     expect(api.lastTurnAudio, Uint8List.fromList(<int>[5, 6, 7, 8]));
     expect(audio.spokenTexts, contains('Bố nghỉ ngơi chút nhé, con đang theo dõi ạ.'));
   });
+
+  testWidgets('Watch asks payment choice by voice only without showing tap buttons',
+      (WidgetTester tester) async {
+    final _PaymentPromptWatchApiClient api = _PaymentPromptWatchApiClient();
+    final _FakeWatchAudioBridge audio = _FakeWatchAudioBridge(
+      listenResult: 'Đặt dọn dẹp 9 giờ sáng mai 2 tiếng',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(useMaterial3: true),
+        home: WatchHomeScreen(apiClient: api, audioBridge: audio),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey<String>('watch-heart-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey<String>('watch-pay-now-button')), findsNothing);
+    expect(find.byKey(const ValueKey<String>('watch-pay-later-button')), findsNothing);
+    expect(
+      audio.spokenTexts,
+      contains('Dạ con đã chốt lịch giá 200.000 đồng. Bố muốn thanh toán ngay hay thanh toán sau ạ?'),
+    );
+
+    audio.listenResult = 'Thanh toán sau';
+    await tester.tap(find.byKey(const ValueKey<String>('watch-page2-heart-button')));
+    await tester.pumpAndSettle();
+
+    expect(api.lastTurnText, 'Thanh toán sau');
+    expect(
+      audio.spokenTexts,
+      contains('Dạ con đã lên lịch thanh toán sau cho người chăm sóc rồi ạ.'),
+    );
+  });
+}
+
+class _PaymentPromptWatchApiClient extends _FakeWatchApiClient {
+  @override
+  Future<Map<String, dynamic>> sendWatchTurn({
+    required String sessionId,
+    required String textOverride,
+    bool forceSos = false,
+  }) async {
+    lastTurnText = textOverride;
+    lastForceSos = forceSos;
+    if (textOverride == 'Thanh toán sau') {
+      return <String, dynamic>{
+        'replyText': 'Dạ con đã lên lịch thanh toán sau cho người chăm sóc rồi ạ.',
+        'safetyEscalated': false,
+        'audioBase64': '',
+        'action': 'create_booking_draft',
+      };
+    }
+    return <String, dynamic>{
+      'replyText': 'Dạ con đã chốt lịch giá 200.000 đồng. Bố muốn thanh toán ngay hay thanh toán sau ạ?',
+      'safetyEscalated': false,
+      'audioBase64': '',
+      'action': 'ask_payment_method',
+    };
+  }
 }

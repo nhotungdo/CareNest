@@ -7,6 +7,7 @@ import com.carenest.backend.ai.CompanionSafetyClassifier;
 import com.carenest.backend.ai.CompanionSeverity;
 import com.carenest.backend.ai.FewShotDatasetLoader;
 import com.carenest.backend.ai.VoiceCareRequestParser;
+import com.carenest.backend.dto.LocationPoint;
 import com.carenest.backend.dto.response.CompanionSessionResponse;
 import com.carenest.backend.dto.response.CompanionSettingResponse;
 import com.carenest.backend.dto.response.PromptTemplateResponse;
@@ -21,12 +22,15 @@ import com.carenest.backend.entity.CatalogService;
 import com.carenest.backend.entity.Elder;
 import com.carenest.backend.entity.EmergencyAlert;
 import com.carenest.backend.entity.FamilyMember;
+import com.carenest.backend.entity.Manager;
 import com.carenest.backend.entity.ServiceRequest;
 import com.carenest.backend.entity.Smartwatch;
 import com.carenest.backend.entity.VitalRecord;
+import com.carenest.backend.enums.AccountStatus;
 import com.carenest.backend.enums.AlertSeverity;
 import com.carenest.backend.enums.AlertStatus;
 import com.carenest.backend.enums.AlertTriggerSource;
+import com.carenest.backend.enums.BookingPaymentMethod;
 import com.carenest.backend.enums.Gender;
 import com.carenest.backend.enums.ServiceRequestStatus;
 import com.carenest.backend.enums.UserRole;
@@ -43,6 +47,7 @@ import com.carenest.backend.repository.AiPromptTemplateRepository;
 import com.carenest.backend.repository.AiVoiceProfileRepository;
 import com.carenest.backend.repository.ElderRepository;
 import com.carenest.backend.repository.EmergencyAlertRepository;
+import com.carenest.backend.repository.ManagerRepository;
 import com.carenest.backend.repository.ServiceRequestRepository;
 import com.carenest.backend.repository.CatalogServiceRepository;
 import com.carenest.backend.repository.SmartwatchRepository;
@@ -50,9 +55,11 @@ import com.carenest.backend.repository.VitalRecordRepository;
 import com.carenest.backend.security.CustomUserDetails;
 import com.carenest.backend.security.UserDataAccess;
 import com.carenest.backend.service.AlertStreamService;
+import com.carenest.backend.service.CareBookingService;
 import com.carenest.backend.service.CompanionService;
 import com.carenest.backend.service.HospitalMonitoringConfigService;
 import com.carenest.backend.service.MonitoringShiftService;
+import java.sql.Timestamp;
 import java.text.NumberFormat;
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -62,9 +69,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -73,6 +84,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class CompanionServiceImpl implements CompanionService {
     private static final String INTENT_BOOKING_AWAITING = "DAT_DICH_VU_CHO_BO_SUNG";
+    private static final String INTENT_BOOKING_AWAITING_PAYMENT = "DAT_DICH_VU_CHO_THANH_TOAN";
     private static final Set<String> MALE_HONORIFICS = Set.of(
             "bố", "ba", "cha", "ông", "chú", "cậu", "bác trai");
     private static final Set<String> FEMALE_HONORIFICS = Set.of(
@@ -108,6 +120,18 @@ public class CompanionServiceImpl implements CompanionService {
 
     @Autowired(required = false)
     private AlertStreamService alertStreamService;
+
+    @Autowired(required = false)
+    private ManagerRepository managers;
+
+    @Autowired(required = false)
+    private CareLocationStore careLocations;
+
+    @Autowired(required = false)
+    private ApplicationEventPublisher events;
+
+    @Autowired(required = false)
+    private JdbcTemplate jdbc;
 
     void setWeatherService(WeatherService weatherService) {
         this.weatherService = weatherService;
@@ -199,9 +223,13 @@ public class CompanionServiceImpl implements CompanionService {
 
         LocalDateTime nowVn = LocalDateTime.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
         VoiceCareRequestParser.ParsedDraftCommand currentBookingCmd = careRequestParser.parse(elderText, nowVn);
+        boolean awaitingPaymentChoice = isAwaitingPaymentChoice(priorTurns);
         boolean awaitingBookingFollowUp = isAwaitingBookingDetails(priorTurns);
+        VoiceCareRequestParser.PaymentChoice turnPaymentChoice =
+                careRequestParser.detectPaymentChoice(elderText, awaitingPaymentChoice);
         boolean handleAsBooking = !shouldEscalate && isBookingTurn(
-                classification.intent(), currentBookingCmd, awaitingBookingFollowUp);
+                classification.intent(), currentBookingCmd, awaitingBookingFollowUp,
+                awaitingPaymentChoice, turnPaymentChoice);
 
         AiConversationTurn elderTurn = new AiConversationTurn();
         elderTurn.setSessionId(sessionId);
@@ -218,6 +246,7 @@ public class CompanionServiceImpl implements CompanionService {
 
         String replyText;
         String assistantIntentTag = classification.intent().code();
+        String bookingActionCode = null;
         String alertId = "";
         if (shouldEscalate) {
             if (classification.psychologicalCrisis()) {
@@ -241,9 +270,11 @@ public class CompanionServiceImpl implements CompanionService {
             session.setStatus("ESCALATED");
         } else if (handleAsBooking) {
             DraftTurnOutcome outcome = handleVoiceCareRequestDraft(
-                    session, setting, priorTurns, awaitingBookingFollowUp, elderText, nowVn);
+                    session, setting, priorTurns, awaitingBookingFollowUp, awaitingPaymentChoice,
+                    turnPaymentChoice, elderText, nowVn);
             replyText = outcome.replyText();
             assistantIntentTag = outcome.intentTag();
+            bookingActionCode = outcome.actionCode();
         } else if (classification.intent() == CompanionIntent.NHAC_THUOC) {
             replyText = "CareNest đã ngừng tính năng nhắc thuốc tự động ạ.";
         } else {
@@ -299,9 +330,11 @@ public class CompanionServiceImpl implements CompanionService {
                 handleAsBooking ? CompanionIntent.DAT_DICH_VU.code() : classification.intent().code(),
                 classification.severity().name(),
                 handleAsBooking
-                        ? (currentBookingCmd.operation() == VoiceCareRequestParser.Operation.CANCEL
-                                ? CompanionAction.CREATE_CANCEL_DRAFT.code()
-                                : CompanionAction.CREATE_BOOKING_DRAFT.code())
+                        ? (bookingActionCode != null
+                                ? bookingActionCode
+                                : (currentBookingCmd.operation() == VoiceCareRequestParser.Operation.CANCEL
+                                        ? CompanionAction.CREATE_CANCEL_DRAFT.code()
+                                        : CompanionAction.CREATE_BOOKING_DRAFT.code()))
                         : classification.action().code());
     }
 
@@ -493,13 +526,18 @@ public class CompanionServiceImpl implements CompanionService {
         });
     }
 
-    private record DraftTurnOutcome(String replyText, String intentTag) {}
+    private record DraftTurnOutcome(String replyText, String intentTag, String actionCode) {
+        DraftTurnOutcome(String replyText, String intentTag) {
+            this(replyText, intentTag, null);
+        }
+    }
 
     private record MergedBookingSlots(
             String serviceName,
             LocalDateTime requestedTime,
             Integer durationMinutes,
             String workloadSummary,
+            VoiceCareRequestParser.PaymentChoice paymentChoice,
             String combinedTranscript) {}
 
     private static boolean isAwaitingBookingDetails(List<AiConversationTurn> priorTurns) {
@@ -509,7 +547,21 @@ public class CompanionServiceImpl implements CompanionService {
         for (int i = priorTurns.size() - 1; i >= 0; i--) {
             AiConversationTurn turn = priorTurns.get(i);
             if ("ASSISTANT".equals(turn.getSpeaker())) {
-                return INTENT_BOOKING_AWAITING.equals(turn.getDetectedIntent());
+                return INTENT_BOOKING_AWAITING.equals(turn.getDetectedIntent())
+                        || INTENT_BOOKING_AWAITING_PAYMENT.equals(turn.getDetectedIntent());
+            }
+        }
+        return false;
+    }
+
+    private static boolean isAwaitingPaymentChoice(List<AiConversationTurn> priorTurns) {
+        if (priorTurns == null || priorTurns.isEmpty()) {
+            return false;
+        }
+        for (int i = priorTurns.size() - 1; i >= 0; i--) {
+            AiConversationTurn turn = priorTurns.get(i);
+            if ("ASSISTANT".equals(turn.getSpeaker())) {
+                return INTENT_BOOKING_AWAITING_PAYMENT.equals(turn.getDetectedIntent());
             }
         }
         return false;
@@ -518,7 +570,9 @@ public class CompanionServiceImpl implements CompanionService {
     private static boolean isBookingTurn(
             CompanionIntent intent,
             VoiceCareRequestParser.ParsedDraftCommand cmd,
-            boolean awaitingBookingFollowUp) {
+            boolean awaitingBookingFollowUp,
+            boolean awaitingPaymentChoice,
+            VoiceCareRequestParser.PaymentChoice turnPaymentChoice) {
         if (intent == CompanionIntent.DAT_DICH_VU) {
             return cmd.operation() != VoiceCareRequestParser.Operation.INQUIRY;
         }
@@ -526,6 +580,13 @@ public class CompanionServiceImpl implements CompanionService {
             return false;
         }
         if (cmd.operation() == VoiceCareRequestParser.Operation.CANCEL) {
+            return true;
+        }
+        if (turnPaymentChoice != VoiceCareRequestParser.PaymentChoice.UNSPECIFIED) {
+            return true;
+        }
+        if (awaitingPaymentChoice
+                && (intent == CompanionIntent.TRO_CHUYEN_CHUNG || intent == CompanionIntent.CHAO_HOI)) {
             return true;
         }
         return cmd.hasExplicitService()
@@ -538,7 +599,8 @@ public class CompanionServiceImpl implements CompanionService {
             List<AiConversationTurn> priorTurns,
             String currentUtterance,
             LocalDateTime now,
-            boolean includePriorBookingTurns) {
+            boolean includePriorBookingTurns,
+            VoiceCareRequestParser.PaymentChoice currentTurnPaymentChoice) {
         List<String> elderUtterances = new ArrayList<>();
         if (includePriorBookingTurns && priorTurns != null && !priorTurns.isEmpty()) {
             List<String> reversed = new ArrayList<>();
@@ -546,7 +608,8 @@ public class CompanionServiceImpl implements CompanionService {
             for (int i = priorTurns.size() - 1; i >= 0; i--) {
                 AiConversationTurn turn = priorTurns.get(i);
                 if ("ASSISTANT".equals(turn.getSpeaker())) {
-                    if (INTENT_BOOKING_AWAITING.equals(turn.getDetectedIntent())) {
+                    if (INTENT_BOOKING_AWAITING.equals(turn.getDetectedIntent())
+                            || INTENT_BOOKING_AWAITING_PAYMENT.equals(turn.getDetectedIntent())) {
                         seenPendingAssistant = true;
                         continue;
                     }
@@ -567,8 +630,14 @@ public class CompanionServiceImpl implements CompanionService {
         LocalDateTime requestedTime = merged.hasExplicitTime() ? merged.requestedTime() : null;
         Integer durationMinutes = merged.hasExplicitDuration() ? merged.durationMinutes() : null;
         String mergedWorkload = merged.hasWorkload() ? merged.workloadSummary() : null;
+        VoiceCareRequestParser.PaymentChoice paymentChoice =
+                (currentTurnPaymentChoice != null
+                        && currentTurnPaymentChoice != VoiceCareRequestParser.PaymentChoice.UNSPECIFIED)
+                        ? currentTurnPaymentChoice
+                        : merged.paymentChoice();
         String combinedTranscript = String.join(" | ", elderUtterances);
-        return new MergedBookingSlots(serviceName, requestedTime, durationMinutes, mergedWorkload, combinedTranscript);
+        return new MergedBookingSlots(serviceName, requestedTime, durationMinutes, mergedWorkload,
+                paymentChoice, combinedTranscript);
     }
 
     private DraftTurnOutcome handleVoiceCareRequestDraft(
@@ -576,6 +645,8 @@ public class CompanionServiceImpl implements CompanionService {
             AiCompanionSetting setting,
             List<AiConversationTurn> priorTurns,
             boolean awaitingBookingFollowUp,
+            boolean awaitingPaymentChoice,
+            VoiceCareRequestParser.PaymentChoice turnPaymentChoice,
             String elderText,
             LocalDateTime now) {
         VoiceCareRequestParser.ParsedDraftCommand cmd = careRequestParser.parse(elderText, now);
@@ -606,10 +677,12 @@ public class CompanionServiceImpl implements CompanionService {
 
         if (!awaitingBookingFollowUp && cmd.operation() == VoiceCareRequestParser.Operation.REVISE
                 && existingDraft.isPresent()) {
-            return handleDraftRevision(existingDraft.get(), cmd, setting, elderText, now, aiSelf, elderTitle);
+            return handleDraftRevision(existingDraft.get(), cmd, turnPaymentChoice, setting, elderText, now,
+                    aiSelf, elderTitle);
         }
 
-        MergedBookingSlots slots = mergeBookingSlots(priorTurns, elderText, now, awaitingBookingFollowUp);
+        MergedBookingSlots slots = mergeBookingSlots(
+                priorTurns, elderText, now, awaitingBookingFollowUp, turnPaymentChoice);
         if (slots.serviceName() == null) {
             return new DraftTurnOutcome(
                     "Dạ " + elderTitle + " muốn đặt dịch vụ nào ạ? Ví dụ: dọn dẹp nhà cửa, nấu ăn, tắm rửa hoặc đi khám bệnh.",
@@ -674,17 +747,37 @@ public class CompanionServiceImpl implements CompanionService {
                     INTENT_BOOKING_AWAITING);
         }
 
+        String workloadPart = slots.workloadSummary() != null
+                ? " (" + slots.workloadSummary() + ")"
+                : "";
+
+        if (slots.paymentChoice() == VoiceCareRequestParser.PaymentChoice.UNSPECIFIED) {
+            String question = awaitingPaymentChoice
+                    ? ("Dạ với lịch " + service.getName()
+                            + " lúc " + careRequestParser.formatDisplayTime(slots.requestedTime())
+                            + ", giá là " + formatVnd(estimatedPrice) + " đồng, "
+                            + elderTitle + " muốn thanh toán ngay qua điện thoại hay thanh toán sau cho người chăm sóc ạ?")
+                    : ("Dạ " + aiSelf + " đã chốt lịch " + service.getName()
+                            + " lúc " + careRequestParser.formatDisplayTime(slots.requestedTime())
+                            + workloadPart + ", đặt " + formatDurationText(finalDuration)
+                            + " giá là " + formatVnd(estimatedPrice) + " đồng ạ. "
+                            + setting.getElderHonorific()
+                            + " muốn thanh toán ngay hay thanh toán sau cho người chăm sóc ạ?");
+            return new DraftTurnOutcome(
+                    question,
+                    INTENT_BOOKING_AWAITING_PAYMENT,
+                    CompanionAction.ASK_PAYMENT_METHOD.code());
+        }
+
         Elder elder = elders.findById(session.getElderId()).orElseThrow(ResourceNotFoundException::new);
         FamilyMember family = elder.primaryGuardian();
-        if (family == null) {
-            return new DraftTurnOutcome(
-                    "Dạ " + aiSelf + " đã ghi nhận yêu cầu " + service.getName()
-                            + " nhưng hồ sơ chưa gắn Người giám hộ để gửi duyệt ạ.",
-                    CompanionIntent.DAT_DICH_VU.code());
-        }
         Smartwatch watch = session.getSmartwatchId() != null
                 ? smartwatches.findById(session.getSmartwatchId()).orElse(null)
                 : smartwatches.findByElder_Id(elder.getId()).orElse(null);
+
+        BookingPaymentMethod paymentMethod = slots.paymentChoice() == VoiceCareRequestParser.PaymentChoice.PAY_LATER
+                ? BookingPaymentMethod.PAY_LATER
+                : BookingPaymentMethod.PAY_NOW;
 
         ServiceRequest draft = new ServiceRequest();
         draft.setElder(elder);
@@ -697,25 +790,147 @@ public class CompanionServiceImpl implements CompanionService {
         draft.setRequestedTime(slots.requestedTime());
         draft.setScheduledEnd(slots.requestedTime().plusMinutes(finalDuration));
         draft.setBookedPriceVnd(estimatedPrice);
+        draft.setPaymentMethod(paymentMethod);
+
+        if (paymentMethod == BookingPaymentMethod.PAY_LATER) {
+            boolean readyForImmediateMatching = tryConfirmPayLaterFromWatch(draft, elder, now);
+            ServiceRequest saved = serviceRequests.save(draft);
+            if (readyForImmediateMatching && saved != null && saved.getId() != null) {
+                saveBookingPointIfAvailable(saved.getId(), saved.getServiceAddress(), resolveElderLocationPoint(elder, saved.getServiceAddress()));
+                if (events != null) {
+                    events.publishEvent(new CareBookingService.ReadyForMatching(saved.getId()));
+                }
+                recordPayLaterWatchNotification(saved, family, elder, now);
+            }
+            return new DraftTurnOutcome(
+                    "Dạ " + aiSelf + " đã lên lịch " + draft.getServiceName()
+                            + " lúc " + careRequestParser.formatDisplayTime(draft.getRequestedTime())
+                            + workloadPart + ", đặt " + formatDurationText(finalDuration)
+                            + " giá là " + formatVnd(estimatedPrice) + " đồng"
+                            + ", hình thức thanh toán sau trực tiếp cho người chăm sóc"
+                            + ". Đã lên lịch thành công, " + elderTitle
+                            + " hãy chờ bên " + aiSelf + " báo lại khi có người nhận lịch ạ.",
+                    CompanionIntent.DAT_DICH_VU.code());
+        }
+
         draft.setStatus(ServiceRequestStatus.DRAFT_WAITING_FAMILY);
         serviceRequests.save(draft);
 
-        String workloadPart = slots.workloadSummary() != null
-                ? " (" + slots.workloadSummary() + ")"
-                : "";
         return new DraftTurnOutcome(
                 "Dạ " + aiSelf + " đã lên lịch " + draft.getServiceName()
                         + " lúc " + careRequestParser.formatDisplayTime(draft.getRequestedTime())
                         + workloadPart + ", đặt " + formatDurationText(finalDuration)
                         + " giá là " + formatVnd(estimatedPrice) + " đồng"
+                        + ", thanh toán ngay trên điện thoại"
                         + ". Đã lên lịch thành công, " + elderTitle
                         + " hãy chờ bên " + aiSelf + " báo lại khi có người nhận lịch ạ.",
                 CompanionIntent.DAT_DICH_VU.code());
     }
 
+    private boolean tryConfirmPayLaterFromWatch(ServiceRequest draft, Elder elder, LocalDateTime now) {
+        Manager manager = resolveManagerForWatch(elder);
+        LocationPoint point = resolveElderLocationPoint(elder, draft.getServiceAddress());
+        if (manager == null || point == null || draft.getRequestedTime() == null
+                || !draft.getRequestedTime().isAfter(now.plusHours(1))) {
+            draft.setStatus(ServiceRequestStatus.DRAFT_WAITING_FAMILY);
+            return false;
+        }
+        draft.setManager(manager);
+        draft.setStatus(ServiceRequestStatus.FAMILY_APPROVED);
+        draft.setFamilyDecidedAt(now.withNano(0));
+        draft.setBookingConfirmedAt(now.withNano(0));
+        draft.setMatchingState(ServiceRequest.MatchingState.NOT_STARTED);
+        return true;
+    }
+
+    private Manager resolveManagerForWatch(Elder elder) {
+        if (elder == null) {
+            return null;
+        }
+        if (elder.getManagedByManager() != null) {
+            return elder.getManagedByManager();
+        }
+        if (managers == null) {
+            return null;
+        }
+        Manager manager = managers.findFirstByAccountStatusOrderByCreatedAtAscIdAsc(AccountStatus.ACTIVE).orElse(null);
+        if (manager != null) {
+            elder.setManagedByManager(manager);
+        }
+        return manager;
+    }
+
+    private LocationPoint resolveElderLocationPoint(Elder elder, String address) {
+        if (elder == null || address == null || address.isBlank()) {
+            return null;
+        }
+        if (careLocations != null) {
+            LocationPoint homePoint = careLocations.read(CareLocationStore.HOME, elder.getId(), address);
+            if (homePoint != null && homePoint.valid()) {
+                return homePoint;
+            }
+        }
+        if (jdbc != null) {
+            try {
+                List<LocationPoint> found = jdbc.query("""
+                        SELECT CAST(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.latitude')) AS DOUBLE) AS lat,
+                               CAST(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.longitude')) AS DOUBLE) AS lon
+                        FROM system_configs
+                        WHERE config_group = 'MATCHING_LOCATION' AND config_key = ?
+                        """, (rs, rowNum) -> new LocationPoint(rs.getDouble("lat"), rs.getDouble("lon")), address.strip());
+                if (!found.isEmpty() && found.getFirst().valid()) {
+                    return found.getFirst();
+                }
+            } catch (DataAccessException ignored) {
+                // Fallback to DRAFT_WAITING_FAMILY if system_configs lookup fails
+            }
+        }
+        return null;
+    }
+
+    private void saveBookingPointIfAvailable(String requestId, String address, LocationPoint point) {
+        if (careLocations == null || requestId == null || address == null || address.isBlank()
+                || point == null || !point.valid()) {
+            return;
+        }
+        careLocations.save(CareLocationStore.BOOKING, requestId, address, point);
+    }
+
+    private void recordPayLaterWatchNotification(
+            ServiceRequest request, FamilyMember family, Elder elder, LocalDateTime time) {
+        if (jdbc == null || family == null) {
+            return;
+        }
+        String elderName = elder != null && elder.getFullName() != null ? elder.getFullName() : "người cao tuổi";
+        String title = "Lịch đặt từ Đồng hồ AI (Thanh toán sau cho Caregiver)";
+        String body = elderName + " đã đặt dịch vụ " + request.getServiceName()
+                + " lúc " + careRequestParser.formatDisplayTime(request.getRequestedTime())
+                + " với giá " + formatVnd(request.getBookedPriceVnd() != null ? request.getBookedPriceVnd() : 0L)
+                + "đ, thanh toán trực tiếp cho người chăm sóc.";
+        try {
+            jdbc.update("""
+                    INSERT INTO user_notifications (
+                        id, family_member_id, elder_id, category, title, body,
+                        reference_code, amount_vnd, is_read, created_at
+                    ) VALUES (?, ?, ?, 'CARE_BOOKING_PAY_LATER', ?, ?, ?, ?, FALSE, ?)
+                    """,
+                    UUID.randomUUID().toString(),
+                    family.getId(),
+                    elder != null ? elder.getId() : null,
+                    title,
+                    body,
+                    request.getId(),
+                    request.getBookedPriceVnd() != null ? request.getBookedPriceVnd() : 0L,
+                    Timestamp.valueOf(time));
+        } catch (DataAccessException ignored) {
+            // Do not fail booking creation if notification log cannot be written
+        }
+    }
+
     private DraftTurnOutcome handleDraftRevision(
             ServiceRequest draft,
             VoiceCareRequestParser.ParsedDraftCommand cmd,
+            VoiceCareRequestParser.PaymentChoice paymentChoice,
             AiCompanionSetting setting,
             String elderText,
             LocalDateTime now,
@@ -772,6 +987,12 @@ public class CompanionServiceImpl implements CompanionService {
             }
         }
 
+        if (paymentChoice == VoiceCareRequestParser.PaymentChoice.PAY_LATER) {
+            draft.setPaymentMethod(BookingPaymentMethod.PAY_LATER);
+        } else if (paymentChoice == VoiceCareRequestParser.PaymentChoice.PAY_NOW) {
+            draft.setPaymentMethod(BookingPaymentMethod.PAY_NOW);
+        }
+
         String prevTranscript = draft.getElderVoiceTranscript() == null ? "" : draft.getElderVoiceTranscript();
         draft.setElderVoiceTranscript(prevTranscript.isBlank() ? elderText : prevTranscript + " | Sửa: " + elderText);
         serviceRequests.save(draft);
@@ -780,10 +1001,13 @@ public class CompanionServiceImpl implements CompanionService {
                 ? ", đặt " + formatDurationText(updatedDuration)
                         + " giá là " + formatVnd(draft.getBookedPriceVnd()) + " đồng"
                 : "";
+        String paymentSuffix = draft.getPaymentMethod() == BookingPaymentMethod.PAY_LATER
+                ? ", thanh toán sau cho người chăm sóc"
+                : ", thanh toán ngay trên điện thoại";
         return new DraftTurnOutcome(
                 "Dạ " + aiSelf + " đã sửa lịch thành " + draft.getServiceName()
                         + " lúc " + careRequestParser.formatDisplayTime(draft.getRequestedTime())
-                        + durationAndPrice + ". Đã lên lịch thành công, "
+                        + durationAndPrice + paymentSuffix + ". Đã lên lịch thành công, "
                         + elderTitle + " hãy chờ bên " + aiSelf + " báo lại khi có người nhận lịch ạ.",
                 CompanionIntent.DAT_DICH_VU.code());
     }

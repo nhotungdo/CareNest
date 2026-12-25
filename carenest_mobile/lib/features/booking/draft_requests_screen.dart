@@ -561,6 +561,17 @@ class _RequestCard extends StatelessWidget {
                       _serviceDetails(request),
                       style: const TextStyle(color: AppColors.textSecondary),
                     ),
+                    if (request['paymentMethod'] == 'PAY_LATER') ...[
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Thanh toán sau · Trả cho Caregiver',
+                        style: TextStyle(
+                          color: Color(0xFFB45309),
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 10),
                     DecoratedBox(
                       decoration: BoxDecoration(

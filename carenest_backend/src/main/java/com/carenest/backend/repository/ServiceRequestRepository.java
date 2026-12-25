@@ -61,7 +61,8 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, 
     @Query("""
             select r.id from ServiceRequest r
             where r.status = :status and r.matchingState = :matchingState and r.caregiver is null
-              and r.manager.id = r.elder.managedByManager.id and r.paidAt is not null
+              and r.manager.id = r.elder.managedByManager.id
+              and (r.paidAt is not null or r.paymentMethod = com.carenest.backend.enums.BookingPaymentMethod.PAY_LATER)
               and r.catalogService is not null and r.bookedPriceVnd >= 0
               and r.scheduledEnd > r.requestedTime and r.requestedTime > :now
             order by r.requestedTime, r.id
@@ -72,7 +73,8 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, 
     @Query("""
             select r.id from ServiceRequest r
             where r.status = :status and r.matchingState in :states and r.caregiver is null
-              and r.paidAt is not null and r.catalogService is not null and r.bookedPriceVnd >= 0
+              and (r.paidAt is not null or r.paymentMethod = com.carenest.backend.enums.BookingPaymentMethod.PAY_LATER)
+              and r.catalogService is not null and r.bookedPriceVnd >= 0
               and r.scheduledEnd > r.requestedTime
               and (r.matchingNextAt is null or r.matchingNextAt <= :now
                    or r.requestedTime <= :cutoff
@@ -94,6 +96,20 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from ServiceRequest r where r.id = :id and r.familyMember.id = :familyId")
     Optional<ServiceRequest> findFamilyDraftForUpdate(String id, String familyId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from ServiceRequest r where r.id = :id and r.elder.id = :elderId")
+    Optional<ServiceRequest> findElderRequestForUpdate(@Param("id") String id, @Param("elderId") String elderId);
+
+    Optional<ServiceRequest> findByIdAndElder_Id(String id, String elderId);
+
+    @Query("""
+            select r from ServiceRequest r
+            where r.elder.id = :elderId
+              and (r.matchingWarnedAt is not null or r.matchingFailedAt is not null)
+            order by coalesce(r.matchingFailedAt, r.matchingWarnedAt) desc, r.id
+            """)
+    List<ServiceRequest> findMatchingNoticesForElder(@Param("elderId") String elderId, Pageable page);
 
     @Query("""
             select r from ServiceRequest r
@@ -128,9 +144,9 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, 
               and r.watchRejectionSeenAt is null
               and (r.status = com.carenest.backend.enums.ServiceRequestStatus.ASSIGNED
                    or (r.status = com.carenest.backend.enums.ServiceRequestStatus.FAMILY_APPROVED
-                       and r.paidAt is not null
+                       and (r.paidAt is not null or r.paymentMethod = com.carenest.backend.enums.BookingPaymentMethod.PAY_LATER)
                        and r.matchingState <> com.carenest.backend.entity.ServiceRequest.MatchingState.MATCHING_FAILED))
-            order by coalesce(r.assignedAt, r.paidAt, r.requestedTime) asc, r.id asc
+            order by coalesce(r.assignedAt, r.paidAt, r.bookingConfirmedAt, r.requestedTime) asc, r.id asc
             """)
     List<ServiceRequest> findWatchBookingProgressNotices(@Param("elderId") String elderId, Pageable page);
 
@@ -160,6 +176,37 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, 
             """)
     Page<ServiceRequest> findForGuardianReview(String familyId, LocalDateTime now, Pageable page);
 
+    String ELDER_REQUESTS = """
+            select r from ServiceRequest r
+            where r.elder.id = :elderId
+              and (r.status <> DRAFT_WAITING_FAMILY or
+                   (r.scheduledEnd is null and r.catalogService is null) or
+            """ + DRAFT_END + " > :now)";
+
+    @Query(ELDER_REQUESTS)
+    Page<ServiceRequest> findByElderRequest(@Param("elderId") String elderId, @Param("now") LocalDateTime now, Pageable page);
+
+    @Query(ELDER_REQUESTS + " " + """
+            order by case when r.status = DRAFT_WAITING_FAMILY then 0 else 1 end,
+                     r.requestedTime asc
+            """)
+    Page<ServiceRequest> findForElderReview(@Param("elderId") String elderId, @Param("now") LocalDateTime now, Pageable page);
+
+    @Query("""
+            select r from ServiceRequest r
+            where r.elder.id = :elderId
+              and (r.status in :terminal
+                   or (r.status = ASSIGNED
+                       and r.checkedInAt is null and r.scheduledEnd <= :now)
+                   or (r.status = FAMILY_APPROVED
+                       and (r.paidAt is not null or r.paymentMethod = com.carenest.backend.enums.BookingPaymentMethod.PAY_LATER)
+                       and r.caregiver is null and r.requestedTime <= :now))
+            order by r.requestedTime desc, r.id desc
+            """)
+    Page<ServiceRequest> findElderJobHistory(@Param("elderId") String elderId,
+            @Param("terminal") Collection<ServiceRequestStatus> terminal,
+            @Param("now") LocalDateTime now, Pageable page);
+
     @Query("""
             select r from ServiceRequest r
             where r.status = DRAFT_WAITING_FAMILY
@@ -172,6 +219,7 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, 
             select r from ServiceRequest r
             where r.status = FAMILY_APPROVED
               and r.paidAt is null
+              and r.paymentMethod = com.carenest.backend.enums.BookingPaymentMethod.PAY_NOW
               and r.requestedTime <= :matchingCutoff
             """)
     List<ServiceRequest> findOverdueUnpaidApproved(@Param("matchingCutoff") LocalDateTime matchingCutoff, Pageable page);
@@ -194,7 +242,8 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequest, 
                    or (r.status = ASSIGNED
                        and r.checkedInAt is null and r.scheduledEnd <= :now)
                    or (:family = true and r.status = FAMILY_APPROVED
-                       and r.paidAt is not null and r.caregiver is null and r.requestedTime <= :now))
+                       and (r.paidAt is not null or r.paymentMethod = com.carenest.backend.enums.BookingPaymentMethod.PAY_LATER)
+                       and r.caregiver is null and r.requestedTime <= :now))
             order by r.requestedTime desc, r.id desc
             """)
     Page<ServiceRequest> jobHistory(@Param("actor") String actor, @Param("family") boolean family,

@@ -112,6 +112,12 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
       if (mounted) setState(() => _booking = booking);
     } on ApiException catch (error) {
       if (mounted) setState(() => _error = error.message);
+      if (error.statusCode == 409 && !_creating && _requestId != null) {
+        try {
+          final latest = await _api.get(_path);
+          if (mounted) setState(() => _booking = latest);
+        } catch (_) {}
+      }
     } catch (_) {
       if (mounted) setState(() => _error = 'Không tải được thông tin booking.');
     } finally {
@@ -264,6 +270,10 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
       'durationMinutes': _effectiveDurationMinutes,
       'startsAt': starts.toIso8601String(),
       'address': _address.text.trim(),
+      'paymentMethod':
+          (!_creating && booking['paymentMethod'] == 'PAY_LATER')
+          ? 'PAY_LATER'
+          : 'PAY_NOW',
       if (!_usesDraftHomePoint) 'servicePoint': carePointJson(point),
     };
     _request(() async {
@@ -283,12 +293,15 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
     final booking = _booking;
     final paid = booking?['paidAt'] != null;
     final confirmed = booking?['confirmed'] == true;
+    final payLater = booking?['paymentMethod'] == 'PAY_LATER';
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
         title: Text(
           paid
               ? 'Biên nhận'
+              : (confirmed && payLater)
+              ? 'Chi tiết lịch hẹn'
               : confirmed
               ? 'Thanh toán'
               : _creating
@@ -332,6 +345,27 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
                 ],
                 const SizedBox(height: 12),
                 _paymentReceipt(booking),
+              ] else if (confirmed && payLater) ...[
+                _receipt(booking),
+                if (booking['careProgress'] case final String notes)
+                  CareProgressCard(notes: notes),
+                if (booking['careReport']
+                    case final Map<String, dynamic> report) ...[
+                  const SizedBox(height: 12),
+                  AuthCard(
+                    padding: const EdgeInsets.all(16),
+                    child: CareReportBody(report: report),
+                  ),
+                ],
+                if (booking['reviewable'] == true) ...[
+                  const SizedBox(height: 12),
+                  BookingRatingCard(
+                    client: _api,
+                    bookingId: booking['id'] as String,
+                  ),
+                ],
+                const SizedBox(height: 12),
+                _payLaterSummary(booking),
               ] else if (confirmed)
                 _payment(booking)
               else
@@ -612,6 +646,9 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
     final attempt = booking['payment'] as Map<String, dynamic>?;
     final pending = attempt?['status'] == 'PENDING';
     final demo = booking['demoEnabled'] == true;
+    final lockedByOther = booking['paymentLockedByOther'] == true;
+    final lockedByName = booking['paymentLockedByName']?.toString();
+    final lockExpiresAt = booking['paymentLockExpiresAt'];
     final amount = _formatMoney(booking['priceVnd']);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -632,6 +669,47 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
             'Đã quá thời gian thanh toán để hệ thống kịp tìm người chăm sóc. Vui lòng đặt lại vào ngày mai.',
             style: TextStyle(color: AppColors.danger),
           ),
+        ] else if (lockedByOther) ...[
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFEF3C7),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFF59E0B)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 6,
+              children: [
+                const Text(
+                  'Đang có thiết bị khác thanh toán',
+                  style: TextStyle(
+                    color: Color(0xFF92400E),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  '${lockedByName ?? 'Một thiết bị khác'} đang giữ phiên thanh toán cho đơn này. Luồng thanh toán tạm khóa để chỉ một thiết bị thanh toán.',
+                  style: const TextStyle(color: Color(0xFF78350F)),
+                ),
+                if (lockExpiresAt != null)
+                  Text(
+                    'Khóa phiên đến · ${_formatTime(lockExpiresAt)}',
+                    style: const TextStyle(
+                      color: Color(0xFF92400E),
+                      fontSize: 12.5,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: _busy ? null : _load,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Cập nhật trạng thái'),
+          ),
         ] else if (demo && pending) ...[
           const SizedBox(height: 16),
           const Center(child: Text('QR demo — không chuyển tiền')),
@@ -649,6 +727,11 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
           FilledButton(
             onPressed: _busy ? null : () => _resolve(attempt!, 'SUCCESS'),
             child: const Text('Xác nhận thanh toán'),
+          ),
+          const SizedBox(height: 6),
+          OutlinedButton(
+            onPressed: _busy ? null : () => _resolve(attempt!, 'FAILURE'),
+            child: const Text('Hủy phiên thanh toán'),
           ),
         ] else if (demo) ...[
           const SizedBox(height: 16),
@@ -747,15 +830,47 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
     ],
   );
 
-  Widget _paymentReceipt(Map<String, dynamic> booking) {
-    final attempt = booking['payment'] as Map<String, dynamic>?;
+  Widget _payLaterSummary(Map<String, dynamic> booking) {
     return AuthCard(
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 8,
         children: [
-          const Text('Đã thanh toán', style: AppTextStyles.heading2),
+          const Text(
+            'Thanh toán sau cho người chăm sóc',
+            style: AppTextStyles.heading2,
+          ),
+          Text(
+            _formatMoney(booking['priceVnd']),
+            style: AppTextStyles.heading1.copyWith(color: AppColors.primary),
+          ),
+          const Text(
+            'Khách hàng thanh toán trực tiếp cho Caregiver. Caregiver sẽ xác nhận đã nhận đủ sau khi hoàn thành ca.',
+            style: AppTextStyles.body,
+          ),
+          SelectableText(
+            "Mã booking · ${booking['id']}",
+            style: AppTextStyles.caption,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _paymentReceipt(Map<String, dynamic> booking) {
+    final attempt = booking['payment'] as Map<String, dynamic>?;
+    final payLater = booking['paymentMethod'] == 'PAY_LATER';
+    return AuthCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 8,
+        children: [
+          Text(
+            payLater ? 'Đã thanh toán cho Caregiver' : 'Đã thanh toán',
+            style: AppTextStyles.heading2,
+          ),
           Text(
             _formatMoney(booking['priceVnd']),
             style: AppTextStyles.heading1.copyWith(color: AppColors.primary),
@@ -764,6 +879,11 @@ class _CareBookingScreenState extends State<CareBookingScreen> {
             'Thời điểm thanh toán · ${_formatTime(booking['paidAt'])}',
             style: AppTextStyles.body,
           ),
+          if (payLater)
+            const Text(
+              'Hình thức · Thanh toán trực tiếp cho Caregiver (đã xác nhận nhận đủ)',
+              style: AppTextStyles.body,
+            ),
           SelectableText(
             "Mã booking · ${booking['id']}",
             style: AppTextStyles.caption,

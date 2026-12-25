@@ -28,6 +28,12 @@ public class VoiceCareRequestParser {
         INQUIRY
     }
 
+    public enum PaymentChoice {
+        UNSPECIFIED,
+        PAY_NOW,
+        PAY_LATER
+    }
+
     public record ParsedDraftCommand(
             Operation operation,
             String serviceName,
@@ -35,7 +41,8 @@ public class VoiceCareRequestParser {
             boolean hasExplicitService,
             boolean hasExplicitTime,
             Integer durationMinutes,
-            String workloadSummary) {
+            String workloadSummary,
+            PaymentChoice paymentChoice) {
 
         public ParsedDraftCommand(
                 Operation operation,
@@ -43,7 +50,20 @@ public class VoiceCareRequestParser {
                 LocalDateTime requestedTime,
                 boolean hasExplicitService,
                 boolean hasExplicitTime) {
-            this(operation, serviceName, requestedTime, hasExplicitService, hasExplicitTime, null, null);
+            this(operation, serviceName, requestedTime, hasExplicitService, hasExplicitTime, null, null,
+                    PaymentChoice.UNSPECIFIED);
+        }
+
+        public ParsedDraftCommand(
+                Operation operation,
+                String serviceName,
+                LocalDateTime requestedTime,
+                boolean hasExplicitService,
+                boolean hasExplicitTime,
+                Integer durationMinutes,
+                String workloadSummary) {
+            this(operation, serviceName, requestedTime, hasExplicitService, hasExplicitTime, durationMinutes,
+                    workloadSummary, PaymentChoice.UNSPECIFIED);
         }
 
         public boolean hasExplicitDuration() {
@@ -52,6 +72,10 @@ public class VoiceCareRequestParser {
 
         public boolean hasWorkload() {
             return workloadSummary != null && !workloadSummary.isBlank();
+        }
+
+        public boolean hasPaymentChoice() {
+            return paymentChoice != null && paymentChoice != PaymentChoice.UNSPECIFIED;
         }
     }
 
@@ -137,6 +161,7 @@ public class VoiceCareRequestParser {
             durationMinutes = timeExtraction.rangeDurationMinutes();
         }
         String workloadSummary = extractWorkloadSummary(text);
+        PaymentChoice paymentChoice = detectPaymentChoice(text, false);
 
         return new ParsedDraftCommand(
                 operation,
@@ -145,7 +170,8 @@ public class VoiceCareRequestParser {
                 hasExplicitService,
                 timeExtraction.explicit(),
                 durationMinutes,
-                workloadSummary);
+                workloadSummary,
+                paymentChoice);
     }
 
     /**
@@ -166,6 +192,7 @@ public class VoiceCareRequestParser {
         boolean hasExplicitTime = false;
         Integer durationMinutes = null;
         java.util.LinkedHashSet<String> workloads = new java.util.LinkedHashSet<>();
+        PaymentChoice paymentChoice = PaymentChoice.UNSPECIFIED;
 
         for (String raw : utterances) {
             String text = normalize(raw);
@@ -206,6 +233,9 @@ public class VoiceCareRequestParser {
             if (cmd.hasWorkload()) {
                 workloads.add(cmd.workloadSummary());
             }
+            if (cmd.hasPaymentChoice()) {
+                paymentChoice = cmd.paymentChoice();
+            }
         }
 
         String mergedWorkload = workloads.isEmpty() ? null : String.join(", ", workloads);
@@ -216,7 +246,8 @@ public class VoiceCareRequestParser {
                 hasExplicitService,
                 hasExplicitTime,
                 durationMinutes,
-                mergedWorkload);
+                mergedWorkload,
+                paymentChoice);
     }
 
     public String formatDisplayTime(LocalDateTime time) {
@@ -704,6 +735,35 @@ public class VoiceCareRequestParser {
             result = result.plusDays(1);
         }
         return result;
+    }
+
+    public PaymentChoice detectPaymentChoice(String utterance, boolean allowShortResponse) {
+        String text = normalize(utterance);
+        if (text.isBlank()) {
+            return PaymentChoice.UNSPECIFIED;
+        }
+        if (containsAny(text, List.of(
+                "thanh toán sau", "trả sau", "thanh toán cho người chăm sóc", "trả cho người chăm sóc",
+                "thanh toán cho caregiver", "trả cho caregiver", "trả trực tiếp", "thanh toán trực tiếp",
+                "trả tiền mặt", "thanh toán tiền mặt", "tiền mặt", "gặp rồi trả", "làm xong trả",
+                "caregiver nhận", "người chăm sóc nhận", "đưa cho người chăm sóc", "đưa trực tiếp"))) {
+            return PaymentChoice.PAY_LATER;
+        }
+        if (containsAny(text, List.of(
+                "thanh toán ngay", "trả ngay", "thanh toán liền", "trả liền", "thanh toán luôn", "trả luôn",
+                "thanh toán trước", "trả trước", "qua điện thoại", "trên điện thoại", "chuyển khoản",
+                "quét qr", "quét mã", "con cháu trả", "gia đình trả", "điện thoại"))) {
+            return PaymentChoice.PAY_NOW;
+        }
+        if (allowShortResponse) {
+            if (text.matches("^(?:dạ\\s+)?(?:để\\s+)?sau(?:\\s+(?:đi|nhé|ạ|nha))?$")) {
+                return PaymentChoice.PAY_LATER;
+            }
+            if (text.matches("^(?:dạ\\s+)?(?:trả\\s+)?(?:ngay|trước|liền|luôn)(?:\\s+(?:đi|nhé|ạ|nha))?$")) {
+                return PaymentChoice.PAY_NOW;
+            }
+        }
+        return PaymentChoice.UNSPECIFIED;
     }
 
     private static String normalize(String utterance) {

@@ -41,4 +41,11 @@ public class CareJobController {
             @PathVariable String id, @Valid @RequestBody CareJobService.Checkout input) {
         return ApiResponse.ok(jobs.checkout(actor, id, input));
     }
+
+    @PutMapping("/confirm-payment")
+    @Operation(summary = "Confirm full direct payment received for a pay-later job and deduct commission from caregiver wallet")
+    public ApiResponse<CareJobService.Job> confirmPayment(@AuthenticationPrincipal CustomUserDetails actor,
+            @PathVariable String id) {
+        return ApiResponse.ok(jobs.confirmPayment(actor, id));
+    }
 }

@@ -3,6 +3,7 @@ package com.carenest.backend.service;
 import java.time.LocalDateTime;
 import com.carenest.backend.dto.response.PageResponse;
 import com.carenest.backend.dto.response.ServiceRequestResponse;
+import com.carenest.backend.enums.BookingPaymentMethod;
 import com.carenest.backend.security.CustomUserDetails;
 
 public interface ServiceRequestService {
@@ -10,7 +11,15 @@ public interface ServiceRequestService {
 
     record Draft(String id, String elderName, String serviceName, java.time.LocalDateTime requestedTime,
             com.carenest.backend.enums.ServiceRequestStatus status, long version, String rejectionReason,
-            java.time.LocalDateTime decidedAt, Long priceVnd, Integer durationMinutes) {}
+            java.time.LocalDateTime decidedAt, Long priceVnd, Integer durationMinutes,
+            BookingPaymentMethod paymentMethod) {
+        public Draft(String id, String elderName, String serviceName, java.time.LocalDateTime requestedTime,
+                com.carenest.backend.enums.ServiceRequestStatus status, long version, String rejectionReason,
+                java.time.LocalDateTime decidedAt, Long priceVnd, Integer durationMinutes) {
+            this(id, elderName, serviceName, requestedTime, status, version, rejectionReason, decidedAt,
+                    priceVnd, durationMinutes, BookingPaymentMethod.PAY_NOW);
+        }
+    }
 
     record RejectionNotice(
             String id,

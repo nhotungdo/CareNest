@@ -28,6 +28,11 @@ public class AssignmentScheduler {
         process(event.bookingId());
     }
 
+    @TransactionalEventListener
+    public void bookingReadyForMatching(CareBookingService.ReadyForMatching event) {
+        process(event.bookingId());
+    }
+
     private void process(String id) {
         try {
             assignment.process(id);

@@ -217,6 +217,14 @@ class _CaregiverAssignedJobsScreenState
 
   Widget _tile(Map<String, dynamic> job, {required bool offer}) {
     final payout = job['caregiverPayoutVnd'] ?? job['priceVnd'];
+    final payLater = job['paymentMethod'] == 'PAY_LATER';
+    final awaitingPaymentConfirm =
+        payLater && job['status'] == 'COMPLETED' && job['payoutSettledAt'] == null;
+    final String subtitleText = payLater
+        ? '${_time(job['startsAt'])}\nThanh toán sau · Thu từ khách: ${formatCaregiverVnd(job['priceVnd'])} (Hoa hồng -${formatCaregiverVnd(job['platformFeeVnd'])})'
+        : (payout != null
+            ? '${_time(job['startsAt'])}\nTiền dịch vụ: ${formatCaregiverVnd(payout)}'
+            : _time(job['startsAt']));
     return _card(
       ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
@@ -239,11 +247,29 @@ class _CaregiverAssignedJobsScreenState
         ),
         subtitle: Padding(
           padding: const EdgeInsets.only(top: 4),
-          child: Text(
-            payout != null
-                ? '${_time(job['startsAt'])}\nTiền dịch vụ: ${formatCaregiverVnd(payout)}'
-                : _time(job['startsAt']),
-            style: AppTextStyles.subtitle,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(subtitleText, style: AppTextStyles.subtitle),
+              if (awaitingPaymentConfirm) ...[
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF3C7),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Text(
+                    'Chờ xác nhận đã nhận tiền',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF92400E),
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
         trailing: const Icon(Icons.chevron_right, color: AppColors.primary),
@@ -371,7 +397,18 @@ class _CaregiverJobDetailScreenState extends State<CaregiverJobDetailScreen> {
                   const Divider(height: 1, color: AppColors.cardBorder),
                   _info('Bắt đầu', _time(job['startsAt'])),
                   _info('Kết thúc', _time(job['endsAt'])),
-                  if (job['caregiverPayoutVnd'] != null)
+                  if (job['paymentMethod'] == 'PAY_LATER') ...[
+                    _info('Hình thức thanh toán', 'Thanh toán sau (Thu trực tiếp từ khách)'),
+                    if (job['priceVnd'] != null)
+                      _info('Số tiền thu từ khách', formatCaregiverVnd(job['priceVnd'])),
+                    if (job['platformFeeVnd'] != null)
+                      _info(
+                        'Hoa hồng hệ thống (${job['commissionPercent'] ?? 10}%)',
+                        '-${formatCaregiverVnd(job['platformFeeVnd'])} (trừ ví sau khi nhận đủ)',
+                      ),
+                    if (job['caregiverPayoutVnd'] != null)
+                      _info('Thực nhận của bạn', '+${formatCaregiverVnd(job['caregiverPayoutVnd'])}'),
+                  ] else if (job['caregiverPayoutVnd'] != null)
                     _info(
                       'Tiền dịch vụ',
                       '+${formatCaregiverVnd(job['caregiverPayoutVnd'])}',

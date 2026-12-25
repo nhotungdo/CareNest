@@ -107,6 +107,8 @@ public interface CaregiverWalletService {
 
     long settleCompletedJob(Caregiver caregiver, ServiceRequest request, LocalDateTime time);
 
+    long settlePayLaterPayment(Caregiver caregiver, ServiceRequest request, LocalDateTime time);
+
     long sumHeldCaregiverWallets();
 
     List<CaregiverRevenueItem> listCaregiverRevenue(CustomUserDetails actor);

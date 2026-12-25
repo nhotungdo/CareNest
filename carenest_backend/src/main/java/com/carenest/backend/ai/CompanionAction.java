@@ -8,6 +8,7 @@ public enum CompanionAction {
     DRAFT_MESSAGE("draft_message"),
     REQUEST_RESTOCK("request_restock"),
     CREATE_BOOKING_DRAFT("create_booking_draft"),
+    ASK_PAYMENT_METHOD("ask_payment_method"),
     CREATE_CANCEL_DRAFT("create_cancel_draft"),
     SOS("sos"),
     URGENT_CALL_FAMILY("urgent_call_family");

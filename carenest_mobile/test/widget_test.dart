@@ -494,7 +494,9 @@ void main() {
     expect(find.text('Lịch uống thuốc của tôi'), findsNothing);
     expect(find.text('Cài đặt AI Bạn đồng hành'), findsNothing);
     expect(find.text('Dịch vụ chăm sóc tại nhà'), findsOneWidget);
-    expect(find.text('Gia đình xác nhận và thanh toán'), findsOneWidget);
+    expect(find.text('Người cao tuổi & Gia đình đều có thể thanh toán'), findsOneWidget);
+    expect(find.text('Thanh toán'), findsOneWidget);
+    expect(find.text('Đặt dịch vụ'), findsOneWidget);
 
     // Family approval UI is completely absent for Solo Elder!
     expect(find.text('Yêu cầu cần duyệt'), findsNothing);

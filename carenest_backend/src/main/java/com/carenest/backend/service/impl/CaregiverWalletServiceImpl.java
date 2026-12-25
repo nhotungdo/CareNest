@@ -401,6 +401,93 @@ public class CaregiverWalletServiceImpl implements CaregiverWalletService {
     }
 
     @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public long settlePayLaterPayment(Caregiver caregiver, ServiceRequest request, LocalDateTime time) {
+        if (caregiver == null || request == null || request.getPayoutSettledAt() != null) {
+            return 0L;
+        }
+        LocalDateTime effectiveTime = time != null ? time : LocalDateTime.now();
+        long gross = request.getBookedPriceVnd() == null ? 0L : Math.max(0L, request.getBookedPriceVnd());
+        if (gross <= 0) {
+            if (request.getPaidAt() == null) {
+                request.setPaidAt(effectiveTime);
+            }
+            request.setPayoutSettledAt(effectiveTime);
+            return 0L;
+        }
+        long fee;
+        long payout;
+        int pct;
+        if (request.getCaregiverPayoutVnd() != null && request.getPlatformFeeVnd() != null) {
+            fee = request.getPlatformFeeVnd();
+            payout = request.getCaregiverPayoutVnd();
+            pct = (int) Math.round((fee * 100.0) / gross);
+        } else {
+            CommissionSplit split = calculateSplit(gross);
+            fee = split.platformFeeVnd();
+            payout = split.caregiverNetVnd();
+            pct = split.commissionPercent();
+            request.setPlatformFeeVnd(fee);
+            request.setCaregiverPayoutVnd(payout);
+        }
+
+        // Khóa dòng Caregiver (PESSIMISTIC_WRITE) trước khi kiểm tra và trừ hoa hồng
+        Caregiver locked = caregivers.findForUpdate(caregiver.getId()).orElse(caregiver);
+        long balance = safeWallet(locked);
+        if (balance < fee) {
+            throw new ConflictException(String.format(
+                    "Số dư ví hiện tại (%,dđ) không đủ để trừ hoa hồng %,dđ. Vui lòng nạp thêm vào Ví Caregiver.",
+                    balance, fee).replace(',', '.'));
+        }
+        locked.setWalletBalanceVnd(balance - fee);
+        caregivers.save(locked);
+        caregiver.setWalletBalanceVnd(locked.getWalletBalanceVnd());
+        if (request.getPaidAt() == null) {
+            request.setPaidAt(effectiveTime);
+        }
+        request.setPayoutSettledAt(effectiveTime);
+
+        String txCode = "HH-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+        String familyId = request.getFamilyMember() != null ? request.getFamilyMember().getId() : null;
+        String elderId = request.getElder() != null ? request.getElder().getId() : null;
+        String elderName = request.getElder() != null ? request.getElder().getFullName() : null;
+        String serviceName = request.getServiceName() != null ? request.getServiceName() : "Chăm sóc";
+        String note = String.format(
+                "Khách thanh toán trực tiếp %,dđ · Trừ %d%% hoa hồng (-%,dđ) từ ví · Thực nhận %,dđ",
+                gross, pct, fee, payout).replace(',', '.');
+        try {
+            jdbc.update("""
+                    INSERT INTO financial_transactions (
+                        id, transaction_code, family_member_id, elder_id, elder_name,
+                        caregiver_id, caregiver_name, service_request_id,
+                        category, direction, title,
+                        gross_amount_vnd, depreciation_amount_vnd, damage_deduction_vnd,
+                        accessory_deduction_vnd, upgrade_fund_vnd, platform_fee_vnd, caregiver_net_vnd, net_amount_vnd,
+                        condition_grade, missing_accessories, status, payment_method, note, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'CARE_BOOKING', 'INFLOW', ?, ?, 0, 0, 0, 0, ?, ?, ?, 'A', 0, 'COMPLETED', 'PAY_LATER_CAREGIVER', ?, ?)
+                    """,
+                    UUID.randomUUID().toString(),
+                    txCode,
+                    familyId,
+                    elderId,
+                    elderName,
+                    caregiver.getId(),
+                    caregiver.getFullName(),
+                    request.getId(),
+                    "Trừ hoa hồng (Thanh toán sau): " + serviceName,
+                    gross,
+                    fee,
+                    payout,
+                    fee,
+                    note,
+                    Timestamp.valueOf(effectiveTime));
+        } catch (DuplicateKeyException ignored) {
+            // Đã ghi nhận giao dịch hoa hồng cho service_request_id này
+        }
+        return fee;
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public long sumHeldCaregiverWallets() {
         Long sum = jdbc.queryForObject(
@@ -497,9 +584,15 @@ public class CaregiverWalletServiceImpl implements CaregiverWalletService {
 
     private CaregiverWalletResponse buildWalletResponse(Caregiver cg, CaregiverPolicyConfig policy) {
         List<WalletTransactionItem> items = jdbc.query("""
-                SELECT id, transaction_code, category, direction, title,
+                SELECT id, transaction_code, category,
+                       CASE
+                           WHEN category = 'CARE_BOOKING' AND payment_method = 'PAY_LATER_CAREGIVER' THEN 'OUTFLOW'
+                           ELSE direction
+                       END AS effective_direction,
+                       title,
                        gross_amount_vnd, COALESCE(platform_fee_vnd, 0) AS platform_fee_vnd,
                        CASE
+                           WHEN category = 'CARE_BOOKING' AND payment_method = 'PAY_LATER_CAREGIVER' THEN COALESCE(platform_fee_vnd, 0)
                            WHEN category = 'CARE_BOOKING' THEN COALESCE(caregiver_net_vnd, 0)
                            ELSE net_amount_vnd
                        END AS effective_net_vnd,
@@ -514,7 +607,7 @@ public class CaregiverWalletServiceImpl implements CaregiverWalletService {
                     rs.getString("id"),
                     rs.getString("transaction_code"),
                     rs.getString("category"),
-                    rs.getString("direction"),
+                    rs.getString("effective_direction"),
                     rs.getString("title"),
                     rs.getLong("gross_amount_vnd"),
                     rs.getLong("platform_fee_vnd"),
@@ -532,7 +625,11 @@ public class CaregiverWalletServiceImpl implements CaregiverWalletService {
             if (!"COMPLETED".equals(tx.status())) continue;
             if ("CARE_BOOKING".equals(tx.category())) {
                 completedJobs++;
-                totalEarned += tx.netAmountVnd();
+                if ("PAY_LATER_CAREGIVER".equals(tx.paymentMethod())) {
+                    totalEarned += Math.max(0L, tx.grossAmountVnd() - tx.platformFeeVnd());
+                } else {
+                    totalEarned += tx.netAmountVnd();
+                }
             } else if ("CAREGIVER_WITHDRAW".equals(tx.category())) {
                 totalWithdrawn += tx.netAmountVnd();
             }

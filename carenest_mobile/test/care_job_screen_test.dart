@@ -106,4 +106,68 @@ void main() {
     });
     expect(find.textContaining('Đã gửi báo cáo'), findsOneWidget);
   });
+
+  testWidgets('pay-later completed job confirms full payment and calls confirm-payment', (
+    tester,
+  ) async {
+    final client = _PayLaterCareClient();
+    addTearDown(client.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CareJobScreen(client: client, id: 'booking-pay-later'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('50.000 ₫'), findsOneWidget);
+    expect(find.text('-5.000 ₫'), findsOneWidget);
+    expect(find.text('+45.000 ₫'), findsOneWidget);
+    final btn = find.text('Xác nhận đã nhận đủ thanh toán');
+    expect(btn, findsOneWidget);
+
+    await tester.ensureVisible(btn);
+    await tester.pumpAndSettle();
+    await tester.tap(btn);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Xác nhận nhận đủ'), findsOneWidget);
+    await tester.tap(find.text('Xác nhận nhận đủ'));
+    await tester.pumpAndSettle();
+
+    expect(client.confirmedPayment, isTrue);
+    expect(find.textContaining('Đã trừ 5.000 ₫ hoa hồng'), findsOneWidget);
+  });
+}
+
+class _PayLaterCareClient extends ApiClient {
+  bool confirmedPayment = false;
+
+  @override
+  Future<Map<String, dynamic>> get(String path) async => {
+    'id': 'booking-pay-later',
+    'elderName': 'Ông Bình',
+    'caregiverName': 'An',
+    'status': 'COMPLETED',
+    'paymentMethod': 'PAY_LATER',
+    'startsAt': '2030-01-01T08:00:00',
+    'endsAt': '2030-01-01T09:00:00',
+    'serverTime': '2030-01-01T09:10:00',
+    'checkedInAt': '2030-01-01T08:00:00',
+    'checkedOutAt': '2030-01-01T09:05:00',
+    'progress': 'Đã chăm sóc xong',
+    'bookedPriceVnd': 50000,
+    'platformFeeVnd': 5000,
+    'caregiverPayoutVnd': 45000,
+    'payoutSettledAt': confirmedPayment ? '2030-01-01T09:11:00' : null,
+  };
+
+  @override
+  Future<Map<String, dynamic>> put(
+    String path, {
+    Map<String, dynamic>? body,
+  }) async {
+    expect(path, '/caregiver-work-settings/me/jobs/booking-pay-later/care/confirm-payment');
+    confirmedPayment = true;
+    return get(path);
+  }
 }

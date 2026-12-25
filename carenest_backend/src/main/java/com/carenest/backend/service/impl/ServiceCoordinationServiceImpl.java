@@ -5,6 +5,7 @@ import com.carenest.backend.entity.Caregiver;
 import com.carenest.backend.entity.CatalogService;
 import com.carenest.backend.entity.ServiceRequest;
 import com.carenest.backend.enums.AccountStatus;
+import com.carenest.backend.enums.BookingPaymentMethod;
 import com.carenest.backend.enums.CaregiverDesiredJob;
 import com.carenest.backend.enums.CaregiverSpecialtyGroup;
 import com.carenest.backend.enums.RecruitmentStatus;
@@ -162,7 +163,7 @@ public class ServiceCoordinationServiceImpl implements ServiceCoordinationServic
         if (request.getStatus() != ServiceRequestStatus.FAMILY_APPROVED || request.getCaregiver() != null) {
             return "Yêu cầu chưa sẵn sàng hoặc đã được phân công.";
         }
-        if (request.getPaidAt() == null) {
+        if (request.getPaidAt() == null && request.getPaymentMethod() != BookingPaymentMethod.PAY_LATER) {
             return "Chưa có xác nhận thanh toán.";
         }
         if (request.getCatalogService() == null || request.getBookedPriceVnd() == null

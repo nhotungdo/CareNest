@@ -299,6 +299,33 @@ class _CareJobScreenState extends State<CareJobScreen> {
     );
   }
 
+  Future<void> _confirmPayLaterPayment(Map<String, dynamic> job) async {
+    if (_busy) return;
+    final String grossText = formatCaregiverVnd(job['bookedPriceVnd']);
+    final String feeText = formatCaregiverVnd(job['platformFeeVnd']);
+    final bool? accepted = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Xác nhận đã nhận đủ thanh toán'),
+        content: Text(
+          'Bạn xác nhận đã nhận đủ $grossText từ khách hàng?\n\nHệ thống sẽ tự động trừ $feeText hoa hồng (10%) trong Ví Caregiver của bạn.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Chưa nhận đủ'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Xác nhận nhận đủ'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || accepted != true) return;
+    await _run(() => widget.client.put('$_path/confirm-payment'));
+  }
+
   String _date(Object? value) =>
       value?.toString().replaceFirst('T', ' ').split('.').first ?? '—';
 
@@ -403,13 +430,65 @@ class _CareJobScreenState extends State<CareJobScreen> {
                       'Check-in thực tế',
                       _date(job['checkedInAt']),
                     ),
-                  if (job['caregiverPayoutVnd'] != null)
+                  if (job['paymentMethod'] == 'PAY_LATER') ...[
+                    _detail(
+                      Icons.payments_outlined,
+                      'Hình thức thanh toán',
+                      'Thanh toán sau · Khách trả cho Caregiver',
+                    ),
+                    if (job['bookedPriceVnd'] != null)
+                      _detail(
+                        Icons.attach_money_rounded,
+                        'Thu trực tiếp từ khách',
+                        formatCaregiverVnd(job['bookedPriceVnd']),
+                      ),
+                    if (job['platformFeeVnd'] != null)
+                      _detail(
+                        Icons.percent_rounded,
+                        'Hoa hồng trừ ví (10%)',
+                        '-${formatCaregiverVnd(job['platformFeeVnd'])}',
+                      ),
+                    if (job['caregiverPayoutVnd'] != null)
+                      _detail(
+                        Icons.account_balance_wallet_outlined,
+                        'Thực nhận của bạn',
+                        '+${formatCaregiverVnd(job['caregiverPayoutVnd'])}',
+                      ),
+                  ] else if (job['caregiverPayoutVnd'] != null)
                     _detail(
                       Icons.payments_outlined,
                       'Tiền dịch vụ',
                       '+${formatCaregiverVnd(job['caregiverPayoutVnd'])}',
                     ),
-                  if (job['status'] == 'COMPLETED' && job['payoutSettledAt'] != null)
+                  if (job['status'] == 'COMPLETED' &&
+                      job['paymentMethod'] == 'PAY_LATER' &&
+                      job['payoutSettledAt'] == null)
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEF3C7),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: 10,
+                        children: [
+                          Text(
+                            'Khách hàng thanh toán trực tiếp ${formatCaregiverVnd(job['bookedPriceVnd'])}. Sau khi nhận đủ tiền, hãy bấm xác nhận bên dưới để hệ thống trừ ${formatCaregiverVnd(job['platformFeeVnd'])} hoa hồng trong Ví Caregiver.',
+                            style: const TextStyle(
+                              color: Color(0xFF92400E),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          FilledButton.icon(
+                            onPressed: _busy ? null : () => _confirmPayLaterPayment(job),
+                            icon: const Icon(Icons.check_circle_outline_rounded),
+                            label: const Text('Xác nhận đã nhận đủ thanh toán'),
+                          ),
+                        ],
+                      ),
+                    )
+                  else if (job['status'] == 'COMPLETED' && job['payoutSettledAt'] != null)
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
@@ -417,7 +496,9 @@ class _CareJobScreenState extends State<CareJobScreen> {
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text(
-                        'Đã hoàn thành đơn · Đã cộng +${formatCaregiverVnd(job['caregiverPayoutVnd'])} vào Ví Caregiver.',
+                        job['paymentMethod'] == 'PAY_LATER'
+                            ? 'Đã xác nhận nhận đủ ${formatCaregiverVnd(job['bookedPriceVnd'])} · Đã trừ ${formatCaregiverVnd(job['platformFeeVnd'])} hoa hồng từ Ví Caregiver.'
+                            : 'Đã hoàn thành đơn · Đã cộng +${formatCaregiverVnd(job['caregiverPayoutVnd'])} vào Ví Caregiver.',
                         style: const TextStyle(
                           color: Color(0xFF166534),
                           fontWeight: FontWeight.w700,

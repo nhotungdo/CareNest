@@ -1,5 +1,6 @@
 package com.carenest.backend.service;
 
+import com.carenest.backend.enums.BookingPaymentMethod;
 import com.carenest.backend.enums.ServiceRequestStatus;
 import com.carenest.backend.security.CustomUserDetails;
 import com.fasterxml.jackson.annotation.JsonAlias;
@@ -25,13 +26,25 @@ public interface CareJobService {
             LocalDateTime startsAt, LocalDateTime endsAt, LocalDateTime serverTime,
             LocalDateTime checkedInAt, String checkInCategory, String progress,
             LocalDateTime checkedOutAt, String checkOutCategory, JsonNode careReport,
-            Long bookedPriceVnd, Long platformFeeVnd, Long caregiverPayoutVnd, LocalDateTime payoutSettledAt) {
+            Long bookedPriceVnd, Long platformFeeVnd, Long caregiverPayoutVnd, LocalDateTime payoutSettledAt,
+            BookingPaymentMethod paymentMethod, LocalDateTime paidAt) {
         public Job(String id, String elderName, String caregiverName, ServiceRequestStatus status,
                 LocalDateTime startsAt, LocalDateTime endsAt, LocalDateTime serverTime,
                 LocalDateTime checkedInAt, String checkInCategory, String progress,
                 LocalDateTime checkedOutAt, String checkOutCategory, JsonNode careReport) {
             this(id, elderName, caregiverName, status, startsAt, endsAt, serverTime, checkedInAt, checkInCategory,
-                    progress, checkedOutAt, checkOutCategory, careReport, null, null, null, null);
+                    progress, checkedOutAt, checkOutCategory, careReport, null, null, null, null,
+                    BookingPaymentMethod.PAY_NOW, null);
+        }
+
+        public Job(String id, String elderName, String caregiverName, ServiceRequestStatus status,
+                LocalDateTime startsAt, LocalDateTime endsAt, LocalDateTime serverTime,
+                LocalDateTime checkedInAt, String checkInCategory, String progress,
+                LocalDateTime checkedOutAt, String checkOutCategory, JsonNode careReport,
+                Long bookedPriceVnd, Long platformFeeVnd, Long caregiverPayoutVnd, LocalDateTime payoutSettledAt) {
+            this(id, elderName, caregiverName, status, startsAt, endsAt, serverTime, checkedInAt, checkInCategory,
+                    progress, checkedOutAt, checkOutCategory, careReport, bookedPriceVnd, platformFeeVnd,
+                    caregiverPayoutVnd, payoutSettledAt, BookingPaymentMethod.PAY_NOW, null);
         }
     }
 
@@ -39,4 +52,5 @@ public interface CareJobService {
     Job checkIn(CustomUserDetails actor, String id, CheckIn input);
     Job progress(CustomUserDetails actor, String id, Progress input);
     Job checkout(CustomUserDetails actor, String id, Checkout input);
+    Job confirmPayment(CustomUserDetails actor, String id);
 }

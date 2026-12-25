@@ -294,7 +294,19 @@ public class PackagePolicyAndRevenueServiceImpl implements PackagePolicyAndReven
 
         result.sort(Comparator.comparing(FinancialTransactionView::createdAt,
                 Comparator.nullsLast(Comparator.reverseOrder())));
-        return result;
+        return result.stream()
+                .map(tx -> "PAY_LATER_CAREGIVER".equals(tx.paymentMethod()) && "CARE_BOOKING".equals(tx.category())
+                        ? new FinancialTransactionView(
+                                tx.id(), tx.transactionCode(), tx.source(), tx.familyMemberId(),
+                                tx.elderId(), tx.elderName(), tx.category(), tx.direction(), tx.packageCode(),
+                                tx.title().replace("Trừ hoa hồng (Thanh toán sau): ", "Thanh toán trực tiếp Caregiver: "),
+                                tx.grossAmountVnd(), tx.depreciationAmountVnd(), tx.damageDeductionVnd(),
+                                tx.accessoryDeductionVnd(), tx.upgradeFundVnd(), tx.grossAmountVnd(),
+                                tx.monthsUsed(), tx.conditionGrade(), tx.missingAccessories(), tx.status(),
+                                tx.paymentMethod(), tx.note(), tx.createdAt(), tx.caregiverId(),
+                                tx.caregiverName(), tx.serviceRequestId(), tx.platformFeeVnd(), tx.caregiverNetVnd())
+                        : tx)
+                .toList();
     }
 
     @Override

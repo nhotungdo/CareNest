@@ -8,6 +8,7 @@ import com.carenest.backend.entity.BookingPaymentAttempt;
 import com.carenest.backend.entity.CatalogService;
 import com.carenest.backend.entity.Elder;
 import com.carenest.backend.entity.ServiceRequest;
+import com.carenest.backend.enums.BookingPaymentMethod;
 import com.carenest.backend.enums.Gender;
 import com.carenest.backend.enums.ServiceRequestStatus;
 import com.carenest.backend.enums.UserRole;
@@ -90,6 +91,9 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
             case FAMILY_MEMBER -> pendingFirst
                     ? repository.findForGuardianReview(actor.id(), now(), pageRequest)
                     : repository.findByGuardianRequestAndElder(actor.id(), now(), pageRequest);
+            case ELDER -> pendingFirst
+                    ? repository.findForElderReview(actor.id(), now(), pageRequest)
+                    : repository.findByElderRequest(actor.id(), now(), pageRequest);
             case MANAGER -> repository.findByManager_IdAndElder_ManagedByManager_Id(
                     actor.id(), actor.id(), pageRequest);
             case CAREGIVER -> repository.findByCaregiver_IdAndStatusIn(actor.id(),
@@ -101,8 +105,10 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
 
     @Override
     public Draft detail(CustomUserDetails actor, String id) {
-        requireRole(actor, UserRole.FAMILY_MEMBER);
-        var request = repository.findByIdAndFamilyMember_IdAndElder_FamilyMember_Id(id, actor.id(), actor.id())
+        var role = requireCustomer(actor);
+        var request = (role == UserRole.ELDER
+                ? repository.findByIdAndElder_Id(id, actor.id())
+                : repository.findByIdAndFamilyMember_IdAndElder_FamilyMember_Id(id, actor.id(), actor.id()))
                 .orElseThrow(ResourceNotFoundException::new);
         requireAvailableDraft(request, now());
         return draft(request);
@@ -112,12 +118,16 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
     @Transactional
     public Draft decide(CustomUserDetails actor, String id, long version, Decision decision, String reason,
             LocalDateTime startsAt) {
-        requireRole(actor, UserRole.FAMILY_MEMBER);
-        var request = repository.findFamilyDraftForUpdate(id, actor.id())
+        var role = requireCustomer(actor);
+        var request = (role == UserRole.ELDER
+                ? repository.findElderRequestForUpdate(id, actor.id())
+                : repository.findFamilyDraftForUpdate(id, actor.id()))
                 .orElseThrow(ResourceNotFoundException::new);
-        var currentFamily = request.getElder().getFamilyMember();
-        if (currentFamily == null || !actor.id().equals(currentFamily.getId())) {
-            throw new ResourceNotFoundException();
+        if (role == UserRole.FAMILY_MEMBER) {
+            var currentFamily = request.getElder().getFamilyMember();
+            if (currentFamily == null || !actor.id().equals(currentFamily.getId())) {
+                throw new ResourceNotFoundException();
+            }
         }
         var target = decision == Decision.APPROVE
                 ? ServiceRequestStatus.FAMILY_APPROVED : ServiceRequestStatus.FAMILY_REJECTED;
@@ -206,7 +216,7 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
         }
         // If elder dismisses an older BOOKING_PAID banner after caregiver already accepted,
         // keep watchRejectionSeenAt unset so CAREGIVER_ASSIGNED is still announced on watch.
-        if ("BOOKING_PAID".equalsIgnoreCase(noticeType)
+        if (("BOOKING_PAID".equalsIgnoreCase(noticeType) || "BOOKING_PAY_LATER".equalsIgnoreCase(noticeType))
                 && request.getStatus() == ServiceRequestStatus.ASSIGNED) {
             return;
         }
@@ -271,7 +281,8 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
     private static boolean isWatchBookingProgressNotice(ServiceRequest request) {
         return request.getStatus() == ServiceRequestStatus.ASSIGNED
                 || (request.getStatus() == ServiceRequestStatus.FAMILY_APPROVED
-                        && request.getPaidAt() != null
+                        && (request.getPaidAt() != null
+                                || request.getPaymentMethod() == BookingPaymentMethod.PAY_LATER)
                         && request.getMatchingState() != ServiceRequest.MatchingState.MATCHING_FAILED);
     }
 
@@ -308,6 +319,23 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
                     reason,
                     "CAREGIVER_ASSIGNED",
                     "Trợ lý AI báo đã có người nhận ca",
+                    voicePrompt,
+                    audioBase64);
+        }
+
+        if (request.getPaymentMethod() == BookingPaymentMethod.PAY_LATER && request.getPaidAt() == null) {
+            String reason = "Lịch dịch vụ " + serviceName + " lúc " + timeText
+                    + " (thanh toán sau cho người chăm sóc). Hệ thống đang tìm người chăm sóc gần nhất.";
+            String voicePrompt = "Dạ " + honorific + " ơi, lịch dịch vụ " + serviceName
+                    + " lúc " + timeText + " với hình thức thanh toán sau cho người chăm sóc, "
+                    + pronoun + " đang gửi yêu cầu tới người chăm sóc gần nhất cho " + honorific + " ạ.";
+            String audioBase64 = synthesizeVoice(setting, voicePrompt);
+            return new RejectionNotice(
+                    request.getId(),
+                    serviceName,
+                    reason,
+                    "BOOKING_PAY_LATER",
+                    "Đang tìm người chăm sóc",
                     voicePrompt,
                     audioBase64);
         }
@@ -413,11 +441,19 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
         }
     }
 
+    private UserRole requireCustomer(CustomUserDetails actor) {
+        if (actor == null || (actor.role() != UserRole.FAMILY_MEMBER && actor.role() != UserRole.ELDER)) {
+            throw new ForbiddenException();
+        }
+        return actor.role();
+    }
+
     private Draft draft(ServiceRequest r) {
         var service = requestService(r);
         return new Draft(r.getId(), r.getElder().getFullName(), r.getServiceName(), r.getRequestedTime(),
                 r.getStatus(), r.getDraftVersion(), r.getFamilyRejectionReason(), r.getFamilyDecidedAt(),
-                price(r, service), duration(r, service));
+                price(r, service), duration(r, service),
+                r.getPaymentMethod() != null ? r.getPaymentMethod() : BookingPaymentMethod.PAY_NOW);
     }
 
     private LocalDateTime now() {
@@ -452,6 +488,7 @@ public class ServiceRequestServiceImpl implements ServiceRequestService {
                 entity.getCaregiver() != null ? entity.getCaregiver().getFullName() : null,
                 entity.getFamilyMember() != null ? entity.getFamilyMember().getFullName() : null,
                 price(entity, service), duration(entity, service),
-                entity.getElder() != null ? entity.getElder().getId() : null);
+                entity.getElder() != null ? entity.getElder().getId() : null,
+                entity.getPaymentMethod() != null ? entity.getPaymentMethod() : BookingPaymentMethod.PAY_NOW);
     }
 }

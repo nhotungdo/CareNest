@@ -6,6 +6,8 @@ import 'package:carenest_mobile/core/constants/app_colors.dart';
 import 'package:carenest_mobile/core/network/api_client.dart';
 import 'package:carenest_mobile/core/network/carenest_session.dart';
 import 'package:carenest_mobile/core/routes/app_routes.dart';
+import 'package:carenest_mobile/features/booking/care_booking_screen.dart';
+import 'package:carenest_mobile/features/booking/draft_requests_screen.dart';
 import 'package:carenest_mobile/features/elder/elder_form_screen.dart';
 import 'package:carenest_mobile/features/elder/elder_profile_model.dart';
 import 'package:carenest_mobile/features/feedback/feedback_screen.dart';
@@ -385,31 +387,79 @@ class _SoloElderDashboardTab extends StatelessWidget {
                                       ),
                                     ),
                                     SizedBox(height: 3),
-                                    Text(
-                                      'Gia đình xác nhận và thanh toán',
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColors.primary,
+                                      Text(
+                                        'Người cao tuổi & Gia đình đều có thể thanh toán',
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.primary,
+                                        ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          const Text(
-                            'Bác có thể nói nhu cầu chăm sóc qua đồng hồ. Khi hồ sơ có người thân liên kết, người thân sẽ xem và duyệt yêu cầu.',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              color: AppColors.textSecondary,
-                              height: 1.4,
+                              ],
                             ),
-                          ),
-                        ],
+                            const SizedBox(height: 10),
+                            const Text(
+                              'Bác có thể nói nhu cầu chăm sóc qua đồng hồ hoặc mở yêu cầu ngay trên điện thoại để tự xác nhận và thanh toán.',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                color: AppColors.textSecondary,
+                                height: 1.4,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: FilledButton.icon(
+                                    onPressed: () {
+                                      Navigator.of(context).push(
+                                        MaterialPageRoute<void>(
+                                          builder: (_) => DraftRequestsScreen(
+                                            initialElderId: profile?.id,
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                    icon: const Icon(
+                                      Icons.payments_outlined,
+                                      size: 18,
+                                    ),
+                                    label: const Text(
+                                      'Thanh toán',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    onPressed: () {
+                                      Navigator.of(context).push(
+                                        MaterialPageRoute<void>(
+                                          builder: (_) => CareBookingScreen(
+                                            initialElderId: profile?.id,
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                    icon: const Icon(
+                                      Icons.add_circle_outline_rounded,
+                                      size: 18,
+                                    ),
+                                    label: const Text(
+                                      'Đặt dịch vụ',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
                     const SizedBox(height: 16),
 
                     // 6. Hỗ trợ Khẩn cấp 1 chạm

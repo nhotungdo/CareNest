@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
@@ -76,6 +77,8 @@ class ApiClient {
   Future<String?>? _discoveryInFlight;
 
   final ApiTransport _transport;
+  final String paymentDeviceId =
+      'dev-${DateTime.now().microsecondsSinceEpoch}-${Random().nextInt(1 << 20)}';
   String? _authToken;
   String? _currentPhone;
   String? currentAccountType;
@@ -434,6 +437,7 @@ class ApiClient {
       'Accept': binary
           ? 'application/octet-stream, application/json'
           : 'application/json',
+      'X-Payment-Device-Id': paymentDeviceId,
     };
 
     if (includeAuth) {

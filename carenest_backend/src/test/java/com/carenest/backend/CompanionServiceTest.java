@@ -145,7 +145,7 @@ class CompanionServiceTest {
         "Chiều mai lúc 3 giờ nhờ người qua trò chuyện với ông 1 tiếng, COMPANIONSHIP, Đồng hành và trò chuyện",
         "Sáng mai lúc 7 giờ rưỡi nhờ người đi dạo cùng bà 2 tiếng, TRAVEL_COMPANION, Đồng hành đi dạo và đi chơi"
     })
-    void voiceBookingCreatesFamilyDraft(String utterance, String code, String serviceName) {
+    void voiceBookingAsksPaymentChoiceThenCreatesFamilyDraft(String utterance, String code, String serviceName) {
         var elder = new Elder();
         elder.setId(ELDER_ID);
         var family = new FamilyMember();
@@ -153,6 +153,7 @@ class CompanionServiceTest {
         var catalogService = new CatalogService();
         catalogService.setName(serviceName);
         catalogService.setPriceVnd(80000);
+        List<AiConversationTurn> turnHistory = new ArrayList<>();
 
         when(sessions.findById(SESSION_ID)).thenReturn(Optional.of(activeSession()));
         when(settings.findByElderId(ELDER_ID)).thenReturn(Optional.of(defaultSetting()));
@@ -161,11 +162,23 @@ class CompanionServiceTest {
         when(elders.findById(ELDER_ID)).thenReturn(Optional.of(elder));
         when(catalogServices.resolveRequestService(any())).thenCallRealMethod();
         when(catalogServices.findByCodeAndActiveTrue(code)).thenReturn(Optional.of(catalogService));
+        when(turns.findBySessionIdOrderByTurnIndexAsc(SESSION_ID)).thenAnswer(inv -> List.copyOf(turnHistory));
+        when(turns.save(any())).thenAnswer(inv -> {
+            AiConversationTurn t = inv.getArgument(0);
+            turnHistory.add(t);
+            return t;
+        });
 
-        service.processVoiceTurn(familyActor(), SESSION_ID, new byte[0], utterance, false);
+        var askPayment = service.processVoiceTurn(familyActor(), SESSION_ID, new byte[0], utterance, false);
+        assertThat(askPayment.replyText()).contains("thanh toán ngay hay thanh toán sau");
+        assertThat(askPayment.action()).isEqualTo("ask_payment_method");
+        verify(serviceRequests, never()).save(any());
 
+        var finalized = service.processVoiceTurn(familyActor(), SESSION_ID, new byte[0], "Thanh toán ngay", false);
+        assertThat(finalized.replyText()).contains("thanh toán ngay trên điện thoại");
         verify(serviceRequests).save(argThat(draft ->
                 draft.getStatus() == ServiceRequestStatus.DRAFT_WAITING_FAMILY
+                        && draft.getPaymentMethod() == com.carenest.backend.enums.BookingPaymentMethod.PAY_NOW
                         && draft.getFamilyMember() == family
                         && draft.getCatalogService() == catalogService
                         && serviceName.equals(draft.getServiceName())));
@@ -285,13 +298,24 @@ class CompanionServiceTest {
         assertThat(savedDrafts).isEmpty();
         verify(serviceRequests, never()).save(any());
 
-        // Turn 2: elder answers hours + workload -> AI creates draft and states only the booked duration price (no 1-hour quote repeat)
+        // Turn 2: elder answers hours + workload -> AI quotes finalized schedule & price and asks pay now vs pay later
         var secondTurn = service.processVoiceTurn(
                 familyActor(), SESSION_ID, new byte[0], "Làm 2 tiếng, dọn phòng khách và bếp", false);
         assertThat(secondTurn.replyText())
-                .contains("đã lên lịch")
+                .contains("đã chốt lịch")
                 .contains("đặt 2 tiếng giá là 200.000 đồng")
                 .doesNotContain("1 tiếng")
+                .contains("muốn thanh toán ngay hay thanh toán sau");
+        assertThat(secondTurn.action()).isEqualTo("ask_payment_method");
+        assertThat(savedDrafts).isEmpty();
+
+        // Turn 2b: elder chooses "Thanh toán ngay" -> creates draft for phone payment
+        var payNowTurn = service.processVoiceTurn(
+                familyActor(), SESSION_ID, new byte[0], "Thanh toán ngay", false);
+        assertThat(payNowTurn.replyText())
+                .contains("đã lên lịch")
+                .contains("đặt 2 tiếng giá là 200.000 đồng")
+                .contains("thanh toán ngay trên điện thoại")
                 .contains("Đã lên lịch thành công, bố hãy chờ bên con báo lại khi có người nhận lịch ạ.")
                 .doesNotContain("nháp")
                 .doesNotContain("chờ gia đình duyệt");
@@ -300,6 +324,7 @@ class CompanionServiceTest {
         assertThat(draft.getBookedPriceVnd()).isEqualTo(200_000L);
         assertThat(draft.getScheduledEnd()).isEqualTo(draft.getRequestedTime().plusMinutes(120));
         assertThat(draft.getElderVoiceTranscript()).contains("phòng khách, bếp");
+        assertThat(draft.getPaymentMethod()).isEqualTo(com.carenest.backend.enums.BookingPaymentMethod.PAY_NOW);
 
         // Turn 3: elder revises to 3 hours -> states only "đặt 3 tiếng giá là 300.000 đồng"
         var thirdTurn = service.processVoiceTurn(
@@ -364,13 +389,24 @@ class CompanionServiceTest {
                 .doesNotContain("Đã lên lịch thành công");
         assertThat(savedDrafts).isEmpty();
 
-        // Turn 2: elder confirms 3 hours -> AI creates the draft
-        var res = service.processVoiceTurn(
+        // Turn 2: elder confirms 3 hours -> AI quotes and asks payment choice
+        var askPayment = service.processVoiceTurn(
                 familyActor(), SESSION_ID, new byte[0], "Đặt 3 tiếng nhé", false);
+        assertThat(askPayment.replyText())
+                .contains("đã chốt lịch")
+                .contains("3 tiếng")
+                .contains("300.000")
+                .contains("thanh toán ngay hay thanh toán sau");
+        assertThat(savedDrafts).isEmpty();
+
+        // Turn 3: elder chooses "Thanh toán sau" -> creates PAY_LATER request
+        var res = service.processVoiceTurn(
+                familyActor(), SESSION_ID, new byte[0], "Thanh toán sau", false);
         assertThat(res.replyText())
                 .contains("đã lên lịch")
                 .contains("3 tiếng")
                 .contains("300.000")
+                .contains("thanh toán sau trực tiếp cho người chăm sóc")
                 .contains("Đã lên lịch thành công, bố hãy chờ bên con báo lại khi có người nhận lịch ạ.")
                 .doesNotContain("nháp")
                 .doesNotContain("chờ gia đình duyệt");
@@ -378,6 +414,8 @@ class CompanionServiceTest {
         assertThat(savedDrafts.getFirst().getRequestedTime()).isEqualTo(tomorrow9Am);
         assertThat(savedDrafts.getFirst().getScheduledEnd()).isEqualTo(tomorrow9Am.plusMinutes(180));
         assertThat(savedDrafts.getFirst().getBookedPriceVnd()).isEqualTo(300_000L);
+        assertThat(savedDrafts.getFirst().getPaymentMethod())
+                .isEqualTo(com.carenest.backend.enums.BookingPaymentMethod.PAY_LATER);
     }
 
     @Test
@@ -427,16 +465,25 @@ class CompanionServiceTest {
                 .doesNotContain("Đã lên lịch thành công");
         assertThat(savedDrafts).isEmpty();
 
-        // Turn 2: elder answers "3 giờ, làm 2 tiếng" -> inherits "chiều mai" => 15:00 tomorrow, 120 mins
+        // Turn 2: elder answers "3 giờ, làm 2 tiếng" -> inherits "chiều mai" => 15:00 tomorrow, 120 mins, asks payment mode
         var secondTurn = service.processVoiceTurn(
                 familyActor(), SESSION_ID, new byte[0], "3 giờ, làm 2 tiếng", false);
+        assertThat(secondTurn.replyText()).contains("thanh toán ngay hay thanh toán sau");
+        assertThat(savedDrafts).isEmpty();
+
+        // Turn 3: elder answers "Trả sau"
+        var thirdTurn = service.processVoiceTurn(
+                familyActor(), SESSION_ID, new byte[0], "Trả sau", false);
         LocalDateTime tomorrow3Pm = LocalDateTime.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"))
                 .toLocalDate().plusDays(1).atTime(15, 0);
-        assertThat(secondTurn.replyText())
-                .contains("Đã lên lịch thành công");
+        assertThat(thirdTurn.replyText())
+                .contains("Đã lên lịch thành công")
+                .contains("thanh toán sau trực tiếp cho người chăm sóc");
         assertThat(savedDrafts).hasSize(1);
         assertThat(savedDrafts.getFirst().getRequestedTime()).isEqualTo(tomorrow3Pm);
         assertThat(savedDrafts.getFirst().getScheduledEnd()).isEqualTo(tomorrow3Pm.plusMinutes(120));
+        assertThat(savedDrafts.getFirst().getPaymentMethod())
+                .isEqualTo(com.carenest.backend.enums.BookingPaymentMethod.PAY_LATER);
     }
 
     private static CustomUserDetails familyActor() {

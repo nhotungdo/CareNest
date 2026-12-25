@@ -1,5 +1,6 @@
 package com.carenest.backend.entity;
 
+import com.carenest.backend.enums.BookingPaymentMethod;
 import com.carenest.backend.enums.ServiceRequestStatus;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
@@ -75,6 +76,11 @@ public class ServiceRequest {
 
     @Column(name = "paid_at")
     private LocalDateTime paidAt;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "payment_method", nullable = false, length = 20)
+    private BookingPaymentMethod paymentMethod = BookingPaymentMethod.PAY_NOW;
 
     public enum MatchingState { NOT_STARTED, INVITING, RETRY_WAIT, NEEDS_MANAGER, CONFIRMED, MATCHING_FAILED }
 
@@ -170,7 +176,9 @@ public class ServiceRequest {
                 && scheduledEnd != null && !scheduledEnd.isAfter(time)) {
             return ServiceRequestStatus.NOT_PERFORMED.name();
         }
-        if (status == ServiceRequestStatus.FAMILY_APPROVED && paidAt != null && caregiver == null
+        if (status == ServiceRequestStatus.FAMILY_APPROVED
+                && (paidAt != null || paymentMethod == BookingPaymentMethod.PAY_LATER)
+                && caregiver == null
                 && !requestedTime.isAfter(time)) {
             return "MATCHING_FAILED";
         }

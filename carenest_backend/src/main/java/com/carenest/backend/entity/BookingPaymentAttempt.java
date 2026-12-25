@@ -1,5 +1,6 @@
 package com.carenest.backend.entity;
 
+import com.carenest.backend.enums.UserRole;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 import lombok.Getter;
@@ -35,4 +36,9 @@ public class BookingPaymentAttempt {
     private LocalDateTime expiresAt;
 
     private LocalDateTime resolvedAt;
+
+    private String payerActorId;
+    private UserRole payerRole;
+    private String payerName;
+    private String payerDeviceId;
 }

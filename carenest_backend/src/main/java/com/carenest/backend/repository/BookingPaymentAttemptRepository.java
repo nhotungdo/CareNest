@@ -2,6 +2,7 @@ package com.carenest.backend.repository;
 
 import com.carenest.backend.entity.BookingPaymentAttempt;
 import com.carenest.backend.entity.ServiceRequest;
+import com.carenest.backend.enums.UserRole;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -19,7 +20,11 @@ public class BookingPaymentAttemptRepository {
     private record AttemptMeta(
             BookingPaymentAttempt.Status attemptStatus,
             LocalDateTime expiresAt,
-            LocalDateTime resolvedAt) {}
+            LocalDateTime resolvedAt,
+            String payerActorId,
+            UserRole payerRole,
+            String payerName,
+            String payerDeviceId) {}
 
     private final JdbcTemplate jdbc;
     private final ServiceRequestRepository requests;
@@ -55,7 +60,9 @@ public class BookingPaymentAttemptRepository {
             default -> "PENDING";
         };
         String metaJson = JsonPayloadCodec.toJson(
-                new AttemptMeta(entity.getStatus(), entity.getExpiresAt(), entity.getResolvedAt()));
+                new AttemptMeta(entity.getStatus(), entity.getExpiresAt(), entity.getResolvedAt(),
+                        entity.getPayerActorId(), entity.getPayerRole(),
+                        entity.getPayerName(), entity.getPayerDeviceId()));
         String code = "BK-" + entity.getId().replace("-", "").substring(0, 12).toUpperCase();
 
         int updated = jdbc.update("""
@@ -106,6 +113,10 @@ public class BookingPaymentAttemptRepository {
                         a.setStatus(meta.attemptStatus());
                         a.setExpiresAt(meta.expiresAt() != null ? meta.expiresAt() : a.getCreatedAt().plusMinutes(15));
                         a.setResolvedAt(meta.resolvedAt());
+                        a.setPayerActorId(meta.payerActorId());
+                        a.setPayerRole(meta.payerRole());
+                        a.setPayerName(meta.payerName());
+                        a.setPayerDeviceId(meta.payerDeviceId());
                     } else {
                         a.setStatus("COMPLETED".equals(txStatus)
                                 ? BookingPaymentAttempt.Status.SUCCEEDED

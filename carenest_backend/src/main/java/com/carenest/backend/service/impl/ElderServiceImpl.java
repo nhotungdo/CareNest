@@ -164,6 +164,8 @@ public class ElderServiceImpl implements ElderService {
         var pageRequest = ApiPage.of(page, size);
         Page<Elder> elders = switch (actor.role()) {
             case FAMILY_MEMBER -> repository.findByGuardianId(actor.id(), pageRequest);
+            case ELDER -> new org.springframework.data.domain.PageImpl<>(
+                    repository.findById(actor.id()).map(List::of).orElseGet(List::of), pageRequest, 1);
             case STAFF -> repository.findAccessibleByStaff(actor.id(), OPEN_SHIFT_STATUSES, pageRequest);
             case MANAGER, ADMIN -> repository.findAll(pageRequest);
             default -> throw new ForbiddenException();
@@ -176,6 +178,11 @@ public class ElderServiceImpl implements ElderService {
         switch (actor.role()) {
             case FAMILY_MEMBER -> {
                 if (!repository.existsByIdAndGuardianId(id, actor.id())) {
+                    throw new ForbiddenException();
+                }
+            }
+            case ELDER -> {
+                if (!id.equals(actor.id())) {
                     throw new ForbiddenException();
                 }
             }

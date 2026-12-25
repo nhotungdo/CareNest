@@ -81,7 +81,14 @@ class _BookingClient extends ApiClient {
       expect(body?.containsKey('servicePoint'), isFalse);
       booking['confirmed'] = true;
       booking['priceVnd'] = 60000;
-      booking['payment'] = _payment('attempt-1', 'PENDING');
+      if (body?['paymentMethod'] == 'PAY_LATER') {
+        booking['paymentMethod'] = 'PAY_LATER';
+        booking['matchingState'] = 'INVITING';
+        booking.remove('payment');
+      } else {
+        booking['paymentMethod'] = 'PAY_NOW';
+        booking['payment'] = _payment('attempt-1', 'PENDING');
+      }
     } else {
       expect(path, endsWith('/attempt-1/demo-result'));
       expect(body?['outcome'], 'SUCCESS');
@@ -237,6 +244,7 @@ void main() {
     Future<void> press(String label) async {
       final button = find.text(label);
       await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
       await tester.tap(button);
       await tester.pumpAndSettle();
     }
@@ -340,5 +348,86 @@ void main() {
     expect(client.lastCreatedBody?['durationMinutes'], 120);
     expect(client.lastCreatedBody?['priceVnd'], 180000);
     expect(find.text('Tổng thanh toán · 180.000 ₫'), findsOneWidget);
+  });
+
+  testWidgets('hides pay-later selector on phone and shows read-only summary if confirmed on watch', (
+    tester,
+  ) async {
+    final client = _BookingClient();
+    addTearDown(client.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CareBookingScreen(requestId: 'request-1', client: client),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Hình thức thanh toán'), findsNothing);
+    expect(find.text('Thanh toán sau cho Caregiver'), findsNothing);
+
+    final payLaterClient = _BookingClient();
+    addTearDown(payLaterClient.close);
+    payLaterClient.booking['confirmed'] = true;
+    payLaterClient.booking['paymentMethod'] = 'PAY_LATER';
+    payLaterClient.booking['priceVnd'] = 50000;
+    payLaterClient.booking['matchingState'] = 'INVITING';
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CareBookingScreen(
+          key: const ValueKey<String>('pay-later-readonly'),
+          requestId: 'request-1',
+          client: payLaterClient,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('QR demo — không chuyển tiền'), findsNothing);
+    expect(find.text('Thanh toán sau cho người chăm sóc'), findsOneWidget);
+    expect(find.text('Đang tìm người chăm sóc.'), findsOneWidget);
+  });
+
+  testWidgets('shows payment lock warning when another device is paying and refreshes after completion', (
+    tester,
+  ) async {
+    final client = _BookingClient();
+    addTearDown(client.close);
+    client.booking['confirmed'] = true;
+    client.booking['priceVnd'] = 60000;
+    client.booking['paymentLocked'] = true;
+    client.booking['paymentLockedByOther'] = true;
+    client.booking['paymentLockedByName'] = 'Người nhà (Anh Minh)';
+    client.booking['paymentLockExpiresAt'] = '2030-01-01T08:15:00';
+    client.booking['payment'] = {
+      'id': 'attempt-1',
+      'status': 'PENDING',
+      'expiresAt': '2030-01-01T08:15:00',
+    };
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CareBookingScreen(requestId: 'request-1', client: client),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Đang có thiết bị khác thanh toán'), findsOneWidget);
+    expect(find.textContaining('Người nhà (Anh Minh)'), findsOneWidget);
+    expect(find.text('Xác nhận thanh toán'), findsNothing);
+    expect(find.text('QR demo — không chuyển tiền'), findsNothing);
+    expect(find.text('Thử lại thanh toán'), findsNothing);
+
+    // Other device completes payment -> refresh shows paid receipt
+    client.booking['paymentLocked'] = false;
+    client.booking['paymentLockedByOther'] = false;
+    client.booking['paidAt'] = '2029-12-31T08:00:00';
+    client.booking['matchingState'] = 'INVITING';
+
+    await tester.tap(find.text('Cập nhật trạng thái'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Biên nhận'), findsOneWidget);
+    expect(find.text('Đã thanh toán'), findsOneWidget);
   });
 }

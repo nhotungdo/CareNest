@@ -136,4 +136,40 @@ class CaregiverWalletAndRevenueTest {
         assertThat(afterFull.eligibleForJobs()).isFalse();
         verify(caregivers, org.mockito.Mockito.atLeast(4)).save(caregiver);
     }
+
+    @Test
+    void payLater50kJobDeducts5kCommissionFromCaregiverWalletAfterConfirmation() {
+        caregiver.setWalletBalanceVnd(100_000L);
+
+        ServiceRequest job = new ServiceRequest();
+        job.setId("req-pay-later-50k");
+        job.setServiceName("Chăm sóc tại nhà 1 giờ");
+        job.setBookedPriceVnd(50_000L);
+        job.setPaymentMethod(com.carenest.backend.enums.BookingPaymentMethod.PAY_LATER);
+
+        LocalDateTime settledAt = LocalDateTime.now();
+        long deductedFee = service.settlePayLaterPayment(caregiver, job, settledAt);
+
+        assertThat(deductedFee).isEqualTo(5_000L);
+        assertThat(caregiver.getWalletBalanceVnd()).isEqualTo(95_000L);
+        assertThat(job.getPlatformFeeVnd()).isEqualTo(5_000L);
+        assertThat(job.getCaregiverPayoutVnd()).isEqualTo(45_000L);
+        assertThat(job.getPaidAt()).isEqualTo(settledAt);
+        assertThat(job.getPayoutSettledAt()).isEqualTo(settledAt);
+
+        // Idempotent when called again
+        assertThat(service.settlePayLaterPayment(caregiver, job, settledAt.plusMinutes(1))).isZero();
+        assertThat(caregiver.getWalletBalanceVnd()).isEqualTo(95_000L);
+
+        // Rejects if wallet balance is lower than commission fee
+        caregiver.setWalletBalanceVnd(3_000L);
+        ServiceRequest anotherJob = new ServiceRequest();
+        anotherJob.setId("req-pay-later-low-bal");
+        anotherJob.setServiceName("Dọn dẹp");
+        anotherJob.setBookedPriceVnd(50_000L);
+        anotherJob.setPaymentMethod(com.carenest.backend.enums.BookingPaymentMethod.PAY_LATER);
+        assertThatThrownBy(() -> service.settlePayLaterPayment(caregiver, anotherJob, LocalDateTime.now()))
+                .isInstanceOf(ConflictException.class);
+        assertThat(caregiver.getWalletBalanceVnd()).isEqualTo(3_000L);
+    }
 }

@@ -262,6 +262,7 @@ class ApiSecurityTest {
                 "/caregiver-work-settings/me/jobs/{id}/care",
                 "/caregiver-work-settings/me/jobs/{id}/care/check-in",
                 "/caregiver-work-settings/me/jobs/{id}/care/check-out",
+                "/caregiver-work-settings/me/jobs/{id}/care/confirm-payment",
                 "/caregiver-work-settings/me/jobs/{id}/care/progress",
                 "/job-history",
                 "/service-requests/matching-notices",
@@ -294,6 +295,32 @@ class ApiSecurityTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.preferredWorkArea").value("Ward, City"));
         assertThat(caregiver.getRegistrationWorkAddress()).isEqualTo("20 Main Street, Ward, City");
+    }
+
+    @Test
+    void elderAndFamilyCanAccessBookingPaymentEndpointsWhileCaregiverIsBlocked() throws Exception {
+        activeFamily();
+        var elder = new Elder();
+        elder.setId(ELDER_ID);
+        elder.setPhone(PHONE);
+        elder.setAccountStatus(AccountStatus.ACTIVE);
+        when(elders.findByIdAndAccountStatus(ELDER_ID, AccountStatus.ACTIVE)).thenReturn(Optional.of(elder));
+        var caregiver = new Caregiver();
+        caregiver.setId(CAREGIVER_ID);
+        caregiver.setPhone(PHONE);
+        caregiver.setAccountStatus(AccountStatus.ACTIVE);
+        when(caregivers.findByIdAndAccountStatus(CAREGIVER_ID, AccountStatus.ACTIVE)).thenReturn(Optional.of(caregiver));
+        when(careBookingService.catalog(any())).thenReturn(List.of());
+
+        mvc.perform(get("/api/v1/service-requests/booking-catalog")
+                        .header("Authorization", bearer()))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/service-requests/booking-catalog")
+                        .header("Authorization", bearerFor(ELDER_ID, UserRole.ELDER)))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/service-requests/booking-catalog")
+                        .header("Authorization", bearerFor(CAREGIVER_ID, UserRole.CAREGIVER)))
+                .andExpect(status().isForbidden());
     }
 
     @Test

@@ -156,9 +156,17 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
                 .stream().filter(offer -> ready(offer.getRequest()))
                 .map(offer -> caregiverJob(offer.getId(), offer.getRequest(), State.PENDING, offer.getExpiresAt(), false))
                 .toList();
-        var scheduled = requests.findByCaregiver_IdAndStatusIn(actor.id(), List.of(ServiceRequestStatus.ASSIGNED, ServiceRequestStatus.IN_PROGRESS),
+        var scheduled = requests.findByCaregiver_IdAndStatusIn(actor.id(),
+                List.of(ServiceRequestStatus.ASSIGNED, ServiceRequestStatus.IN_PROGRESS,
+                        ServiceRequestStatus.COMPLETED),
                 Pageable.unpaged(org.springframework.data.domain.Sort.by("requestedTime", "id")))
-                .stream().filter(request -> request.getPaidAt() != null)
+                .stream()
+                .filter(request -> (request.getStatus() != ServiceRequestStatus.COMPLETED
+                        && (request.getPaidAt() != null
+                                || request.getPaymentMethod() == BookingPaymentMethod.PAY_LATER))
+                        || (request.getStatus() == ServiceRequestStatus.COMPLETED
+                                && request.getPaymentMethod() == BookingPaymentMethod.PAY_LATER
+                                && request.getPayoutSettledAt() == null))
                 .map(request -> caregiverJob(request.getId(), request, State.ACCEPTED, null, true))
                 .toList();
         return new CaregiverJobs(pending, scheduled);
@@ -224,7 +232,9 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
         return new CaregiverJob(id, request.getServiceName(), request.getRequestedTime(), request.getScheduledEnd(),
                 expires, state, price, disclose ? elder.getFullName() : null,
                 disclose ? (address == null || address.isBlank() ? elder.getHomeAddress() : address) : null,
-                disclose ? contact : null, fee, payout, pct);
+                disclose ? contact : null, fee, payout, pct,
+                request.getPaymentMethod() != null ? request.getPaymentMethod() : BookingPaymentMethod.PAY_NOW,
+                request.getPaidAt(), request.getPayoutSettledAt(), request.getStatus());
     }
 
     private void requireApprovedCaregiver(CustomUserDetails actor) {
@@ -251,8 +261,8 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
             fail(request, time);
         } else if (!time.isBefore(offer.getExpiresAt())) {
             process(request, time);
-        } else if (accept && ready(request) && !hasRequiredWalletBalance(caregiver)) {
-            long minWallet = requiredMinWalletVnd();
+        } else if (accept && ready(request) && !hasRequiredWalletBalance(caregiver, request)) {
+            long minWallet = Math.max(requiredMinWalletVnd(), requiredPayLaterCommission(request));
             throw new ConflictException(String.format(
                     "Ví ký quỹ của bạn đang dưới mức tối thiểu %,dđ. Vui lòng nạp thêm để nhận đơn.",
                     minWallet).replace(',', '.'));
@@ -365,6 +375,9 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
 
     private boolean nearBooking(ServiceRequest request) {
         var confirmedAt = request.getBookingConfirmedAt() != null ? request.getBookingConfirmedAt() : request.getPaidAt();
+        if (confirmedAt == null) {
+            confirmedAt = request.getCreatedAt() != null ? request.getCreatedAt() : now();
+        }
         return request.getRequestedTime().isBefore(confirmedAt.plusHours(12));
     }
 
@@ -485,7 +498,7 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
     private boolean eligible(Caregiver caregiver, ServiceRequest request) {
         return caregiver.getAccountStatus() == AccountStatus.ACTIVE
                 && caregiver.getRecruitmentStatus() == RecruitmentStatus.APPROVED
-                && hasRequiredWalletBalance(caregiver)
+                && hasRequiredWalletBalance(caregiver, request)
                 && schedule.available(caregiver.getId(), request.getRequestedTime(), request.getScheduledEnd());
     }
 
@@ -493,20 +506,35 @@ public class AutomaticAssignmentServiceImpl implements AutomaticAssignmentServic
         return walletService != null ? walletService.getPolicy().minWalletVnd() : 0L;
     }
 
-    private boolean hasRequiredWalletBalance(Caregiver caregiver) {
-        long minWallet = requiredMinWalletVnd();
-        if (minWallet <= 0) {
+    private long requiredPayLaterCommission(ServiceRequest request) {
+        if (request == null || request.getPaymentMethod() != BookingPaymentMethod.PAY_LATER
+                || request.getBookedPriceVnd() == null || request.getBookedPriceVnd() <= 0) {
+            return 0L;
+        }
+        if (request.getPlatformFeeVnd() != null) {
+            return Math.max(0L, request.getPlatformFeeVnd());
+        }
+        if (walletService != null) {
+            return walletService.calculateSplit(request.getBookedPriceVnd()).platformFeeVnd();
+        }
+        return Math.round(request.getBookedPriceVnd() * 0.10);
+    }
+
+    private boolean hasRequiredWalletBalance(Caregiver caregiver, ServiceRequest request) {
+        long minRequired = Math.max(requiredMinWalletVnd(), requiredPayLaterCommission(request));
+        if (minRequired <= 0) {
             return true;
         }
         long balance = caregiver.getWalletBalanceVnd() == null ? 0L : caregiver.getWalletBalanceVnd();
-        return balance >= minWallet;
+        return balance >= minRequired;
     }
 
     private boolean ready(ServiceRequest request) {
         return request.getStatus() == ServiceRequestStatus.FAMILY_APPROVED && request.getCaregiver() == null
                 && request.getManager() != null && request.getElder().getManagedByManager() != null
                 && request.getManager().getId().equals(request.getElder().getManagedByManager().getId())
-                && request.getPaidAt() != null && request.getCatalogService() != null
+                && (request.getPaidAt() != null || request.getPaymentMethod() == BookingPaymentMethod.PAY_LATER)
+                && request.getCatalogService() != null
                 && request.getBookedPriceVnd() != null && request.getBookedPriceVnd() >= 0
                 && request.getScheduledEnd() != null
                 && request.getScheduledEnd().isAfter(request.getRequestedTime());

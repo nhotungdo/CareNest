@@ -83,8 +83,10 @@ class CareBookingServiceTest {
                 history.stream().filter(attempt -> attempt.getId().equals(invocation.getArgument(0))).findFirst());
         when(payments.save(any(BookingPaymentAttempt.class))).thenAnswer(invocation -> {
             BookingPaymentAttempt attempt = invocation.getArgument(0);
-            attempt.setId("payment-" + history.size());
-            history.add(attempt);
+            if (attempt.getId() == null) {
+                attempt.setId("payment-" + history.size());
+                history.add(attempt);
+            }
             return attempt;
         });
     }
@@ -326,5 +328,105 @@ class CareBookingServiceTest {
         assertThat(booking.endsAt()).isEqualTo(start.plusMinutes(120));
         assertThat(booking.priceVnd()).isEqualTo(180_000L);
         assertThat(booking.payment().amountVnd()).isEqualTo(180_000L);
+    }
+
+    @Test
+    void confirmsPayLaterBookingWithoutPaymentAttemptAndStartsMatching() {
+        var input = new Confirmation("catalog", 0, 60000, 30, start, "Địa chỉ mẫu", point,
+                com.carenest.backend.enums.BookingPaymentMethod.PAY_LATER);
+        when(careLocations.read(CareLocationStore.BOOKING, "request", "Địa chỉ mẫu")).thenReturn(point);
+
+        var booking = service.confirm(actor, "request", input);
+        assertThat(booking.confirmed()).isTrue();
+        assertThat(booking.paymentMethod()).isEqualTo(com.carenest.backend.enums.BookingPaymentMethod.PAY_LATER);
+        assertThat(booking.payment()).isNull();
+        assertThat(booking.paidAt()).isNull();
+        assertThat(history).isEmpty();
+        verify(events).publishEvent(new com.carenest.backend.service.CareBookingService.ReadyForMatching("request"));
+    }
+
+    @Test
+    void elderAndFamilyShareBookingAndConcurrentPaymentLockBlocksSecondDevice() {
+        var elderActor = new CustomUserDetails("elder", "0901111111", UserRole.ELDER, true, false, null, "Bà Lan");
+        var familyActor = new CustomUserDetails("family", "0902222222", UserRole.FAMILY_MEMBER, true, false, null, "Anh Minh");
+        when(requests.findByIdAndElder_Id("request", "elder")).thenReturn(Optional.of(request));
+        when(requests.findByIdAndFamilyMember_IdAndElder_FamilyMember_Id("request", "family", "family"))
+                .thenReturn(Optional.of(request));
+        when(requests.findElderRequestForUpdate("request", "elder")).thenReturn(Optional.of(request));
+        when(careLocations.read(CareLocationStore.BOOKING, "request", "Địa chỉ mẫu")).thenReturn(point);
+
+        var input = new Confirmation("catalog", 0, 60000, 30, start, "Địa chỉ mẫu", point);
+
+        // Device 1 (Family) confirms and acquires PENDING payment lock
+        var familyLocked = service.confirm(familyActor, "request", input, "device-family");
+        assertThat(familyLocked.paymentLocked()).isTrue();
+        assertThat(familyLocked.paymentLockedByOther()).isFalse();
+        assertThat(familyLocked.paymentLockedByName()).contains("Người nhà");
+
+        // Device 2 (Elder) opens the same booking -> sees lock held by Family
+        var elderRead = service.read(elderActor, "request", "device-elder");
+        assertThat(elderRead.paymentLocked()).isTrue();
+        assertThat(elderRead.paymentLockedByOther()).isTrue();
+        assertThat(elderRead.paymentLockedByName()).contains("Người nhà");
+
+        // Device 2 (Elder) AND another phone logged into same Family account are blocked from paying
+        assertThatThrownBy(() -> service.confirm(elderActor, "request", input, "device-elder"))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("thiết bị khác");
+        assertThatThrownBy(() -> service.retry(elderActor, "request", "device-elder"))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("thiết bị khác");
+        assertThatThrownBy(() -> service.resolveDemo(
+                elderActor, "request", familyLocked.payment().id(), DemoOutcome.SUCCESS, "device-elder"))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("thiết bị khác");
+        assertThatThrownBy(() -> service.resolveDemo(
+                familyActor, "request", familyLocked.payment().id(), DemoOutcome.SUCCESS, "device-family-2"))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("thiết bị khác");
+
+        // Device 1 completes payment -> booking paid once; Device 2 cannot pay afterwards
+        var paid = service.resolveDemo(
+                familyActor, "request", familyLocked.payment().id(), DemoOutcome.SUCCESS, "device-family");
+        assertThat(paid.paidAt()).isNotNull();
+        assertThat(paid.paymentLocked()).isFalse();
+        assertThatThrownBy(() -> service.resolveDemo(
+                elderActor, "request", familyLocked.payment().id(), DemoOutcome.SUCCESS, "device-elder"))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("đã được thanh toán");
+        assertThatThrownBy(() -> service.retry(elderActor, "request", "device-elder"))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("đã được thanh toán");
+        verify(events, times(1)).publishEvent(new Paid("request"));
+    }
+
+    @Test
+    void elderCanTakeOverPaymentAfterFamilyCancelsAttempt() {
+        var elderActor = new CustomUserDetails("elder", "0901111111", UserRole.ELDER, true, false, null, "Bà Lan");
+        var familyActor = new CustomUserDetails("family", "0902222222", UserRole.FAMILY_MEMBER, true, false, null, "Anh Minh");
+        when(requests.findByIdAndElder_Id("request", "elder")).thenReturn(Optional.of(request));
+        when(requests.findByIdAndFamilyMember_IdAndElder_FamilyMember_Id("request", "family", "family"))
+                .thenReturn(Optional.of(request));
+        when(requests.findElderRequestForUpdate("request", "elder")).thenReturn(Optional.of(request));
+        when(careLocations.read(CareLocationStore.BOOKING, "request", "Địa chỉ mẫu")).thenReturn(point);
+
+        var input = new Confirmation("catalog", 0, 60000, 30, start, "Địa chỉ mẫu", point);
+        var attempt1 = service.confirm(familyActor, "request", input, "device-family");
+
+        // Family cancels/fails attempt -> releases lock
+        service.resolveDemo(familyActor, "request", attempt1.payment().id(), DemoOutcome.FAILURE, "device-family");
+        assertThat(service.read(elderActor, "request", "device-elder").paymentLockedByOther()).isFalse();
+
+        // Elder now starts a fresh attempt -> locks out Family phone
+        var attempt2 = service.retry(elderActor, "request", "device-elder");
+        assertThat(attempt2.paymentLocked()).isTrue();
+        assertThat(attempt2.paymentLockedByOther()).isFalse();
+        assertThat(attempt2.paymentLockedByName()).contains("Người cao tuổi");
+        assertThat(service.read(familyActor, "request", "device-family").paymentLockedByOther()).isTrue();
+
+        var paidByElder = service.resolveDemo(
+                elderActor, "request", attempt2.payment().id(), DemoOutcome.SUCCESS, "device-elder");
+        assertThat(paidByElder.paidAt()).isNotNull();
+        verify(events, times(1)).publishEvent(new Paid("request"));
     }
 }

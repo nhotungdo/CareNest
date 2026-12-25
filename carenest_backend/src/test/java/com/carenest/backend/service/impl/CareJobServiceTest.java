@@ -149,6 +149,30 @@ class CareJobServiceTest {
         assertThat(booking.getStatus()).isEqualTo(ServiceRequestStatus.ASSIGNED);
     }
 
+    @Test
+    void payLaterJobSkipsWalletPayoutAtCheckoutAndDeducts10PercentOnConfirmPayment() {
+        var wallet = mock(com.carenest.backend.service.CaregiverWalletService.class);
+        when(wallet.calculateSplit(50_000L))
+                .thenReturn(new com.carenest.backend.service.CaregiverWalletService.CommissionSplit(
+                        50_000L, 10, 5_000L, 45_000L));
+        service.setWalletService(wallet);
+        booking.setPaidAt(null);
+        booking.setPaymentMethod(BookingPaymentMethod.PAY_LATER);
+        booking.setBookedPriceVnd(50_000L);
+
+        at(START);
+        service.checkIn(ACTOR, "booking", checkIn(null));
+        service.progress(ACTOR, "booking", new Progress("Hoàn thành công việc"));
+        at(END);
+        var checkedOut = service.checkout(ACTOR, "booking", report("Đã xong ca", "Đúng giờ"));
+        assertThat(checkedOut.status()).isEqualTo(ServiceRequestStatus.COMPLETED);
+        assertThat(checkedOut.paymentMethod()).isEqualTo(BookingPaymentMethod.PAY_LATER);
+        verify(wallet, never()).settleCompletedJob(any(), any(), any());
+
+        service.confirmPayment(ACTOR, "booking");
+        verify(wallet).settlePayLaterPayment(eq(booking.getCaregiver()), eq(booking), any());
+    }
+
     private CheckIn checkIn(String reason) {
         return new CheckIn(reason,
                 new CheckInLocation(0d, 0d, 10d, service.now().atZone(CaregiverSchedule.WORK_ZONE).toInstant()));

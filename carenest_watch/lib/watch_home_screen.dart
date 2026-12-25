@@ -391,14 +391,17 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
 
       final bool isStaffBusy = noticeType == 'STAFF_BUSY_REBOOK';
       final bool isBookingPaid = noticeType == 'BOOKING_PAID';
+      final bool isBookingPayLater = noticeType == 'BOOKING_PAY_LATER';
       final bool isCaregiverAssigned = noticeType == 'CAREGIVER_ASSIGNED';
       final bool hasAssistantNotice =
-          isStaffBusy || isBookingPaid || isCaregiverAssigned;
+          isStaffBusy || isBookingPaid || isBookingPayLater || isCaregiverAssigned;
       final String title = switch (noticeType) {
         'STAFF_BUSY_REBOOK' =>
           (notice['title'] as String?) ?? 'Thông báo lịch chăm sóc',
         'BOOKING_PAID' =>
           (notice['title'] as String?) ?? 'Đã thanh toán dịch vụ',
+        'BOOKING_PAY_LATER' =>
+          (notice['title'] as String?) ?? 'Đang tìm người chăm sóc',
         'CAREGIVER_ASSIGNED' =>
           (notice['title'] as String?) ?? 'Đã có người chăm sóc nhận ca',
         _ => 'Gia đình đã từ chối',
@@ -406,6 +409,7 @@ class _WatchHomeScreenState extends State<WatchHomeScreen>
       final String badge = switch (noticeType) {
         'STAFF_BUSY_REBOOK' => 'TRỢ LÝ CARENEST',
         'BOOKING_PAID' => 'ĐÃ THANH TOÁN',
+        'BOOKING_PAY_LATER' => 'THANH TOÁN SAU',
         'CAREGIVER_ASSIGNED' => 'ĐÃ CÓ NHÂN VIÊN',
         _ => 'YÊU CẦU CHĂM SÓC',
       };
